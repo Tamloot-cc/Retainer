@@ -1,9 +1,10 @@
 import type { Hono } from 'hono';
 import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
 import { createAccountsServer } from '../accounts/index.js';
-import { type Config, loadConfig } from '../config.js';
+import { type Config, loadConfig, mailConfigured } from '../config.js';
 import { createControlSql, type Sql } from '../db/client.js';
 import { setLogLevel } from '../log.js';
+import { deliverMail, sendMail } from '../worker/mail.js';
 import { isPurgeEvent, type PurgeEvent } from '../worker/purge.js';
 import { type PurgeReport, purgeDeletedWorkspaces } from '../workspaces/deletion.js';
 import { withPassLock } from './deploy-lock.js';
@@ -23,6 +24,16 @@ import { withHttpWriter, withWriterInvocation } from './writer-admission.js';
  * (deploy-lock.ts). It is opened for each run and closed after, so a warm
  * instance that also serves /account holds only its two pools' connections.
  */
+type MailEvent = { task: 'deliver-cli-mail' };
+function isMailEvent(event: unknown): event is MailEvent {
+  return (
+    typeof event === 'object' &&
+    event !== null &&
+    'task' in event &&
+    event.task === 'deliver-cli-mail'
+  );
+}
+
 export function createControlHandler(
   config: Config,
   // One request at a time per instance, like the api function.
@@ -45,9 +56,20 @@ export function createControlHandler(
   });
   const http = requireEdge(config.RETAINER_EDGE_SECRET, handle(app as unknown as Hono));
   let cliReady: Promise<void> | undefined;
+  function control(event: MailEvent, context?: LambdaContext): Promise<number>;
   function control(event: PurgeEvent, context?: LambdaContext): Promise<PurgeReport>;
   function control(event: LambdaEvent, context: LambdaContext): ReturnType<typeof http>;
-  function control(event: LambdaEvent | PurgeEvent, context?: LambdaContext) {
+  function control(event: LambdaEvent | PurgeEvent | MailEvent, context?: LambdaContext) {
+    if (isMailEvent(event)) {
+      if (restricted) throw new Error('Mail delivery requires the writer function.');
+      if (!mailConfigured(config)) return Promise.resolve(0);
+      const connection = openPurgeSql();
+      // Reserve enough time for the final SMTP handshake and delivery acknowledgement.
+      const budget = Math.min(20_000, (context?.getRemainingTimeInMillis() ?? 65_000) - 45_000);
+      return withPassLock(connection, () =>
+        deliverMail(connection, (mail) => sendMail(config, mail), Date.now() + budget),
+      ).finally(() => connection.end());
+    }
     if (isPurgeEvent(event)) {
       if (restricted) throw new Error('Purge requires the writer function.');
       return purge(openPurgeSql());
@@ -78,7 +100,13 @@ async function purge(sql: Sql): Promise<PurgeReport> {
 let cached: ReturnType<typeof createControlHandler> | undefined;
 
 /** The Lambda entry point (`dist/lambda/control.handler`). */
-export const handler = (event: LambdaEvent | PurgeEvent, context: LambdaContext) => {
+export const handler = (event: LambdaEvent | PurgeEvent | MailEvent, context: LambdaContext) => {
+  if (isMailEvent(event)) {
+    return withWriterInvocation(context, () => {
+      cached ??= createControlHandler(loadConfig());
+      return cached(event, context);
+    });
+  }
   if (isPurgeEvent(event)) {
     return withWriterInvocation(context, () => {
       cached ??= createControlHandler(loadConfig());

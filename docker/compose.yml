@@ -24,6 +24,8 @@ services:
       dockerfile: docker/Dockerfile
     environment:
       DATABASE_URL: postgres://retainer:retainer@postgres:5432/retainer
+      RETAINER_SMTP_URL: "${RETAINER_SMTP_URL:-}"
+      RETAINER_MAIL_FROM: "${RETAINER_MAIL_FROM:-}"
       RETAINER_PUBLIC_ORIGIN: "${RETAINER_PUBLIC_ORIGIN:-}"
       KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
       RETAINER_ROLE: all

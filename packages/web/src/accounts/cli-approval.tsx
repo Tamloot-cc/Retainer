@@ -15,6 +15,12 @@ function describeAction(approval: CliBrowserApproval) {
   const { action, targetName } = approval;
   const field = (key: string) => String(action.arguments[key] ?? '');
   switch (action.operation) {
+    case 'archive job plan':
+      return `Archive job plan “${field('name')}” (${field('id')}) in ${targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded.`;
+    case 'archive routine':
+      return `Archive routine “${field('name')}” (${field('id')}) in ${targetName}. Its runs stop. This cannot be undone.`;
+    case 'enable extension':
+      return `Enable extension “${field('name')}” (${field('id')}) in ${targetName} and restore its access.`;
     case 'delete workspace':
       return `Delete the workspace ${targetName} and everything in it. It can be restored for 7 days.`;
     case 'create API key':
@@ -89,7 +95,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                 </p>
               </>
             ) : (
-              <p>{describeAction(approval)}</p>
+              <p className="break-words">{describeAction(approval)}</p>
             )}
             {answer || approval.status !== 'pending' ? (
               <Notice>

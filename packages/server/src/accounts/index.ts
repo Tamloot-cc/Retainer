@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { INSTALLATION_CLAIM, WORKSPACE_CLAIM, WORKSPACE_ROLE_CLAIM } from '../auth/oauth-token.js';
-import { accountsConfig, accountsOrigin, type Config } from '../config.js';
+import { accountsConfig, accountsOrigin, type Config, mailConfigured } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { type AuthOptions, createAuth, type GoogleOverrides } from './auth.js';
@@ -64,6 +64,7 @@ export function createAccountsServer(input: {
     ...(input.fetchClientMetadata ? { fetchClientMetadata: input.fetchClientMetadata } : {}),
   });
   const app = createAccountsApp({
+    mailEnabled: mailConfigured(config),
     auth,
     ...(input.platformAdmin ? { platformAdmin: true } : {}),
     ...(input.restricted ? { restricted: true } : {}),

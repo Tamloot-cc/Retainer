@@ -23,7 +23,7 @@ import {
 } from '../agent-runtime/feature-activity.js';
 import type { Caller } from '../caller.js';
 import { cancelRunTasks } from '../db/agent-cancellation.js';
-import { recheckCliDataWrite, recheckElevation } from '../db/cli.js';
+import { recheckCliDataWrite, recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { staffReviewScope } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -904,8 +904,10 @@ export class Routines {
   async archive(caller: Caller, routineId: string) {
     requireAdmin(caller);
     return this.tx(caller, async (tx) => {
+      await tx`select id from routines where id=${routineId} for update`;
+      await redeemCliAction(tx, caller.cli, 'archive routine', routineId, 'admin');
       const [row] =
-        await tx`update routines set status='archived',paused_reason=null,next_fire_at=null,feed_position=null
+        await tx`update routines set state_changed_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null},status='archived',paused_reason=null,next_fire_at=null,feed_position=null
         where id=${routineId} returning id`;
       if (!row) throw notFound('routine');
       await closeRoutineEnrollments(tx, routineId, 'archived', false);

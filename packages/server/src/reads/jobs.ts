@@ -487,6 +487,12 @@ export class JobReads {
         order by v.number desc limit 100`;
       return {
         ...presentPlan(plan),
+        operatorPauses:
+          (
+            await tx<
+              { history: NonNullable<JobPlanDetail['operatorPauses']> }[]
+            >`select operator_pauses as history from job_plans where id=${id}`
+          )[0]?.history ?? [],
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: versions.map((version) => presentJobVersion(version, plan.kind, caller, schema)),
         triggers: await readJobTriggers(tx, caller.workspaceId, id, canReview),

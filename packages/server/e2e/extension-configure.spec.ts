@@ -19,6 +19,7 @@ test('approves access, prepares suggestions, resumes and turns on the reviewed b
   await expect(page.getByText('Waiting for your review', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: /^browser-configure\b/ }).click();
   await page.getByRole('link', { name: 'Continue setup' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await r.finishConfigure();
   await page.getByText('Why these suggestions?', { exact: true }).click();
   await expect(page.getByText('A dedicated count field.')).toBeVisible();

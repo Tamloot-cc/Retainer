@@ -29,6 +29,7 @@ import {
   serverOrigin,
 } from './oauth.js';
 import { credentials, locked, loginFile, readJson, updateCredentials } from './store.js';
+import { approvalExit } from './wait.js';
 
 type Command = (typeof commandGroups)[number]['commands'][number];
 const commands = commandGroups.flatMap<Command>(({ commands }) => commands);
@@ -112,6 +113,12 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
   if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
+  if (
+    options.remote &&
+    !options.execute &&
+    ['build prepare', 'routine run', 'enrollment start'].includes(command)
+  )
+    required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
     throw new Usage('--draft requires job-plan show --for-edit.');
   if (options['for-edit'] && command !== 'job-plan show')
@@ -163,6 +170,7 @@ function parse(argv: string[]) {
       workspace: { type: 'string', multiple: true },
       minutes: { type: 'string' },
       reason: { type: 'string' },
+      remote: { type: 'boolean', default: process.env.RETAINER_REMOTE === '1' },
       end: { type: 'boolean' },
       template: { type: 'string' },
       'org-role': { type: 'string' },
@@ -214,7 +222,7 @@ class CommandContext {
   private identity?: Promise<CliAccount>;
   private tokens?: Promise<Awaited<ReturnType<typeof getTokens>>>;
   target?: { type: 'workspace' | 'org'; selector: string };
-  routineUrl?: string;
+
   constructor(
     readonly server: string,
     readonly options: Options,
@@ -226,6 +234,7 @@ class CommandContext {
       baseUrl: this.server,
       accessToken: (await this.tokens).accessToken,
       ...(workspace ? { workspace: workspace.id } : {}),
+      ...(this.options.remote ? { remote: { reason: this.options.reason } } : {}),
       ...(this.options.approval ? { approval: this.options.approval } : {}),
       fetch: (input, init) =>
         fetch(input, { ...init, signal: AbortSignal.timeout(29_000), redirect: 'error' }),
@@ -325,10 +334,8 @@ async function waitFor(ctx: CommandContext, id: string) {
     const api = await ctx.client();
     for (;;) {
       const approval = await api.approval(id);
-      if (approval.status === 'approved' || approval.status === 'used') return done(approval);
-      if (approval.status === 'denied' || approval.status === 'ended')
-        return { data: approval, exit: 7 };
-      if (approval.status === 'expired' || Date.now() >= deadline) break;
+      const exit = approvalExit(approval.status, Date.now() >= deadline);
+      if (exit !== undefined) return { data: approval, exit };
       await delay(600);
     }
   }
@@ -414,7 +421,14 @@ async function getReview(ctx: CommandContext, id?: string) {
         return {
           workspace,
           question,
-          url: ctx.workspacePage(workspace, `jobs/${question.job.id}`),
+          url: ctx.options.remote
+            ? (
+                await api.remoteLink(
+                  { screen: 'review', target: question.job.id },
+                  required(ctx.options.reason, '--reason'),
+                )
+              ).url
+            : ctx.workspacePage(workspace, `jobs/${question.job.id}`),
         };
       const suggestion = page.mergeSuggestions.find((entry) => entry.id === id);
       if (suggestion)
@@ -626,6 +640,16 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     if (!options.file && fallback !== undefined) return fallback;
     return (await jsonInput(required(options.file, '--file <path|->'))) as Input;
   };
+  const screenLink = async (
+    screen: string,
+    target: string,
+    url: string,
+    extra: { version?: string; review?: string } = {},
+  ) =>
+    options.remote
+      ? (await api.remoteLink({ screen, target, ...extra }, required(options.reason, '--reason')))
+          .url
+      : url;
   const extensionPath = (suffix: string) =>
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
   const jobVersion = () => required(args[1], '<version>');
@@ -653,15 +677,23 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'record update':
       return wrap(await api.patchRecord(first(), await readInput()));
     case 'record delete':
-      return done(await api.previewRecordAction({ kind: 'delete', recordId: first() }));
-    case 'record merge':
-      return done(
-        await api.previewRecordAction({
-          kind: 'merge',
-          recordId: first(),
-          mergedId: required(args[1], '<merge-id>'),
-        }),
+    case 'record merge': {
+      const preview = await api.previewRecordAction(
+        command === 'record delete'
+          ? { kind: 'delete', recordId: first() }
+          : { kind: 'merge', recordId: first(), mergedId: required(args[1], '<merge-id>') },
       );
+      if (!options.remote) return done(preview);
+      const { url } = await api.remoteLink(
+        {
+          screen: command,
+          target: preview.record.id,
+          ...(preview.kind === 'merge' ? { merged: preview.merged.id } : {}),
+        },
+        required(options.reason, '--reason'),
+      );
+      return waiting({ ...preview, previewUrl: url, url });
+    }
     case 'records delete-impact':
       return wrap(await api.bulkDeleteImpact(options.record ?? []));
     case 'events query':
@@ -690,7 +722,13 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.dashboard(first()));
     case 'build prepare': {
       const result = await api.prepareBuild(await readInput<PrepareBuildInput>());
-      return result.ok ? done(result) : { data: result, exit: 1 };
+      if (!result.ok) return { data: result, exit: 1 };
+      if (!options.remote) return done(result);
+      const { url } = await api.remoteLink(
+        { screen: command, target: result.draftId },
+        required(options.reason, '--reason'),
+      );
+      return waiting({ ...result, previewUrl: url, url });
     }
     case 'build status':
       return done({ draftId: first(), ...(await api.buildStatus(first())) });
@@ -781,6 +819,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.extensions());
     case 'extension show':
       return wrap(await api.extension(first()));
+    case 'extension enable':
+      return options.approval
+        ? wrap(await api.enableExtension(first()))
+        : waiting(await api.requestAction('enable extension', first()));
+    case 'routine archive':
+      return options.approval
+        ? wrap(await api.setRoutineState(first(), 'archive'))
+        : waiting(await api.requestAction('archive routine', first()));
     case 'extension disable':
       return wrap(await api.disableExtension(first()));
     case 'extension remove':
@@ -794,9 +840,13 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       );
       if (!release) throw new Usage('This extension is not in the workspace catalog.');
       return waiting({
-        url: ctx.workspacePage(
-          workspace,
-          `extensions/new/${encodeURIComponent(release.manifest.universalId)}`,
+        url: await screenLink(
+          'extension install',
+          release.manifest.universalId,
+          ctx.workspacePage(
+            workspace,
+            `extensions/new/${encodeURIComponent(release.manifest.universalId)}`,
+          ),
         ),
       });
     }
@@ -805,15 +855,19 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return waiting({
         url:
           extension.state === 'configuring'
-            ? ctx.workspacePage(
-                workspace,
-                `extensions/new/${encodeURIComponent(extension.registrationId)}`,
+            ? await screenLink(
+                'extension install',
+                extension.registrationId,
+                ctx.workspacePage(
+                  workspace,
+                  `extensions/new/${encodeURIComponent(extension.registrationId)}`,
+                ),
               )
-            : extensionPath('/bindings'),
+            : await screenLink(command, first(), extensionPath('/bindings')),
       });
     }
     case 'extension upgrade':
-      return waiting({ url: extensionPath('/upgrade') });
+      return waiting({ url: await screenLink(command, first(), extensionPath('/upgrade')) });
     case 'jobs':
       return wrap(
         await api.jobs({
@@ -836,8 +890,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job record-actions':
       return wrap(await api.jobRecordActions(first()));
     case 'job bulk-prepare': {
+      if (options.remote) required(options.reason, '--reason');
       const review = await api.stageJobBulkReview(first(), await readInput());
-      return waiting({ ...review, url: new URL(review.path, server).toString() });
+      return waiting({
+        ...review,
+        url: await screenLink(command, first(), new URL(review.path, server).toString(), {
+          review: review.reviewId,
+        }),
+      });
     }
     case 'job stop':
       return wrap(await api.stopJob(first()));
@@ -875,9 +935,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job-plan approve':
     case 'job-plan withdraw':
       return waiting({
-        url: ctx.workspacePage(
-          workspace,
-          `jobs/plans/${encodeURIComponent(first())}?version=${encodeURIComponent(jobVersion())}`,
+        url: await screenLink(
+          command,
+          first(),
+          ctx.workspacePage(
+            workspace,
+            `jobs/plans/${encodeURIComponent(first())}?version=${encodeURIComponent(jobVersion())}`,
+          ),
+          { version: jobVersion() },
         ),
         versionId: jobVersion(),
       });
@@ -913,9 +978,9 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job-plan held':
       return wrap(await api.releaseHeldJobs(first(), await readInput()));
     case 'job-plan archive':
-      return waiting({
-        url: ctx.workspacePage(workspace, `jobs/plans/${encodeURIComponent(first())}`),
-      });
+      return options.approval
+        ? wrap(await api.archiveJobPlan(first()))
+        : waiting(await api.requestAction('archive job plan', first()));
     case 'routines':
       return wrap(await api.routines());
     case 'routine capabilities':
@@ -943,22 +1008,31 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
             actionId: required(options['idempotency-key'], '--idempotency-key <key>'),
           }
         : undefined;
-      if (command === 'routine run') {
-        return reviewed
-          ? wrap(await api.runRoutine(first(), recordIds, reviewed))
-          : done(await api.prepareRoutineRun(first(), recordIds));
-      }
-      const parsed = enrollmentInputSchema.safeParse(await readInput());
+      if (command === 'routine run' && reviewed)
+        return wrap(await api.runRoutine(first(), recordIds, reviewed));
+      const parsed = enrollmentInputSchema.safeParse(
+        command === 'enrollment start' ? await readInput() : {},
+      );
       if (!parsed.success) throw new Usage('Give enrollment input as a JSON object.');
-      return reviewed
-        ? wrap(
-            await api.startEnrollment(
-              first(),
-              { recordIds, input: parsed.data, expectedVersionId: reviewed.expectedVersionId },
-              reviewed.actionId,
-            ),
-          )
-        : done(await api.prepareEnrollment(first(), recordIds, parsed.data));
+      const input = parsed.data;
+      if (reviewed)
+        return wrap(
+          await api.startEnrollment(
+            first(),
+            { recordIds, input, expectedVersionId: reviewed.expectedVersionId },
+            reviewed.actionId,
+          ),
+        );
+      const preview =
+        command === 'routine run'
+          ? await api.prepareRoutineRun(first(), recordIds)
+          : await api.prepareEnrollment(first(), recordIds, input);
+      if (!options.remote) return done(preview);
+      const { url } = await api.remoteLink(
+        { screen: command, target: preview.actionId },
+        required(options.reason, '--reason'),
+      );
+      return waiting({ ...preview, previewUrl: url, url });
     }
     case 'enrollment list':
       return wrap(
@@ -972,7 +1046,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.stopEnrollment(first()));
     case 'routine approve': {
       const version = required(args[1], 'the version');
-      return waiting({ url: `${routinePath()}?version=${encodeURIComponent(version)}` });
+      return waiting({
+        url: await screenLink(
+          command,
+          first(),
+          `${routinePath()}?version=${encodeURIComponent(version)}`,
+          { version },
+        ),
+      });
     }
     case 'routine reject': {
       const requested = required(args[1], 'the version');
@@ -990,15 +1071,21 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'routine pause':
       return wrap(await api.setRoutineState(first(), 'pause'));
     case 'routine resume':
-      ctx.routineUrl = routinePath();
-      return wrap(await api.setRoutineState(first(), 'resume'));
+      try {
+        return wrap(await api.setRoutineState(first(), 'resume'));
+      } catch (error) {
+        if (error instanceof RetainerApiError && error.code === 'approval_required')
+          return waiting({ url: await screenLink('routine approve', first(), routinePath()) });
+        throw error;
+      }
     default:
       throw new Usage('Use retainer --help to choose a command.');
   }
 }
 
 const help = () => ({
-  usage: 'retainer <command> [--server <url>] [--workspace <slug|id>] [--json]',
+  usage:
+    'retainer <command> [--server <url>] [--workspace <slug|id>] [--remote --reason <text>] [--json]',
   commands: commands.map(([command, args, target, example]) => ({
     command,
     args,
@@ -1069,14 +1156,6 @@ async function main(argv: string[]) {
     ) {
       const { id, url, expiresAt } = error.details;
       print({ id, url, expiresAt }, json);
-      return 6;
-    }
-    if (
-      error instanceof RetainerApiError &&
-      error.code === 'approval_required' &&
-      ctx?.routineUrl
-    ) {
-      print({ url: ctx.routineUrl }, json);
       return 6;
     }
     const loginNeeded =

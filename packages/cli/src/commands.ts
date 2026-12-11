@@ -19,7 +19,7 @@ export const commandGroups = [
       ['whoami', '', 'Person · read', 'whoami'],
       [
         'elevate',
-        '[--workspace <w> | --org <o>] [--minutes <n>] [--reason <text>] | --end',
+        '[--workspace <w> | --org <o>] [--minutes <n>] [--remote] [--reason <text>] | --end',
         'Workspace or organization · browser approval to start',
         'elevate --workspace sales --reason "review duplicate deals"',
       ],
@@ -130,6 +130,12 @@ export const commandGroups = [
     title: 'Extensions',
     commands: [
       ['extensions', '', 'Workspace · read', 'extensions --workspace sales'],
+      [
+        'extension enable',
+        '<id> [--approval <id>]',
+        'Workspace · one approval per action',
+        'extension enable <id>',
+      ],
       ['extension show', '<id>', 'Workspace · read', 'extension show <id> --workspace sales'],
       [
         'extension install',
@@ -392,8 +398,8 @@ export const commandGroups = [
       ],
       [
         'job-plan archive',
-        '<plan>',
-        'Workspace · finishes in the web app',
+        '<plan> [--approval <id>]',
+        'Workspace · one approval per action',
         'job-plan archive <plan>',
       ],
     ],
@@ -465,6 +471,12 @@ export const commandGroups = [
         'enrollment list --routine <routine>',
       ],
       ['enrollment show', '<id>', 'Workspace · read', 'enrollment show <id>'],
+      [
+        'routine archive',
+        '<id> [--approval <id>]',
+        'Workspace · one approval per action',
+        'routine archive <id>',
+      ],
       ['enrollment stop', '<id>', 'Workspace · elevation', 'enrollment stop <id>'],
       [
         'routine approve',

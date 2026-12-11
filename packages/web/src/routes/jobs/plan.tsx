@@ -85,6 +85,11 @@ export function JobPlanPage() {
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
         </Link>
+        {plan?.operatorPauses?.map((pause) => (
+          <Notice key={pause.at} announce={false}>
+            Operator paused this plan on {new Date(pause.at).toLocaleString()}. {pause.reason}
+          </Notice>
+        ))}
         {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}

@@ -1,7 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Jobs } from '../../src/jobs/service.js';
+import { deliverMail } from '../../src/worker/mail.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -18,8 +22,13 @@ const db = useTestDatabase();
 let app: AccountsTestApp;
 beforeAll(async () => {
   const { tokens } = await testRunTokens();
+  const sql = db.connect({ role: 'retainer_app' });
+  const catalog = new ExtensionCatalog().runtime;
+  const jobs = new Jobs(sql, { catalog, approvalSecret: 'cli-tests' });
   app = startAccountsApp(db, {
+    jobs: createJobsApi(sql, jobs, { catalog, model: false, agent: false }),
     runTokens: tokens,
+    mail: true,
     routines: { available: true },
     fetchClientMetadata,
     agent: {
@@ -793,13 +802,11 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/v1/routine-actions/${id}/confirm`],
     ['POST', '/v1/views'],
     ['POST', `${routine}/versions/${id}/approve`],
-    ['POST', `${routine}/archive`],
     ['POST', '/v1/extensions'],
     ['POST', `${extension}/upgrade`],
     ['POST', `${extension}/configure`],
     ['POST', `${extension}/access`],
     ['POST', `${extension}/turn-on`],
-    ['POST', `${extension}/enable`],
   ] as const;
   const assertDenied = async () => {
     for (const [method, path] of routes) {
@@ -824,4 +831,141 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ).ok,
   ).toBe(true);
   await assertDenied();
+});
+
+it('emails only the signing person, with independent request and redemption deadlines', async () => {
+  const t = await fixture();
+  const headers = {
+    ...t.cliHeaders,
+    'x-retainer-remote': '1',
+    'x-retainer-cli-reason': 'reason=Archive+finished+work',
+  };
+  const id = randomUUID();
+  await db.owner`insert into job_plans(id,workspace_id,kind,created_by) values(${id},${t.workspace.id},'shared','{"type":"system","id":"test"}')`;
+  const request = await t.request(
+    '/account/cli/actions',
+    'POST',
+    { operation: 'archive job plan', id },
+    headers,
+  );
+  expect(request.status, await request.clone().text()).toBe(201);
+  const approval = (await request.json()) as { id: string; url: string; expiresAt: string };
+  expect(Date.parse(approval.expiresAt) - Date.now()).toBeGreaterThan(11.99 * 3600000);
+  const messages: unknown[] = [];
+  const worker = () =>
+    deliverMail(
+      db.connect({ role: 'retainer_control' }),
+      async (mail) => {
+        messages.push(mail);
+      },
+      Date.now() + 1000,
+    );
+  await Promise.all([worker(), worker()]);
+  expect(messages).toEqual([
+    expect.objectContaining({
+      recipient: t.email,
+      link: approval.url,
+      body: expect.stringContaining('Archive finished work'),
+    }),
+  ]);
+  const path = `/account/cli/approvals/${approval.id}`;
+  expect(await (await t.request(path, 'GET', undefined, t.userHeaders)).json()).toMatchObject({
+    status: 'pending',
+  });
+  await db.owner`update cli_approvals set created_at=created_at-interval '11 minutes', expires_at=expires_at-interval '11 minutes' where id=${approval.id}`;
+  expect((await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(true);
+  const status = (await (await t.request(path)).json()) as { expiresAt: string };
+  expect(Date.parse(status.expiresAt) - Date.now()).toBeLessThanOrEqual(600000);
+  const redeem = () =>
+    t.request(
+      `/v1/job-plans/${id}/archive`,
+      'POST',
+      {},
+      { ...t.cliHeaders, 'x-retainer-approval': approval.id },
+    );
+  const results = await Promise.all([redeem(), redeem()]);
+  expect(
+    results.map((r) => r.status).sort(),
+    (await Promise.all(results.map((r) => r.text()))).join('\n'),
+  ).toEqual([200, 409]);
+});
+
+it('queues a server-built remote screen link and rejects an unverified mailbox', async () => {
+  const t = await fixture();
+  const screen = { screen: 'job-plan approve', target: randomUUID(), version: randomUUID() };
+  const request = () =>
+    t.request('/account/cli/remote-links', 'POST', { screen, reason: 'Review these changes' });
+  const expected = `${ORIGIN}/app/w/${t.workspace.slug}/jobs/plans/${screen.target}?version=${screen.version}`;
+  expect(await (await request()).json()).toEqual({ url: expected });
+  expect(await db.owner`select recipient,link from cli_mail where recipient=${t.email}`).toEqual([
+    { recipient: t.email, link: expected },
+  ]);
+  await db.owner`update users set email_verified=false where id=${t.person.userId}`;
+  expect((await request()).status).toBe(403);
+  expect(await db.owner`select id from cli_mail where recipient=${t.email}`).toHaveLength(1);
+});
+
+it('archives only the routine on the approved click and leaves failed redemption unused', async () => {
+  const t = await fixture();
+  const [a, b] = await db.owner<
+    { id: string }[]
+  >`insert into routines(workspace_id,name,description,created_by)
+    select ${t.workspace.id},name,'Test','{"type":"system","id":"test"}'::jsonb from unnest(array['First','Second']) name returning id`;
+  if (!a || !b) throw new Error('missing routine');
+  const click = (await (
+    await t.request('/account/cli/actions', 'POST', { operation: 'archive routine', id: a.id })
+  ).json()) as { id: string };
+  const path = `/account/cli/approvals/${click.id}`;
+  expect((await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(true);
+  const headers = { ...t.cliHeaders, 'x-retainer-approval': click.id };
+  expect((await t.request(`/v1/routines/${b.id}/archive`, 'POST', {}, headers)).status).toBe(409);
+  expect(
+    await (await t.request(`/v1/routines/${a.id}/archive`, 'POST', {}, headers)).json(),
+  ).toMatchObject({ routineId: a.id, status: 'archived' });
+});
+
+it('rolls back remote approvals without mail and expires emailed requests after twelve hours', async () => {
+  const t = await fixture();
+  const body = { workspaceId: t.workspace.id, reason: 'Review outstanding changes' };
+  const headers = {
+    ...t.cliHeaders,
+    'content-type': 'application/json',
+    'x-retainer-remote': '1',
+    'x-retainer-cli-reason': 'reason=Clean+up',
+  };
+  const noMail = startAccountsApp(db);
+  const disabled = await noMail.accounts.request(`${ORIGIN}/account/cli/approvals`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  expect(await disabled.json()).toMatchObject({ error: { code: 'email_not_configured' } });
+  expect(
+    await db.owner`select id from cli_approvals where workspace_id=${t.workspace.id}`,
+  ).toHaveLength(0);
+  const elevation = await t.request('/account/cli/approvals', 'POST', body, headers);
+  expect(elevation.status).toBe(201);
+  const { id } = (await elevation.json()) as { id: string };
+  await db.owner`update cli_approvals set created_at=created_at-interval '12 hours', expires_at=expires_at-interval '12 hours' where id=${id}`;
+  const closed = await t.request(
+    `/account/cli/approvals/${id}/decide`,
+    'POST',
+    { allow: true },
+    t.userHeaders,
+  );
+  expect(await closed.json()).toMatchObject({ error: { code: 'approval_closed' } });
+  const click = await t.request(
+    `/account/workspaces/${t.workspace.id}`,
+    'DELETE',
+    { name: t.workspace.name },
+    headers,
+  );
+  expect(await click.json()).toMatchObject({ error: { code: 'confirmation_required' } });
+  const mail = await db.owner<
+    { body: string }[]
+  >`select body from cli_mail where recipient=${t.email} order by due_at`;
+  expect(mail.map((row) => row.body)).toEqual([
+    expect.stringContaining(body.reason),
+    expect.stringContaining('Clean up'),
+  ]);
 });

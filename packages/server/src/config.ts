@@ -70,6 +70,8 @@ const recallWebhookSecret = z.preprocess(
 const configSchema = z
   .object({
     RETAINER_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
+    RETAINER_SMTP_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^smtps?$/ }).optional()),
+    RETAINER_MAIL_FROM: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
     RETAINER_WEB_DIR: z.string().optional(),
     RETAINER_FILE_STORAGE: z.preprocess(emptyToUndefined, z.enum(['local', 's3']).optional()),
     RETAINER_FILE_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
@@ -734,4 +736,8 @@ export function forwardedClient(header: string | undefined, hops: number) {
     .map((entry) => entry.trim())
     .filter(Boolean);
   return entries.length >= hops ? entries[entries.length - hops] : undefined;
+}
+
+export function mailConfigured(settings: Pick<Config, 'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM'>) {
+  return Boolean(settings.RETAINER_SMTP_URL && settings.RETAINER_MAIL_FROM);
 }

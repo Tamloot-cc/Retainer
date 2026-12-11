@@ -9,10 +9,12 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { stableJson } from '../stable-json.js';
 import { lockCliLogin } from './cli-logins.js';
+import { type CliTarget, queueCliRequest, type RemoteRequest } from './cli-mail.js';
 
-export type CliTarget = { workspaceId: string } | { organizationId: string };
+export type { CliTarget } from './cli-mail.js';
 export type CliAccountDecision = CliIdentity & {
   approvalId?: string;
+  remote?: RemoteRequest;
   workspace?: string;
   origin: string;
 };
@@ -63,23 +65,41 @@ function present(row: Approval) {
   };
 }
 
-async function createApproval(
+export async function createApproval(
   tx: Tx,
   identity: CliIdentity,
   target: CliTarget,
   kind: Approval['kind'],
   action: Action,
   origin: string,
+  remote?: RemoteRequest,
 ) {
   const { workspace, organization } = targetValues(target);
   const id = randomUUID();
   const [row] = await tx<{ expires_at: Date }[]>`
     insert into cli_approvals (id, login_id, kind, workspace_id, organization_id, action, action_hash, expires_at)
     values (${id}, ${identity.loginId}, ${kind}, ${workspace}, ${organization},
-      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, clock_timestamp() + interval '10 minutes')
+      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, clock_timestamp() + make_interval(mins => ${remote ? 720 : 10}))
     returning expires_at`;
   if (!row) throw new Error('approval was not created');
-  return { id, url: `${origin}/app/cli/approve/${id}`, expiresAt: row.expires_at.toISOString() };
+  const request = {
+    id,
+    url: `${origin}/app/cli/approve/${id}`,
+    expiresAt: row.expires_at.toISOString(),
+  };
+  if (remote)
+    await queueCliRequest(tx, identity, target, remote, {
+      ...request,
+      origin,
+      operation:
+        kind === 'elevation'
+          ? `allow decisions for ${action.arguments.minutes} minutes`
+          : [
+              action.operation,
+              ...Object.values(action.arguments).filter((value) => typeof value === 'string'),
+            ].join(' '),
+    });
+  return request;
 }
 
 export async function startElevation(
@@ -89,6 +109,7 @@ export async function startElevation(
   minutes: number,
   reason: string | undefined,
   origin: string,
+  remote?: RemoteRequest,
 ) {
   await lockCliLogin(tx, identity);
   return createApproval(
@@ -101,6 +122,7 @@ export async function startElevation(
       arguments: { minutes, ...(reason ? { reason } : {}) },
     },
     origin,
+    remote,
   );
 }
 
@@ -316,7 +338,7 @@ export async function confirmAction(
   await lockCliLogin(tx, binding);
   if (!binding.approvalId)
     throw new ConfirmationRequired(
-      await createApproval(tx, binding, target, 'action', action, binding.origin),
+      await createApproval(tx, binding, target, 'action', action, binding.origin, binding.remote),
     );
   await tx`select id from cli_approvals where id=${binding.approvalId} and login_id=${binding.loginId} for update`;
   const [used] = await tx`update cli_approvals set status = 'used'

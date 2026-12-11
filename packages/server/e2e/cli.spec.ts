@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { ensureCliClient } from '../src/accounts/cli-logins.js';
 import { createApiKey } from '../src/auth/keys.js';
+import { formatMail } from '../src/worker/mail.js';
 import { expect, test } from './accounts-fixtures.js';
 
 const invocation = promisify(execFile);
@@ -329,4 +331,55 @@ test('first-passkey registration cannot commit after another passkey was enrolle
   expect((await response).ok()).toBe(false);
   await expect(page.getByText('Other device')).toBeVisible();
   expect(await accounts.owner`select name from passkeys`).toEqual([{ name: 'Other device' }]);
+});
+
+test('reviews an emailed archive request at phone width before deciding', async ({
+  page,
+  context,
+  accounts,
+}) => {
+  await accounts.signIn(context, { email: 'dana@example.test', name: 'Dana' });
+  await page.goto(`${accounts.url}/app/`);
+  await page.getByLabel('Name your workspace').fill('Sales');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page).toHaveURL(/\/app\/w\//);
+  await ensureCliClient(accounts.owner, accounts.url);
+  const [request] = await accounts.owner<{ id: string }[]>`with login as (
+    insert into cli_logins(user_id,machine_name) select id,'Dana’s Mac' from users limit 1 returning id)
+    insert into cli_approvals(login_id,kind,workspace_id,action,action_hash,expires_at)
+    select l.id,'action',w.id,'{"operation":"archive job plan","arguments":{"name":"Renewal reminders","id":"01900000-0000-7000-8000-000000000000"}}','fixture',now()+interval '12 hours'
+    from login l,workspaces w limit 1 returning id`;
+  if (!request) throw new Error('Missing archive request');
+  const link = `${accounts.url}/app/cli/approve/${request.id}`;
+  const messageBody = formatMail({
+    recipient: 'dana@example.test',
+    subject: 'Retainer approval in Sales',
+    body: 'Retainer CLI on Dana’s Mac asks you to archive job plan Renewal reminders in Sales.\nReason: This campaign is finished.\nExpires: December 11 at 18:00 UTC',
+    link,
+    accountLink: `${accounts.url}/app/account`,
+  });
+  await page.setContent(messageBody.html);
+  if (process.env.RETAINER_CLI_SCREENSHOTS)
+    await page.screenshot({
+      path: `${process.env.RETAINER_CLI_SCREENSHOTS}/request-email.png`,
+      clip: { x: 0, y: 0, width: 720, height: 220 },
+    });
+  await page.getByRole('link', { name: 'Open Retainer' }).click();
+  const message = page.getByText(/Archive job plan “Renewal reminders”/);
+  await expect(message).toBeVisible();
+  if (process.env.RETAINER_CLI_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.RETAINER_CLI_SCREENSHOTS}/archive.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(message).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeInViewport();
+  expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
+    true,
+  );
+  if (process.env.RETAINER_CLI_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.RETAINER_CLI_SCREENSHOTS}/archive-phone.png` });
+  expect(await accounts.owner`select status from cli_approvals where id=${request.id}`).toEqual([
+    { status: 'pending' },
+  ]);
+  await page.getByRole('button', { name: 'Deny' }).click();
+  await expect(page.getByText('Denied. Return to the terminal.')).toBeVisible();
 });

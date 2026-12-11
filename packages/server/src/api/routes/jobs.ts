@@ -120,7 +120,7 @@ export interface JobsApi {
     versionId: string,
     expectedActiveVersionId: string | null,
   ): Promise<JobPlanVersion>;
-  archive(caller: Caller, planId: string): Promise<JobPlan>;
+  archive(caller: Caller, planId: string): Promise<Pick<JobPlan, 'id' | 'status'>>;
   pause(
     caller: Caller,
     planId: string,
