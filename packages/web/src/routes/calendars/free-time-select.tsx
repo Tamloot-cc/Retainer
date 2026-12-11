@@ -104,6 +104,12 @@ export function FreeTimeSelect({
           show(undefined);
           if (!pressed.cancelled && selected) selectRange(dragSlot(start, selected, zone));
         }}
+        // Capture lost without a release (the window lost focus): drop the drag.
+        onLostPointerCapture={(event) => {
+          if (press.current?.pointerId !== event.pointerId) return;
+          press.current = null;
+          show(undefined);
+        }}
         onPointerCancel={(event) => {
           if (press.current && press.current.pointerId !== event.pointerId) return;
           press.current = null;
