@@ -1,7 +1,7 @@
 import { type ExecutionResult, type Invocation, lifecycleInputSchema } from '@retainer/extension';
 import { z } from 'zod';
 import catalog from './treg-catalog.json' with { type: 'json' };
-import { TREG, TREG_PARAM_LENGTH, TREG_RESULT_BYTES } from './treg-contract.js';
+import { TREG, TREG_ANSWER_BYTES, TREG_PARAM_LENGTH, TREG_RESULT_BYTES } from './treg-contract.js';
 import {
   isTregRoute,
   TREG_ORIGIN,
@@ -201,6 +201,25 @@ function boundedOutput(output: CallOutput): CallOutput {
   return { ...output, result: result.slice(0, low), truncated: true };
 }
 
+/** Reads at most `limit` decoded bytes; null when the answer is larger. */
+async function readBounded(response: Response, limit: number): Promise<string | null> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 async function callTool(
   input: z.infer<typeof callInput>,
   invocation: Invocation,
@@ -250,7 +269,18 @@ async function callTool(
     servedBy: (response.headers.get('X-Treg-Served-By') ?? '').slice(0, 200),
   };
   try {
-    const text = await response.text();
+    const text = await readBounded(response, TREG_ANSWER_BYTES);
+    if (text === null) {
+      return {
+        ...output,
+        error: output.error || 'provider_error',
+        result: JSON.stringify({
+          detail: `treg's answer was larger than ${TREG_ANSWER_BYTES / 1024 / 1024} MiB and was not read. Narrow the request.`,
+        }),
+      };
+    }
+    // A final answer with no body is not a lookup that found nothing.
+    if (!text && !output.error) output.error = 'provider_error';
     if (text) {
       let answer: Json;
       try {

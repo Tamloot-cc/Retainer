@@ -251,7 +251,10 @@ The extension refuses before calling when the id is not a listed route, or
 
 **Shaping the answer.** treg's answers are often far larger than an agent
 should read: a Maps search came back at 409 KB, and a company's job openings
-at 114 KB (§11). Before returning, the extension:
+at 114 KB (§11). The extension reads at most 8 MiB of treg's answer; a larger one is not
+read and comes back as `provider_error`, with its status, cost and call id,
+and a note to narrow the request. A final answer with no body is also
+`provider_error`, not an empty result. Before returning, the extension:
 
 1. Drops `raw`. It repeats `output` in the provider's own shape, and was
    about half of every routed answer in the spike.

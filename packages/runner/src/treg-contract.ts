@@ -11,6 +11,8 @@ export const TREG = {
 export const TREG_FUNCTION_IDS: readonly string[] = [TREG.setup, TREG.find, TREG.call];
 export const TREG_RESULT_BYTES = 48 * 1024;
 export const TREG_PARAM_LENGTH = 16 * 1024;
+/** The most of treg's answer the runner reads before shaping it. */
+export const TREG_ANSWER_BYTES = 8 * 1024 * 1024;
 
 export function tregManifest(build: {
   version?: string;

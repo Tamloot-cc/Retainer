@@ -354,6 +354,49 @@ describe('treg_call', () => {
     expect(transport).toHaveBeenCalledOnce();
   });
 
+  it('reports an empty final answer as a provider error, keeping its receipt', async () => {
+    const headers = { 'X-Treg-Call-Id': 'receipt', 'X-Treg-Cost-Micro': '900' };
+    await expect(
+      call({ id: route }, async () => new Response(null, { status: 200, headers })),
+    ).resolves.toMatchObject({
+      output: { status: 200, error: 'provider_error', callId: 'receipt', costUsd: 0.0009 },
+    });
+    await expect(
+      call({ id: route }, async () => new Response('{}', { status: 200, headers })),
+    ).resolves.toMatchObject({ output: { status: 200, error: '', result: '{}' } });
+    await expect(
+      call({ id: route }, async () => new Response(null, { status: 202, headers })),
+    ).resolves.toMatchObject({ output: { status: 202, error: 'pending', callId: 'receipt' } });
+  });
+
+  it('stops reading a chunked answer larger than its limit and keeps the receipt', async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(0x61);
+    let sent = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const output = await call(
+      { id: route },
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { 'X-Treg-Call-Id': 'receipt', 'X-Treg-Cost-Micro': '40000' },
+        }),
+    );
+    expect(output).toMatchObject({
+      output: { status: 200, error: 'provider_error', callId: 'receipt', costUsd: 0.04 },
+    });
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThan(12);
+  });
+
   it('reports a network failure without an HTTP status', async () => {
     await expect(
       call({ id: route }, async () => {
