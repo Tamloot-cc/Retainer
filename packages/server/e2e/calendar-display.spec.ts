@@ -271,6 +271,11 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   await expect(month.getByRole('button', { name: /^Sprint planning,/ })).toBeVisible();
   await expect(month.getByRole('button', { name: /^Conference,/ })).toHaveCount(1);
   await shot('month');
+  // At phone width the bars and "N more" still fit their days.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(month.getByRole('button', { name: /^CityKids,/ })).toBeVisible();
+  await shot('month-phone');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // The day number opens Day view on that date.
   const wednesday = new Date(today).toLocaleDateString('en-US', {
     weekday: 'long',

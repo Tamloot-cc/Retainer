@@ -313,7 +313,7 @@ export function MoreEntries({
           aria-label={label}
           data-record-sheet-trigger={hiddenRecordIds.join(' ')}
           className={cn(
-            'h-5 shrink-0 rounded-sm px-1.5 text-left text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'h-5 shrink-0 truncate rounded-sm px-1.5 text-left text-xs whitespace-nowrap text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
           )}
         >
