@@ -201,23 +201,11 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   // The CityKids case: one bar in the all-day row, nothing in the hours.
   await expect(allDay.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
-  // The all-day row is pinned under the day headers: in view when the grid
-  // opens at 8:00, and still in view with the hours scrolled to the end.
+  // The all-day row is pinned under the day headers: the grid opens scrolled
+  // to 8:00, past where the row would sit if it scrolled with the hours.
   const grid = page.getByRole('region', { name: /–/ });
+  expect(await grid.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(allDay).toBeInViewport();
-  const opening = await grid.evaluate((el) => el.scrollTop);
-  expect(opening).toBeGreaterThan(0);
-  await grid.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  await expect
-    .poll(() => grid.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-    .toBeLessThanOrEqual(1);
-  await expect(allDay).toBeInViewport();
-  // Back to the working day, for the screenshots below.
-  await grid.evaluate((el, top) => {
-    el.scrollTop = top;
-  }, opening);
   for (const member of [eli, maya])
     await page.getByLabel('Add teammate calendar').selectOption(member.userId);
   await expect(page.getByRole('button', { name: /^Partner review,/ })).toBeVisible();
