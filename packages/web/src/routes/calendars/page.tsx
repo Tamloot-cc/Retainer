@@ -172,6 +172,7 @@ export function CalendarsPage() {
           title={heading}
           period={rangeLabel[period]}
           responsive
+          picker={{ value: selected, today, shown: [first, last], onPick: setSelected }}
           onPrevious={() => setSelected((date) => moveDate(date, period, -1))}
           onNext={() => setSelected((date) => moveDate(date, period, 1))}
           onToday={() => setSelected(civil(new Date(), zone))}

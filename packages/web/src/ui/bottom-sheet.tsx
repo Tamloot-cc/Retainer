@@ -69,7 +69,9 @@ export function BottomSheet({
               </Button>
             </DialogPrimitive.Close>
           </header>
-          <DialogPrimitive.Description className="sr-only">{description}</DialogPrimitive.Description>
+          <DialogPrimitive.Description className="sr-only">
+            {description}
+          </DialogPrimitive.Description>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
             {children}
           </div>
