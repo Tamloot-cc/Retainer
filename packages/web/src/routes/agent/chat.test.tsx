@@ -281,12 +281,12 @@ describe('ChatPage', () => {
     expect(inputSummary.closest('details')?.querySelector('pre')?.textContent).toBe(
       JSON.stringify(input, null, 2),
     );
-    expect(codeSummary.closest('details')?.open).toBe(true);
+    expect(codeSummary.closest('details')?.open).toBe(false);
     expect(codeSummary.closest('details')?.querySelector('code')?.textContent).toBe(source);
     await user.click(codeSummary);
-    expect(codeSummary.closest('details')?.open).toBe(false);
-    await user.click(codeSummary);
     expect(codeSummary.closest('details')?.open).toBe(true);
+    await user.click(codeSummary);
+    expect(codeSummary.closest('details')?.open).toBe(false);
     const reviewLink = (screen.getByRole('link', { name: 'Review plan' }) as HTMLAnchorElement)
       .href;
     expect(new URL(reviewLink).searchParams.get('version')).toBe(start.expectedVersionId);

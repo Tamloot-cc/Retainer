@@ -286,12 +286,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(card).toBeVisible();
   await capture(page, '1-review-card');
 
-  await page.getByRole('button', { name: 'Consent to use my account' }).click();
-  await page.getByRole('button', { name: 'Approve version' }).click();
+  await page.getByRole('button', { name: 'Allow account access and approve' }).click();
   await expect(page.getByText('Version approved')).toBeVisible();
-  for (const _trigger of triggers)
-    await page.getByRole('button', { name: 'Enable trigger' }).first().click();
-  await expect(page.getByText('Applied', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Enable all 2 triggers' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
+  ).toHaveCount(2);
   const planId = draft.planId;
   const versionId = draft.versionId;
   const [sweepTrigger] = await sql<{ id: string }[]>`select id from job_triggers
@@ -521,6 +521,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const jobsSection = page.getByRole('region', { name: 'Jobs' });
   await expect(jobsSection.getByText('1 stuck', { exact: true })).toBeVisible();
   await expect(jobsSection.getByText('3 waiting', { exact: true })).toBeVisible();
+  await capture(page, '3-plan-page');
+  await jobsSection.getByText(/View outcomes/).click();
   await expect(
     jobsSection.getByText('2 done: All pre-treatment tasks are done', { exact: true }),
   ).toHaveCount(0);
@@ -533,6 +535,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const stuck = page.getByRole('list', { name: 'Stuck jobs' });
   await expect(stuck.getByText('Avi Mizrahi')).toBeVisible();
   await expect(stuck.getByText(/Its runs failed twice in a row/)).toBeVisible();
+  await page.getByText(/Triggers and recent checks/).click();
   const checks = page.getByRole('list', { name: 'Recent checks' });
   await expect(checks.getByText('Started 2 jobs', { exact: true })).toBeVisible();
   await expect(
@@ -543,8 +546,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText(/run_failed|stop_rule|send_gap|records\.remember|0 9 \* \* 0-4/),
   ).toHaveCount(0);
+  await page.getByRole('link', { name: 'View plan details' }).click();
+  await expect(page.getByRole('button', { name: 'Dry run v1' })).toBeVisible();
   await expect(page.getByText('Remember facts about Patients').first()).toBeVisible();
-  await capture(page, '3-plan-page');
+  await capture(page, '3-version');
 
   // The plan pauses itself after failures: the list and the plan say why.
   await request(`/v1/job-plans/${planId}/pause`, { expectedVersionId: versionId });
@@ -598,4 +603,15 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   ).toBeVisible();
   await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
   await capture(page, '1-review-card-revision');
+  await page.goto(`${app}/jobs/plans/${planId}`);
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v1');
+  await page.getByRole('link', { name: 'Review latest draft' }).click();
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v2');
+  await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();
+  await capture(page, '3-revision');
+  await page.getByRole('button', { name: 'Dry run v2' }).click();
+  await page.getByRole('button', { name: /Version 2 · Draft/ }).click();
+  await page.getByRole('option', { name: /Version 1 · Active/ }).click();
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v1');
+  await expect(page.getByRole('region', { name: 'Dry run' })).toHaveCount(0);
 });

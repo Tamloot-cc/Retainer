@@ -5,6 +5,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval, preparedDetails } from './approval.js';
+import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
 import { rulesText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
@@ -13,11 +14,8 @@ import { JobTriggers, TriggerMatches } from './triggers.js';
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
   return (
-    <Page title="Review job draft">
+    <Page title="Review job draft" breadcrumbs={<JobsBreadcrumbs current="Review draft" />}>
       <Stack>
-        <Link className="w-fit text-sm underline" to="/jobs">
-          All jobs
-        </Link>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>
     </Page>
@@ -58,7 +56,11 @@ function reviewStatus(draft: JobDraftReview) {
   if (draft.validation.status === 'invalid') return 'This version failed validation.';
   if (draft.validation.status === 'pending') return 'Checking this version in the sandbox…';
   if (draft.version.consent && !draft.version.consent.granted)
-    return 'Waiting for the named member’s account consent';
+    return draft.version.consent.canGrant
+      ? 'This version needs access to your account.'
+      : 'Waiting for the named member’s account consent';
+  if (draft.canApprove && draft.proposals.length)
+    return 'Approve this version, then choose which triggers to enable.';
   return 'Ready for review';
 }
 
@@ -86,7 +88,11 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     onSettled: refresh,
   });
   const approve = useMutation({
-    mutationFn: () => api.approveJobDraft(draftId),
+    mutationFn: async () => {
+      if (grant?.canGrant && !grant.granted)
+        await api.consentJobPlanVersion(draft.planId, version.id, grant.bindingDigest);
+      return api.approveJobDraft(draftId);
+    },
     onSettled: refresh,
   });
   const consent = useMutation({
@@ -125,7 +131,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           name: version.name,
           description: version.description,
           goal: version.goal,
-          when,
+          when: pending ? when : [],
           completion: version.completionCriteria,
           source: version.source,
           member:
@@ -137,7 +143,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           ...(draft.kind === 'shared' ? { rules: rulesText(version.rules, objects, noun) } : {}),
           ...(pending && draft.liveJobs ? { liveJobs: draft.liveJobs } : {}),
           ...(currentProof ? preparedDetails(currentProof) : {}),
-          version: `${version.number} · ${version.id}`,
+          version: String(version.number),
           ...(draft.baseVersionId ? { baseVersion: draft.baseVersionId } : {}),
           ...(start?.input.focusRecordId
             ? { focus: start.focusLabel ?? start.input.focusRecordId }
@@ -148,9 +154,15 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
         error={error?.message}
         actions={
           <>
+            {draft.canPreview && !jobId ? <JobPreview key={version.id} version={version} /> : null}
             {!standalone ? (
               <Link to="/jobs/drafts/$draftId" params={{ draftId }}>
                 Open review
+              </Link>
+            ) : null}
+            {draft.state === 'approved' ? (
+              <Link to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
+                View plan
               </Link>
             ) : null}
             {draft.successor ? (
@@ -165,14 +177,16 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
             ) : null}
             {currentProof ? (
               <Button
+                variant="primary"
                 disabled={confirm.isPending || prepared.isFetching}
                 onClick={() => confirm.mutate(currentProof.approvalProof)}
               >
                 {confirm.isPending ? 'Starting…' : 'Start job'}
               </Button>
             ) : null}
-            {canConsent ? (
+            {canConsent && !draft.canApprove ? (
               <Button
+                variant="primary"
                 disabled={consent.isPending || consent.isSuccess}
                 onClick={() => consent.mutate(grant.bindingDigest)}
               >
@@ -181,10 +195,15 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
             ) : null}
             {draft.canApprove ? (
               <Button
-                disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
+                variant="primary"
+                disabled={
+                  approve.isPending ||
+                  approve.isSuccess ||
+                  (!!grant && !grant.granted && !canConsent)
+                }
                 onClick={() => approve.mutate()}
               >
-                Approve version
+                {canConsent ? 'Allow account access and approve' : 'Approve version'}
               </Button>
             ) : null}
           </>
@@ -199,11 +218,10 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           </ul>
         </Notice>
       ) : null}
-      {draft.canPreview && !jobId ? <JobPreview version={version} /> : null}
-      {draft.triggers.length ? (
+      {!pending && draft.triggers.length ? (
         <JobTriggers planId={draft.planId} triggers={draft.triggers} title="Plan triggers" />
       ) : null}
-      {draft.proposals.length ? <ProposedTriggers draft={draft} /> : null}
+      {!pending && draft.proposals.length ? <ProposedTriggers draft={draft} /> : null}
     </div>
   );
 }
@@ -212,16 +230,32 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const client = useQueryClient();
+  const proposals = draft.proposals.filter(
+    (p) => !draft.triggers.some((t) => t.id === p.triggerId),
+  );
+  const remaining = proposals.filter((p) => !p.triggerId);
   const activate = useMutation({
-    mutationFn: (index: number) => api.activateJobDraftTrigger(draft.draftId, index),
+    mutationFn: async (indices: number[]) => {
+      for (const index of indices) await api.activateJobDraftTrigger(draft.draftId, index);
+    },
     onSettled: () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
   });
+  if (!proposals.length) return null;
   return (
     <section className="space-y-2">
       <h3 className="font-semibold">Proposed triggers</h3>
+      {draft.canActivate && remaining.length > 1 ? (
+        <Button
+          variant="primary"
+          disabled={activate.isPending}
+          onClick={() => activate.mutate(remaining.map((p) => p.index))}
+        >
+          Enable all {remaining.length} triggers
+        </Button>
+      ) : null}
       {activate.error ? <Notice error>{activate.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
-        {draft.proposals.map(({ index, input, triggerId }) => (
+        {proposals.map(({ index, input, triggerId }) => (
           <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
             <span className="min-w-0 flex-1">
               {triggerText(input.source, objects, input.mode, input.keyMode).join(' ')}
@@ -233,7 +267,7 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
                 variant="outline"
                 size="small"
                 disabled={activate.isPending}
-                onClick={() => activate.mutate(index)}
+                onClick={() => activate.mutate([index])}
               >
                 Enable trigger
               </Button>

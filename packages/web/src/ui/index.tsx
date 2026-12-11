@@ -348,6 +348,7 @@ function ViewBadge() {
  * for grids that scroll on their own.
  */
 export function Page({
+  breadcrumbs,
   eyebrow,
   eyebrowLink,
   title,
@@ -359,6 +360,7 @@ export function Page({
   layout = 'default',
   children,
 }: {
+  breadcrumbs?: ReactNode;
   eyebrow?: string;
   /** Where the eyebrow crumb leads; without it the crumb is plain text. */
   eyebrowLink?: LinkProps;
@@ -419,7 +421,7 @@ export function Page({
           {fill ? (
             <h1 className="truncate font-medium">{title}</h1>
           ) : (
-            <span className="truncate font-medium">{title}</span>
+            (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
           )}
           {apiName ? <ApiName>{apiName}</ApiName> : null}
         </div>

@@ -56,6 +56,7 @@ function otherAccounts(accounts: readonly string[] = [], access: readonly string
 /** The same immutable approval details are shown on a Start or shared-plan card. */
 export function JobApproval({
   details,
+  embedded = false,
   reviewing = true,
   actions,
   error,
@@ -64,6 +65,7 @@ export function JobApproval({
   input,
 }: {
   details: JobApprovalDetails;
+  embedded?: boolean;
   reviewing?: boolean;
   actions?: ReactNode;
   error?: string;
@@ -77,30 +79,23 @@ export function JobApproval({
       actions={actions}
       notice={error ? <Notice error>{error}</Notice> : status ? <Notice>{status}</Notice> : null}
     >
-      <div className="min-w-0">
-        <p className="text-xs text-muted-foreground">{details.title}</p>
-        <h3 dir="auto" className="break-words font-semibold">
-          {details.name}
-        </h3>
-        {details.description ? (
-          <p dir="auto" className="mt-1 break-words text-sm text-muted-foreground">
-            {details.description}
+      {!embedded ? (
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">
+            <span>{details.title}</span>
+            {details.version ? ` · Version ${details.version}` : null}
           </p>
-        ) : null}
-      </div>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-        {details.version ? (
-          <>
-            <dt className="font-medium">Exact version</dt>
-            <dd className="break-words">{details.version}</dd>
-          </>
-        ) : null}
-        {details.baseVersion ? (
-          <>
-            <dt className="font-medium">Editing version</dt>
-            <dd className="break-words">{details.baseVersion}</dd>
-          </>
-        ) : null}
+          <h3 dir="auto" className="break-words font-semibold">
+            {details.name}
+          </h3>
+          {details.description ? (
+            <p dir="auto" className="mt-1 break-words text-sm text-muted-foreground">
+              {details.description}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0">
         {details.when?.length ? (
           <>
             <dt className="font-medium">When</dt>
@@ -136,7 +131,7 @@ export function JobApproval({
           <>
             <dt className="font-medium">Works on</dt>
             <dd>
-              <ul className="space-y-1">
+              <ul className="max-h-40 overflow-auto space-y-1">
                 {records.map(({ id, label }) => (
                   <li key={id}>{label ?? 'Untitled record'}</li>
                 ))}
@@ -194,15 +189,21 @@ export function JobApproval({
         </details>
       ) : null}
       {details.instructions ? (
-        <details open={reviewing} className="text-sm">
+        <details className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>
           <p dir="auto" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {details.instructions}
           </p>
         </details>
       ) : null}
+      {details.baseVersion ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer">Based on an earlier version</summary>
+          <p className="break-all text-muted-foreground">{details.baseVersion}</p>
+        </details>
+      ) : null}
       {details.source ? (
-        <details open={reviewing} className="text-sm">
+        <details className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Plan code</summary>
           <pre dir="ltr" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             <code>{details.source}</code>
