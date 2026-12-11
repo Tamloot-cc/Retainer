@@ -1,0 +1,39 @@
+{
+  "output": {
+    "name": "monday.com",
+    "domain": "monday.com",
+    "website": "monday.com",
+    "description": "Get more work done with AI agents that work side by side with your people. Execute, manage, and operate together on one AI work platform to drive business results.",
+    "industry": "Software Development",
+    "employees": "1001 to 5000",
+    "location": "Tel Aviv Israel",
+    "linkedin_url": "https://www.linkedin.com/company/mondaydotcom",
+    "revenue": "",
+    "country": "IL"
+  },
+  "raw": {
+    "found": true
+  },
+  "_treg": {
+    "served_by": "getleadsio.companies.enrich",
+    "provider": "getleadsio",
+    "tier": "platform",
+    "outcome": "hit",
+    "tried": [
+      {
+        "endpoint_id": "getleadsio.companies.enrich",
+        "provider": "getleadsio",
+        "outcome": "hit",
+        "status": 200,
+        "charged_micro": 900
+      }
+    ],
+    "charged_micro": 900,
+    "dropped": [
+      {
+        "endpoint_id": "blitzapi.companies.enrich",
+        "why": "needs {linkedin_url}"
+      }
+    ]
+  }
+}

@@ -26,6 +26,8 @@
     "./granola-contract": "./dist/granola-contract.js",
     "./enrichment": "./dist/enrichment.js",
     "./enrichment-contract": "./dist/enrichment-contract.js",
+    "./treg": "./dist/treg.js",
+    "./treg-contract": "./dist/treg-contract.js",
     "./tamloot": "./dist/tamloot.js",
     "./tamloot-contract": "./dist/tamloot-contract.js",
     "./gmail": "./dist/gmail.js",

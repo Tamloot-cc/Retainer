@@ -1,8 +1,8 @@
 # treg extension: spec
 
-Status: **ready to build**, 2026-12-11. Nothing here is built; §14 is the
-delivery plan. Spike tests
-against treg's live API on 2026-12-11 are in §11.
+Status: **built in Retainer**, 2026-12-11. The hosted rollout and operator
+setup are separate steps (§14). Spike tests against treg's live API on
+2026-12-11 are in §11.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the
 extension tools in [extensions-tools.md](extensions-tools.md), which chat and
@@ -149,11 +149,9 @@ audiences, which Retainer doesn't upload).
 | `treg.web.search` | `maxCost 0.02` | 16 of 19 providers cost two cents or less. It skips Linkup ($0.055), Exa ($0.10) and ScrapeGraphAI ($0.16, which works 17% of the time). |
 | `treg.web.extract` | `maxCost 0.02`, `exclude tavily, olostep` | Every provider costs a cent or less. Tavily works 8% of the time and Olostep 15%. Their failures are free but slow, and a run has 120 seconds. |
 
-The other 59 routes use the defaults. On 56 of them every provider costs
-$0.04 or less, so the $0.25 ceiling only guards against a dear provider treg
-adds later. On the other three it skips what costs more: People Data Labs
-and CompanyEnrich in `treg.people.enrich`, and CompanyEnrich ($0.98) in
-`treg.companies.similar`.
+The other 60 routes use the defaults. The $0.25 ceiling also skips dearer
+providers such as People Data Labs and CompanyEnrich in `treg.people.enrich`,
+and CompanyEnrich ($0.98) in `treg.companies.similar`.
 
 The settings are reviewed with each release against treg's plans, which
 change as providers come and go.
@@ -197,8 +195,9 @@ Output: `tools`, up to 8 items, each with:
 - `price`: the cheapest provider's price and the route's ceiling as text,
   such as "from $0.00095 per hit, at most $0.05".
 - `params`: what the route accepts as JSON text (each parameter with its
-  type, whether it is required and an example, and the combinations that
-  identify a subject, such as a domain with a full name, or a LinkedIn URL).
+  type and whether it is required, an example where the catalog supplies
+  one, and the combinations that identify a subject, such as a domain with
+  a full name, or a LinkedIn URL).
 
 The extension calls `GET https://treg.to/catalog/search?q=…&limit=25` for
 treg's ranking, keeps the listed routes, and fills each from the snapshot
@@ -213,14 +212,17 @@ Calls one routed tool.
 Input:
 
 - `id`: a route id from `treg_find_tool`.
-- `query`: optional JSON text of an object of query parameters.
-- `body`: optional JSON text of the request body.
+- `query`: optional JSON text of an object of query parameters, up to
+  16,384 characters. Array values use repeated query keys.
+- `body`: optional JSON text of the request body object, up to 16,384
+  characters. The listed routes are POST endpoints and receive an empty
+  object when the body is omitted.
 - `maxItems`: optional integer, 1–50, default 10: the most items kept in
   any list in the answer.
 
 Output:
 
-- `status`: the HTTP status.
+- `status`: the HTTP status, or 0 if there was no HTTP response.
 - `result`: the answer as JSON text, shaped as below and cut to 48 KiB so
   the run's output stays under the platform's 64 KiB limit.
 - `omittedItems`: how many list items `maxItems` removed, 0 when none.
@@ -231,11 +233,12 @@ Output:
 - `servedBy`: the provider that answered (`X-Treg-Served-By`), or empty.
 - `error`: empty, or a short reason: `not_in_set`, `invalid_json`,
   `treg_refused` (a refusal with `X-Treg-Error: 1`, with treg's code, such
-  as `insufficient_balance` or `member_spend_cap_reached`),
+   as `insufficient_balance` or `member_spend_cap_reached`, in `result`),
   `provider_error` or `pending`.
 
 The extension refuses before calling when the id is not a listed route, or
-`query` or `body` isn't a JSON object. Each request carries:
+`query` or `body` isn't a JSON object. Each POST to
+`https://treg.to/call/<id>` carries:
 
 - `X-Treg-Token`: the operator's token (§8).
 - `X-Treg-Meta: installation=<installationId>` from the run envelope, never
@@ -248,7 +251,10 @@ The extension refuses before calling when the id is not a listed route, or
 
 **Shaping the answer.** treg's answers are often far larger than an agent
 should read: a Maps search came back at 409 KB, and a company's job openings
-at 114 KB (§11). Before returning, the extension:
+at 114 KB (§11). The extension reads at most 8 MiB of treg's answer; a larger one is not
+read and comes back as `provider_error`, with its status, cost and call id,
+and a note to narrow the request. A final answer with no body is also
+`provider_error`, not an empty result. Before returning, the extension:
 
 1. Drops `raw`. It repeats `output` in the provider's own shape, and was
    about half of every routed answer in the spike.
@@ -259,7 +265,9 @@ at 114 KB (§11). Before returning, the extension:
 3. Removes null and empty values.
 4. Keeps the first `maxItems` items of every list and counts the rest in
    `omittedItems`.
-5. Cuts what is left at 48 KiB and sets `truncated`.
+5. Cuts what is left at 48 KiB and sets `truncated`. The string can end
+   mid-value. If JSON escaping would put the full run result over 64 KiB,
+   the cut comes earlier.
 
 On the Maps answer, steps 1–4 with 10 places gave 16.6 KB; with 20, 33 KB.
 
@@ -276,7 +284,7 @@ answers a free 422 when no provider can apply the filters; the agent drops
 a filter or the setting stays and the agent says so. A 429 or 5xx means
 treg has already tried every provider it could and is returned with
 `provider_error`. An asynchronous provider that is still running after
-treg's 60 seconds returns `pending` with its `callId`; v1 does not poll it,
+treg's 60 seconds returns HTTP 202 and `pending` with its `callId`; v1 does not poll it,
 and the agent is told not to call again.
 
 ### 6.3 What the agent is told
@@ -296,7 +304,8 @@ The tool descriptions carry the rules treg gives agents, briefly:
   people search, with `treg.people.email.verify` before a job sends to it.
   Read `_treg.advice` and `_treg.domain_match`.
 - Never repeat the same find: every hit is billed, repeats included.
-- Write what you learned to records as usual; treg's answer is not stored.
+- Write what you learned to records as usual. The extension keeps no copy
+  of the answer beyond the normal tool result.
 
 ## 7. Spending and cost tracking
 
@@ -329,8 +338,8 @@ The tag comes from the run envelope, so the agent cannot charge another
 installation. treg allows letters, digits and `. _ - :` in a tag value, which
 a UUID satisfies.
 
-Retainer stores no cost in v1, as with Exa today. `treg_call` returns
-`costUsd` and `callId`, so the agent can say what a call cost.
+Retainer keeps no separate cost ledger in v1. The normal `treg_call` tool
+result includes `costUsd` and `callId`, so the agent can say what a call cost.
 
 ## 8. Credentials and setup
 
@@ -485,3 +494,5 @@ One Retainer PR and one `retainer-cloud` PR, then the operator's setup.
 secret, top up the treg balance and turn on automatic top-ups. Then the
 live staging test in §10.
 
+The **Retainer implementation is built**. The snapshot can be refreshed with
+`node scripts/snapshot-treg-catalog.mjs`.

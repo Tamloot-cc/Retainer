@@ -1,0 +1,1463 @@
+{
+  "treg.people.search": {
+    "name": "people.search — routed: best of 28 providers, own keys first",
+    "summary": "Find people by a free-text description, or by company domain / title / country — one row per person in `people`, its `summary` the provider's evidence to check a brief against",
+    "from": "$0 per call",
+    "params": {
+      "body": {
+        "q": {
+          "type": "string",
+          "required": false,
+          "note": "identity; describe the people in words, as a profile would: role, seniority, industry, place, audience ('B2B sales coaches on Instagram with a mostly US audience'). A semantic search over profiles answers it, so creators and influencers too, not only employees. For a niche's best-known creators, also find list articles with treg.web.search"
+        },
+        "company_domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the employer's website domain ('stripe.com'): everyone treg's providers list there; with q, the people q describes there (q 'executives')",
+          "example": "…"
+        },
+        "title": {
+          "type": "string",
+          "required": false,
+          "note": "identity; a job title ('Head of Tax'); with company_domain, that role at that company"
+        },
+        "full_name": {
+          "type": "string",
+          "required": false,
+          "note": "identity; one person's name, to find their profile"
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; ISO country code, where the provider supports it"
+        },
+        "location": {
+          "type": "string",
+          "required": false,
+          "note": "filter; free-text place ('London, United Kingdom', 'Greater Phoenix') passed through to providers that take one; finer than country, never normalised. A place the brief abbreviates goes here spelled out ('in OR' is 'Oregon, United States', 'APAC' is 'Asia Pacific'), not left in q or dropped"
+        },
+        "limit": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "note": "filter; default 10; rows to return — THE price dial: most providers bill per row. For a list you will check against a brief, ask for more than you will keep (25 to keep 15): some rows will not fit it. With a free-text q a short answer goes on to the next provider until the rows reach limit"
+        },
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string" },
+          "required": false,
+          "note": "filter; skills, topics or domain terms the person must match ('microservices', 'match analysis') — the SUBSTANCE of most briefs; a provider with no keyword field answers a looser question and ranks below one that has it"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [
+        ["q"],
+        ["company_domain"],
+        ["company_domain", "title"],
+        ["title"],
+        ["full_name"]
+      ],
+      "example": { "company_domain": "…" }
+    }
+  },
+  "treg.people.enrich": {
+    "name": "people.enrich — routed: best of 36 providers, own keys first",
+    "summary": "Enrich a person from an email, a LinkedIn URL or a name + company domain — treg picks the provider and names the one that served",
+    "from": "$0.000855 per hit",
+    "params": {
+      "body": {
+        "email": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" },
+        "domain": { "type": "string", "required": false, "note": "identity" },
+        "full_name": { "type": "string", "required": false, "note": "identity" },
+        "first_name": { "type": "string", "required": false, "note": "identity" },
+        "last_name": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [
+        ["email"],
+        ["linkedin_url"],
+        ["linkedin_handle"],
+        ["domain", "full_name"],
+        ["domain", "first_name", "last_name"]
+      ],
+      "example": { "email": "…" }
+    }
+  },
+  "treg.people.identity.resolve": {
+    "name": "people.identity.resolve — routed: best of 4 providers, own keys first",
+    "summary": "Resolve a work email to the person's LinkedIn profile — treg picks the provider and names the one that served",
+    "from": "$0.0396 per hit",
+    "params": {
+      "body": {
+        "email": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["email"]],
+      "example": { "email": "…" }
+    }
+  },
+  "treg.people.email.find": {
+    "name": "people.email.find — routed: best of 35 providers, own keys first",
+    "summary": "Find someone's work email — treg picks the provider (own keys first, then cheapest per hit) and tells you which one served",
+    "from": "$0.00095 per hit",
+    "params": {
+      "body": {
+        "domain": { "type": "string", "required": false, "note": "identity" },
+        "full_name": { "type": "string", "required": false, "note": "identity" },
+        "first_name": { "type": "string", "required": false, "note": "identity" },
+        "last_name": { "type": "string", "required": false, "note": "identity" },
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [
+        ["domain", "full_name"],
+        ["domain", "first_name", "last_name"],
+        ["linkedin_url"],
+        ["linkedin_handle"]
+      ],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.people.email.find.personal": {
+    "name": "people.email.find.personal — routed: best of 7 providers, own keys first",
+    "summary": "Find someone's personal email from their LinkedIn URL or work email — treg picks the provider (own keys first, then cheapest per hit) and names the one that served",
+    "from": "$0.0396 per hit",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" },
+        "email": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["linkedin_url"], ["linkedin_handle"], ["email"]],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.people.email.verify": {
+    "name": "people.email.verify — routed: best of 20 providers, own keys first",
+    "summary": "Verify an email address — treg picks the provider (own keys first, then cheapest) and names the one that served",
+    "from": "$0.00075 per hit",
+    "params": {
+      "body": {
+        "email": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["email"]],
+      "example": { "email": "…" }
+    }
+  },
+  "treg.people.phone.find": {
+    "name": "people.phone.find — routed: best of 26 providers, own keys first",
+    "summary": "Find someone's phone number — treg picks the provider (own keys first, then cheapest per hit) and names the one that served",
+    "from": "$0.001 per hit",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" },
+        "email": { "type": "string", "required": false, "note": "identity" },
+        "domain": { "type": "string", "required": false, "note": "identity" },
+        "full_name": { "type": "string", "required": false, "note": "identity" },
+        "first_name": { "type": "string", "required": false, "note": "identity" },
+        "last_name": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [
+        ["linkedin_url"],
+        ["linkedin_handle"],
+        ["email"],
+        ["domain", "full_name"],
+        ["domain", "first_name", "last_name"]
+      ],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.companies.search": {
+    "name": "companies.search — routed: best of 26 providers, own keys first",
+    "summary": "Find companies by a free-text description, a name, an industry, a technology they use, or a domain — provider-native rows in `companies`",
+    "from": "$0 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity" },
+        "name": { "type": "string", "required": false, "note": "identity" },
+        "industry": { "type": "string", "required": false, "note": "identity" },
+        "technology": { "type": "string", "required": false, "note": "identity" },
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "stripe.com"
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; ISO country code, where the provider supports it"
+        },
+        "limit": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "note": "filter; default 10; rows to return — THE price dial: most providers bill per row"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"], ["name"], ["industry"], ["technology"], ["domain"]],
+      "example": { "domain": "stripe.com" }
+    }
+  },
+  "treg.companies.similar": {
+    "name": "companies.similar — routed: best of 3 providers, own keys first",
+    "summary": "Find companies similar to a seed domain",
+    "from": "$0.0089 per call",
+    "params": {
+      "body": {
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "stripe.com"
+        }
+      },
+      "identity": [["domain"]],
+      "example": { "domain": "stripe.com" }
+    }
+  },
+  "treg.companies.enrich": {
+    "name": "companies.enrich — routed: best of 35 providers, own keys first",
+    "summary": "Enrich a company from its domain, name, LinkedIn URL or a work email — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "stripe.com"
+        },
+        "website": { "type": "string", "format": "url", "required": false, "note": "identity" },
+        "name": { "type": "string", "required": false, "note": "identity" },
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" },
+        "email": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [
+        ["domain"],
+        ["website"],
+        ["name"],
+        ["linkedin_url"],
+        ["linkedin_handle"],
+        ["email"]
+      ],
+      "example": { "domain": "stripe.com" }
+    }
+  },
+  "treg.companies.news": {
+    "name": "companies.news — routed: best of 2 providers, own keys first",
+    "summary": "Recent news about a company by domain — provider-native article/event rows in `articles`",
+    "from": "$0.01 per call",
+    "params": {
+      "body": {
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "stripe.com"
+        },
+        "from": {
+          "type": "string",
+          "format": "date",
+          "required": false,
+          "note": "filter; YYYY-MM-DD: only news dated that day or later, so fewer than `limit` rows may come back. An event counts by the day it happened, or the day it was found when that is unknown. Akta looks back at most 6 months off its Enterprise plan. Absent, no date filter"
+        },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+      },
+      "identity": [["domain"]],
+      "example": { "domain": "stripe.com" }
+    }
+  },
+  "treg.companies.jobs": {
+    "name": "companies.jobs — routed: best of 9 providers, own keys first",
+    "summary": "One company's current open job postings: from its own job board when you name it (ats + board), else from job indexes by name or domain — provider-native job rows in `jobs`",
+    "from": "$0 per call",
+    "params": {
+      "body": {
+        "ats": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the company's job system, read from its careers URL: greenhouse (job-boards.greenhouse.io/<board>), lever (jobs.lever.co/<board>), lever_eu (jobs.eu.lever.co/<board>), ashby (jobs.ashbyhq.com/<board>), smartrecruiters (careers.smartrecruiters.com/<board>), workable (apply.workable.com/<board>). The board is read free; add name or domain so a board treg cannot read answers from a job index"
+        },
+        "board": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the board's name, the path segment after the host in that URL ('discord')"
+        },
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the employer's website domain ('ramp.com')",
+          "example": "stripe.com"
+        },
+        "name": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the employer's whole name as the company writes it ('Ramp'): every index asked matches the whole name, so 'Ramp' never finds LiveRamp, and a company listed under two names answers for the one sent"
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; ISO alpha-2 country of the job ('US', 'GB')"
+        },
+        "location": {
+          "type": "string",
+          "required": false,
+          "note": "filter; free-text place of the job, finer than country ('Texas', 'New York, NY', 'Berlin'), passed to providers that take one"
+        },
+        "remote": {
+          "type": "boolean",
+          "required": false,
+          "note": "filter; true: remote jobs only. false or absent: no remote filter"
+        },
+        "posted_within_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 365,
+          "required": false,
+          "note": "filter; posted (or first seen) in the last N days. Absent, TheirStack still asks for the last 30 days: it has no open/closed flag"
+        },
+        "limit": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "note": "filter; default 10; rows to return — most providers bill per row; PredictLeads (by domain) bills one flat price for up to 500 rows. On treg.companies.jobs, a board named by ats: Greenhouse, Ashby and Workable answer the whole board whatever limit is, free; Lever and SmartRecruiters answer up to limit, at most 100"
+        }
+      },
+      "identity": [["ats", "board"], ["domain"], ["name"]],
+      "example": { "domain": "stripe.com" }
+    }
+  },
+  "treg.companies.jobs.search": {
+    "name": "companies.jobs.search — routed: best of 7 providers, own keys first",
+    "summary": "Search open job postings by title across companies, or at one company by name or domain — provider-native job rows in `jobs`",
+    "from": "$0.000016 per row",
+    "params": {
+      "body": {
+        "domain": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the employer's website domain ('ramp.com')"
+        },
+        "title": {
+          "type": "string",
+          "required": false,
+          "note": "identity; job title words ('data engineer'); with name or domain, that role at that company",
+          "example": "…"
+        },
+        "name": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the employer's whole name as the company writes it ('Ramp'): every job index asked for a name matches the whole name, so 'Ramp' never finds LiveRamp, and a company listed under two names answers for the one sent. For one company's own board, treg.companies.jobs takes the board itself: the whole board on Greenhouse, Ashby and Workable, up to `limit` (at most 100) on Lever and SmartRecruiters"
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; ISO alpha-2 country of the job ('US', 'GB')"
+        },
+        "location": {
+          "type": "string",
+          "required": false,
+          "note": "filter; free-text place of the job, finer than country ('Texas', 'New York, NY', 'Berlin'), passed to providers that take one"
+        },
+        "remote": {
+          "type": "boolean",
+          "required": false,
+          "note": "filter; true: remote jobs only. false or absent: no remote filter"
+        },
+        "posted_within_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 365,
+          "required": false,
+          "note": "filter; posted (or first seen) in the last N days. Absent, TheirStack still asks for the last 30 days: it has no open/closed flag"
+        },
+        "limit": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "note": "filter; default 10; rows to return — most providers bill per row; PredictLeads (by domain) bills one flat price for up to 500 rows. On treg.companies.jobs, a board named by ats: Greenhouse, Ashby and Workable answer the whole board whatever limit is, free; Lever and SmartRecruiters answer up to limit, at most 100"
+        }
+      },
+      "identity": [["domain", "title"], ["name", "title"], ["title"], ["name"], ["domain"]],
+      "example": { "title": "…" }
+    }
+  },
+  "treg.linkedin.user.profile": {
+    "name": "linkedin.user.profile — routed: best of 10 providers, own keys first",
+    "summary": "Get a LinkedIn member's public profile from a profile URL or handle, to check if a contact changed jobs or got a promotion — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["linkedin_url"], ["linkedin_handle"]],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.linkedin.user.posts": {
+    "name": "linkedin.user.posts — routed: best of 3 providers, own keys first",
+    "summary": "List a LinkedIn member's recent posts from a profile URL or handle — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity"
+        },
+        "linkedin_handle": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "…"
+        },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; posts per page where the provider takes a count"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["linkedin_url"], ["linkedin_handle"]],
+      "example": { "linkedin_handle": "…" }
+    }
+  },
+  "treg.linkedin.company.profile": {
+    "name": "linkedin.company.profile — routed: best of 6 providers, own keys first",
+    "summary": "A LinkedIn company page from its URL or handle — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_handle": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["linkedin_url"], ["linkedin_handle"]],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.linkedin.company.posts": {
+    "name": "linkedin.company.posts — routed: best of 2 providers, own keys first",
+    "summary": "A LinkedIn company page's recent posts, by page URL or numeric LinkedIn id — provider-native rows in `posts`",
+    "from": "$0.00188 per call",
+    "params": {
+      "body": {
+        "linkedin_url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://www.linkedin.com/in/patrickcollison"
+        },
+        "linkedin_id": { "type": "string", "required": false, "note": "identity" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+      },
+      "identity": [["linkedin_url"], ["linkedin_id"]],
+      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+    }
+  },
+  "treg.linkedin.post.detail": {
+    "name": "linkedin.post.detail — routed: best of 3 providers, own keys first",
+    "summary": "One LinkedIn post or article by URL — the provider's own object in `post`, with title/text/likes/comments where known",
+    "from": "$0.001 per call",
+    "params": {
+      "body": {
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        }
+      },
+      "identity": [["url"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.linkedin.post.comments": {
+    "name": "linkedin.post.comments — routed: best of 3 providers, own keys first",
+    "summary": "Comments on a LinkedIn post, by post URN or numeric post id — provider-native rows in `comments`",
+    "from": "$0.00135 per hit",
+    "params": {
+      "body": {
+        "post_urn": { "type": "string", "required": false, "note": "identity" },
+        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["post_urn"], ["post_id"]],
+      "example": { "post_id": "…" }
+    }
+  },
+  "treg.linkedin.post.reactions": {
+    "name": "linkedin.post.reactions — routed: best of 2 providers, own keys first",
+    "summary": "Who reacted to a LinkedIn post, by post URN or numeric post id — provider-native rows in `reactions`",
+    "from": "$0.0015 per call",
+    "params": {
+      "body": {
+        "post_urn": { "type": "string", "required": false, "note": "identity" },
+        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+      },
+      "identity": [["post_urn"], ["post_id"]],
+      "example": { "post_id": "…" }
+    }
+  },
+  "treg.web.search": {
+    "name": "web.search — routed: best of 19 providers, own keys first",
+    "summary": "Search the open web — provider-native result rows in `results`",
+    "from": "$0.00015 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; maximum results, where the provider accepts one"
+        },
+        "contents": {
+          "type": "boolean",
+          "required": false,
+          "note": "filter; true: asks a provider that returns each page's passages matching q (at its search price), so the names on a list page can be read without treg.web.extract. If it fails, the next provider answers without passages and _treg.ignored_filters names contents"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.web.search.news": {
+    "name": "web.search.news — routed: best of 5 providers, own keys first",
+    "summary": "Search recent news — provider-native article rows in `results`",
+    "from": "$0.00099 per hit",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; maximum compared results; sent upstream where supported"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.web.search.publications": {
+    "name": "web.search.publications — routed: best of 2 providers, own keys first",
+    "summary": "Search research publications by topic — provider-native paper rows in `results`",
+    "from": "$0.00099 per hit",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.web.extract": {
+    "name": "web.extract — routed: best of 15 providers, own keys first",
+    "summary": "Extract clean content from one web page, such as a G2 or Capterra software reviews page — provider-native rows in `pages`",
+    "from": "$0.00025 per hit",
+    "params": {
+      "body": {
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        }
+      },
+      "identity": [["url"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.web.extract.structured": {
+    "name": "web.extract.structured — routed: best of 3 providers, own keys first",
+    "summary": "Extract typed JSON from one web page, described by a JSON schema and/or a plain-English instruction — the extracted data in `data`",
+    "from": "$0.01 per hit",
+    "params": {
+      "body": {
+        "instruction": { "type": "string", "required": false, "note": "identity" },
+        "schema": { "type": "object", "required": false, "note": "identity", "example": {} },
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        }
+      },
+      "identity": [["instruction", "schema", "url"], ["schema", "url"], ["instruction", "url"]],
+      "example": { "schema": {}, "url": "https://example.com" }
+    }
+  },
+  "treg.web.crawl": {
+    "name": "web.crawl — routed: best of 2 providers, own keys first",
+    "summary": "Crawl a website and return clean page content — provider-native rows in `pages`",
+    "from": "$0.0005 per row",
+    "params": {
+      "body": {
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; maximum crawled pages"
+        }
+      },
+      "identity": [["url"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.web.map": {
+    "name": "web.map — routed: best of 7 providers, own keys first",
+    "summary": "Discover the URLs on a website — provider-native map rows in `results`",
+    "from": "$0.00095 per hit",
+    "params": {
+      "body": {
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        },
+        "q": { "type": "string", "required": false, "note": "identity" },
+        "limit": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "note": "filter; default 10; maximum discovered URLs"
+        }
+      },
+      "identity": [["url"], ["q", "url"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.web.url.metrics": {
+    "name": "web.url.metrics — routed: best of 3 providers, own keys first",
+    "summary": "Authority / link metrics for one URL or domain — the provider's own metrics row in `metrics`",
+    "from": "$0.002685 per row",
+    "params": {
+      "body": {
+        "target": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["target"]],
+      "example": { "target": "…" }
+    }
+  },
+  "treg.web.backlinks.list": {
+    "name": "web.backlinks.list — routed: best of 3 providers, own keys first",
+    "summary": "Backlinks pointing at a domain or page — provider-native backlink rows in `backlinks`; `limit` is the price dial",
+    "from": "$0.000179 per row",
+    "params": {
+      "body": {
+        "target": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["target"]],
+      "example": { "target": "…" }
+    }
+  },
+  "treg.web.backlinks.summary": {
+    "name": "web.backlinks.summary — routed: best of 3 providers, own keys first",
+    "summary": "Backlink profile summary for a domain — counts in `backlinks` / `referring_domains`, the provider's full row in `summary`",
+    "from": "$0.013334 per row",
+    "params": {
+      "body": {
+        "target": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["target"]],
+      "example": { "target": "…" }
+    }
+  },
+  "treg.web.anchors.list": {
+    "name": "web.anchors.list — routed: best of 3 providers, own keys first",
+    "summary": "Anchor texts of backlinks pointing at a domain — provider-native rows in `anchors`; `limit` is the price dial",
+    "from": "$0.000179 per row",
+    "params": {
+      "body": {
+        "target": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["target"]],
+      "example": { "target": "…" }
+    }
+  },
+  "treg.google.serp.organic": {
+    "name": "google.serp.organic — routed: best of 7 providers, own keys first",
+    "summary": "Google organic results for a keyword — provider-native result rows in `results`; `limit` is the depth",
+    "from": "$0.00038 per hit",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "ai_overview": { "type": "boolean", "required": false, "note": "identity" },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; default 'us'; ISO country code; mapped to each provider's location code / gl / region"
+        },
+        "language": { "type": "string", "required": false, "note": "filter; default 'en'" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; results to return where the provider bills by depth"
+        }
+      },
+      "identity": [["q"], ["ai_overview", "q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.google.serp.news": {
+    "name": "google.serp.news — routed: best of 7 providers, own keys first",
+    "summary": "Google News results for a keyword — provider-native result rows in `results`",
+    "from": "$0.00015 per hit",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "country": { "type": "string", "required": false, "note": "filter; default 'us'" },
+        "language": { "type": "string", "required": false, "note": "filter; default 'en'" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; article count where supported"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.google.serp.scholar": {
+    "name": "google.serp.scholar — routed: best of 2 providers, own keys first",
+    "summary": "Search Google Scholar publications — provider-native paper rows in `results`",
+    "from": "$0.00099 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.google.keywords.ideas": {
+    "name": "google.keywords.ideas — routed: best of 4 providers, own keys first",
+    "summary": "Related keyword ideas for a seed keyword — provider-native rows in `keywords`; `limit` is the price dial",
+    "from": "$0.00099 per call",
+    "params": {
+      "body": {
+        "keyword": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; default 'us'; ISO country code (us, gb, de, …); mapped to each provider's own database code"
+        },
+        "language": { "type": "string", "required": false, "note": "filter; default 'en'" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 20; rows to return where the provider bills per row"
+        }
+      },
+      "identity": [["keyword"]],
+      "example": { "keyword": "…" }
+    }
+  },
+  "treg.google.keywords.volume": {
+    "name": "google.keywords.volume — routed: best of 2 providers, own keys first",
+    "summary": "Monthly Google search volume (and CPC where the provider has it) for a list of keywords — one provider-native row per keyword in `rows`",
+    "from": "$0.09 per call",
+    "params": {
+      "body": {
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string" },
+          "required": false,
+          "note": "identity",
+          "example": ["…"]
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; default 'us'; ISO country code; mapped to each provider's location code / source"
+        },
+        "language": { "type": "string", "required": false, "note": "filter; default 'en'" }
+      },
+      "identity": [["keywords"]],
+      "example": { "keywords": ["…"] }
+    }
+  },
+  "treg.google.keywords.trends": {
+    "name": "google.keywords.trends — routed: best of 2 providers, own keys first",
+    "summary": "Google Trends interest over time for one or more keywords — provider-native series in `series`",
+    "from": "$0.0012 per call",
+    "params": {
+      "body": {
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string" },
+          "required": false,
+          "note": "identity",
+          "example": ["…"]
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; default 'us'; ISO country code; mapped to geo / location code"
+        }
+      },
+      "identity": [["keywords"]],
+      "example": { "keywords": ["…"] }
+    }
+  },
+  "treg.bing.serp.organic": {
+    "name": "bing.serp.organic — routed: best of 3 providers, own keys first",
+    "summary": "Bing organic results for a keyword — provider-native result rows in `results`",
+    "from": "$0.002 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "country": { "type": "string", "required": false, "note": "filter; default 'us'" },
+        "language": { "type": "string", "required": false, "note": "filter; default 'en'" }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.jobs.salary.benchmark": {
+    "name": "jobs.salary.benchmark — routed: best of 2 providers, own keys first",
+    "summary": "Posted-pay percentiles for a job title in a country or a city — treg picks the provider and names the one that served",
+    "from": "$0.00588 per hit",
+    "params": {
+      "body": {
+        "title": {
+          "type": "string",
+          "required": false,
+          "note": "identity; the job title ('data engineer')",
+          "example": "…"
+        },
+        "country": {
+          "type": "string",
+          "required": false,
+          "note": "filter; ISO alpha-2 country ('US', 'GB'); every provider takes it"
+        },
+        "region": {
+          "type": "string",
+          "required": false,
+          "note": "filter; state or province in full ('Texas', 'Ontario'); only a provider with sub-country pay data takes it"
+        },
+        "city": {
+          "type": "string",
+          "required": false,
+          "note": "filter; city ('San Francisco', 'London'); only a provider with sub-country pay data takes it"
+        },
+        "location": {
+          "type": "string",
+          "required": false,
+          "note": "filter; one city in plain words ('London'), the same as `city`, which wins when both are sent; a state or province goes in `region`, and a place in several parts ('Austin, Texas') is not sent as a city"
+        }
+      },
+      "identity": [["title"]],
+      "example": { "title": "…" }
+    }
+  },
+  "treg.x.user.profile": {
+    "name": "x.user.profile — routed: best of 7 providers, own keys first",
+    "summary": "Get an X (Twitter) user's public profile — treg picks the provider and names the one that served",
+    "from": "$0.00019 per hit",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["username"], ["user_id"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.x.user.posts": {
+    "name": "x.user.posts — routed: best of 7 providers, own keys first",
+    "summary": "List an X (Twitter) user's recent posts — provider-native post objects in `posts`",
+    "from": "$0.00033 per call",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["username"], ["user_id"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.x.post.comments": {
+    "name": "x.post.comments — routed: best of 3 providers, own keys first",
+    "summary": "Replies to an X (Twitter) post by tweet id — provider-native rows in `comments`",
+    "from": "$0.0005 per call",
+    "params": {
+      "body": {
+        "tweet_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["tweet_id"]],
+      "example": { "tweet_id": "…" }
+    }
+  },
+  "treg.x.search.posts": {
+    "name": "x.search.posts — routed: best of 3 providers, own keys first",
+    "summary": "Search X (Twitter) posts by keyword — provider-native rows in `posts`",
+    "from": "$0.00075 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.instagram.user.profile": {
+    "name": "instagram.user.profile — routed: best of 12 providers, own keys first",
+    "summary": "Get an Instagram user's public profile — treg picks the provider (own keys first, then cheapest) and names the one that served",
+    "from": "$0.00084 per hit",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["username"], ["user_id"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.instagram.user.posts": {
+    "name": "instagram.user.posts — routed: best of 5 providers, own keys first",
+    "summary": "List an Instagram user's recent posts — provider-native post objects in `posts`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["username"], ["user_id"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.instagram.user.reels": {
+    "name": "instagram.user.reels — routed: best of 6 providers, own keys first",
+    "summary": "An Instagram account's reels by username or numeric user id — provider-native reel rows in `reels`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["username"], ["user_id"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.instagram.post.detail": {
+    "name": "instagram.post.detail — routed: best of 6 providers, own keys first",
+    "summary": "Get an Instagram post's content & stats from its shortcode, URL or id",
+    "from": "$0.001 per call",
+    "params": {
+      "body": {
+        "shortcode": { "type": "string", "required": false, "note": "identity" },
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        },
+        "post_id": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["shortcode"], ["url"], ["post_id"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.instagram.post.comments": {
+    "name": "instagram.post.comments — routed: best of 4 providers, own keys first",
+    "summary": "Comments on an Instagram post by shortcode or URL — provider-native comment rows in `comments`",
+    "from": "$0.00144 per call",
+    "params": {
+      "body": {
+        "shortcode": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["shortcode"], ["url"]],
+      "example": { "shortcode": "…" }
+    }
+  },
+  "treg.instagram.hashtag.posts": {
+    "name": "instagram.hashtag.posts — routed: best of 4 providers, own keys first",
+    "summary": "List recent posts under an Instagram hashtag — provider-native post objects in `posts`",
+    "from": "$0.00188 per call",
+    "params": {
+      "body": {
+        "hashtag": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["hashtag"]],
+      "example": { "hashtag": "…" }
+    }
+  },
+  "treg.instagram.search.users": {
+    "name": "instagram.search.users — routed: best of 4 providers, own keys first",
+    "summary": "Search Instagram accounts by keyword — profile rows in `users`, from account bios and from creator directory pages (with the passage that names each account); `raw` holds the provider's full answer",
+    "from": "$0.00188 per call",
+    "params": {
+      "body": {
+        "q": {
+          "type": "string",
+          "required": false,
+          "note": "identity; words an account's name or bio would carry: a topic, niche or place ('specialty coffee roaster Melbourne'); for people described by role or audience, treg.people.search's q answers better. Rows from directory pages carry no follower count: check a handle with treg.instagram.user.profile",
+          "example": "…"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.instagram.search.reels": {
+    "name": "instagram.search.reels — routed: best of 4 providers, own keys first",
+    "summary": "Search Instagram reels by keyword — provider-native reel objects in `reels`",
+    "from": "$0.0015 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.tiktok.user.profile": {
+    "name": "tiktok.user.profile — routed: best of 7 providers, own keys first",
+    "summary": "Get a TikTok user's public profile — treg picks the provider (own keys first, then cheapest) and names the one that served",
+    "from": "$0.00064 per hit",
+    "params": {
+      "body": {
+        "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "user_id": { "type": "string", "required": false, "note": "identity" },
+        "sec_uid": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["username"], ["user_id"], ["sec_uid"]],
+      "example": { "username": "…" }
+    }
+  },
+  "treg.tiktok.user.videos": {
+    "name": "tiktok.user.videos — routed: best of 4 providers, own keys first",
+    "summary": "List a TikTok user's recent videos by secUid — provider-native video objects in `videos`",
+    "from": "$0.0005 per hit",
+    "params": {
+      "body": {
+        "sec_uid": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; videos per page where the provider takes a count"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["sec_uid"]],
+      "example": { "sec_uid": "…" }
+    }
+  },
+  "treg.tiktok.video.detail": {
+    "name": "tiktok.video.detail — routed: best of 9 providers, own keys first",
+    "summary": "One TikTok video's full record by aweme/video id or URL — the provider's own video object in `video`",
+    "from": "$0.0005 per hit",
+    "params": {
+      "body": {
+        "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" }
+      },
+      "identity": [["video_id"], ["url"]],
+      "example": { "video_id": "…" }
+    }
+  },
+  "treg.tiktok.video.comments": {
+    "name": "tiktok.video.comments — routed: best of 6 providers, own keys first",
+    "summary": "Comments on a TikTok video by aweme/video id or URL — provider-native comment objects in `comments`",
+    "from": "$0.0005 per hit",
+    "params": {
+      "body": {
+        "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; comments per page where the provider takes a count"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["video_id"], ["url"]],
+      "example": { "video_id": "…" }
+    }
+  },
+  "treg.tiktok.comment.replies": {
+    "name": "tiktok.comment.replies — routed: best of 2 providers, own keys first",
+    "summary": "Replies to one TikTok comment (video id + comment id) — provider-native rows in `replies`",
+    "from": "$0.001 per call",
+    "params": {
+      "body": {
+        "comment_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["comment_id", "video_id"]],
+      "example": { "comment_id": "…", "video_id": "…" }
+    }
+  },
+  "treg.tiktok.search.users": {
+    "name": "tiktok.search.users — routed: best of 2 providers, own keys first",
+    "summary": "Search TikTok accounts by keyword — provider-native user rows in `users`",
+    "from": "$0.0012 per call",
+    "params": {
+      "body": {
+        "q": {
+          "type": "string",
+          "required": false,
+          "note": "identity; words an account's name or bio would carry: a topic, niche or place ('specialty coffee roaster Melbourne'); for people described by role or audience, treg.people.search's q answers better. For a niche's best-known creators: find list articles with treg.web.search ('top B2B sales influencers on TikTok'), read one with treg.web.extract, then check each handle with treg.tiktok.user.profile",
+          "example": "…"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.tiktok.search.videos": {
+    "name": "tiktok.search.videos — routed: best of 4 providers, own keys first",
+    "summary": "Search TikTok videos by keyword — provider-native video rows in `videos`",
+    "from": "$0.001 per call",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "limit": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; default 10; videos per page where the provider takes a count"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.facebook.user.profile": {
+    "name": "facebook.user.profile — routed: best of 3 providers, own keys first",
+    "summary": "A public Facebook profile or page by URL or profile id — treg picks the provider and names the one that served",
+    "from": "$0.0015 per row",
+    "params": {
+      "body": {
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        },
+        "profile_id": { "type": "string", "required": false, "note": "identity" }
+      },
+      "identity": [["url"], ["profile_id"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.facebook.user.posts": {
+    "name": "facebook.user.posts — routed: best of 4 providers, own keys first",
+    "summary": "A public Facebook profile's or page's posts, by profile id or URL — provider-native rows in `posts`",
+    "from": "$0.00135 per hit",
+    "params": {
+      "body": {
+        "profile_id": { "type": "string", "required": false, "note": "identity" },
+        "url": {
+          "type": "string",
+          "format": "url",
+          "required": false,
+          "note": "identity",
+          "example": "https://example.com"
+        },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["profile_id"], ["url"]],
+      "example": { "url": "https://example.com" }
+    }
+  },
+  "treg.facebook.post.comments": {
+    "name": "facebook.post.comments — routed: best of 2 providers, own keys first",
+    "summary": "Comments on a public Facebook post by post id or URL — provider-native comment rows in `comments`",
+    "from": "$0.00188 per call",
+    "params": {
+      "body": {
+        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["post_id"], ["url"]],
+      "example": { "post_id": "…" }
+    }
+  },
+  "treg.youtube.channel.profile": {
+    "name": "youtube.channel.profile — routed: best of 4 providers, own keys first",
+    "summary": "A YouTube channel's public profile by channel id — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "channel_id": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["channel_id"]],
+      "example": { "channel_id": "…" }
+    }
+  },
+  "treg.youtube.channel.videos": {
+    "name": "youtube.channel.videos — routed: best of 3 providers, own keys first",
+    "summary": "A YouTube channel's recent videos by channel id — provider-native video rows in `videos`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "channel_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["channel_id"]],
+      "example": { "channel_id": "…" }
+    }
+  },
+  "treg.youtube.video.detail": {
+    "name": "youtube.video.detail — routed: best of 5 providers, own keys first",
+    "summary": "One YouTube video's details by id or URL — treg picks the provider and names the one that served",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" }
+      },
+      "identity": [["video_id"], ["url"]],
+      "example": { "video_id": "…" }
+    }
+  },
+  "treg.youtube.video.comments": {
+    "name": "youtube.video.comments — routed: best of 3 providers, own keys first",
+    "summary": "Comments on a YouTube video by id or URL — provider-native comment rows in `comments`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "url": { "type": "string", "format": "url", "required": false, "note": "identity" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["video_id"], ["url"]],
+      "example": { "video_id": "…" }
+    }
+  },
+  "treg.youtube.search.videos": {
+    "name": "youtube.search.videos — routed: best of 5 providers, own keys first",
+    "summary": "Search YouTube videos by keyword — provider-native video rows in `videos`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  },
+  "treg.reddit.subreddit.posts": {
+    "name": "reddit.subreddit.posts — routed: best of 3 providers, own keys first",
+    "summary": "Recent posts in a subreddit — provider-native post rows in `posts`",
+    "from": "$0.0009 per hit",
+    "params": {
+      "body": {
+        "subreddit": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
+      },
+      "identity": [["subreddit"]],
+      "example": { "subreddit": "…" }
+    }
+  },
+  "treg.reddit.post.detail": {
+    "name": "reddit.post.detail — routed: best of 2 providers, own keys first",
+    "summary": "One Reddit post by its t3_ id — the provider's own post object in `post`",
+    "from": "$0.001 per call",
+    "params": {
+      "body": {
+        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" }
+      },
+      "identity": [["post_id"]],
+      "example": { "post_id": "…" }
+    }
+  },
+  "treg.threads.search.posts": {
+    "name": "threads.search.posts — routed: best of 2 providers, own keys first",
+    "summary": "Search Threads posts by keyword — provider-native post edges in `posts`",
+    "from": "$0.002 per call",
+    "params": {
+      "body": { "q": { "type": "string", "required": false, "note": "identity", "example": "…" } },
+      "identity": [["q"]],
+      "example": { "q": "…" }
+    }
+  }
+}

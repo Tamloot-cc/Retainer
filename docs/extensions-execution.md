@@ -503,6 +503,20 @@ without a workspace secret and an upgrade from the workspace-key release.
 Staging acceptance with a real Exa key is covered in
 `docs/specs/extensions-company-enrichment-implementation.md` §4.3.
 
+## treg bundle
+
+Build the Node 24 runner with the digest from `artifacts/extensions/treg/` and
+`BUNDLE_ID=treg`. Select its catalog and executables as for Granola. Allow
+HTTPS egress to `treg.to` for this release. Set `TREG_TOKEN` on the Compose
+launcher or in the hosted treg job Lambda's environment. The Compose launcher
+passes the token only to treg jobs. The extension needs no webhook verifier.
+Setup fails with `provider_not_configured` if the token is missing.
+
+Before releasing a change to the extension, run
+`node scripts/snapshot-treg-catalog.mjs` to refresh the checked-in snapshot.
+The script reads the public catalog without credentials and prints the
+providers in each route's plan next to the extension's fixed settings.
+
 ## Standalone app keys in key mode
 
 A reviewed standalone installation becomes active immediately after the admin

@@ -33,6 +33,10 @@ const alias = {
   '@retainer/runner/enrichment': fileURLToPath(
     new URL('../runner/src/enrichment.ts', import.meta.url),
   ),
+  '@retainer/runner/treg-contract': fileURLToPath(
+    new URL('../runner/src/treg-contract.ts', import.meta.url),
+  ),
+  '@retainer/runner/treg': fileURLToPath(new URL('../runner/src/treg.ts', import.meta.url)),
   '@retainer/extension/whatsapp-provider': fileURLToPath(
     new URL('../extension/src/whatsapp-provider.ts', import.meta.url),
   ),

@@ -215,13 +215,13 @@ it('gives verifiers their own slots and reuses a passing health check', async ()
   }
 });
 
-it('passes the deployment Exa key only to the enrichment job container', async () => {
+it('passes each deployment credential only to its job bundle', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'retainer-engine-'));
   const socketPath = join(directory, 'docker.sock');
   const releaseDigest = 'a'.repeat(64);
   const network = 'b'.repeat(64);
   const functionId = '0d6c3c43-4a3f-4f0c-8f0b-3c1b6f9f4a11';
-  const bundles = ['enrichment', 'fixture'].map((id, index) => ({
+  const bundles = ['enrichment', 'treg', 'fixture'].map((id, index) => ({
     id,
     image: `sha256:${String(index).repeat(64)}`,
     releaseDigest,
@@ -275,12 +275,12 @@ it('passes the deployment Exa key only to the enrichment job container', async (
   try {
     const sandbox = new DockerSandbox({
       socketPath,
-      networkPrefix: 'exa-proof',
+      networkPrefix: 'credential-proof',
       apiContainer: '',
       apiOrigin: 'https://api.example',
       proxyContainer: 'trusted-proxy',
       proxyOrigin: 'http://proxy:3128',
-      exaApiKey: 'fixture-deployment-key',
+      credentials: { EXA_API_KEY: 'fixture-deployment-key', TREG_TOKEN: 'fixture-treg-token' },
       bundles,
     });
     for (const { id } of bundles) {
@@ -304,8 +304,8 @@ it('passes the deployment Exa key only to the enrichment job container', async (
       ).rejects.toThrow('Docker operation failed');
     }
     expect(
-      environments.map((env) => env.filter((value) => value.startsWith('EXA_API_KEY='))),
-    ).toEqual([['EXA_API_KEY=fixture-deployment-key'], []]);
+      environments.map((env) => env.filter((value) => /^(EXA_API_KEY|TREG_TOKEN)=/.test(value))),
+    ).toEqual([['EXA_API_KEY=fixture-deployment-key'], ['TREG_TOKEN=fixture-treg-token'], []]);
   } finally {
     engine.closeAllConnections();
     await new Promise<void>((resolve) => engine.close(() => resolve()));
