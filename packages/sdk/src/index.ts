@@ -1714,6 +1714,7 @@ export class RetainerClient {
     input: {
       releaseDigest: string;
       revision: number;
+      createPeople?: ExtensionManifest['createPeople'];
       changes: {
         binding: string;
         field?: string;

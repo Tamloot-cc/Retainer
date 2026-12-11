@@ -15,6 +15,7 @@ replaces.
 
 - After install the web app opens the installation detail page. The catalog card and the detail page both present waiting destinations and their approval controls as setup finishes.
 - The first install still previews the displayed selections internally and commits their digest with an idempotency key. The admin clicks once. Later destination changes use the release digest, bindings revision and database IDs.
+- The destination endpoint also accepts the contact creation policy. Changing it uses the same revision check and validated replan as changing a mapping.
 - The build generates local development artifacts at version `1.0.0`. The production build assigns all bundles a new version from the merged main commit and hashes their manifests and executable contents.
 
 ## 1. The change on one page

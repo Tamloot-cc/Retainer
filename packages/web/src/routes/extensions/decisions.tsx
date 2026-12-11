@@ -4,7 +4,13 @@ import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice, Row, Stack } from '../../ui/index.js';
 import { canCreateField } from './bindings.js';
-import { detailKey, type Installation, type Release, useRefreshExtensions } from './model.js';
+import {
+  detailKey,
+  type Installation,
+  optionLabel,
+  type Release,
+  useRefreshExtensions,
+} from './model.js';
 
 export function BindingDecisions({
   installation,
@@ -24,13 +30,15 @@ export function BindingDecisions({
   });
   const [picks, setPicks] = useState<Record<string, string>>({});
   const apply = useMutation({
-    mutationFn: (changes: Parameters<typeof api.updateExtensionBindings>[1]['changes']) => {
+    mutationFn: (
+      update: Pick<Parameters<typeof api.updateExtensionBindings>[1], 'changes' | 'createPeople'>,
+    ) => {
       if (!detail.data || detail.data.bindingsRevision === undefined)
         throw new Error('Refresh the destinations.');
       return api.updateExtensionBindings(installation.id, {
         releaseDigest: detail.data.releaseDigest,
         revision: detail.data.bindingsRevision,
-        changes,
+        ...update,
       });
     },
     onSettled: async () => {
@@ -118,6 +126,27 @@ export function BindingDecisions({
       ) ?? [];
   return (
     <Stack>
+      {!waitingOnly && release.manifest.settings.createPeople?.options ? (
+        <label>
+          {release.manifest.settings.createPeople.label}{' '}
+          <select
+            value={String(current.settings.createPeople ?? release.manifest.createPeople)}
+            disabled={apply.isPending}
+            onChange={(event) => {
+              const policy = (['never', 'contacted_first', 'everyone'] as const).find(
+                (choice) => choice === event.target.value,
+              );
+              if (policy) apply.mutate({ changes: [], createPeople: policy });
+            }}
+          >
+            {release.manifest.settings.createPeople.options.map((value) => (
+              <option key={value} value={value}>
+                {optionLabel('createPeople', value)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {rows.map((row) => {
         const path = [row.binding, row.field].filter(Boolean).join('.');
         const value =
@@ -147,14 +176,16 @@ export function BindingDecisions({
             <Button
               disabled={!value || apply.isPending}
               onClick={() =>
-                apply.mutate([
-                  {
-                    binding: row.binding,
-                    field: row.field,
-                    action: value === 'create' ? 'create' : 'existing',
-                    id: value === 'create' ? undefined : value,
-                  },
-                ])
+                apply.mutate({
+                  changes: [
+                    {
+                      binding: row.binding,
+                      field: row.field,
+                      action: value === 'create' ? 'create' : 'existing',
+                      id: value === 'create' ? undefined : value,
+                    },
+                  ],
+                })
               }
             >
               Approve
@@ -162,7 +193,9 @@ export function BindingDecisions({
             <Button
               disabled={apply.isPending}
               onClick={() =>
-                apply.mutate([{ binding: row.binding, field: row.field, action: 'skip' }])
+                apply.mutate({
+                  changes: [{ binding: row.binding, field: row.field, action: 'skip' }],
+                })
               }
             >
               Dismiss

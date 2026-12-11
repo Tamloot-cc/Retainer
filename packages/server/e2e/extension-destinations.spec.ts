@@ -22,6 +22,16 @@ test('installs Tamloot with workspace AI off and leaves an unselected destinatio
     expect.objectContaining({ kind: 'binding', key: 'task' }),
   );
   expect((await r.request('/workspace/extension-ai', undefined, r.keys.user)).enabled).toBe(false);
+  await r.finishConfigure(true);
+  await page.goto(`${r.url}/app/extensions/${installed.id}/bindings`);
+  await page.getByRole('combobox', { name: 'Create people', exact: true }).selectOption('never');
+  await expect
+    .poll(
+      async () =>
+        (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).settings
+          .createPeople,
+    )
+    .toBe('never');
 });
 
 test('the workspace AI switch changes the saved decision', async ({ page, retainer: r }) => {

@@ -116,20 +116,24 @@ export const upgradeInputSchema = z.strictObject({
   settings: installInputSchema.shape.settings.optional(),
   secretRefs: installInputSchema.shape.secretRefs,
 });
-export const bindingUpdateSchema = z.strictObject({
-  releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  revision: z.number().int().nonnegative(),
-  changes: z
-    .array(
+export const bindingUpdateSchema = z
+  .strictObject({
+    releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    revision: z.number().int().nonnegative(),
+    createPeople: z.enum(['never', 'contacted_first', 'everyone']).optional(),
+    changes: z.array(
       z.strictObject({
         binding: z.string(),
         field: z.string().optional(),
         action: z.enum(['skip', 'existing', 'create']),
         id: z.uuid().optional(),
       }),
-    )
-    .min(1),
-});
+    ),
+  })
+  .refine(
+    (input) => input.changes.length > 0 || input.createPeople !== undefined,
+    'Choose a destination or contact creation policy.',
+  );
 export const commitInputSchema = installInputSchema.extend({
   planDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
@@ -1365,7 +1369,12 @@ export class Extensions {
         await tx`delete from extension_contributions where installation_id = ${plan.existing.id}
           and kind = 'view' and universal_id = any(${releasedViews}::uuid[])`;
     }
-    if (newOutputs?.length === 0 && plan.bound && plan.existing) {
+    if (
+      newOutputs?.length === 0 &&
+      plan.bound &&
+      plan.existing &&
+      plan.bound.plan.createPeople === plan.existing.bindings?.createPeople
+    ) {
       const [updated] = await tx<
         Row[]
       >`update extension_installations set bindings=${tx.json(jsonValue(plan.bound.plan))},bindings_revision=bindings_revision+1,updated_at=now() where id=${plan.existing.id} returning *`;
@@ -1983,7 +1992,10 @@ export class Extensions {
         installationId: id,
         registrationId: row.registration_id,
         version: row.version,
-        settings: row.settings,
+        settings:
+          request.createPeople === undefined
+            ? row.settings
+            : { ...row.settings, createPeople: request.createPeople },
         bindings: choices,
       };
       const plan = await this.plan(tx, caller, input, false, state).catch((error: unknown) => {

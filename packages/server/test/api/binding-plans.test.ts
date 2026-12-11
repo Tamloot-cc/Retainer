@@ -648,7 +648,14 @@ it('replays a committed standalone create after its binding revision changes', a
 });
 
 it('accepts sending the reviewed creation default when the stored setting was omitted', async () => {
-  const h = await setup();
+  const h = await setup(
+    new ExtensionCatalog([
+      {
+        manifest: extensionFixture({ ...contacts, execution: 'standalone' }),
+        actorCeiling: 'integration',
+      },
+    ]),
+  );
   const input = {
     registrationId: contacts.universalId,
     version: contacts.version,
@@ -681,6 +688,22 @@ it('accepts sending the reviewed creation default when the stored setting was om
   expect((await save('never', saved.body.settingsRevision)).body.error.code).toBe(
     'binding_plan_required',
   );
+  const detail = await h.app.request(`/v1/extensions/${installed.body.id}`, { key: h.key });
+  const changePolicy = (createPeople: string) =>
+    h.app.request(`/v1/extensions/${installed.body.id}/bindings`, {
+      key: h.key,
+      body: {
+        releaseDigest: detail.body.releaseDigest,
+        revision: detail.body.bindingsRevision,
+        changes: [],
+        createPeople,
+      },
+    });
+  const changed = await changePolicy('never');
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  expect(changed.body.settings.createPeople).toBe('never');
+  expect(changed.body.bindingsRevision).toBeGreaterThan(detail.body.bindingsRevision);
+  expect((await changePolicy('everyone')).status).toBe(409);
 });
 
 it('allows standalone updates and matched upserts through an update-only binding', async () => {
