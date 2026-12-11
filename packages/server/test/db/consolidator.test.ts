@@ -546,6 +546,42 @@ describe('merge suggestions (4.2)', () => {
     );
   });
 
+  it('ignores relations from deleted fields when comparing labels', async () => {
+    const ws = await newWorkspace();
+    const schema = (operations: Parameters<typeof runSchemaChange>[1]['operations']) =>
+      inWorkspace(app, ws, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: ws,
+          actor: USER,
+          scopes: ['schema:write', 'admin'],
+          operations,
+        }),
+      );
+    await schema([
+      {
+        op: 'create_field',
+        object: 'task',
+        field: {
+          name: 'room',
+          label: 'Room',
+          type: 'relation',
+          settings: { targetObject: 'company' },
+        },
+      },
+    ]);
+    const [x, y] = [
+      await createRecord(app, caller(ws), 'company', { name: 'Room one' }),
+      await createRecord(app, caller(ws), 'company', { name: 'Room two' }),
+    ];
+    const a = await createRecord(app, caller(ws), 'task', { title: 'Order aligners', room: x.id });
+    const b = await createRecord(app, caller(ws), 'task', { title: 'Order aligners', room: y.id });
+    const change = await schema([{ op: 'delete_field', object: 'task', field: 'room' }]);
+    expect(change).toMatchObject({ status: 'applied' });
+
+    await consolidateWorkspace(app, ws);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(a.id, b.id));
+  });
+
   it('does not suggest a dismissed pair again, and compares only changed records later', async () => {
     const ws = await newWorkspace();
     const a = await createRecord(app, caller(ws), 'person', { name: 'Noa Levi', emails: email() });

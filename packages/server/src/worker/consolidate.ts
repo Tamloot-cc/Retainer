@@ -268,6 +268,8 @@ async function suggestMerges(
           join record_links lb on lb.workspace_id = la.workspace_id and lb.field_id = la.field_id
             and lb.source_record_id = b.id and lb.target_record_id <> la.target_record_id
             and not lb.is_collection
+          join fields f on f.workspace_id = la.workspace_id and f.id = la.field_id
+            and f.status = 'active'
           where la.workspace_id = ${workspaceId} and la.source_record_id = a.id
             and not la.is_collection)
       where a.workspace_id = ${workspaceId} and a.deleted_at is null and ${changed()}
