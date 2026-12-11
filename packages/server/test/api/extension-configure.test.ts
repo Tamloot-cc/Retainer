@@ -227,6 +227,29 @@ describe('configuration on an active installation', () => {
     ).toHaveLength(0);
   });
 
+  it('queues one targeted setup when two admins approve the same waiting destination', async () => {
+    const { key, id } = await setup(mapped);
+    const path = `/v1/extensions/${id}`;
+    const detail = (await t.request(path, { key })).body;
+    const company = detail.bindingTargets.find(
+      (entry: { name: string }) => entry.name === 'company',
+    );
+    const approve = () =>
+      t.request(`${path}/bindings`, {
+        key,
+        body: {
+          releaseDigest: detail.releaseDigest,
+          revision: detail.bindingsRevision,
+          changes: [{ binding: 'company', action: 'existing', id: company.id }],
+        },
+      });
+    const responses = await Promise.all([approve(), approve()]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(
+      await db.owner`select input from extension_jobs where installation_id=${id} and trigger_kind='install' and status='queued'`,
+    ).toMatchObject([{ input: { newOutputs: ['company'] } }]);
+  });
+
   it('runs configure after a release upgrade even when no outputs are waiting', async () => {
     const { workspace, id } = await setup();
     const upgrade = extensionFixture({ ...base, version: '1.0.1' });

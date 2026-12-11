@@ -771,6 +771,35 @@ it('releases owned objects and fields when the reviewed upgrade drops the bindin
   expect((await h.change([{ op: 'delete_object', object: 'ticket' }])).status).toBe(200);
 });
 
+it('keeps a dismissed field dismissed across an upgrade on its own created object', async () => {
+  const next = extensionFixture({ ...manifest, version: '2.0.0' });
+  const releases = new ExtensionCatalog(
+    [manifest, next].map((item) => ({ manifest: item, actorCeiling: 'integration' })),
+  );
+  const h = await setup(releases);
+  const plan = await h.preview();
+  const installed = await h.commit(plan.body.planDigest);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const dismissed = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'ticket', field: 'status', action: 'skip' }],
+    },
+  });
+  expect(dismissed.status, JSON.stringify(dismissed.body)).toBe(200);
+  expect(
+    await new Extensions(h.app.sql, releases).autoUpgrade(h.workspace.id, installed.body.id),
+  ).toBe('upgraded');
+  const updated = (await h.app.request(path, { key: h.key })).body;
+  expect(updated.bindingChoices.ticket.fields.status).toEqual({ action: 'skip' });
+  expect(updated.waiting).not.toContainEqual(
+    expect.objectContaining({ binding: 'ticket', key: 'status' }),
+  );
+});
+
 it('serializes destination approval against an upgrade and preserves dismissed keys across releases', async () => {
   const next = extensionFixture({ ...updateOnly, version: '2.0.0' });
   const releases = new ExtensionCatalog(
