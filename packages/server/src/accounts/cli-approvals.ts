@@ -3,7 +3,7 @@ import {
   type AuthenticationResponseJSON,
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server';
-import type { ActionNotice, CliIdentity } from '../db/cli.js';
+import { type ActionNotice, type CliIdentity, noticeValues } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -45,13 +45,29 @@ const digest = (value: unknown) =>
   createHash('sha256').update(stableJson(value)).digest('base64url');
 const actionHash = (target: CliTarget, action: Action) => digest({ target, action });
 const challengeFor = ({ id, action_hash }: Approval) => digest([id, action_hash]);
+const isUnattended = (action: Action) => action.arguments.unattended === true;
+const windowEnded = () =>
+  new AppError(403, 'elevation_required', 'The unattended window has ended.');
+
+async function verifiedEmail(tx: Tx, userId: string, before: string) {
+  const [user] = await tx<
+    { email: string }[]
+  >`select email from users where id=${userId} and email_verified and disabled_at is null`;
+  if (!user)
+    throw new AppError(
+      403,
+      'verified_email_required',
+      `Verify your email before ${before} unattended work.`,
+    );
+  return user.email;
+}
 
 function present(row: Approval) {
   const expired = row.expires_at <= row.server_time;
   return {
     id: row.id,
     kind: row.kind,
-    mode: row.action.arguments.unattended === true ? 'unattended' : 'present',
+    mode: isUnattended(row.action) ? 'unattended' : 'present',
     status: expired && ['pending', 'approved'].includes(row.status) ? 'expired' : row.status,
     expiresAt: row.expires_at.toISOString(),
     action: row.action,
@@ -114,16 +130,7 @@ export async function startElevation(
   unattended = false,
 ) {
   await lockCliLogin(tx, identity);
-  if (unattended) {
-    const [verified] =
-      await tx`select id from users where id=${identity.userId} and email_verified and disabled_at is null`;
-    if (!verified)
-      throw new AppError(
-        403,
-        'verified_email_required',
-        'Verify your email before starting unattended work.',
-      );
-  }
+  if (unattended) await verifiedEmail(tx, identity.userId, 'starting');
   return createApproval(
     tx,
     identity,
@@ -211,7 +218,7 @@ export async function approvalForBrowser(sql: Sql, personId: string, id: string,
   const keys = await enrolledPasskeys(sql, personId);
   return {
     ...present(row),
-    ...(row.action.arguments.unattended === true && row.status !== 'pending'
+    ...(isUnattended(row.action) && row.status !== 'pending'
       ? {
           history: await sql<
             {
@@ -278,6 +285,7 @@ export async function decideApproval(
   const subject = session.user.id;
   return sql.begin(async (tx) => {
     const row = await browserApproval(tx, subject, id);
+    const unattended = isUnattended(row.action);
     await lockCliLogin(tx, { loginId: row.login_id, userId: subject });
     // A row whose lock is released without a write need not have its UPDATE
     // predicate re-evaluated by Postgres. Take the lock before checking time.
@@ -285,7 +293,7 @@ export async function decideApproval(
     if (allow) {
       await tx`select id from users where id = ${subject} for update`;
       const keys = await enrolledPasskeys(tx, subject);
-      if (row.action.arguments.unattended === true) {
+      if (unattended) {
         requireMail(mailEnabled);
         if (!keys.length)
           throw new AppError(
@@ -314,16 +322,10 @@ export async function decideApproval(
       returning id`;
     if (!written)
       throw new AppError(409, 'approval_closed', 'This request was already decided or expired.');
-    if (allow && row.action.arguments.unattended === true) {
-      const inserted =
-        await tx`insert into cli_windows(id,recipient,origin) select ${id},email,${origin} from users
-        where id=${subject} and email_verified and disabled_at is null returning id`;
-      if (!inserted.length)
-        throw new AppError(
-          403,
-          'verified_email_required',
-          'Verify your email before approving unattended work.',
-        );
+    // The users row is locked above, so the recipient is the address verified at approval.
+    if (allow && unattended) {
+      const recipient = await verifiedEmail(tx, subject, 'approving');
+      await tx`insert into cli_windows(id,recipient,origin) values (${id},${recipient},${origin})`;
     }
     return { status: allow ? 'approved' : 'denied' };
   });
@@ -344,12 +346,12 @@ async function useUnattended(
   >`select a.expires_at::text from cli_windows w join cli_approvals a on a.id=w.id
     where a.id=${binding.windowId} and a.login_id=${binding.loginId} and a.workspace_id=${target.workspaceId} and a.status='approved'
     and a.expires_at>clock_timestamp() and not w.summarized for share of a`;
-  if (!window) throw new AppError(403, 'elevation_required', 'The unattended window has ended.');
+  if (!window) throw windowEnded();
+  const n = noticeValues(notice);
   const rows = await tx`insert into cli_notices(window_id,kind,detail,undo,urgent,workspace_path)
-    select id,${notice.kind},${notice.detail ?? notice.kind},${notice.undo ?? "This can't be undone."},${notice.urgent ?? false},${notice.workspacePath ?? null}
+    select id,${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath}
     from cli_approvals where id=${binding.windowId} and expires_at>clock_timestamp() returning id`;
-  if (!rows.length)
-    throw new AppError(403, 'elevation_required', 'The unattended window has ended.');
+  if (!rows.length) throw windowEnded();
   accountDeadlines.set(tx, window.expires_at);
   return true;
 }
@@ -397,8 +399,7 @@ export async function cliDecisionTransaction<T>(sql: Sql, run: (tx: Tx) => Promi
       const deadline = accountDeadlines.get(tx);
       if (deadline) {
         const [valid] = await tx`select 1 where clock_timestamp() < ${deadline}::timestamptz`;
-        if (!valid)
-          throw new AppError(403, 'elevation_required', 'The unattended window has ended.');
+        if (!valid) throw windowEnded();
       }
       return { value };
     } catch (error) {
@@ -415,6 +416,8 @@ export async function confirmAction(
   binding: CliAccountDecision | undefined,
   target: CliTarget,
   action: Action,
+  /** Given only for an action that an unattended window may take without asking (spec 5.4). */
+  unattended?: ActionNotice,
 ) {
   if (!binding) return;
   const { workspace, organization } = targetValues(target);
@@ -425,17 +428,7 @@ export async function confirmAction(
       'The workspace header does not match the route target.',
     );
   await lockCliLogin(tx, binding);
-  if (
-    action.operation === 'delete workspace' &&
-    'workspaceId' in target &&
-    (await useUnattended(tx, binding, target, {
-      kind: 'Deleted workspace',
-      detail: `Deleted workspace ${action.arguments.name}`,
-      urgent: true,
-      undo: `Within 7 days, ask an operator to run: retainer-ops workspace restore ${target.workspaceId}`,
-    })) &&
-    !binding.approvalId
-  )
+  if (unattended && (await useUnattended(tx, binding, target, unattended)) && !binding.approvalId)
     return;
   if (!binding.approvalId)
     throw new ConfirmationRequired(

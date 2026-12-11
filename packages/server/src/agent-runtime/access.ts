@@ -182,6 +182,11 @@ export async function agentCaller(
   if (!row?.role) throw accessLost();
   const cli =
     access.kind === 'cli' ? { loginId: access.loginId, userId: access.userId } : undefined;
+  // Only the agent's binding carries the window; the person check stays the plain login.
+  const agentCli =
+    cli && row.window_id
+      ? { ...cli, windowId: row.window_id, notice: { kind: 'Workspace agent writes' } }
+      : cli;
   return {
     workspaceId,
     actor: agentActor(access.userId, row.user_name),
@@ -191,23 +196,7 @@ export async function agentCaller(
       name: row.user_name,
       check: cli ? { kind: 'cli', ...cli } : { kind: 'agent', userId: access.userId },
     },
-    ...(binding
-      ? {
-          agent: {
-            ...binding,
-            ...(cli
-              ? {
-                  cli: {
-                    ...cli,
-                    ...(row.window_id
-                      ? { windowId: row.window_id, notice: { kind: 'Workspace agent writes' } }
-                      : {}),
-                  },
-                }
-              : {}),
-          },
-        }
-      : {}),
+    ...(binding ? { agent: { ...binding, ...(agentCli ? { cli: agentCli } : {}) } } : {}),
   };
 }
 

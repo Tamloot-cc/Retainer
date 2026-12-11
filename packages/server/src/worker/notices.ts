@@ -1,5 +1,5 @@
 import type { Sql } from '../db/client.js';
-import { enqueueMail } from '../db/mail.js';
+import { enqueueMail, type Mail } from '../db/mail.js';
 import type { Tx } from '../db/tx.js';
 
 type Window = {
@@ -54,8 +54,10 @@ async function queueWindow(tx: Tx, window: Window) {
     Notice[]
   >`select id,kind,detail,undo,urgent,created_at,queued,workspace_path from cli_notices
     where window_id=${window.id} and (${window.ended} or not queued) order by created_at,id`;
+  // Collected in order and inserted together.
+  const mails: Mail[] = [];
   const queue = (title: string, body: string, link = history) =>
-    enqueueMail(tx, {
+    mails.push({
       recipient: window.recipient,
       subject: `${title} in ${window.name}`,
       body,
@@ -66,21 +68,23 @@ async function queueWindow(tx: Tx, window: Window) {
     (row) => !row.queued && (row.urgent || window.digest_due || window.ended),
   );
   for (const row of pending.filter((row) => row.urgent)) {
-    await queue(
+    queue(
       row.kind,
       `${row.detail}\n${row.created_at.toISOString()} · Retainer CLI, unattended\n${row.undo}`,
       row.workspace_path ? `${workspaceUrl}/${row.workspace_path}` : history,
     );
   }
   const digest = pending.filter((row) => !row.urgent);
-  if (digest.length) await queue('Unattended activity', grouped(digest, workspaceUrl));
-  if (pending.length)
-    await tx`update cli_notices set queued=true where id=any(${pending.map((row) => row.id)}::uuid[])`;
-  if (window.ended) {
-    await queue(
+  if (digest.length) queue('Unattended activity', grouped(digest, workspaceUrl));
+  if (window.ended)
+    queue(
       'Unattended window ended',
       grouped(notices, workspaceUrl) || 'No actions were taken during this window.',
     );
+  await enqueueMail(tx, mails);
+  if (pending.length)
+    await tx`update cli_notices set queued=true where id=any(${pending.map((row) => row.id)}::uuid[])`;
+  if (window.ended) {
     await tx`update cli_windows set summarized=true where id=${window.id}`;
   } else if (window.digest_due) {
     await tx`update cli_windows set next_digest_at=clock_timestamp()+interval '15 minutes' where id=${window.id}`;
@@ -93,13 +97,13 @@ export async function prepareNotices(sql: Sql, until: number) {
     const worked = await sql.begin(async (tx) => {
       const [window] = await tx<
         Window[]
-      >`select w.id,a.login_id,w.recipient,w.origin,ws.name,ws.slug,
-        (a.status<>'approved' or a.expires_at<=clock_timestamp() or l.revoked_at is not null or ws.deletion_scheduled_at is not null) as ended,
+      >`select w.id,a.login_id,w.recipient,w.origin,ws.name,ws.slug,e.ended,
         w.next_digest_at<=clock_timestamp() as digest_due
         from cli_windows w join cli_approvals a on a.id=w.id join cli_logins l on l.id=a.login_id
         join workspaces ws on ws.id=a.workspace_id
-        where not w.summarized and (a.status<>'approved' or a.expires_at<=clock_timestamp() or l.revoked_at is not null
-          or ws.deletion_scheduled_at is not null or w.next_digest_at<=clock_timestamp()
+        cross join lateral (select a.status<>'approved' or a.expires_at<=clock_timestamp()
+          or l.revoked_at is not null or ws.deletion_scheduled_at is not null as ended) e
+        where not w.summarized and (e.ended or w.next_digest_at<=clock_timestamp()
           or exists(select 1 from cli_notices n where n.window_id=w.id and n.urgent and not n.queued))
         order by w.next_digest_at,w.id limit 1 for update of a,w skip locked`;
       if (!window) return false;

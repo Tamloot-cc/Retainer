@@ -2336,7 +2336,20 @@ export class Extensions {
       const [current] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!current) throw notFound('extension installation');
       const enabled = ['active', 'installing', 'upgrading'].includes(current.state);
-      await redeemCliAction(tx, caller.cli, 'enable extension', id, 'admin', !enabled);
+      await redeemCliAction(
+        tx,
+        caller.cli,
+        'enable extension',
+        id,
+        'admin',
+        !enabled && {
+          kind: 'Enabled extension',
+          detail: `enable extension: ${id}`,
+          urgent: true,
+          undo: `retainer extension disable ${id}`,
+          workspacePath: `extensions/${id}`,
+        },
+      );
       if (enabled) return present(current);
       if (['configuring', 'uninstalled', 'uninstalling'].includes(current.state))
         throw conflict('installation_disabled', 'finish setup or reinstall before enabling');

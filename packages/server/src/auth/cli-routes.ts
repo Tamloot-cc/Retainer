@@ -1,6 +1,6 @@
 import { WORKSPACE_ROLE_SCOPES } from '@retainer/shared';
 import { createMiddleware } from 'hono/factory';
-import { CLI_UNATTENDED_VIA, CLI_VIA } from '../db/cli.js';
+import { cliVia } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
 import { AppError, forbidden } from '../errors.js';
 import type { AppEnv } from '../http/response.js';
@@ -97,16 +97,13 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     const cli = caller.cli;
-    const via = cli.windowId ? CLI_UNATTENDED_VIA : CLI_VIA;
-    const actor = { type: 'user' as const, id: cli.userId, name: cli.userName, via };
-    const unattendedDecision = cli.windowId && unattendedJobs.test(path);
     if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
     if (
       (method === 'POST' && v1WritePosts.test(path)) ||
       (method === 'PATCH' && v1WritePatches.test(path))
     ) {
-      if (caller.cli.role === 'viewer') throw forbidden('This action needs write access');
+      if (cli.role === 'viewer') throw forbidden('This action needs write access');
       c.set('caller', {
         ...caller,
         scopes: ['read', 'write'],
@@ -117,14 +114,16 @@ export function admitCliRoutes() {
     if (agentChatRoute(method, path)) return next();
     if (
       method !== 'POST' ||
-      (!unattendedDecision && !v1Decisions.test(path) && !jobDecisions.test(path))
+      (!(cli.windowId && unattendedJobs.test(path)) &&
+        !v1Decisions.test(path) &&
+        !jobDecisions.test(path))
     ) {
       throw forbidden('The Retainer CLI cannot call this route.');
     }
     const approvalId = c.req.header('x-retainer-approval');
     if (approvalId && !isUuid(approvalId))
       throw new AppError(400, 'invalid_request', 'Use an approval ID.');
-    const { userId, role } = cli;
+    const { userId, userName, role } = cli;
     c.set('caller', {
       ...caller,
       cli: {
@@ -132,7 +131,7 @@ export function admitCliRoutes() {
         approvalId,
         notice: { kind: 'Workspace decisions', detail: `${method} ${path}` },
       },
-      actor,
+      actor: { type: 'user', id: userId, name: userName, via: cliVia(cli) },
       scopes: WORKSPACE_ROLE_SCOPES[role],
       userId,
     });

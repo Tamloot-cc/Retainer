@@ -934,7 +934,11 @@ export class Routines {
           'archive routine',
           routineId,
           'admin',
-          current?.status !== 'archived',
+          current?.status !== 'archived' && {
+            kind: 'Archived routine',
+            detail: `archive routine: ${routineId}`,
+            urgent: true,
+          },
         );
         if (current?.status === 'archived') return { routineId, status: 'archived' };
       }

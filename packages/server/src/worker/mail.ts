@@ -3,7 +3,6 @@ import type { Config } from '../config.js';
 import type { Sql } from '../db/client.js';
 import type { Mail } from '../db/mail.js';
 import { log } from '../log.js';
-
 import { prepareNotices } from './notices.js';
 
 type Settings = Pick<Config, 'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM'>;

@@ -1,5 +1,5 @@
 import type { Caller } from '../caller.js';
-import { CLI_UNATTENDED_VIA, CLI_VIA, type CliIdentity, hasElevation } from '../db/cli.js';
+import { type CliIdentity, cliVia, hasElevation } from '../db/cli.js';
 import type { Tx } from '../db/tx.js';
 
 export function jobCliIdentity(caller: Caller): CliIdentity | undefined {
@@ -29,7 +29,7 @@ export function isJobCliDecision(caller: Caller, cli: CliIdentity) {
     caller.userId === cli.userId &&
     caller.actor.type === 'user' &&
     caller.actor.id === cli.userId &&
-    caller.actor.via === (cli.windowId ? CLI_UNATTENDED_VIA : CLI_VIA)
+    caller.actor.via === cliVia(cli)
   );
 }
 

@@ -1062,21 +1062,21 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
+      const status = paused ? 'paused' : 'active';
+      const [verb, undo] = paused ? ['Paused', 'resume'] : ['Resumed', 'pause'];
       await recheckCliDataWrite(
         tx,
         caller.workspaceId,
         cli,
         'admin',
-        plan.status === (paused ? 'paused' : 'active')
-          ? false
-          : {
-              kind: paused ? 'Paused job plans' : 'Resumed job plans',
-              workspacePath: `jobs/plans/${planId}`,
-              detail: `${paused ? 'Paused' : 'Resumed'} plan ${planId}`,
-              undo: `retainer job-plan ${paused ? 'resume' : 'pause'} ${planId} --expected-version ${expectedVersionId}`,
-            },
+        plan.status !== status && {
+          kind: `${verb} job plans`,
+          workspacePath: `jobs/plans/${planId}`,
+          detail: `${verb} plan ${planId}`,
+          undo: `retainer job-plan ${undo} ${planId} --expected-version ${expectedVersionId}`,
+        },
       );
-      await setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
+      await setPlanPause(tx, caller.workspaceId, plan, status);
     });
   }
 
@@ -1197,7 +1197,11 @@ export class Jobs {
           'archive job plan',
           planId,
           plan.kind === 'shared' ? 'admin' : 'editor',
-          plan.status !== 'archived',
+          plan.status !== 'archived' && {
+            kind: 'Archived job plan',
+            detail: `archive job plan: ${planId}`,
+            urgent: true,
+          },
         );
       }
       if (!versionId || plan.active_version_id === versionId) {

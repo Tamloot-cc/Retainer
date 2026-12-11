@@ -105,7 +105,6 @@ export type Connection = {
 };
 
 export type CliBrowserApproval = CliApproval & {
-  mode?: 'present' | 'unattended';
   loginId: string;
   history?: {
     id: string;

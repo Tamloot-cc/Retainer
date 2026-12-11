@@ -231,6 +231,9 @@ async function jsonInput(path: string): Promise<unknown> {
 const unauthorized = (error: unknown): error is RetainerApiError =>
   error instanceof RetainerApiError && error.status === 401;
 
+const unattendedIn = (account: CliAccount, workspaceId: string) =>
+  !!account.elevations?.some((e) => e.workspaceId === workspaceId && e.mode === 'unattended');
+
 class CommandContext {
   private identity?: Promise<CliAccount>;
   private tokens?: Promise<Awaited<ReturnType<typeof getTokens>>>;
@@ -523,8 +526,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         server,
         workspace: workspace ?? null,
         mode:
-          workspace &&
-          account.elevations?.some((e) => e.workspaceId === workspace.id && e.mode === 'unattended')
+          workspace && unattendedIn(account, workspace.id)
             ? 'unattended'
             : options.remote
               ? 'remote'
@@ -652,9 +654,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     ['workspace delete', 'mcp-address', 'use'].includes(command) ? args[0] : undefined,
   );
   const api = await ctx.client(workspace);
-  const unattended = (await ctx.account()).elevations?.some(
-    (e) => e.workspaceId === workspace.id && e.mode === 'unattended',
-  );
+  const unattended = unattendedIn(await ctx.account(), workspace.id);
   const wrap = (value: unknown) => done({ workspace, result: value });
   const readInput = async <Input>(fallback?: Input): Promise<Input> => {
     if (!options.file && fallback !== undefined) return fallback;

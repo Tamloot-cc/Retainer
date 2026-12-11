@@ -10,6 +10,7 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { type ApiKeyListing, type CreatedApiKey, createApiKey } from '../auth/keys.js';
+import type { ActionNotice } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { RUNTIME_ROLE } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -294,7 +295,7 @@ async function organizationForPerson(tx: Tx, person: Person): Promise<string> {
 }
 
 function shellArgument(value: string) {
-  return "'" + value.replaceAll("'", "'\\''") + "'";
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 export async function renameWorkspace(
@@ -368,6 +369,12 @@ export async function deleteWorkspace(
       person.cli,
       { workspaceId },
       { operation: 'delete workspace', arguments: { name: confirmName } },
+      {
+        kind: 'Deleted workspace',
+        detail: `Deleted workspace ${confirmName}`,
+        urgent: true,
+        undo: `Within 7 days, ask an operator to run: retainer-ops workspace restore ${workspaceId}`,
+      },
     );
     const [row] = await tx<{ deletion_scheduled_at: Date }[]>`
       update workspaces set deletion_scheduled_at = now(), updated_at = now()
@@ -492,24 +499,22 @@ export async function setWorkspaceRole(
       { role: string }[]
     >`select role from workspace_members where workspace_id = ${workspaceId} and user_id = ${userId}`;
     await lockMembershipChanges(tx, [{ workspaceId, userId }]);
-    if (person.cli) {
+    // Notices are recorded only inside an unattended window.
+    let notice: ActionNotice | undefined;
+    if (person.cli?.windowId) {
       const [account] = await tx<{ email: string }[]>`select email from users where id=${userId}`;
       const email = shellArgument(account?.email ?? userId);
-      await accountElevation(
-        tx,
-        person.cli,
-        { workspaceId },
-        {
-          kind: 'Changed workspace roles',
-          workspacePath: 'settings',
-          detail: `Changed ${account?.email} to ${role}`,
-          urgent: true,
-          undo: before
-            ? `retainer role ${email} --workspace ${workspaceId} ${before.role}`
-            : `retainer remove ${email} --workspace ${workspaceId}`,
-        },
-      );
+      notice = {
+        kind: 'Changed workspace roles',
+        workspacePath: 'settings',
+        detail: `Changed ${account?.email} to ${role}`,
+        urgent: true,
+        undo: before
+          ? `retainer role ${email} --workspace ${workspaceId} ${before.role}`
+          : `retainer remove ${email} --workspace ${workspaceId}`,
+      };
     }
+    await accountElevation(tx, person.cli, { workspaceId }, notice);
     if (before && before.role !== role) await endTargetApprovals(tx, userId, { workspaceId });
     await tx`
       insert into workspace_members (organization_id, workspace_id, user_id, role)
@@ -533,26 +538,21 @@ export async function removeFromWorkspace(
     if (target && isOrganizationManager(target)) throw organizationAdminConflict();
     const membership = [{ workspaceId, userId }];
     await lockMembershipChanges(tx, membership);
-    if (person.cli) {
+    let notice: ActionNotice | undefined;
+    if (person.cli?.windowId) {
       const [member] = await tx<
         { role: string; email: string }[]
       >`select wm.role,u.email from workspace_members wm join users u on u.id=wm.user_id where wm.workspace_id=${workspaceId} and wm.user_id=${userId}`;
-      await accountElevation(
-        tx,
-        person.cli,
-        { workspaceId },
-        {
-          kind: 'Removed workspace members',
-          detail: `Removed ${member?.email ?? userId}`,
-          urgent: true,
-          ...(member
-            ? {
-                undo: `retainer role ${shellArgument(member.email)} --workspace ${workspaceId} ${member.role}`,
-              }
-            : {}),
-        },
-      );
+      notice = {
+        kind: 'Removed workspace members',
+        detail: `Removed ${member?.email ?? userId}`,
+        urgent: true,
+        undo: member
+          ? `retainer role ${shellArgument(member.email)} --workspace ${workspaceId} ${member.role}`
+          : undefined,
+      };
     }
+    await accountElevation(tx, person.cli, { workspaceId }, notice);
     await endTargetApprovals(tx, userId, { workspaceId });
     await tx`delete from workspace_members where workspace_id = ${workspace.id} and user_id = ${userId}`;
     // Apps they connected here stop working too, and stay disconnected if

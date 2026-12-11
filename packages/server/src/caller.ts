@@ -48,11 +48,7 @@ export type Caller = {
    */
   connectedBy?: string;
   recorder?: RecorderIdentity & { schedule: boolean; linkedIn?: boolean };
-  cli?: CliIdentity & {
-    approvalId?: string;
-    role: WorkspaceRole;
-    userName: string;
-  };
+  cli?: CliIdentity & { approvalId?: string; role: WorkspaceRole; userName: string };
   /**
    * The person whose personal memory this credential reaches, as `me`
    * (personal memory spec 4.3): the signed-in person, the person who
