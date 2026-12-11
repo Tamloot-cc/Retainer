@@ -5,7 +5,11 @@ import { Agenda, agendaRows } from './agenda.js';
 import { type Calendar, calendarDays, calendarItems } from './calendar-model.js';
 
 const ny = 'America/New_York';
-const calendar = (id: string, busy: Calendar['busy'], entries: Calendar['entries'] = []): Calendar => ({
+const calendar = (
+  id: string,
+  busy: Calendar['busy'],
+  entries: Calendar['entries'] = [],
+): Calendar => ({
   id,
   name: id,
   kind: 'member',
@@ -104,10 +108,26 @@ describe('Agenda free time', () => {
 describe('agendaRows', () => {
   it('puts all-day items first and gaps in time order', () => {
     const [timed, allDay] = [
-      { key: 't', label: 't', calendars: [], from: '2026-12-08T15:00:00Z', to: '2026-12-08T16:00:00Z' },
-      { key: 'a', label: 'a', calendars: [], from: '2026-12-08T05:00:00Z', to: '2026-12-09T05:00:00Z', allDay: true },
+      {
+        key: 't',
+        label: 't',
+        calendars: [],
+        from: '2026-12-08T15:00:00Z',
+        to: '2026-12-08T16:00:00Z',
+      },
+      {
+        key: 'a',
+        label: 'a',
+        calendars: [],
+        from: '2026-12-08T05:00:00Z',
+        to: '2026-12-09T05:00:00Z',
+        allDay: true,
+      },
     ];
-    const gap = { start: Date.parse('2026-12-08T13:00:00Z'), end: Date.parse('2026-12-08T15:00:00Z') };
+    const gap = {
+      start: Date.parse('2026-12-08T13:00:00Z'),
+      end: Date.parse('2026-12-08T15:00:00Z'),
+    };
     expect(agendaRows([allDay, timed], [gap]).map((row) => row.item?.key ?? 'gap')).toEqual([
       'a',
       'gap',
