@@ -6,6 +6,8 @@ Booking ([booking-extension.md](booking-extension.md)) adopts it later.
 Prior art: Macro's calendar (`crates/calendar_events`,
 `docs/design/calendar-team-sharing.md` and `apps/web/src/features/calendar`
 in the Macro repo).
+How the Calendar page draws meetings, and the upgrade planned for it, is in
+[calendar-display.md](calendar-display.md).
 
 ## 1. The idea
 
