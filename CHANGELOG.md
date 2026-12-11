@@ -4,6 +4,31 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## 2.0.0
+
+### Breaking changes
+
+- **Extension access and upgrades.** Extensions now apply upgrades automatically
+  and use workspace-wide AI consent. The SDK removes `turnOnExtension` and
+  `approveExtensionAccess` and changes the `upgradeExtension` input. Update
+  integrations that manage extensions to use the new setup and bindings APIs.
+
+### Added
+
+- **Jobs at scale.** Run a plan for matching records, control re-entry and
+  sending, and monitor, stop, or retry work from redesigned Jobs screens.
+- **Live research with treg.** Agents and Jobs can search and enrich people,
+  companies, and public web sources through routed treg tools.
+- **Calendar improvements.** View all-day and multi-day events, drag to schedule,
+  find free time, and inspect meeting details and responses.
+- **CLI approvals.** Approve unattended CLI work with a passkey and receive
+  approval requests by email when configured.
+- **LinkedIn conversations.** Companion can sync threaded LinkedIn messages
+  and match contacts while preserving case-sensitive identifiers.
+
+Before upgrading a self-hosted server, check installed extension compatibility
+and review the changed extension setup and access controls.
+
 ## 1.1.0
 
 ### Added
