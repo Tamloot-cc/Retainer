@@ -3,7 +3,7 @@ import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ tamlootFixture: true });
 
-test('installs Tamloot with workspace AI off and leaves an unselected destination waiting', async ({
+test('installs Tamloot with workspace AI off and keeps a destination the admin chose not to import dismissed', async ({
   page,
   retainer: r,
 }) => {
@@ -18,9 +18,13 @@ test('installs Tamloot with workspace AI off and leaves an unselected destinatio
   await page.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page).toHaveURL(/\/extensions\/[0-9a-f-]{36}$/);
   const [installed] = (await r.request('/extensions', undefined, r.keys.user)).installations;
-  expect(installed.waiting).toContainEqual(
+  // "Don't import" is a decision, not a postponement: nothing waits for it.
+  expect(installed.waiting).not.toContainEqual(
     expect.objectContaining({ kind: 'binding', key: 'task' }),
   );
+  expect(
+    (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).bindingChoices.task,
+  ).toEqual({ action: 'skip' });
   expect((await r.request('/workspace/extension-ai', undefined, r.keys.user)).enabled).toBe(false);
   await r.finishConfigure(true);
   await page.goto(`${r.url}/app/extensions/${installed.id}/bindings`);

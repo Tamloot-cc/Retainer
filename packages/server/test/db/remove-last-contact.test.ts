@@ -61,11 +61,11 @@ it('uninstalls Last Contact installations and leaves other extensions alone', as
   });
 });
 
-it('rejects a retired Last Contact bundle', () => {
+it('drops Last Contact releases from a published catalog', () => {
   const release = {
     manifest: { universalId: LAST_CONTACT_REGISTRATION_ID, lastContact: { functionIds: [] } },
     actorCeiling: 'integration',
     runtimeEnabled: true,
   };
-  expect(() => parseExtensionCatalog(JSON.stringify([release]))).toThrow();
+  expect(parseExtensionCatalog(JSON.stringify([release])).list()).toEqual([]);
 });
