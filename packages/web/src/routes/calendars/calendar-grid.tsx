@@ -521,60 +521,75 @@ export function TimedGrid({
           gridTemplateColumns: `4.5rem repeat(${days.length}, minmax(${single ? '0' : '7rem'}, 1fr))`,
         }}
       >
-        {/* The day headers and the all-day row stay pinned while the hours scroll under them. */}
-        <div className="sticky top-0 z-30 col-span-full grid grid-cols-subgrid bg-card">
-          <div aria-hidden className="sticky start-0 border-e border-border bg-card" />
-          {days.map(({ date }) => {
-            const isToday = today === date;
-            const full = dateLabel(date, { dateStyle: 'full' });
-            const face = (
-              <>
-                <span
-                  aria-hidden
-                  className={cn(
-                    'text-[10px] font-semibold tracking-wide uppercase',
-                    isToday ? 'text-accent' : 'text-muted-foreground',
-                  )}
-                >
-                  {dateLabel(date, { weekday: 'short' })}
-                </span>
-                <span
-                  aria-hidden
-                  className={cn(
-                    'flex size-8 items-center justify-center rounded-full text-lg leading-none tabular-nums',
-                    isToday ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground',
-                  )}
-                >
-                  {Number(date.slice(-2))}
-                </span>
-              </>
-            );
-            return (
-              <h3
-                key={date}
-                aria-current={isToday ? 'date' : undefined}
-                className="flex border-e border-border px-1 py-1 last:border-e-0"
-              >
-                {showDay && !single ? (
-                  <button
-                    type="button"
-                    aria-label={`Open ${full}`}
-                    onClick={() => showDay(date)}
-                    className="flex flex-col items-center rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+        {/* The day headers and the collapsed all-day row stay pinned while the hours scroll
+            under them. Expanded, the row has no height limit, so it scrolls with the hours
+            and only the headers stay pinned. */}
+        <div
+          className={
+            expanded ? 'contents' : 'sticky top-0 z-30 col-span-full grid grid-cols-subgrid bg-card'
+          }
+        >
+          <div
+            className={cn(
+              'col-span-full grid grid-cols-subgrid border-b border-border bg-card',
+              expanded && 'sticky top-0 z-30',
+            )}
+          >
+            <div aria-hidden className="sticky start-0 border-e border-border bg-card" />
+            {days.map(({ date }) => {
+              const isToday = today === date;
+              const full = dateLabel(date, { dateStyle: 'full' });
+              const face = (
+                <>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'text-[10px] font-semibold tracking-wide uppercase',
+                      isToday ? 'text-accent' : 'text-muted-foreground',
+                    )}
                   >
-                    {face}
-                  </button>
-                ) : (
-                  <span className="flex flex-col items-center px-1.5 py-0.5">
-                    {face}
-                    <span className="sr-only">{full}</span>
+                    {dateLabel(date, { weekday: 'short' })}
                   </span>
-                )}
-              </h3>
-            );
-          })}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'flex size-8 items-center justify-center rounded-full text-lg leading-none tabular-nums',
+                      isToday
+                        ? 'bg-accent font-semibold text-accent-foreground'
+                        : 'text-foreground',
+                    )}
+                  >
+                    {Number(date.slice(-2))}
+                  </span>
+                </>
+              );
+              return (
+                <h3
+                  key={date}
+                  aria-current={isToday ? 'date' : undefined}
+                  className="flex border-e border-border px-1 py-1 last:border-e-0"
+                >
+                  {showDay && !single ? (
+                    <button
+                      type="button"
+                      aria-label={`Open ${full}`}
+                      onClick={() => showDay(date)}
+                      className="flex flex-col items-center rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {face}
+                    </button>
+                  ) : (
+                    <span className="flex flex-col items-center px-1.5 py-0.5">
+                      {face}
+                      <span className="sr-only">{full}</span>
+                    </span>
+                  )}
+                </h3>
+              );
+            })}
+          </div>
           <section
-            className="col-span-full grid grid-cols-subgrid auto-rows-[1.25rem] gap-y-0.5 border-y border-border py-1"
+            className="col-span-full grid grid-cols-subgrid auto-rows-[1.25rem] gap-y-0.5 border-b border-border bg-card py-1"
             aria-label="All-day meetings"
           >
             <div
@@ -591,7 +606,11 @@ export function TimedGrid({
                       ? 'Show less'
                       : `Show ${hidden} more all-day ${hidden === 1 ? 'event' : 'events'}`
                   }
-                  onClick={() => setExpanded(!expanded)}
+                  onClick={() => {
+                    // The expanded row scrolls with the hours: bring it into view.
+                    if (!expanded) scroller.current?.scrollTo({ top: 0 });
+                    setExpanded(!expanded);
+                  }}
                   className="-mx-1 rounded px-1 font-medium text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {expanded ? 'Show less' : `+${hidden} more`}
