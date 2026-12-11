@@ -286,8 +286,24 @@ closes it and returns focus to the meeting. The card is a Radix popover, like
 Month's "N more" panel.
 
 Agenda keeps opening the record sheet directly: its rows already show the
-time and the calendars. On phones (calendar width under 48rem), a click keeps
-opening the sheet directly.
+time and the calendars.
+
+**On phones** (calendar width under 48rem), the card opens as a bottom sheet
+instead of a popover, with the same content. The web app has no bottom sheet
+yet, so this adds one to `packages/web/src/ui/`, built on Radix Dialog like
+`Sheet`:
+
+- It slides up from the bottom edge, at most 85% of the screen tall, and
+  scrolls inside when its content is longer. **Open** stays in view at the
+  bottom.
+- It is modal: the calendar behind is dimmed. A tap on the dimmed area, the
+  close button or Escape closes it, and focus returns to the meeting.
+- Targets are at least 44 px. It keeps clear of the phone's home bar
+  (`env(safe-area-inset-bottom)`).
+- It slides in only when motion is allowed (`motion-safe`), like `Sheet`.
+
+**Open** closes the bottom sheet and opens the record sheet, which is full
+width on phones as today.
 
 ## 8. RSVP on the grid
 
@@ -349,7 +365,8 @@ only when `canSchedule`.
   private Busy blocks and leave out meetings marked free in their source
   (`show_as = 'free'`), so those don't block a gap.
 - Only gaps of at least an hour, between 8:00 and 20:00 in the display zone,
-  count. Working hours are out of scope (§10), so these are fixed for now.
+  count. Both are fixed: Retainer has no working hours, and none are
+  planned.
 - Gaps show only when availability is complete for every calendar on the page
   (`availability[].coverage`). Otherwise Agenda says so, as it does today,
   and shows no gaps: an unknown calendar is never shown as free.
@@ -359,8 +376,8 @@ only when `canSchedule`.
 
 ## 10. Not in scope
 
-- **Working hours and days off** (shading time outside them). It needs a
-  decision on where working hours come from. Left for later.
+- **Working hours and days off**, and shading the time outside them.
+  Retainer has no working hours, and none are planned.
 - **Drag or resize to change a meeting.** The source calendar holds meetings;
   editing would mean writing changes back to it. Scheduling stays with the
   agent.
@@ -384,8 +401,9 @@ reduced motion) and add:
   2:00 PM").
 - Day headers and Month day numbers that open Day view are named with the full
   date.
-- The meeting card, the date picker and the drag-select follow the shared
-  popover and dialog patterns: focus moves in, Escape closes, focus returns.
+- The meeting card, its bottom sheet, the date picker and the drag-select
+  follow the shared popover and dialog patterns: focus moves in, Escape
+  closes, focus returns.
 - Every new state works in both themes and passes the checks in §6.3.
 
 ## 12. Porting and credit
@@ -434,7 +452,8 @@ Unit tests in `calendar-model.test.ts` and new tests next to the ported code:
 
 Browser tests (`pnpm test:web`, real Postgres, as today's calendar tests):
 the CityKids case end to end (a two-day timed event shows as one bar in Week
-and Month), the meeting card opening and closing with the keyboard,
+and Month), the meeting card opening and closing with the keyboard, the
+bottom sheet at phone width,
 drag-select opening the schedule dialog with the range, the date picker, and
 light and Dark Base screenshots of Week and Month for review.
 
@@ -446,12 +465,5 @@ Two PRs, web only, each shipped on its own:
    bars and rows, headers, card text, overlap, Busy bands, colour and RSVP.
    Colour decisions (§6.2) are made in this PR, with the screenshots, and
    recorded in a "Built" section here.
-2. **Interaction** (§7 and §9): the meeting card, drag-select, the date
-   picker and free time in Agenda.
-
-## 15. Open questions
-
-1. Should the free-gap window (8:00–20:00) and the one-hour minimum be fixed,
-   or follow the member's working hours once those exist?
-2. Should the meeting card also open on phones, as a bottom sheet, instead of
-   going straight to the record sheet?
+2. **Interaction** (§7 and §9): the meeting card and its bottom sheet on
+   phones, drag-select, the date picker and free time in Agenda.
