@@ -578,10 +578,7 @@ export function TimedGrid({
             })}
           </div>
           <section
-            className={cn(
-              'col-span-full grid grid-cols-subgrid auto-rows-[1.25rem] gap-y-0.5 border-b border-border bg-card py-1',
-              expanded && 'max-h-[40vh] overflow-y-auto overscroll-contain',
-            )}
+            className="col-span-full grid grid-cols-subgrid auto-rows-[1.25rem] gap-y-0.5 border-b border-border bg-card py-1"
             aria-label="All-day meetings"
           >
             <div

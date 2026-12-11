@@ -203,12 +203,21 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   await expect(page.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
   // The all-day row is pinned under the day headers: in view when the grid
   // opens at 8:00, and still in view with the hours scrolled to the end.
+  const grid = page.getByRole('region', { name: /–/ });
   await expect(allDay).toBeInViewport();
-  await allDay.evaluate((el) => {
-    const scroller = el.closest('section.overflow-auto');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  const opening = await grid.evaluate((el) => el.scrollTop);
+  expect(opening).toBeGreaterThan(0);
+  await grid.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
   });
+  await expect
+    .poll(() => grid.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThanOrEqual(1);
   await expect(allDay).toBeInViewport();
+  // Back to the working day, for the screenshots below.
+  await grid.evaluate((el, top) => {
+    el.scrollTop = top;
+  }, opening);
   for (const member of [eli, maya])
     await page.getByLabel('Add teammate calendar').selectOption(member.userId);
   await expect(page.getByRole('button', { name: /^Partner review,/ })).toBeVisible();
