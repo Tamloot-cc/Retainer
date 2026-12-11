@@ -1,6 +1,6 @@
 {
   "treg.people.search": {
-    "name": "people.search — routed: best of 28 providers, own keys first",
+    "name": "people.search — routed: best of 27 providers, own keys first",
     "summary": "Find people by a free-text description, or by company domain / title / country — one row per person in `people`, its `summary` the provider's evidence to check a brief against",
     "from": "$0 per call",
     "params": {
@@ -17,9 +17,10 @@
           "example": "…"
         },
         "title": {
-          "type": "string",
+          "type": ["string", "array"],
+          "items": { "type": "string" },
           "required": false,
-          "note": "identity; a job title ('Head of Tax'); with company_domain, that role at that company"
+          "note": "identity; a job title ('Head of Tax'), or a list of them, any of which matches; with company_domain, that role at that company"
         },
         "full_name": {
           "type": "string",
