@@ -15,9 +15,11 @@ import { duplicateUrlKey } from '../records/derive.js';
  *   contradictions are left alone.
  * - Duplicate records are suggested, never merged: two live records of one
  *   object that share an email, phone or full URL identity, or whose labels
- *   are trigram-similar. A person decides (`POST /v1/records/:id/merge` or
- *   dismiss). A decided pair is never suggested again. Events are never
- *   suggested: each is something that happened, logged from its own source.
+ *   are trigram-similar and that point at no different records through the
+ *   same single relation (two patients' "X-rays" tasks are not one task).
+ *   A person decides (`POST /v1/records/:id/merge` or dismiss). A decided
+ *   pair is never suggested again. Events are never suggested: each is
+ *   something that happened, logged from its own source.
  */
 
 /** Labels at least this trigram-similar suggest a duplicate (pg_trgm `similarity`). */
@@ -260,6 +262,18 @@ async function suggestMerges(
       join records b on b.workspace_id = a.workspace_id and b.object_type_id = a.object_type_id
         and b.id <> a.id and b.deleted_at is null and b.label % a.label
         and length(btrim(b.label)) >= ${MIN_LABEL_LENGTH}
+        -- Alike labels about different records are different records.
+        and not exists (
+          select 1 from record_links la
+          join record_links lb on lb.workspace_id = la.workspace_id and lb.field_id = la.field_id
+            and lb.source_record_id = b.id and lb.target_record_id <> la.target_record_id
+            and not lb.is_collection
+          join fields f on f.workspace_id = la.workspace_id and f.id = la.field_id
+            and f.status = 'active'
+          join records ta on ta.id = la.target_record_id and ta.deleted_at is null
+          join records tb on tb.id = lb.target_record_id and tb.deleted_at is null
+          where la.workspace_id = ${workspaceId} and la.source_record_id = a.id
+            and not la.is_collection)
       where a.workspace_id = ${workspaceId} and a.deleted_at is null and ${changed()}
         and ${entity}
         and length(btrim(a.label)) >= ${MIN_LABEL_LENGTH}

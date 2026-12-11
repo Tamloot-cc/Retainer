@@ -504,6 +504,108 @@ describe('merge suggestions (4.2)', () => {
     ]);
   });
 
+  it('never suggests alike labels about different records', async () => {
+    const ws = await newWorkspace();
+    const patients = [];
+    for (const name of ['Noa Berger', 'Itai Mizrahi', 'Shira Peretz']) {
+      patients.push(await createRecord(app, caller(ws), 'person', { name, emails: email() }));
+    }
+    const [noa, itai, shira] = patients.map((p) => p.id) as [string, string, string];
+    // Every patient gets the same checklist: one title, three different tasks.
+    const xray = 'X-rays at the imaging institute';
+    const first = await createRecord(app, caller(ws), 'task', { title: xray, person: noa });
+    await createRecord(app, caller(ws), 'task', { title: xray, person: itai });
+    await createRecord(app, caller(ws), 'task', { title: xray, person: shira });
+    // The same task for the same patient, or with nothing to tell them apart, is a duplicate.
+    const again = await createRecord(app, caller(ws), 'task', { title: xray, person: noa });
+    const orchid = await createRecord(app, caller(ws), 'task', {
+      title: "Schedule Orchid's presentation to Team8",
+    });
+    const orchid2 = await createRecord(app, caller(ws), 'task', {
+      title: "Schedule Orchid's presentation to Team8 (AI team)",
+    });
+    const acme = await createRecord(app, caller(ws), 'company', { name: 'Granite Works' });
+    const wiz = await createRecord(app, caller(ws), 'company', { name: 'Pelican Labs' });
+    const renewal = await createRecord(app, caller(ws), 'deal', {
+      name: 'Annual renewal',
+      company: acme.id,
+    });
+    await createRecord(app, caller(ws), 'deal', { name: 'Annual renewal', company: wiz.id });
+    const renewal2 = await createRecord(app, caller(ws), 'deal', {
+      name: 'Annual renewal',
+      company: acme.id,
+    });
+
+    expect((await consolidateWorkspace(app, ws))?.mergeSuggestions).toBe(3);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toEqual(
+      expect.arrayContaining([
+        pair(first.id, again.id),
+        pair(orchid.id, orchid2.id),
+        pair(renewal.id, renewal2.id),
+      ]),
+    );
+  });
+
+  it('ignores relations from deleted fields when comparing labels', async () => {
+    const ws = await newWorkspace();
+    const schema = (operations: Parameters<typeof runSchemaChange>[1]['operations']) =>
+      inWorkspace(app, ws, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: ws,
+          actor: USER,
+          scopes: ['schema:write', 'admin'],
+          operations,
+        }),
+      );
+    await schema([
+      {
+        op: 'create_field',
+        object: 'task',
+        field: {
+          name: 'room',
+          label: 'Room',
+          type: 'relation',
+          settings: { targetObject: 'company' },
+        },
+      },
+    ]);
+    const [x, y] = [
+      await createRecord(app, caller(ws), 'company', { name: 'Room one' }),
+      await createRecord(app, caller(ws), 'company', { name: 'Room two' }),
+    ];
+    const a = await createRecord(app, caller(ws), 'task', { title: 'Order aligners', room: x.id });
+    const b = await createRecord(app, caller(ws), 'task', { title: 'Order aligners', room: y.id });
+    const change = await schema([{ op: 'delete_field', object: 'task', field: 'room' }]);
+    expect(change).toMatchObject({ status: 'applied' });
+
+    await consolidateWorkspace(app, ws);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(a.id, b.id));
+  });
+
+  it('ignores relations to deleted records when comparing labels', async () => {
+    const ws = await newWorkspace();
+    const gone = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Berger',
+      emails: email(),
+    });
+    const kept = await createRecord(app, caller(ws), 'person', {
+      name: 'Itai Mizrahi',
+      emails: email(),
+    });
+    const a = await createRecord(app, caller(ws), 'task', {
+      title: 'Call about aligners',
+      person: gone.id,
+    });
+    const b = await createRecord(app, caller(ws), 'task', {
+      title: 'Call about aligners',
+      person: kept.id,
+    });
+    await deleteRecord(app, caller(ws, USER), gone.id);
+
+    await consolidateWorkspace(app, ws);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(a.id, b.id));
+  });
+
   it('does not suggest a dismissed pair again, and compares only changed records later', async () => {
     const ws = await newWorkspace();
     const a = await createRecord(app, caller(ws), 'person', { name: 'Noa Levi', emails: email() });

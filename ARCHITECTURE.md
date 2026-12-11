@@ -1158,7 +1158,10 @@ How this is built:
   when they share an email, phone or normalized full URL identity
   (`shared email`, `shared phone`, `shared domain`), or when their labels
   have a pg_trgm similarity of at least 0.6 and are at least three
-  characters long (`similar names`). The reason never copies values. Only
+  characters long (`similar names`), unless a single relation of theirs
+  points at two different records: two patients' "X-rays" tasks, or two
+  deals named "Annual renewal" at different companies, are different
+  records. The reason never copies values. Only
   records updated since the last run's `compared_until` (its start minus
   five minutes) are probed, and each kind adds at most 500 new suggestions
   per run; pairs that already have a row don't count toward that. A run
