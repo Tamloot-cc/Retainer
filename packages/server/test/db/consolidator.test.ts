@@ -504,6 +504,55 @@ describe('merge suggestions (4.2)', () => {
     ]);
   });
 
+  it('compares labels only on objects with an identity field', async () => {
+    const ws = await newWorkspace();
+    // Every patient gets the same checklist: the titles describe the work, not who it is.
+    for (let i = 0; i < 3; i += 1) {
+      await createRecord(app, caller(ws), 'task', { title: 'X-rays at the imaging institute' });
+      await createRecord(app, caller(ws), 'deal', { name: 'Annual renewal' });
+    }
+    const a = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Berger',
+      emails: email(),
+    });
+    const b = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Bergerr',
+      emails: email(),
+    });
+
+    expect((await consolidateWorkspace(app, ws))?.mergeSuggestions).toBe(1);
+    expect(await suggestions(ws)).toEqual([
+      {
+        a: pair(a.id, b.id)[0],
+        b: pair(a.id, b.id)[1],
+        reason: 'similar names',
+        status: 'pending',
+      },
+    ]);
+
+    // A link field makes a task something with an identity of its own.
+    await inWorkspace(app, ws, (tx) =>
+      runSchemaChange(tx, {
+        workspaceId: ws,
+        actor: USER,
+        scopes: ['schema:write', 'admin'],
+        operations: [
+          {
+            op: 'create_field',
+            object: 'task',
+            field: { name: 'ticket', label: 'Ticket', type: 'links' },
+          },
+        ],
+      }),
+    );
+    const x = await createRecord(app, caller(ws), 'task', { title: 'Migrate the billing service' });
+    const y = await createRecord(app, caller(ws), 'task', {
+      title: 'Migrate the billing services',
+    });
+    await consolidateWorkspace(app, ws);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(x.id, y.id));
+  });
+
   it('does not suggest a dismissed pair again, and compares only changed records later', async () => {
     const ws = await newWorkspace();
     const a = await createRecord(app, caller(ws), 'person', { name: 'Noa Levi', emails: email() });

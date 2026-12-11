@@ -15,7 +15,10 @@ import { duplicateUrlKey } from '../records/derive.js';
  *   contradictions are left alone.
  * - Duplicate records are suggested, never merged: two live records of one
  *   object that share an email, phone or full URL identity, or whose labels
- *   are trigram-similar. A person decides (`POST /v1/records/:id/merge` or
+ *   are trigram-similar. Labels are compared only on objects that identify
+ *   someone or something (an active name, email, phone or link field): a
+ *   task or an appointment title describes the work, not who it is, so two
+ *   patients' "X-rays" are never one record. A person decides (`POST /v1/records/:id/merge` or
  *   dismiss). A decided pair is never suggested again. Events are never
  *   suggested: each is something that happened, logged from its own source.
  */
@@ -24,6 +27,8 @@ import { duplicateUrlKey } from '../records/derive.js';
 export const NAME_SIMILARITY = 0.6;
 /** Shorter labels are too generic to compare. */
 const MIN_LABEL_LENGTH = 3;
+/** Field types that identify a record; only objects with one compare labels. */
+const IDENTITY_FIELD_TYPES = ['full_name', 'emails', 'phones', 'links'];
 /** At most this many new suggestions per kind and run, so one run cannot flood review. */
 export const MAX_NEW_SUGGESTIONS = 500;
 /**
@@ -179,6 +184,13 @@ async function suggestMerges(
   const changed = () => (since === null ? tx`true` : tx`a.updated_at > ${since}`);
   const entity = tx`a.object_type_id in (
     select id from object_types where workspace_id = ${workspaceId} and class = 'entity')`;
+  const named = tx`a.object_type_id in (
+    select o.id from object_types o
+    where o.workspace_id = ${workspaceId} and o.class = 'entity'
+      and exists (
+        select 1 from fields f
+        where f.object_type_id = o.id and f.workspace_id = o.workspace_id
+          and f.status = 'active' and f.type = any(${IDENTITY_FIELD_TYPES}::text[])))`;
   const isNew = (a: Fragment, b: Fragment) => tx`not exists (
     select 1 from merge_suggestions m
     where m.workspace_id = ${workspaceId} and m.record_a_id = ${a} and m.record_b_id = ${b})`;
@@ -261,7 +273,7 @@ async function suggestMerges(
         and b.id <> a.id and b.deleted_at is null and b.label % a.label
         and length(btrim(b.label)) >= ${MIN_LABEL_LENGTH}
       where a.workspace_id = ${workspaceId} and a.deleted_at is null and ${changed()}
-        and ${entity}
+        and ${named}
         and length(btrim(a.label)) >= ${MIN_LABEL_LENGTH}
         and ${isNew(tx`least(a.id, b.id)`, tx`greatest(a.id, b.id)`)}
       order by 1, 2
