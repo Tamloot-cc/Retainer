@@ -328,12 +328,18 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
   expect((await t.request(path)).status).toBe(200);
 });
 
-it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
-  const t = await fixture();
+async function approvedRoutine(
+  t: Awaited<ReturnType<typeof fixture>>,
+  kind: 'manual' | 'enrollment',
+) {
   const headers = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
   const source = {
     manifest: {
-      when: { kind: 'manual', object: 'company' },
+      when: {
+        kind,
+        object: 'company',
+        ...(kind === 'enrollment' ? { events: ['conversation'] } : {}),
+      },
       uses: { tools: [], model: false },
     },
     code: 'export async function main() {}',
@@ -378,7 +384,12 @@ it('binds a prepared run to the account reviewer and fences explicit CLI executi
     headers,
   );
   const { id } = (await created.json()) as { id: string };
-  const recordIds = [id];
+  return { headers, routineId, versionId, id, recordIds: [id] };
+}
+
+it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
+  const t = await fixture();
+  const { headers, routineId, versionId, id, recordIds } = await approvedRoutine(t, 'manual');
   const prepared = await t.request('/v1/routine-actions', 'POST', {
     kind: 'run',
     routineId,
@@ -994,6 +1005,34 @@ async function unattendedFixture() {
   });
   return { ...t, window: id, path };
 }
+
+it.each([
+  ['manual', 'run', 'Started routine runs'],
+  ['enrollment', 'enrollments', 'Started enrollments'],
+] as const)(
+  'records one urgent notice for concurrent %s starts with the same key',
+  async (kind, route, notice) => {
+    const t = await unattendedFixture();
+    const { routineId, versionId, recordIds } = await approvedRoutine(t, kind);
+    const url = `/v1/routines/${routineId}/${route}`;
+    const headers = { ...t.cliHeaders, 'idempotency-key': randomUUID() };
+    const body = {
+      recordIds,
+      expectedVersionId: versionId,
+      ...(kind === 'enrollment' ? { input: {} } : {}),
+    };
+    const start = () => t.request(url, 'POST', body, headers);
+    const [first, replay] = await Promise.all([start(), start()]);
+    expect(first.status, await first.clone().text()).toBe(202);
+    expect(replay.status, await replay.clone().text()).toBe(202);
+    expect(await replay.json()).toEqual(await first.json());
+    expect(await db.owner`select kind,urgent from cli_notices where window_id=${t.window}`).toEqual(
+      [{ kind: notice, urgent: true }],
+    );
+    await db.owner`update cli_approvals set expires_at=now() where id=${t.window}`;
+    expect(await (await start()).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  },
+);
 
 it('requires a workspace, a reason and configured email for unattended elevation', async () => {
   const t = await fixture();

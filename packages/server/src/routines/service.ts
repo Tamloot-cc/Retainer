@@ -1121,7 +1121,7 @@ export class Routines {
               }),
             );
       if (claim?.kind === 'replay') {
-        await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+        await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'editor', false);
         return claim.result as { runs: string[] };
       }
       const result = await this.runManualInTransaction(
