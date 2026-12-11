@@ -22,10 +22,10 @@ import {
   calendarQuery,
   civil,
   dateLabel,
+  dateRangeLabel,
   moveDate,
   type Slot,
   slotDefaults,
-  utcDate,
   visibleDates,
 } from './calendar-model.js';
 import { MonthView } from './month.js';
@@ -138,12 +138,7 @@ export function CalendarsPage() {
       ? dateLabel(selected, { month: 'long', year: 'numeric' })
       : period === 'day'
         ? dateLabel(selected, { month: 'long', day: 'numeric', year: 'numeric' })
-        : new Intl.DateTimeFormat(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            timeZone: 'UTC',
-          }).formatRange(utcDate(first), utcDate(last));
+        : dateRangeLabel(first, last, { month: 'short', day: 'numeric', year: 'numeric' });
   const canSchedule = session.agentAvailable === true && canMutate(session);
   const openSchedule = (draft: Slot) => {
     scheduleOpener.current =

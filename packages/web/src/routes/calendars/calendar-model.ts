@@ -9,8 +9,6 @@ import { api } from '../../api/client.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
 
-export { CALENDAR_COLORS, type CalendarColor };
-
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
 export type Calendar = CalendarResult['calendars'][number];
 export type Meeting = {
@@ -36,15 +34,25 @@ export const utcDate = (date: string) => new Date(`${date}T00:00:00Z`);
 export const stepDay = (date: string, days: number) =>
   new Date(+utcDate(date) + days * 86_400_000).toISOString().slice(0, 10);
 const labelFormatters = new Map<string, Intl.DateTimeFormat>();
-export function dateLabel(date: string, options: Intl.DateTimeFormatOptions) {
+function labelFormatter(options: Intl.DateTimeFormatOptions) {
   const key = JSON.stringify(options);
   let formatter = labelFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' });
     labelFormatters.set(key, formatter);
   }
-  return formatter.format(utcDate(date));
+  return formatter;
 }
+export function dateLabel(date: string, options: Intl.DateTimeFormatOptions) {
+  return labelFormatter(options).format(utcDate(date));
+}
+/** A range of civil dates, such as "Dec 6 – 12, 2026". */
+export function dateRangeLabel(first: string, last: string, options: Intl.DateTimeFormatOptions) {
+  return labelFormatter(options).formatRange(utcDate(first), utcDate(last));
+}
+/** Whole days from one civil date to another. */
+export const daysBetween = (from: string, to: string) =>
+  Math.round((+utcDate(to) - +utcDate(from)) / 86_400_000);
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 const localFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -278,16 +286,10 @@ export function meetingTimeLabel(item: Meeting, zone: string) {
   if (!item.allDay) return meetingTime(item.from, item.to, zone);
   const { first, last } = daySpan(item, zone);
   if (first === last) return 'All day';
-  // Dates are civil: format them in UTC so the display zone never moves them.
-  const range = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).formatRange(utcDate(first), utcDate(last));
-  return `All day, ${range}`;
+  return `All day, ${dateRangeLabel(first, last, { month: 'short', day: 'numeric' })}`;
 }
 
-export const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
+const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
 
 export function meetingTitle(item: Meeting, time: string) {
   const label = calendarEntryLabel(
@@ -317,27 +319,22 @@ export function calendarColors(calendars: Calendar[], member?: string) {
   const colors = new Map<string, CalendarColor>();
   const taken = new Set<CalendarColor>();
   const own = CALENDAR_COLORS[0];
-  const ordered = [...new Set(calendars.map(({ id, owner }) => `${owner === member ? 0 : 1}${id}`))]
-    .sort()
-    .map((key) => key.slice(1));
-  const owners = new Map(calendars.map(({ id, owner }) => [id, owner]));
-  for (const id of ordered) {
+  const mine = (calendar: Calendar) => !!member && calendar.owner === member;
+  // The member's own calendars first, then by ID: a lower ID keeps its colour.
+  const ordered = [...calendars].sort(
+    (a, b) => Number(mine(b)) - Number(mine(a)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  for (const calendar of ordered) {
+    if (colors.has(calendar.id)) continue;
     // One own calendar is blue; any other own calendar takes a colour like a teammate's.
-    if (member && owners.get(id) === member && !taken.has(own)) {
-      colors.set(id, own);
-      taken.add(own);
-      continue;
-    }
-    const start = 1 + (identityHash(id) % FIRST_PICKS);
-    let color = CALENDAR_COLORS[start] as CalendarColor;
-    for (let step = 0; step < CALENDAR_COLORS.length; step += 1) {
-      const candidate = CALENDAR_COLORS[(start + step) % CALENDAR_COLORS.length] as CalendarColor;
-      if (!taken.has(candidate)) {
-        color = candidate;
-        break;
-      }
-    }
-    colors.set(id, color);
+    const start =
+      mine(calendar) && !taken.has(own) ? 0 : 1 + (identityHash(calendar.id) % FIRST_PICKS);
+    const rotated = CALENDAR_COLORS.map(
+      (_, step) => CALENDAR_COLORS[(start + step) % CALENDAR_COLORS.length] as CalendarColor,
+    );
+    const color =
+      rotated.find((candidate) => !taken.has(candidate)) ?? (rotated[0] as CalendarColor);
+    colors.set(calendar.id, color);
     taken.add(color);
   }
   return colors;

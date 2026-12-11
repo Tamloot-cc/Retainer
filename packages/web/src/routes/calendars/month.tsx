@@ -1,6 +1,7 @@
+import { useMemo } from 'react';
 import { CalendarDay, MonthGrid, MoreEntries } from '../../ui/calendar.js';
 import { type DayRowLayout, hiddenOn, layoutDayRow } from './all-day.js';
-import { DayBar, dayItems, MeetingCard } from './calendar-grid.js';
+import { DayBars, dayItems, MeetingCard, PanelList } from './calendar-grid.js';
 import { type CalendarDayData, dateLabel, isDayItem, type Meeting } from './calendar-model.js';
 
 /** A Month week shows up to this many lanes of bars. */
@@ -26,7 +27,7 @@ export function monthDayRows(row: DayRowLayout, column: number, items: Meeting[]
   const below = hiddenOn(row, column, lanes).map(({ item }) => item);
   const fits = !below.length && lanes + timed.length <= MONTH_ROWS;
   const visible = fits ? timed : timed.slice(0, Math.max(0, MONTH_ROWS - 1 - lanes));
-  return { lanes, visible, hidden: [...below, ...timed.slice(visible.length)] };
+  return { visible, hidden: [...below, ...timed.slice(visible.length)] };
 }
 
 /**
@@ -51,18 +52,26 @@ export function MonthView({
   open: (id: string) => void;
   showDay: (date: string) => void;
 }) {
-  const weeks: CalendarDayData[][] = [];
-  for (let index = 0; index < days.length; index += 7) weeks.push(days.slice(index, index + 7));
+  const weeks = useMemo(() => {
+    const result: { week: CalendarDayData[]; row: DayRowLayout }[] = [];
+    for (let index = 0; index < days.length; index += 7) {
+      const week = days.slice(index, index + 7);
+      const dates = week.map(({ date }) => date);
+      result.push({ week, row: layoutDayRow(dates, dayItems(week), zone) });
+    }
+    return result;
+  }, [days, zone]);
   return (
     <MonthGrid
       label={label}
       weekdays={days.slice(0, 7).map(({ date }) => dateLabel(date, { weekday: 'short' }))}
       minWeek={`${WEEK_REM}rem`}
     >
-      {weeks.map((week) => (
+      {weeks.map(({ week, row }) => (
         <MonthWeek
           key={week[0]?.date}
           week={week}
+          row={row}
           month={month}
           today={today}
           zone={zone}
@@ -76,6 +85,7 @@ export function MonthView({
 
 function MonthWeek({
   week,
+  row,
   month,
   today,
   zone,
@@ -83,17 +93,13 @@ function MonthWeek({
   showDay,
 }: {
   week: CalendarDayData[];
+  row: DayRowLayout;
   month: string;
   today: string;
   zone: string;
   open: (id: string) => void;
   showDay: (date: string) => void;
 }) {
-  const row = layoutDayRow(
-    week.map(({ date }) => date),
-    dayItems(week),
-    zone,
-  );
   const lanes = Math.min(row.lanes, MONTH_LANES);
   return (
     <div className="relative col-span-full grid grid-cols-subgrid">
@@ -117,16 +123,7 @@ function MonthWeek({
                   count={hidden.length}
                   hiddenRecordIds={hidden.flatMap(({ id }) => (id ? [id] : []))}
                 >
-                  {items.map((item) => (
-                    <MeetingCard
-                      key={item.key}
-                      item={item}
-                      zone={zone}
-                      open={open}
-                      variant="panel"
-                      inPanel
-                    />
-                  ))}
+                  <PanelList items={items} zone={zone} open={open} />
                 </MoreEntries>
               ) : undefined
             }
@@ -154,21 +151,7 @@ function MonthWeek({
             rowGap: `${GAP_REM}rem`,
           }}
         >
-          {row.segments.map((segment) =>
-            segment.lane < lanes ? (
-              <DayBar
-                key={segment.item.key}
-                segment={segment}
-                zone={zone}
-                open={open}
-                style={{
-                  gridColumn: `${segment.start + 1} / span ${segment.span}`,
-                  gridRow: segment.lane + 1,
-                  pointerEvents: 'auto',
-                }}
-              />
-            ) : null,
-          )}
+          <DayBars row={row} lanes={lanes} firstColumn={1} zone={zone} open={open} />
         </section>
       ) : null}
     </div>

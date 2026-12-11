@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { MoreEntries } from '../../ui/calendar.js';
 import { cn } from '../../ui/core.js';
-import { type DaySegment, layoutDayRow } from './all-day.js';
+import { type DayRowLayout, layoutDayRow } from './all-day.js';
 import { blockLayout } from './block-layout.js';
 import {
   busyTitle,
@@ -82,9 +82,11 @@ function Continues({ side }: { side: 'before' | 'after' }) {
   return <Icon aria-hidden size={12} className="-mx-0.5 shrink-0 rtl:rotate-180" />;
 }
 
+const FOCUS = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+
 /**
  * A meeting or Busy block. `block` is a timed card in the Week or Day grid; it
- * shows as much as its rendered size allows. `bar` is an all-day or long item
+ * shows as much as its rendered `size` (in pixels) allows. `bar` is an all-day or long item
  * in the all-day row or a Month week. `row` is a timed meeting in Month: a dot,
  * its start and its title. `panel` lists it in a "more" panel.
  */
@@ -94,17 +96,15 @@ export function MeetingCard({
   open,
   variant,
   continues,
-  inPanel,
+  size,
 }: {
   item: Meeting;
   zone: string;
   open: (id: string) => void;
   variant: 'block' | 'bar' | 'row' | 'panel';
   continues?: { before: boolean; after: boolean };
-  inPanel?: boolean;
+  size?: { width: number; height: number };
 }) {
-  const ref = useRef<HTMLElement>(null);
-  const size = useSize(variant === 'block' ? ref : noRef);
   const time = meetingTimeLabel(item, zone);
   const day = isDayItem(item);
   const start = day ? null : meetingStart(item.from, zone);
@@ -137,17 +137,20 @@ export function MeetingCard({
     'aria-label': label,
     title: label,
     onClick: () => open(id),
+    'data-color': item.color,
+    'data-response': item.response,
   };
   let button: ReactElement;
   if (variant === 'row') {
     button = (
       <button
         {...common}
-        data-color={item.color}
-        data-response={item.response}
-        className="calendar-row flex h-5 w-full min-w-0 shrink-0 items-center gap-1.5 rounded px-1 text-start text-xs hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className={cn(
+          'calendar-row flex h-5 w-full min-w-0 shrink-0 items-center gap-1.5 rounded px-1 text-start text-xs hover:bg-hover',
+          FOCUS,
+        )}
       >
-        <span aria-hidden className="calendar-dot size-2 shrink-0 rounded-full" />
+        <span aria-hidden className="category-dot size-2 shrink-0 rounded-full" />
         <time dateTime={item.from} className="shrink-0 text-muted-foreground tabular-nums">
           {start}
         </time>
@@ -160,12 +163,10 @@ export function MeetingCard({
     button = (
       <button
         {...common}
-        ref={ref as RefObject<HTMLButtonElement>}
-        data-color={item.color}
-        data-response={item.response}
         data-size={layout?.size}
         className={cn(
-          'calendar-item flex size-full min-w-0 overflow-hidden rounded px-1.5 text-start text-xs leading-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+          'calendar-item flex size-full min-w-0 overflow-hidden rounded px-1.5 text-start text-xs leading-4',
+          FOCUS,
           layout?.size === 'lg' ? 'flex-col py-0.5' : 'items-start gap-1.5',
           layout?.size === 'sm' && 'py-0.5',
         )}
@@ -187,10 +188,9 @@ export function MeetingCard({
     button = (
       <button
         {...common}
-        data-color={item.color}
-        data-response={item.response}
         className={cn(
-          'calendar-item flex w-full min-w-0 items-center gap-1 overflow-hidden rounded px-1.5 text-start text-xs leading-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+          'calendar-item flex w-full min-w-0 items-center gap-1 overflow-hidden rounded px-1.5 text-start text-xs leading-5',
+          FOCUS,
           continues?.before && 'rounded-s-none',
           continues?.after && 'rounded-e-none',
         )}
@@ -206,12 +206,11 @@ export function MeetingCard({
       </button>
     );
   }
-  return inPanel ? <PopoverClose asChild>{button}</PopoverClose> : button;
+  return variant === 'panel' ? <PopoverClose asChild>{button}</PopoverClose> : button;
 }
-const noRef = { current: null };
 
 /** The items of a "more" panel: what it hides, listed whole. */
-function PanelList({
+export function PanelList({
   items,
   zone,
   open,
@@ -221,7 +220,7 @@ function PanelList({
   open: (id: string) => void;
 }) {
   return items.map((item) => (
-    <MeetingCard key={item.key} item={item} zone={zone} open={open} variant="panel" inPanel />
+    <MeetingCard key={item.key} item={item} zone={zone} open={open} variant="panel" />
   ));
 }
 
@@ -272,7 +271,8 @@ function TimedDay({
   const total = (end - start) / MINUTE;
   const transition = total !== regularDay;
   const column = useRef<HTMLElement>(null);
-  const width = useSize(column)?.width;
+  const measured = useSize(column);
+  const width = measured?.width;
   const max =
     maxColumns ??
     (width
@@ -355,7 +355,21 @@ function TimedDay({
             inlineSize: `${(span * 100) / columns}%`,
           }}
         >
-          <MeetingCard item={item} zone={zone} open={open} variant="block" />
+          <MeetingCard
+            item={item}
+            zone={zone}
+            open={open}
+            variant="block"
+            size={
+              measured && total
+                ? {
+                    // The wrapper's 1 px padding is not the card's.
+                    width: (measured.width * span) / columns - 2,
+                    height: ((bottom - top) * measured.height) / total - 1,
+                  }
+                : undefined
+            }
+          />
         </div>
       ))}
       {layout.more.map(({ segments: hidden, top, bottom, column, columns }) => {
@@ -397,32 +411,44 @@ function TimedDay({
   );
 }
 
-/** A bar in the all-day row or a Month week, square on a side that continues. */
-export function DayBar({
-  segment,
+/**
+ * The bars of a row's first `lanes` lanes, in the all-day row or a Month
+ * week, each square on a side that continues. `firstColumn` is the grid
+ * column of the row's first date.
+ */
+export function DayBars({
+  row,
+  lanes,
+  firstColumn,
   zone,
   open,
-  style,
 }: {
-  segment: DaySegment;
+  row: DayRowLayout;
+  lanes: number;
+  firstColumn: number;
   zone: string;
   open: (id: string) => void;
-  style: CSSProperties;
 }) {
-  const { item, continuesBefore, continuesAfter } = segment;
-  return (
-    <div
-      className={cn('z-10 min-w-0', !continuesBefore && 'ps-0.5', !continuesAfter && 'pe-0.5')}
-      style={style}
-    >
-      <MeetingCard
-        item={item}
-        zone={zone}
-        open={open}
-        variant="bar"
-        continues={{ before: continuesBefore, after: continuesAfter }}
-      />
-    </div>
+  return row.segments.map(({ item, start, span, lane, continuesBefore, continuesAfter }) =>
+    lane < lanes ? (
+      <div
+        key={item.key}
+        className={cn(
+          'pointer-events-auto z-10 min-w-0',
+          !continuesBefore && 'ps-0.5',
+          !continuesAfter && 'pe-0.5',
+        )}
+        style={{ gridColumn: `${start + firstColumn} / span ${span}`, gridRow: lane + 1 }}
+      >
+        <MeetingCard
+          item={item}
+          zone={zone}
+          open={open}
+          variant="bar"
+          continues={{ before: continuesBefore, after: continuesAfter }}
+        />
+      </div>
+    ) : null,
   );
 }
 
@@ -583,20 +609,7 @@ export function TimedGrid({
               style={{ gridColumnStart: index + 2, gridRowEnd: lanes + 1 }}
             />
           ))}
-          {row.segments.map((segment) =>
-            segment.lane < lanes ? (
-              <DayBar
-                key={segment.item.key}
-                segment={segment}
-                zone={zone}
-                open={open}
-                style={{
-                  gridColumn: `${segment.start + 2} / span ${segment.span}`,
-                  gridRow: segment.lane + 1,
-                }}
-              />
-            ) : null,
-          )}
+          <DayBars row={row} lanes={lanes} firstColumn={2} zone={zone} open={open} />
         </section>
         <div className="col-span-full grid grid-cols-subgrid">
           <div

@@ -291,7 +291,6 @@ export function MoreEntries({
   text = `${count} more`,
   label,
   className,
-  style,
   children,
 }: {
   /** The day, as the panel's heading. */
@@ -303,7 +302,6 @@ export function MoreEntries({
   /** The button's accessible name, when its text alone doesn't say enough. */
   label?: string;
   className?: string;
-  style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
@@ -318,7 +316,6 @@ export function MoreEntries({
             'h-5 shrink-0 rounded-sm px-1.5 text-left text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
           )}
-          style={style}
         >
           {text}
         </button>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CALENDAR_COLORS } from '../../ui/colors.js';
 import { layoutDayRow } from './all-day.js';
 import {
-  CALENDAR_COLORS,
   type Calendar,
   calendarColors,
   calendarItems,

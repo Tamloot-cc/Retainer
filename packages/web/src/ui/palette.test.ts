@@ -14,10 +14,14 @@ const roots = [...css.matchAll(/:root(?:\.dark)?\s*\{([^}]+)\}/g)].map((match) =
     ]),
   ),
 );
+const channels = (hex: string) =>
+  (hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1))
+    .match(/../g)
+    ?.map((part) => Number.parseInt(part, 16)) ?? [];
+
 function luminance(hex: string) {
-  const expanded = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1);
-  const [red = 0, green = 0, blue = 0] = (expanded.match(/../g) ?? []).map((part) => {
-    const value = Number.parseInt(part, 16) / 255;
+  const [red = 0, green = 0, blue = 0] = channels(hex).map((part) => {
+    const value = part / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return red * 0.2126 + green * 0.7152 + blue * 0.0722;
@@ -37,11 +41,6 @@ function ratio(foreground: string, background: string) {
 function contrast(tokens: Record<string, string>, foreground: string, background: string) {
   return ratio(resolveColor(tokens, foreground), resolveColor(tokens, background));
 }
-
-const channels = (hex: string) =>
-  (hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1))
-    .match(/../g)
-    ?.map((part) => Number.parseInt(part, 16)) ?? [];
 
 /** `color-mix(in srgb, a share, b)`, as the calendar's hover fill uses. */
 function mix(a: string, share: number, b: string) {

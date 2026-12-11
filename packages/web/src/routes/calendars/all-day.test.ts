@@ -85,7 +85,7 @@ describe('Month days', () => {
     const items = [...bars, timed('t1', 9), timed('t2', 10)];
     const row = layoutDayRow(week, bars, 'UTC');
     const day = monthDayRows(row, 3, items);
-    expect(day.lanes).toBe(3);
+    expect(row.lanes).toBe(4);
     expect(day.visible).toEqual([]);
     expect(day.hidden.map(({ key }) => key)).toEqual(['d', 't1', 't2']);
     // A day of the same week with no bars still leaves room under the three lanes.

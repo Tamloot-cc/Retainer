@@ -1,7 +1,7 @@
+import type { CalendarColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Empty } from '../../ui/index.js';
 import {
-  type CalendarColor,
   type CalendarDayData,
   dateLabel,
   meetingTimeLabel,

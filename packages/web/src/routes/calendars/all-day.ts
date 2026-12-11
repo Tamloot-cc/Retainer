@@ -2,7 +2,7 @@
 // src/core/allDay.ts (https://github.com/Zesor/calendarkit-pro, commit a7794fa).
 // Copyright (c) 2024 Zesor, MIT License; see packages/web/THIRD_PARTY.md.
 // CalendarKit's lane-packing algorithm is ported from its PR #1 by @HannanSolo.
-import { daySpan, type Meeting, utcDate } from './calendar-model.js';
+import { daySpan, daysBetween, type Meeting } from './calendar-model.js';
 
 export type DaySegment = {
   item: Meeting;
@@ -18,9 +18,6 @@ export type DaySegment = {
 };
 
 export type DayRowLayout = { segments: DaySegment[]; lanes: number };
-
-const daysBetween = (from: string, to: string) =>
-  Math.round((+utcDate(to) - +utcDate(from)) / 86_400_000);
 
 /**
  * Lane-packed bars for day items (all-day, or timed and 24 hours or more) over a
