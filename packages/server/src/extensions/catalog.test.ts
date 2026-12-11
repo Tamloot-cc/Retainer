@@ -73,6 +73,7 @@ describe('release-owned catalog', () => {
     expect(catalog.byDigest(retained.universalId, hash(different))).toBeUndefined();
     expect(catalog.runnable().map((release) => release.digest)).toEqual([digest]);
     expect(catalog.list()).toEqual([]);
+    expect(catalog.isRetainedOnly(digest)).toBe(true);
     const unreviewed = new ExtensionCatalog(releases, { [digest]: ['999.0.1'] });
     expect(unreviewed.byDigest(retained.universalId, digest)).toBeUndefined();
   });

@@ -143,11 +143,19 @@ const regional = extensionFixture({
   },
 });
 const regionalNext = extensionFixture({ ...regional, version: '7.1.0' });
+// A release published before descriptions were required, as the catalog retains it.
+const undescribed = {
+  ...base,
+  version: '0.9.0',
+  bindings: [ownedTestObject({ ...item, fields: [title, { ...status, description: undefined }] })],
+};
 const catalog = new ExtensionCatalog(
-  [base, next, bad, grant, renamed, reviewed, moved, regional, regionalNext].map((manifest) => ({
-    manifest,
-    actorCeiling: 'integration',
-  })),
+  [undescribed, base, next, bad, grant, renamed, reviewed, moved, regional, regionalNext].map(
+    (manifest) => ({
+      manifest,
+      actorCeiling: 'integration',
+    }),
+  ),
 );
 let t: TestApp;
 beforeAll(() => {
@@ -261,6 +269,24 @@ describe('additive extension upgrades', () => {
     ).rejects.toMatchObject({ code: 'connection_required' });
     await expect(sdk.previewExtension({ ...upgrade, version: '7.1.0' })).resolves.toMatchObject({
       planDigest: expect.any(String),
+    });
+  });
+  it('plans no new install or downgrade from a release without descriptions', async () => {
+    const { sdk, installed, input } = await setup();
+    await expect(
+      sdk.previewExtension({ ...input, installationId: installed.id, version: '0.9.0' }),
+    ).rejects.toMatchObject({ code: 'release_retired' });
+    const { keys } = await t.setupWorkspace(
+      { name: `Fresh install ${randomUUID()}` },
+      { admin: { actor: { type: 'user', id: 'admin' }, scopes: ['admin'] } },
+    );
+    const fresh = new RetainerClient({
+      baseUrl: 'http://retainer.test/',
+      apiKey: keys.admin,
+      fetch: t.inProcessFetch,
+    });
+    await expect(fresh.previewExtension({ ...input, version: '0.9.0' })).rejects.toMatchObject({
+      code: 'release_retired',
     });
   });
   it('keeps a workspace label over a publisher label change and updates only the base', async () => {

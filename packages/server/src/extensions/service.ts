@@ -810,6 +810,16 @@ export class Extensions {
     }
     if (input.installationId && (!existing || existing.id !== input.installationId))
       throw notFound('extension installation');
+    // The catalog keeps older releases only so installations already on them
+    // keep running: nothing new is installed or rolled back to from one.
+    if (
+      (this.catalog.isRetainedOnly(release.digest) || this.catalog.isUndescribed(release.digest)) &&
+      (existing?.release_digest !== release.digest || existing.state === 'uninstalled')
+    )
+      throw conflict(
+        'release_retired',
+        'this release is supported only for existing installations; install the newest release',
+      );
     if (input.reconnect && (!input.installationId || existing?.version !== input.version))
       throw conflict(
         'connection_required',
