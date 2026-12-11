@@ -25,10 +25,9 @@ import {
   dateRangeLabel,
   moveDate,
   type Slot,
-  slotDefaults,
   visibleDates,
 } from './calendar-model.js';
-import { PhoneLayout, usePhoneLayout } from './meeting-card.js';
+import { PHONE_QUERY, PhoneLayout, usePhoneLayout } from './meeting-card.js';
 import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
 
@@ -57,7 +56,7 @@ export function CalendarsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<CalendarPeriod>(() =>
-    window.matchMedia?.('(max-width: 47.99rem)').matches ? 'agenda' : 'week',
+    window.matchMedia?.(PHONE_QUERY).matches ? 'agenda' : 'week',
   );
   const [zone, setZone] = useState(browserZone);
   const [selected, setSelected] = useState(() => civil(new Date(), browserZone));
@@ -348,10 +347,7 @@ export function CalendarsPage() {
               now={now}
               today={today}
               open={setEntry}
-              select={
-                canSchedule ? (instant) => openSchedule(slotDefaults(instant, zone)) : undefined
-              }
-              selectRange={canSchedule ? openSchedule : undefined}
+              schedule={canSchedule ? openSchedule : undefined}
               showDay={showDay}
               scroll={scroll}
             />

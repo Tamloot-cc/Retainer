@@ -11,8 +11,17 @@ const firstOfMonth = (date: string, offset = 0) => {
   const d = utc(date);
   return iso(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + offset, 1));
 };
-const format = (date: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' }).format(utc(date));
+const formatters = new Map<string, Intl.DateTimeFormat>();
+/** A date's label; formatters are cached, since a month labels 42 days at a time. */
+const format = (date: string, options: Intl.DateTimeFormatOptions) => {
+  const key = JSON.stringify(options);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(utc(date));
+};
 
 /** The six weeks shown for the month of `date`, from Sunday. */
 export function monthWeeks(date: string) {

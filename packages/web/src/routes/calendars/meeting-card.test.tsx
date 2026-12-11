@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import type { Meeting } from './calendar-model.js';
-import { cardSide, entryDetails, MeetingPeek, meetingWhen } from './meeting-card.js';
+import { cardSide, entryDetails, MeetingPeek, meetingWhen, PhoneLayout } from './meeting-card.js';
 
 const ny = 'America/New_York';
 const calendar = { id: 'c1', name: 'Dana' } as Meeting['calendars'][number];
@@ -94,11 +94,13 @@ function renderCard(phone: boolean, props: { response?: 'tentative' | 'needs_act
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
       >
-        <MeetingPeek item={meeting} zone={ny} color="teal" phone={phone} open={open} {...props}>
-          <button type="button" data-record-sheet-trigger="m1">
-            Planning, 3:00 – 5:00 PM, Dana
-          </button>
-        </MeetingPeek>
+        <PhoneLayout.Provider value={phone}>
+          <MeetingPeek item={{ ...meeting, color: 'teal', ...props }} zone={ny} open={open}>
+            <button type="button" data-record-sheet-trigger="m1">
+              Planning, 3:00 – 5:00 PM, Dana
+            </button>
+          </MeetingPeek>
+        </PhoneLayout.Provider>
         <input aria-label="Elsewhere" />
       </WorkspaceContext.Provider>
     </QueryClientProvider>,

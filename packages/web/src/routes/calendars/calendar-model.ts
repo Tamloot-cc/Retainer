@@ -289,7 +289,8 @@ export function meetingTimeLabel(item: Meeting, zone: string) {
   return `All day, ${dateRangeLabel(first, last, { month: 'short', day: 'numeric' })}`;
 }
 
-const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
+/** How a response is named, where it changes how a meeting is drawn (§8). */
+export const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
 
 export function meetingTitle(item: Meeting, time: string) {
   const label = calendarEntryLabel(

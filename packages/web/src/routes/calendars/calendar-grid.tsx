@@ -29,7 +29,7 @@ import {
   timedBlocks,
 } from './calendar-model.js';
 import { FreeTimeSelect } from './free-time-select.js';
-import { MeetingPeek, usePhone } from './meeting-card.js';
+import { MeetingPeek } from './meeting-card.js';
 import { layoutColumns, type TimedSegment } from './overlap.js';
 
 const rem = (minutes: number) => `${minutes / 20}rem`;
@@ -113,7 +113,6 @@ export function MeetingCard({
   const start = day ? null : meetingStart(item.from, zone);
   const title = day && !continues?.before ? dayItemLabel(item, zone) : item.label;
   const id = item.id;
-  const phone = usePhone();
   if (!id) {
     // Busy: neutral everywhere, no hue and no button.
     return (
@@ -213,14 +212,7 @@ export function MeetingCard({
   }
   if (variant === 'panel') return <PopoverClose asChild>{button}</PopoverClose>;
   return (
-    <MeetingPeek
-      item={{ ...item, id }}
-      zone={zone}
-      color={item.color}
-      response={item.response}
-      phone={phone}
-      open={open}
-    >
+    <MeetingPeek item={{ ...item, id }} zone={zone} open={open}>
       {button}
     </MeetingPeek>
   );
@@ -273,8 +265,7 @@ function TimedDay({
   today,
   maxColumns,
   open,
-  select,
-  selectRange,
+  schedule,
 }: {
   day: CalendarDayData;
   zone: string;
@@ -283,8 +274,7 @@ function TimedDay({
   /** Day view: a number. Week view: undefined, from the column's width. */
   maxColumns?: number;
   open: (id: string) => void;
-  select?: (instant: number) => void;
-  selectRange?: (slot: Slot) => void;
+  schedule?: (slot: Slot) => void;
 }) {
   const { start, end, items, date } = day;
   const total = (end - start) / MINUTE;
@@ -347,15 +337,8 @@ function TimedDay({
           labelled={!segments.some((meeting) => meeting.top < top + 30 && meeting.bottom > top)}
         />
       ))}
-      {select && selectRange && total > 0 ? (
-        <FreeTimeSelect
-          date={date}
-          start={start}
-          total={total}
-          zone={zone}
-          select={select}
-          selectRange={selectRange}
-        />
+      {schedule && total > 0 ? (
+        <FreeTimeSelect date={date} start={start} total={total} zone={zone} schedule={schedule} />
       ) : null}
       {layout.blocks.map(({ item, top, bottom, column, span, columns }) => (
         <div
@@ -480,8 +463,7 @@ export function TimedGrid({
   now,
   today,
   open,
-  select,
-  selectRange,
+  schedule,
   showDay,
   scroll,
 }: {
@@ -491,9 +473,8 @@ export function TimedGrid({
   now: Date;
   today: string;
   open: (id: string) => void;
-  select?: (instant: number) => void;
-  /** A dragged range of free time, for "Ask agent to schedule". */
-  selectRange?: (slot: Slot) => void;
+  /** Opens "Ask agent to schedule" from a click or drag on free time. */
+  schedule?: (slot: Slot) => void;
   /** Week view: a day header opens that day. */
   showDay?: (date: string) => void;
   scroll: { current: number | undefined };
@@ -648,8 +629,7 @@ export function TimedGrid({
               now={now}
               maxColumns={single ? DAY_COLUMNS : undefined}
               open={open}
-              select={select}
-              selectRange={selectRange}
+              schedule={schedule}
             />
           ))}
         </div>

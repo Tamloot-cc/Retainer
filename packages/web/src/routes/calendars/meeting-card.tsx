@@ -1,5 +1,5 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import type { CalendarResponse, PresentedRecord } from '@retainer/shared';
+import type { PresentedRecord } from '@retainer/shared';
 import { ExternalLink, MapPin } from 'lucide-react';
 import {
   cloneElement,
@@ -15,20 +15,23 @@ import {
   useState,
 } from 'react';
 import { BottomSheet } from '../../ui/bottom-sheet.js';
-import type { CalendarColor } from '../../ui/colors.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { useRecord } from '../records/record-view.js';
-import { civil, dateLabel, localDateTime, type Meeting, meetingTime } from './calendar-model.js';
+import {
+  civil,
+  dateLabel,
+  dateRangeLabel,
+  daySpan,
+  isDayItem,
+  type Meeting,
+  meetingTime,
+  responseLabels,
+} from './calendar-model.js';
 import { durationLabel } from './free-gaps.js';
 
 /** Below this calendar width the card opens as a bottom sheet (calendar-display.md §7). */
 export const PHONE_QUERY = '(max-width: 47.99rem)';
-
-export const responseLabels: Partial<Record<CalendarResponse, string>> = {
-  tentative: 'Tentative',
-  needs_action: 'No response',
-};
 
 /** Set by the Calendar page from `usePhoneLayout`: whether meeting cards open as bottom sheets. */
 export const PhoneLayout = createContext(false);
@@ -47,34 +50,27 @@ export function usePhoneLayout() {
   return phone;
 }
 
+const DAY_OPTIONS = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+
 /**
  * When a meeting happens, for its card: "Tue, Dec 8 · 3:00 – 5:00 PM · 2 hr",
  * "Tue, Dec 8 · All day", or the date range of an item over several days.
  */
 export function meetingWhen(item: Meeting, zone: string) {
   if (item.allDay && item.dates) {
-    const [first, end] = item.dates;
-    const last = new Date(Date.parse(`${end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-    if (last <= first)
-      return `${dateLabel(first, { weekday: 'short', month: 'short', day: 'numeric' })} · All day`;
-    return new Intl.DateTimeFormat(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`));
+    const { first, last } = daySpan(item, zone);
+    return first === last
+      ? `${dateLabel(first, DAY_OPTIONS)} · All day`
+      : dateRangeLabel(first, last, DAY_OPTIONS);
   }
   const from = Date.parse(item.from);
   const to = Date.parse(item.to);
   const time = meetingTime(item.from, item.to, zone);
-  const sameDay = localDateTime(new Date(to - 1), zone).slice(0, 10) === civil(item.from, zone);
-  if (!sameDay || to - from >= 86_400_000) return `${time} · ${durationLabel(to - from)}`;
-  const day = dateLabel(civil(item.from, zone), {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-  return to > from ? `${day} · ${time} · ${durationLabel(to - from)}` : `${day} · ${time}`;
+  const length = durationLabel(to - from);
+  if (isDayItem(item) || civil(new Date(to - 1), zone) !== civil(item.from, zone))
+    return `${time} · ${length}`;
+  const day = dateLabel(civil(item.from, zone), DAY_OPTIONS);
+  return to > from ? `${day} · ${time} · ${length}` : `${day} · ${time}`;
 }
 
 /** The location and Join link the calendar read leaves out, from the entry record. */
@@ -88,21 +84,11 @@ export function entryDetails(record: Pick<PresentedRecord, 'fields'> | undefined
   };
 }
 
-function Details({
-  item,
-  zone,
-  response,
-  id,
-}: {
-  item: Meeting & { id: string };
-  zone: string;
-  response?: CalendarResponse;
-  id: string;
-}) {
+function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: string; id: string }) {
   // The record sheet's query: opening the sheet from the card is then instant.
   const record = useRecord(item.id);
   const { location, join } = entryDetails(record.data);
-  const responseLabel = response ? responseLabels[response] : undefined;
+  const responseLabel = item.response ? responseLabels[item.response] : undefined;
   return (
     <div
       id={id}
@@ -135,10 +121,10 @@ function Details({
   );
 }
 
-function Heading({ item, color }: { item: Meeting; color?: CalendarColor }) {
+function Heading({ item }: { item: Meeting }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="flex h-[1lh] items-center" data-color={color}>
+      <span className="flex h-[1lh] items-center" data-color={item.color}>
         <span aria-hidden className="category-dot inline-flex size-2 shrink-0 rounded-full" />
       </span>
       <span className="min-w-0 wrap-anywhere">{item.label}</span>
@@ -176,20 +162,15 @@ export function cardSide(
 export function MeetingPeek({
   item,
   zone,
-  color,
-  response,
-  phone,
   open,
   children,
 }: {
   item: Meeting & { id: string };
   zone: string;
-  color?: CalendarColor;
-  response?: CalendarResponse;
-  phone: boolean;
   open: (id: string) => void;
   children: ReactElement<{ onClick?: (event: MouseEvent<HTMLElement>) => void }>;
 }) {
+  const phone = usePhone();
   const [isOpen, setOpen] = useState(false);
   const [side, setSide] = useState<'right' | 'left' | 'bottom'>('right');
   const trigger = useRef<HTMLElement | null>(null);
@@ -235,14 +216,14 @@ export function MeetingPeek({
         {isOpen ? (
           <BottomSheet
             title={item.label}
-            heading={<Heading item={item} color={color} />}
+            heading={<Heading item={item} />}
             description="Meeting details"
             onClose={() => setOpen(false)}
             onOpenAutoFocus={focusOpen}
             onCloseAutoFocus={closeSheetFocus}
             footer={footer}
           >
-            <Details item={item} zone={zone} response={response} id={detailsId} />
+            <Details item={item} zone={zone} id={detailsId} />
           </BottomSheet>
         ) : null}
       </>
@@ -288,9 +269,9 @@ export function MeetingPeek({
           )}
         >
           <h2 className="text-sm font-semibold">
-            <Heading item={item} color={color} />
+            <Heading item={item} />
           </h2>
-          <Details item={item} zone={zone} response={response} id={detailsId} />
+          <Details item={item} zone={zone} id={detailsId} />
           <div className="flex justify-end">{footer}</div>
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
