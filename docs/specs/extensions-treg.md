@@ -150,6 +150,14 @@ audiences, which Retainer doesn't upload).
 | `treg.web.search` | `maxCost 0.02` | 16 of 19 providers cost two cents or less. It skips Linkup ($0.055), Exa ($0.10) and ScrapeGraphAI ($0.16, which works 17% of the time). |
 | `treg.web.extract` | `maxCost 0.02`, `exclude tavily, olostep` | Every provider costs a cent or less. Tavily works 8% of the time and Olostep 15%. Their failures are free but slow, and a run has 120 seconds. |
 
+**Advice.** `treg.companies.search` also carries a fixed line of advice,
+added to its summary in `treg_find_tool` (`tregRouteAdvice`): describe the
+companies in `q` with the place written in, and leave `country` empty. On the
+live routes (2026-12-11), `q` with `country` matched no provider (a free
+422), and `industry` with `country` missed at the ceiling, with or without
+strict filters. `q` with the place in its text, or `industry` alone, was
+served. The structured miss is treg's mapping and was reported to treg.
+
 The other 60 routes use the defaults. The $0.25 ceiling also skips dearer
 providers such as People Data Labs and CompanyEnrich in `treg.people.enrich`,
 and CompanyEnrich ($0.98) in `treg.companies.similar`.
@@ -514,11 +522,9 @@ live staging test in §10.
 
 - The treg balance top-up and automatic top-ups. They need the owner's
   card, through `treg topup`.
-- Structured company searches. The live test (below) found that
-  `treg.companies.search` with `industry` and `country` misses at the $0.25
-  ceiling, with or without strict filters. Free text in `q` works. This was
-  reported to treg; until it's fixed, the `treg_find` guidance could steer the
-  agent to `q`.
+- Structured company searches. `treg.companies.search` with `industry` and
+  `country` misses on treg's side (reported). The route's advice (§5) steers
+  the agent to `q` until it's fixed.
 
 **Live test, 2026-12-11.** Run in the Co-Retainer workspace through
 `retainer agent chat`, with the CLI login elevated. A non-elevated CLI chat
