@@ -100,6 +100,30 @@ describe('Agenda free time', () => {
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
+  it('never offers a start already past, even partway through a minute', () => {
+    // Busy from 11:15 on Dec 8. At 10:15:45 the next quarter hour is 10:30, leaving
+    // 45 minutes: no gap. Rounding the clock down to 10:15 would offer a full hour.
+    const busy = [
+      calendar('mine', [{ start: '2026-12-08T16:15:00Z', end: '2026-12-09T01:00:00Z' }]),
+    ];
+    renderAgenda({
+      calendars: busy,
+      days: calendarDays(['2026-12-08'], ny, []),
+      today: '2026-12-08',
+      now: new Date('2026-12-08T15:15:45Z'),
+      schedule: vi.fn(),
+    });
+    expect(screen.queryByRole('button', { name: /^Schedule at/ })).toBeNull();
+    renderAgenda({
+      calendars: busy,
+      days: calendarDays(['2026-12-08'], ny, []),
+      today: '2026-12-08',
+      now: new Date('2026-12-08T15:14:45Z'),
+      schedule: vi.fn(),
+    });
+    expect(screen.getByRole('button', { name: 'Schedule at 10:15 AM' })).toBeTruthy();
+  });
+
   it('shows none in the past', () => {
     renderAgenda({ now: new Date('2026-12-10T12:00:00Z') });
     expect(screen.queryByText(/Free ·/)).toBeNull();

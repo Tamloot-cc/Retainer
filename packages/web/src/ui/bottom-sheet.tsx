@@ -60,7 +60,11 @@ export function BottomSheet({
           className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-xl border-t border-border bg-background pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_var(--shadow-ink)] outline-none motion-safe:animate-bottom-sheet-in"
         >
           <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border ps-4 pe-1.5">
-            <DialogPrimitive.Title className="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">
+            {/* At most three lines, so a long title can't push the footer off a short screen. */}
+            <DialogPrimitive.Title
+              title={title}
+              className="line-clamp-3 min-w-0 flex-1 py-2 text-base font-semibold [overflow-wrap:anywhere]"
+            >
               {heading ?? title}
             </DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>

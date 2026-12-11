@@ -3,7 +3,13 @@ import { dateLabel, MINUTE, meetingTime, type Slot } from './calendar-model.js';
 import { dragRange, dragSlot, isDrag, minuteAt } from './drag-select.js';
 
 type Range = { start: number; end: number };
-type Press = { fromY: number; fromMinute: number; moved: boolean; cancelled: boolean };
+type Press = {
+  pointerId: number;
+  fromY: number;
+  fromMinute: number;
+  moved: boolean;
+  cancelled: boolean;
+};
 
 /**
  * The free time of one day column (calendar-display.md §9.1). A click picks
@@ -68,7 +74,9 @@ export function FreeTimeSelect({
         className="absolute inset-0 w-full cursor-crosshair select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onPointerDown={(event) => {
           if (event.pointerType === 'touch' || event.button !== 0) return;
+          if (press.current) return;
           press.current = {
+            pointerId: event.pointerId,
             fromY: event.clientY,
             fromMinute: minute(event),
             moved: false,
@@ -78,13 +86,15 @@ export function FreeTimeSelect({
         }}
         onPointerMove={(event) => {
           const pressed = press.current;
-          if (!pressed || pressed.cancelled) return;
+          if (!pressed || pressed.cancelled || pressed.pointerId !== event.pointerId) return;
           if (!pressed.moved && !isDrag(pressed.fromY, event.clientY)) return;
           pressed.moved = true;
           show(dragRange(pressed.fromMinute, minute(event), total));
         }}
         onPointerUp={(event) => {
           const pressed = press.current;
+          // Another pointer (a finger while a pen draws) neither moves nor ends the selection.
+          if (pressed && pressed.pointerId !== event.pointerId) return;
           press.current = null;
           release(event);
           if (!pressed || (!pressed.moved && !pressed.cancelled)) return;
@@ -95,6 +105,7 @@ export function FreeTimeSelect({
           if (!pressed.cancelled && selected) selectRange(dragSlot(start, selected, zone));
         }}
         onPointerCancel={(event) => {
+          if (press.current && press.current.pointerId !== event.pointerId) return;
           press.current = null;
           release(event);
           show(undefined);

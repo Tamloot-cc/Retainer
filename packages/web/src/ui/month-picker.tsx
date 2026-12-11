@@ -141,7 +141,7 @@ export function MonthPicker({
                       onClick={() => onPick(date)}
                       className={cn(
                         'mx-auto flex size-8 items-center justify-center rounded-full tabular-nums outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring',
-                        outside && 'text-muted-foreground/60',
+                        outside && 'text-muted-foreground',
                         inShown && 'bg-selection text-foreground',
                         date === today &&
                           'bg-accent font-semibold text-accent-foreground hover:bg-accent',

@@ -146,6 +146,26 @@ function Heading({ item, color }: { item: Meeting; color?: CalendarColor }) {
   );
 }
 
+/** The card's width (`w-[min(92vw,20rem)]`) and its distance from the edges. */
+const CARD_REM = 20;
+const EDGE_PX = PLACEMENT.sideOffset + PLACEMENT.collisionPadding;
+
+/**
+ * Which side of a meeting its card opens on, so it never covers the meeting:
+ * right, then left, then below (it flips above when there's no room) when the
+ * meeting is too wide for either, like a lone meeting in Day view.
+ */
+export function cardSide(
+  meeting: { left: number; right: number },
+  viewport: number,
+  rem = 16,
+): 'right' | 'left' | 'bottom' {
+  const card = Math.min(viewport * 0.92, CARD_REM * rem);
+  if (meeting.right + EDGE_PX + card <= viewport) return 'right';
+  if (meeting.left - EDGE_PX - card >= 0) return 'left';
+  return 'bottom';
+}
+
 /**
  * A meeting's card: a small look at it, opened by a click on `children` (the
  * meeting's button, which must not handle the click itself). A popover beside
@@ -171,6 +191,7 @@ export function MeetingPeek({
   children: ReactElement<{ onClick?: (event: MouseEvent<HTMLElement>) => void }>;
 }) {
   const [isOpen, setOpen] = useState(false);
+  const [side, setSide] = useState<'right' | 'left' | 'bottom'>('right');
   const trigger = useRef<HTMLElement | null>(null);
   // Open hands focus to the record sheet, so closing the card mustn't take it back.
   const handingOff = useRef(false);
@@ -178,6 +199,9 @@ export function MeetingPeek({
   const detailsId = useId();
   const openRecord = () => {
     handingOff.current = true;
+    // The record sheet returns focus to what had it when it opened: this meeting,
+    // not another segment of it (a bar in an earlier week) with the same record.
+    trigger.current?.focus({ preventScroll: true });
     setOpen(false);
     open(item.id);
   };
@@ -186,7 +210,11 @@ export function MeetingPeek({
     handingOff.current = false;
     openButton.current?.focus();
   };
-  const closeFocus = (event: Event) => {
+  const handOff = (event: Event) => {
+    if (handingOff.current) event.preventDefault();
+  };
+  // The bottom sheet is rendered to open, so it has no trigger to return focus to.
+  const closeSheetFocus = (event: Event) => {
     event.preventDefault();
     if (!handingOff.current) trigger.current?.focus({ preventScroll: true });
   };
@@ -211,7 +239,7 @@ export function MeetingPeek({
             description="Meeting details"
             onClose={() => setOpen(false)}
             onOpenAutoFocus={focusOpen}
-            onCloseAutoFocus={closeFocus}
+            onCloseAutoFocus={closeSheetFocus}
             footer={footer}
           >
             <Details item={item} zone={zone} response={response} id={detailsId} />
@@ -221,7 +249,21 @@ export function MeetingPeek({
     );
   }
   return (
-    <PopoverPrimitive.Root open={isOpen} onOpenChange={setOpen}>
+    <PopoverPrimitive.Root
+      open={isOpen}
+      onOpenChange={(next) => {
+        const rect = trigger.current?.getBoundingClientRect();
+        if (next && rect)
+          setSide(
+            cardSide(
+              rect,
+              document.documentElement.clientWidth,
+              Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+            ),
+          );
+        setOpen(next);
+      }}
+    >
       <PopoverPrimitive.Trigger
         asChild
         ref={trigger as Ref<HTMLButtonElement>}
@@ -231,13 +273,15 @@ export function MeetingPeek({
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
-          side="right"
+          side={side}
           align="start"
           {...PLACEMENT}
           aria-label={item.label}
           aria-describedby={detailsId}
           onOpenAutoFocus={focusOpen}
-          onCloseAutoFocus={closeFocus}
+          // Radix returns focus to the meeting on Escape, and leaves it where an
+          // outside click put it; only the hand-off to the record sheet keeps it.
+          onCloseAutoFocus={handOff}
           className={cn(
             PANEL,
             'flex max-h-[min(var(--radix-popover-content-available-height),28rem)] w-[min(92vw,20rem)] flex-col gap-3 overflow-y-auto p-3',

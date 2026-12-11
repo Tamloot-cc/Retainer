@@ -107,4 +107,22 @@ describe('FreeTimeSelect', () => {
     expect(selectRange).not.toHaveBeenCalled();
     expect(select).toHaveBeenCalledWith(start + y(9) * 60_000);
   });
+
+  it('ignores a second pointer while one draws', () => {
+    const { column, selectRange } = setup();
+    const pen = { pointerId: 1, pointerType: 'pen', button: 0 };
+    const finger = { pointerId: 2, pointerType: 'pen', button: 0 };
+    fireEvent.pointerDown(column, { ...pen, clientY: y(9) });
+    fireEvent.pointerMove(column, { ...pen, clientY: y(10) });
+    fireEvent.pointerDown(column, { ...finger, clientY: y(15) });
+    fireEvent.pointerMove(column, { ...finger, clientY: y(17) });
+    fireEvent.pointerUp(column, { ...finger, clientY: y(17) });
+    expect(selectRange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('drag-selection').textContent).toMatch(/9:00\s?–\s?10:00\sAM/);
+    fireEvent.pointerUp(column, { ...pen, clientY: y(10) });
+    expect(selectRange).toHaveBeenCalledWith({
+      start: '2026-12-08T09:00',
+      end: '2026-12-08T10:00',
+    });
+  });
 });

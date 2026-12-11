@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import type { Meeting } from './calendar-model.js';
-import { entryDetails, MeetingPeek, meetingWhen } from './meeting-card.js';
+import { cardSide, entryDetails, MeetingPeek, meetingWhen } from './meeting-card.js';
 
 const ny = 'America/New_York';
 const calendar = { id: 'c1', name: 'Dana' } as Meeting['calendars'][number];
@@ -43,6 +43,15 @@ describe('meetingWhen', () => {
   it('gives the full range and length of a long timed item', () => {
     const long = { ...meeting, from: '2026-12-06T05:00:00Z', to: '2026-12-08T05:00:00Z' };
     expect(meetingWhen(long, ny)).toMatch(/Dec 6.*Dec 8.* · 48 hr$/);
+  });
+});
+
+describe('cardSide', () => {
+  it('opens beside the meeting, then below when neither side has room', () => {
+    expect(cardSide({ left: 300, right: 420 }, 1280)).toBe('right');
+    expect(cardSide({ left: 900, right: 1100 }, 1280)).toBe('left');
+    // A lone meeting filling Day view's column.
+    expect(cardSide({ left: 284, right: 1012 }, 1024)).toBe('bottom');
   });
 });
 
@@ -90,6 +99,7 @@ function renderCard(phone: boolean, props: { response?: 'tentative' | 'needs_act
             Planning, 3:00 – 5:00 PM, Dana
           </button>
         </MeetingPeek>
+        <input aria-label="Elsewhere" />
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
@@ -125,12 +135,25 @@ describe('MeetingPeek', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it('Open closes the card and opens the record sheet', async () => {
+  it('Open closes the card and opens the record sheet from this meeting', async () => {
     const { trigger, open } = renderCard(false);
     await userEvent.click(trigger);
     await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(open).toHaveBeenCalledWith('m1');
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The record sheet takes this meeting as the place to return focus to.
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('leaves focus where an outside click put it', async () => {
+    const { trigger } = renderCard(false);
+    await userEvent.click(trigger);
+    await screen.findByRole('dialog');
+    const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+    await userEvent.click(elsewhere);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((done) => setTimeout(done, 10));
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('opens as a modal bottom sheet on a phone', async () => {

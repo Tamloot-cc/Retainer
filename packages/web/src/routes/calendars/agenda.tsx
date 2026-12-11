@@ -56,19 +56,19 @@ export function Agenda({
   /** Opens "Ask agent to schedule"; without it, free gaps have no Schedule button. */
   schedule?: (slot: Slot) => void;
 }) {
-  const minute = now ? Math.floor(+now / 60_000) : undefined;
+  const instant = now ? +now : undefined;
   // An unknown calendar is never shown as free, so no gaps unless availability is complete.
   const gaps = useMemo(
     () =>
-      complete && calendars && minute !== undefined
+      complete && calendars && instant !== undefined
         ? freeGaps(
             days.map(({ date }) => date),
             calendars.flatMap(({ busy }) => busy),
             zone,
-            minute * 60_000,
+            instant,
           )
         : undefined,
-    [complete, calendars, minute, days, zone],
+    [complete, calendars, instant, days, zone],
   );
   const occupied = days.filter(({ date, items }) => items.length || gaps?.get(date)?.length);
   if (!occupied.length)
