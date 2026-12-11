@@ -43,7 +43,11 @@ export function CalendarHeader({
         responsive ? '@lg:flex-nowrap' : 'sm:flex-nowrap',
       )}
     >
-      <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">
+      {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
+      <h2
+        className={cn('min-w-0 truncate text-sm font-semibold', picker && '-ms-1.5')}
+        aria-live="polite"
+      >
         {picker ? <DatePickerTitle title={title} {...picker} /> : title}
       </h2>
       <div className="flex shrink-0 items-center">
@@ -94,7 +98,7 @@ function DatePickerTitle({
         <button
           type="button"
           aria-label={`${title}, choose a date`}
-          className="-mx-1.5 inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{title}</span>
           <ChevronDown size={14} aria-hidden className="shrink-0 text-muted-foreground" />

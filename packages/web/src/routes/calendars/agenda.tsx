@@ -169,14 +169,14 @@ function FreeRow({
       startsAt={from}
       details={null}
     >
-      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-muted-foreground">Free · {length}</span>
         {schedule ? (
           <button
             type="button"
             aria-label={`Schedule at ${meetingStart(from, zone)}`}
             onClick={() => schedule(slotDefaults(gap.start, zone))}
-            className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+            className="-my-1 inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
           >
             <CalendarPlus size={13} aria-hidden /> Schedule
           </button>

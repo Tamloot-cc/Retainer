@@ -14,6 +14,21 @@ test.use({ agentFixture: true, locale: 'en-US', timezoneId: 'America/New_York' }
 const NOW = new Date('2030-03-20T14:00:00Z');
 const joinUrl = 'https://meet.example.test/planning';
 
+/**
+ * Light and Dark Base screenshots for review, only when `CALENDAR_SCREENSHOTS`
+ * names a folder to keep them in.
+ */
+async function shot(page: import('@playwright/test').Page, name: string) {
+  const folder = process.env.CALENDAR_SCREENSHOTS;
+  if (!folder) return;
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^(?!.*dark)/);
+    await page.screenshot({ path: `${folder}/${name}-${scheme}.png`, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
 async function seed(r: Parameters<Parameters<typeof test>[2]>[0]['retainer']) {
   const me = await r.request('/me', undefined, r.keys.user);
   const member: string = me.actor.id;
@@ -68,6 +83,7 @@ test('the meeting card opens and closes from the keyboard, and as a bottom sheet
   await expect(card.getByText(/^Wed, Mar 20 · 3:00\s?–\s?4:00\sPM · 1 hr$/)).toBeVisible();
   await expect(card.getByText('My work', { exact: true })).toBeVisible();
   await expect(card.getByText('Room 4')).toBeVisible();
+  await shot(page, 'card');
   await expect(card.getByRole('link', { name: 'Join' })).toHaveAttribute('href', joinUrl);
   // The card sits beside the meeting, not over it.
   const [cardBox, meetingBox] = [await card.boundingBox(), await meeting.boundingBox()];
@@ -103,6 +119,7 @@ test('the meeting card opens and closes from the keyboard, and as a bottom sheet
   await phoneMeeting.click();
   const bottom = page.getByRole('dialog', { name: 'Planning' });
   await expect(bottom.getByRole('link', { name: 'Join' })).toHaveAttribute('href', joinUrl);
+  await shot(page, 'card-phone');
   const box = await bottom.boundingBox();
   expect(box && Math.round(box.y + box.height)).toBe(844);
   expect(box && box.width).toBe(390);
@@ -144,6 +161,7 @@ test('drag over free time, the date picker and free time in Agenda', async ({
   await page.mouse.move(box.x + 40, y(10 * 60), { steps: 4 });
   await page.mouse.move(box.x + 40, y(10 * 60 + 40), { steps: 4 });
   await expect(page.getByText(/^9:00\s?–\s?10:45\sAM$/)).toBeVisible();
+  await shot(page, 'drag');
   await page.mouse.up();
   const dialog = page.getByRole('dialog', { name: 'Ask agent to schedule' });
   await expect(dialog.getByLabel('Start')).toHaveValue('2030-03-20T09:00');
@@ -164,6 +182,7 @@ test('drag over free time, the date picker and free time in Agenda', async ({
   await expect(
     picker.getByRole('button', { name: /March 20, 2030, today, in view$/ }),
   ).toBeFocused();
+  await shot(page, 'date-picker');
   await picker.getByRole('button', { name: 'Next month' }).click();
   await picker.getByRole('button', { name: /April 15, 2030/ }).click();
   await expect(picker).toHaveCount(0);
@@ -185,6 +204,7 @@ test('drag over free time, the date picker and free time in Agenda', async ({
     /Planning/,
     /Free · 4 hr/,
   ]);
+  await shot(page, 'agenda-free');
   await expect(agenda.getByRole('button', { name: /^Tuesday/ })).toHaveCount(0);
   await wednesday.getByRole('button', { name: 'Schedule at 10:00 AM' }).click();
   await expect(dialog.getByLabel('Start')).toHaveValue('2030-03-20T10:00');
