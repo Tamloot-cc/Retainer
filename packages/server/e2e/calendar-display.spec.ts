@@ -201,6 +201,14 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   // The CityKids case: one bar in the all-day row, nothing in the hours.
   await expect(allDay.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
+  // The all-day row is pinned under the day headers: in view when the grid
+  // opens at 8:00, and still in view with the hours scrolled to the end.
+  await expect(allDay).toBeInViewport();
+  await allDay.evaluate((el) => {
+    const scroller = el.closest('section.overflow-auto');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect(allDay).toBeInViewport();
   for (const member of [eli, maya])
     await page.getByLabel('Add teammate calendar').selectOption(member.userId);
   await expect(page.getByRole('button', { name: /^Partner review,/ })).toBeVisible();
