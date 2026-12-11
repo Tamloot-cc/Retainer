@@ -42,26 +42,27 @@ export type BindingReviewIssue = { binding: string; field?: string; message: str
 const CREATE = '__create',
   SKIP = '__skip';
 
-/** A menu's own rows after the workspace's: add a new one, and not importing when optional. */
-function extraOptions(create: string | undefined, _required: boolean): PickerOption[] {
+/** A menu's own rows after the workspace's: add a new one, and not importing. */
+function extraOptions(create: string | undefined, allowSkip = true): PickerOption[] {
   return [
     ...(create
       ? [{ value: CREATE, label: create, content: <IconLabel icon={Plus}>{create}</IconLabel> }]
       : []),
-    ...[
-      {
-        value: SKIP,
-        label: 'Don’t import',
-        content: <IconLabel icon={Ban}>Don’t import</IconLabel>,
-      },
-    ],
+    ...(allowSkip
+      ? [
+          {
+            value: SKIP,
+            label: 'Don’t import',
+            content: <IconLabel icon={Ban}>Don’t import</IconLabel>,
+          },
+        ]
+      : []),
   ];
 }
 /** A choice as a menu value: the existing name, a new one, not imported, or none yet. */
 function menuValue(
   choice: { action: 'existing' | 'create' | 'skip' },
   existing: string | undefined,
-  _required: boolean,
 ) {
   if (choice.action === 'existing') return existing ?? null;
   if (choice.action === 'create') return CREATE;
@@ -102,7 +103,7 @@ const existingField = (object: ObjectView | undefined, choice: FieldChoice) =>
   choice.action === 'existing'
     ? object?.fields.find((field) => field.name === choice.field)
     : undefined;
-const canCreateField = (binding: ExtensionBinding, rule: Rule) =>
+export const canCreateField = (binding: ExtensionBinding, rule: Rule) =>
   !!(rule.create || binding.create?.fields.some((entry) => entry.name === rule.key));
 
 function defaultField(binding: ExtensionBinding, rule: Rule, object?: ObjectView): FieldChoice {
@@ -443,7 +444,7 @@ function BindingCard({
           </IconLabel>
         ),
       })),
-    ...extraOptions(binding.create && `New list: ${binding.create.labelPlural}`, binding.required),
+    ...extraOptions(binding.create && `New list: ${binding.create.labelPlural}`),
   ];
   const destination = many ? (
     <SelectMenu
@@ -463,11 +464,7 @@ function BindingCard({
       label={`Where ${label} go`}
       placeholder="Choose a list"
       options={options}
-      value={menuValue(
-        choice,
-        choice.action === 'existing' ? choice.objects[0] : undefined,
-        binding.required,
-      )}
+      value={menuValue(choice, choice.action === 'existing' ? choice.objects[0] : undefined)}
       onChange={(value) =>
         onChange(fromMenu(value, (name) => ({ action: 'existing', objects: [name] }) as const))
       }
@@ -636,7 +633,6 @@ function fieldRows({
           ? 'New field'
           : `New field: ${newLabel}`
         : undefined,
-      rule.required,
     ),
   ];
   const rows = [
@@ -659,11 +655,7 @@ function fieldRows({
         label={rule.label}
         placeholder="Choose a field"
         options={options}
-        value={menuValue(
-          selected,
-          selected.action === 'existing' ? selected.field : undefined,
-          rule.required,
-        )}
+        value={menuValue(selected, selected.action === 'existing' ? selected.field : undefined)}
         onChange={(value) =>
           update(fromMenu(value, (field) => ({ action: 'existing', field }) as const))
         }
@@ -685,7 +677,7 @@ function fieldRows({
           placeholder="Choose an option"
           options={[
             ...fieldOptions.map((option) => ({ value: option.value, label: option.label })),
-            ...extraOptions(`Add “${name}” as an option`, true),
+            ...extraOptions(`Add “${name}” as an option`, false),
           ]}
           value={current?.value ?? null}
           onChange={(picked) =>

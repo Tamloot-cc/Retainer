@@ -3,6 +3,7 @@ import {
   type ExtensionInstallInput,
   MODEL_USE_NOTICE,
   releaseUses,
+  usesAi,
 } from '@retainer/extension';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
@@ -59,9 +60,11 @@ export function ExtensionSetup({
   const [bound, setBound] = useState<ExtensionBindingChoices>(retainedChoices ?? {});
   const [replaceSourceAccount, setReplace] = useState(false);
   const [enabled, setEnabled] = useState(false);
-  const usesAi =
-    mode === 'install' && releaseUses(manifest).some((use) => use === 'model' || use === 'agent');
-  const consent = useExtensionAi(usesAi);
+  const needsAi = mode === 'install' && usesAi(releaseUses(manifest));
+  const consent = useExtensionAi(needsAi);
+  // Asked once per workspace: only while nobody has answered yet.
+  const askConsent = needsAi && consent.data?.enabled === null;
+  const userBindings = manifest.bindings?.filter((binding) => !binding.owned) ?? [];
   const retry = useRef<(() => Promise<Installation>) | null>(null);
   const save = useMutation({
     mutationFn: async () => {
@@ -98,15 +101,9 @@ export function ExtensionSetup({
         ...(mode === 'reconnect' && installation
           ? { reconnect: true, installationId: installation.id, replaceSourceAccount }
           : {}),
-        ...(usesAi && consent.data?.enabled === null ? { aiConsent: enabled } : {}),
+        ...(askConsent ? { aiConsent: enabled } : {}),
         ...(mode === 'install' && manifest.bindings?.length
-          ? {
-              bindings: displayedChoices(
-                manifest.bindings.filter((binding) => !binding.owned),
-                schema.objects,
-                bound,
-              ),
-            }
+          ? { bindings: displayedChoices(userBindings, schema.objects, bound) }
           : {}),
       };
       const preview = await api.previewExtension(input);
@@ -163,17 +160,17 @@ export function ExtensionSetup({
             label="Use a different provider account"
           />
         ) : null}
-        {usesAi && consent.data?.enabled === null ? (
+        {askConsent ? (
           <Checkbox
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
             label={MODEL_USE_NOTICE}
           />
         ) : null}
-        {mode === 'install' && manifest.bindings?.some((binding) => !binding.owned) ? (
+        {mode === 'install' && userBindings.length ? (
           <BindingFields
             extension={manifest.name}
-            declarations={manifest.bindings.filter((binding) => !binding.owned)}
+            declarations={userBindings}
             choices={bound}
             objects={schema.objects}
             issues={[]}
@@ -186,7 +183,7 @@ export function ExtensionSetup({
         <Row>
           <Button
             variant="primary"
-            disabled={save.isPending || (usesAi && !consent.data)}
+            disabled={save.isPending || (needsAi && !consent.data)}
             type="submit"
           >
             {mode === 'install' ? 'Install' : mode === 'upgrade' ? 'Apply update' : 'Reconnect'}

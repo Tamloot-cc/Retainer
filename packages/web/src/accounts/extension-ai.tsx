@@ -1,16 +1,16 @@
 import { MODEL_USE_NOTICE } from '@retainer/extension';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../api/client.js';
+import { extensionAiKey, useExtensionAi } from '../routes/extensions/model.js';
 import { Notice, Stack, Switch } from '../ui/index.js';
 
 export function ExtensionAiSetting() {
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const queryKey = [session.workspace.id, 'extension-ai'];
-  const current = useQuery({ queryKey, queryFn: ({ signal }) => api.extensionAiConsent(signal) });
+  const current = useExtensionAi(true);
   const save = useMutation({
     mutationFn: (value: boolean) => api.setExtensionAiConsent(value),
-    onSuccess: (value) => client.setQueryData(queryKey, value),
+    onSuccess: (value) => client.setQueryData(extensionAiKey(session.workspace.id), value),
   });
   return (
     <Stack>

@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice, Row, Stack } from '../../ui/index.js';
+import { canCreateField } from './bindings.js';
 import { detailKey, type Installation, type Release, useRefreshExtensions } from './model.js';
 
 export function BindingDecisions({
@@ -92,8 +93,7 @@ export function BindingDecisions({
                   binding: binding.key,
                   field: field.key,
                   label: field.label,
-                  create:
-                    !!field.create || !!binding.create?.fields.some((f) => f.name === field.key),
+                  create: canCreateField(binding, field),
                   suggested: choice?.action === 'existing' ? choice.field : undefined,
                   options: (object.fields ?? []).filter((target) =>
                     objSchema?.fields.some(

@@ -3,6 +3,7 @@ import {
   MODEL_USE_NOTICE,
   newestReleases,
   POLICY_OPTION_LABELS,
+  usesAi,
 } from '@retainer/extension';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -12,13 +13,15 @@ import type { Tone } from '../../ui/index.js';
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
 export type Installation = Awaited<ReturnType<typeof api.extensions>>['installations'][number];
 
-export const usesExtensionAi = (installation: Installation) =>
-  installation.grantedUses.some((use) => use === 'agent' || use === 'model');
+export const usesExtensionAi = (installation: Installation) => usesAi(installation.grantedUses);
+
+/** The cache key of the workspace's extension AI consent. */
+export const extensionAiKey = (workspaceId: string) => [workspaceId, 'extension-ai'];
 
 export function useExtensionAi(enabled: boolean) {
   const { session } = useWorkspace();
   return useQuery({
-    queryKey: [session.workspace.id, 'extension-ai'],
+    queryKey: extensionAiKey(session.workspace.id),
     queryFn: ({ signal }) => api.extensionAiConsent(signal),
     enabled,
   });
@@ -189,12 +192,12 @@ export const initialSettings = (
   ),
 });
 
-/** Whether a workspace-level reconnect can change anything for this release. */
 /** Whether the release can suggest settings and a mapping for this installation now. */
 export const canSuggest = (release: Release, installation: Installation | undefined) =>
   installation?.state === 'active' &&
   release.manifest.functions.some((fn) => fn.trigger.kind === 'configure');
 
+/** Whether a workspace-level reconnect can change anything for this release. */
 export const canReconnect = (release: Release, installation: Installation) =>
   release.manifest.connection === 'workspace' &&
   !isGone(installation) &&

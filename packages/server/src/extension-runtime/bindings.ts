@@ -23,6 +23,13 @@ export type StoredBindingPlan = {
   destinations: Record<string, StoredBinding | null>;
 };
 
+/** The waiting outputs a configure run is asked to fill, as `binding` or `binding.field`. */
+export function waitingOutputs(plan: StoredBindingPlan | null) {
+  return waitingDestinations(plan).map((item) =>
+    item.kind === 'field' ? `${item.binding}.${item.key}` : item.binding,
+  );
+}
+
 export function waitingDestinations(
   plan: StoredBindingPlan | null,
   suggestions?: ExtensionBindingChoices | null,

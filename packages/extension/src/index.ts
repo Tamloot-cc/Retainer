@@ -742,6 +742,10 @@ export function releaseUses(
   if (manifest.calendar) uses.push(`calendar_${manifest.calendar.qualify}`);
   return uses;
 }
+/** Whether these uses send workspace data to a model, which needs the workspace's AI consent. */
+export function usesAi(uses: readonly string[]): boolean {
+  return uses.includes('model') || uses.includes('agent');
+}
 /** Tamloot can install with manual mappings when only its configure hook needs a model. */
 export function hasOptionalSetupModel(manifest: ExtensionManifest): boolean {
   if (manifest.universalId !== TAMLOOT_REGISTRATION_ID || !manifest.bindings?.length) return false;

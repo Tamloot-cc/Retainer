@@ -44,7 +44,7 @@ import {
   resolveRelease,
   runnableReleases,
 } from './availability.js';
-import { recordButtonsFor, type StoredBindingPlan, waitingDestinations } from './bindings.js';
+import { recordButtonsFor, type StoredBindingPlan, waitingOutputs } from './bindings.js';
 import {
   failInstallation,
   finishMemberCleanup,
@@ -191,6 +191,9 @@ const runnable = (i: Installation, kind: string, partial = false) =>
           : i.state === 'active';
 const expired = () => new AppError(409, 'lease_expired', 'run lease expired or was replaced');
 const conflict = (code: string, message: string) => new AppError(409, code, message);
+/** A job runs only on its installation's current release, under that release's grant. */
+const sameRelease = (installation: Installation, job: Job) =>
+  job.release_digest === installation.release_digest;
 
 /** Validates the closed, bounded subset accepted by the build-time contract. */
 export function validateInput(schema: InputSchema, value: unknown, depth = 0): void {
@@ -1022,11 +1025,6 @@ export class ExtensionQueue {
       last_error=${standalone ? null : 'cleanup_unavailable'},updated_at=now() where id=${installation.id}`;
   }
 
-  /**
-   * The capabilities a job's release is granted, or null when the job may not
-   * run that release. A configure job pinned to an upgrade's target release
-   * runs with that release's current access approval (model calls spec 3.1).
-   */
   /** Under the installation lock; the suggestions slot fences saves from older runs. */
   async enqueueConfigure(tx: Tx, workspace: string, id: string, digest: string, input: unknown) {
     const installation = await this.installation(tx, workspace, id, false);
@@ -1139,13 +1137,7 @@ export class ExtensionQueue {
           where job_id=${id} and finished_at is null`;
         return null;
       }
-      const granted =
-        job.generation === installation.generation
-          ? job.release_digest === installation.release_digest
-            ? installation.granted_uses
-            : null
-          : null;
-      if (!granted) {
+      if (job.generation !== installation.generation || !sameRelease(installation, job)) {
         await tx`update extension_jobs set status='cancelled',code='installation_disabled',lease_until=null where id=${id}`;
         await tx`update extension_attempts set status='cancelled',code='installation_disabled',finished_at=now()
           where job_id=${id} and finished_at is null`;
@@ -1295,7 +1287,9 @@ export class ExtensionQueue {
             ? functionScopes(manifest, fn).filter((s) => installation.granted_scopes.includes(s))
             : installation.granted_scopes;
       const secrets = fn ? functionSecrets(manifest, fn) : [];
-      const uses = fn ? functionUses(fn).filter((use) => granted.includes(use)) : [];
+      const uses = fn
+        ? functionUses(fn).filter((use) => installation.granted_uses.includes(use))
+        : [];
       if (parent?.action.effect_class === 'read')
         scopes = scopes.filter((scope) => scope === 'read');
       if (!scopes.length) {
@@ -1411,11 +1405,7 @@ export class ExtensionQueue {
       >`select * from extension_jobs where id=${lease.jobId} and installation_id=${lease.installationId}
         and status='running' and lease_owner=${lease.owner} and fence=${lease.fence}::bigint
         and generation=${installation.generation} and lease_until>clock_timestamp() and run_until>clock_timestamp() for update`;
-      if (
-        !job ||
-        !(job.release_digest === installation.release_digest ? installation.granted_uses : null)
-      )
-        throw expired();
+      if (!job || !sameRelease(installation, job)) throw expired();
       if (
         (job.connection_id ?? null) !== (lease.connectionId ?? null) ||
         (job.connection_generation ?? null) !== (lease.connectionGeneration ?? null)
@@ -1596,9 +1586,7 @@ export class ExtensionQueue {
           {
             reason: installation.setup_kind === 'upgrade' ? 'upgrade' : 'install',
             previousVersion: setup.previousVersion ?? null,
-            newOutputs: waitingDestinations(installation.bindings).map((item) =>
-              item.kind === 'field' ? `${item.binding}.${item.key}` : item.binding,
-            ),
+            newOutputs: waitingOutputs(installation.bindings),
           },
         );
       }
@@ -1856,9 +1844,7 @@ export class ExtensionQueue {
         ...installation,
         release_digest: job.release_digest,
       }).functions.find((f) => f.universalId === job.function_id);
-      const uses =
-        (job.release_digest === installation.release_digest ? installation.granted_uses : null) ??
-        [];
+      const uses = sameRelease(installation, job) ? installation.granted_uses : [];
       if (!fn?.uses?.includes('agent') || !fn.agent || !uses.includes('agent'))
         throw new AppError(
           403,
@@ -2103,10 +2089,7 @@ export class ExtensionQueue {
           job.connection_generation !== installation.connection_generation)
       )
         throw conflict('connection_required', 'reconnect this member connection to restart setup');
-      if (
-        job.generation !== installation.generation ||
-        !(job.release_digest === installation.release_digest ? installation.granted_uses : null)
-      )
+      if (job.generation !== installation.generation || !sameRelease(installation, job))
         throw unavailable();
       if (job.trigger_kind === 'configure')
         throw conflict(

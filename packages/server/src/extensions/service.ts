@@ -14,6 +14,7 @@ import {
   releaseUses,
   runsHostedCode,
   SIDEBAR_INSTALLATION_PARAM,
+  usesAi,
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
@@ -55,6 +56,7 @@ import {
   recordButtonsFor,
   type StoredBindingPlan,
   waitingDestinations,
+  waitingOutputs,
 } from '../extension-runtime/bindings.js';
 import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/credentials.js';
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
@@ -68,7 +70,7 @@ import { withRead } from '../records/service.js';
 import { lockRecordsForUpdate } from '../records/write.js';
 import { getSchema, objectNamed } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
-import { SchemaValidationError } from '../schema/types.js';
+import { type SchemaState, SchemaValidationError } from '../schema/types.js';
 import { deriveUuid } from '../schema-engine/apply.js';
 import { planSchemaChange, runSchemaChange, SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist.js';
@@ -198,13 +200,28 @@ async function cleanupPending(tx: Tx, installationId: string) {
 
 /**
  * Holds an installation's upgrade to `digest` for an admin, and why, or
- * clears the hold (null). The digest and its reason are always written together.
+ * clears the hold (null). The digest and its reason are always written together,
+ * with the settings an `input_required` hold asks for.
  */
-async function setHold(tx: Tx, row: Row, digest: string | null, reason: string | null) {
+async function setHold(
+  tx: Tx,
+  row: Row,
+  digest: string | null,
+  reason: string | null,
+  inputKeys: string[] | null = null,
+) {
   await tx`update extension_installations set upgrade_held_digest = ${digest},
-    upgrade_input_keys = null, upgrade_held_reason = ${reason} where id = ${row.id}`;
+    upgrade_input_keys = ${inputKeys}, upgrade_held_reason = ${reason} where id = ${row.id}`;
   row.upgrade_held_digest = digest;
   row.upgrade_held_reason = reason;
+}
+
+/** The installation's settings carried to `manifest`, and those an admin must still give. */
+async function storedUpgradeSettings(tx: Tx, row: Row, manifest: ExtensionManifest) {
+  const [stored] = await tx<
+    { names: string[] }[]
+  >`select retainer_extension_secret_names(${row.id}::uuid) as names`;
+  return upgradeSettings(manifest, row.settings, stored?.names ?? []);
 }
 
 /** `activation` is undefined when this process does not know the deployed executables. */
@@ -730,6 +747,8 @@ export class Extensions {
     caller: Caller,
     input: ExtensionInstallInput,
     previewDefaults = input.bindings === undefined,
+    /** The workspace schema when the caller already read it in this transaction. */
+    schema?: SchemaState,
   ) {
     const release = this.catalog.get(input.registrationId, input.version);
     const manifest = release.manifest;
@@ -895,7 +914,7 @@ export class Extensions {
         !stored?.names.includes(name)
       )
         throw conflict('connection_required', `required secret ${name} is missing`);
-    const current = await loadSchemaState(tx, caller.workspaceId);
+    const current = schema ?? (await loadSchemaState(tx, caller.workspaceId));
     const owned = existing
       ? await tx<
           {
@@ -1099,9 +1118,7 @@ export class Extensions {
       },
       ...(bound ? { bindings: bound.review } : {}),
       notices: [
-        ...(fresh &&
-        (uses.includes('model') || uses.includes('agent')) &&
-        (await extensionAiConsent(tx, caller.workspaceId)) === null
+        ...(fresh && usesAi(uses) && (await extensionAiConsent(tx, caller.workspaceId)) === null
           ? [MODEL_USE_NOTICE]
           : []),
         ...(manifest.calendar
@@ -1262,11 +1279,7 @@ export class Extensions {
     requestHash: string,
     newOutputs?: string[],
   ) {
-    if (
-      !input.installationId &&
-      input.aiConsent !== undefined &&
-      plan.preview.grants.uses.some((use) => use === 'model' || use === 'agent')
-    )
+    if (!input.installationId && input.aiConsent !== undefined && usesAi(plan.preview.grants.uses))
       await tx`select retainer_set_extension_ai_consent(${input.aiConsent},${tx.json(caller.actor)},true)`;
     if (input.reconnect && plan.operations.length)
       throw conflict(
@@ -1743,13 +1756,9 @@ export class Extensions {
   ): Promise<'held' | 'upgraded'> {
     const manifest = this.catalog.get(target.registrationId, target.version).manifest;
     const name = manifest.name;
-    const [stored] = await tx<
-      { names: string[] }[]
-    >`select retainer_extension_secret_names(${current.id}::uuid) as names`;
-    const { settings, missing } = upgradeSettings(manifest, current.settings, stored?.names ?? []);
+    const { settings, missing } = await storedUpgradeSettings(tx, current, manifest);
     if (missing.length) {
-      await setHold(tx, current, target.digest, 'input_required');
-      await tx`update extension_installations set upgrade_input_keys=${missing} where id=${current.id}`;
+      await setHold(tx, current, target.digest, 'input_required', missing);
       return 'held';
     }
     const input: ExtensionInstallInput = {
@@ -1812,9 +1821,7 @@ export class Extensions {
     return this.queue().enqueueConfigure(tx, caller.workspaceId, row.id, target.digest, {
       reason: 'requested',
       previousVersion: null,
-      newOutputs: waitingDestinations(row.bindings).map((item) =>
-        item.kind === 'field' ? `${item.binding}.${item.key}` : item.binding,
-      ),
+      newOutputs: waitingOutputs(row.bindings),
     });
   }
 
@@ -1891,10 +1898,7 @@ export class Extensions {
         (request.rollback && compareVersions(release.manifest.version, row.version) >= 0)
       )
         throw conflict('stale_plan', 'The upgrade changed. Refresh the installation.');
-      const [stored] = await tx<
-        { names: string[] }[]
-      >`select retainer_extension_secret_names(${row.id}::uuid) as names`;
-      const { settings } = upgradeSettings(release.manifest, row.settings, stored?.names ?? []);
+      const { settings } = await storedUpgradeSettings(tx, row, release.manifest);
       if (
         !request.rollback &&
         Object.keys(request.settings ?? {}).some((key) => !held?.inputKeys?.includes(key))
@@ -1989,7 +1993,7 @@ export class Extensions {
         settings: row.settings,
         bindings: choices,
       };
-      const plan = await this.plan(tx, caller, input).catch((error: unknown) => {
+      const plan = await this.plan(tx, caller, input, false, state).catch((error: unknown) => {
         if (error instanceof AppError && error.code === 'bindings_invalid')
           throw conflict('stale_plan', error.message);
         throw error;
