@@ -10,6 +10,7 @@ import {
   customerApiConfig,
   forwardedClient,
   loadConfig,
+  mailConfigured,
   ownerDatabaseUrl,
   rateLimitPerMinute,
 } from './config.js';
@@ -34,6 +35,7 @@ import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
 import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
+import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
@@ -100,6 +102,7 @@ if (accountsMode(config) && (role === 'all' || role === 'control')) {
   accounts = accountApp;
   // Removes deleted workspaces for good once their grace period ends (4.5).
   stops.push(startPurger({ sql: control }).stop);
+  if (mailConfigured(config)) stops.push(startMailer({ sql: control, settings: config }).stop);
 }
 
 const extensionApiSql =

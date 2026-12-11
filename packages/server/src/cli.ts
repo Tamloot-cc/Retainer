@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { loadConfig, ownerDatabaseUrl } from './config.js';
+import { accountsMode, loadConfig, mailOrigin, ownerDatabaseUrl } from './config.js';
 import { createSql } from './db/client.js';
 import { runCli } from './operator/commands.js';
 
@@ -9,6 +9,8 @@ const sql = createSql(ownerDatabaseUrl(config), { max: 2 });
 try {
   process.exitCode = await runCli(process.argv.slice(2), {
     sql,
+    accountsMode: accountsMode(config),
+    mailOrigin: mailOrigin(config),
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   });

@@ -53,6 +53,7 @@ type PlanRow = {
   goal: string | null;
   created_at: Date;
   stamp: string;
+  operator_pauses: NonNullable<JobPlanDetail['operatorPauses']>;
 };
 export type JobVersionProjection = {
   id: string;
@@ -321,7 +322,7 @@ function jobRows(tx: Tx, caller: Caller) {
 
 function planRows(tx: Tx, caller: Caller) {
   return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
-      p.created_at::text as stamp,shown.name,shown.description,shown.goal
+      p.created_at::text as stamp,p.operator_pauses,shown.name,shown.description,shown.goal
     from job_plans p
     -- The active version, or before approval the latest version the caller may see.
     left join lateral (
@@ -487,6 +488,7 @@ export class JobReads {
         order by v.number desc limit 100`;
       return {
         ...presentPlan(plan),
+        operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: versions.map((version) => presentJobVersion(version, plan.kind, caller, schema)),
         triggers: await readJobTriggers(tx, caller.workspaceId, id, canReview),

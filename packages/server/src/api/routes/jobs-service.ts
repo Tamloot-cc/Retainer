@@ -1,5 +1,4 @@
 import {
-  GOOGLE_CALENDAR_REGISTRATION_ID,
   inputSchema,
   JOB_SDK_VERSION,
   type JobPlanVersionInput,
@@ -164,7 +163,8 @@ export function createJobsApi(
       return getVersion(caller, plan, version);
     },
     archive: async (caller, plan) => {
-      await service.archive(caller, plan);
+      const archived = await service.archive(caller, plan);
+      if (caller.cli) return { id: archived.id, status: archived.status };
       return reads.plan(caller, plan);
     },
     pause: async (caller, plan, version, paused) => {

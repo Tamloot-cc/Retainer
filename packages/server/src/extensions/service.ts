@@ -25,7 +25,7 @@ import type { Actor, ExtensionRunFieldStatus, ExtensionRunInspection } from '@re
 import { z } from 'zod';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
-import { recheckElevation } from '../db/cli.js';
+import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
@@ -2335,6 +2335,7 @@ export class Extensions {
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
       const [current] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!current) throw notFound('extension installation');
+      await redeemCliAction(tx, caller.cli, 'enable extension', id, 'admin');
       if (['active', 'installing', 'upgrading'].includes(current.state)) return present(current);
       if (['configuring', 'uninstalled', 'uninstalling'].includes(current.state))
         throw conflict('installation_disabled', 'finish setup or reinstall before enabling');

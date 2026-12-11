@@ -75,7 +75,10 @@ it('produces one complete machine-readable help document in a buffered shell', a
     },
   });
   const names = result.data.commands.map(({ command }: { command: string }) => command);
-  expect(names).toContain('enrollment start');
+  expect(names).toEqual(
+    expect.arrayContaining(['enrollment start', 'routine archive', 'extension enable']),
+  );
+  expect(result.data.usage).toContain('--remote --reason');
 });
 
 it('reports wrong usage and a missing login without a prompt', async () => {

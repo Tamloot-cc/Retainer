@@ -54,6 +54,7 @@ async function gateway(publicOrigin = ORIGIN) {
     publicOrigin,
     accountsSecret: AUTH_SECRET,
     extensionCatalog: catalog,
+    extensionActivation: new Set([catalog.get(manifest.universalId, manifest.version).digest]),
   });
   const route = (request: Request) => {
     const { pathname } = new URL(request.url);
@@ -199,9 +200,25 @@ it('holds a CLI login to its own routes and to elevation on extensions', async (
     code: 0,
     data: { result: { id, state: 'disabled' } },
   });
+  const click = await t.cli('extension', 'enable', id);
+  expect(click.code).toBe(6);
+  expect((await t.request(`/v1/extensions/${id}/enable`, 'POST', {})).status).toBe(409);
+  expect(
+    (
+      await app.account(`/account/cli/approvals/${click.data.id}/decide`, {
+        cookie: t.person.cookie,
+        method: 'POST',
+        body: { allow: true },
+      })
+    ).ok,
+  ).toBe(true);
+  expect(await t.cli('extension', 'enable', id, '--approval', click.data.id)).toMatchObject({
+    code: 0,
+    data: { result: { id } },
+  });
   expect(await t.cli('extension', 'remove', id)).toMatchObject({
     code: 0,
-    data: { result: { id, state: 'uninstalled' } },
+    data: { result: { id, state: 'uninstalling' } },
   });
 });
 

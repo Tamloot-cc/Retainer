@@ -74,6 +74,7 @@ export function ConnectedApps({
           {list.data.map((c) => (
             <Tr key={c.id}>
               <Td first>
+                <span id={`cli-${c.id}`} />
                 {c.workspace ? `${c.app.name} for ${c.person.name || c.person.email}` : c.app.name}
               </Td>
               {showWorkspace ? <Td>{c.workspace?.name ?? 'All workspaces you can open'}</Td> : null}

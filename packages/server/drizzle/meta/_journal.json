@@ -1723,6 +1723,27 @@
       "when": 1796930802060,
       "tag": "0245_linkedin-snapshots-access",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1796995951742,
+      "tag": "0246_cli_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1796995955603,
+      "tag": "0247_cli_click_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1796996135915,
+      "tag": "0248_job_plan_operator_pauses",
+      "breakpoints": true
     }
   ]
 }

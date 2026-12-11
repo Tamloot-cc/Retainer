@@ -81,6 +81,7 @@ export function startAccountsApp(
     microsoft?: FakeMicrosoft;
     /** False runs with Microsoft alone. */
     google?: boolean;
+    mail?: boolean;
     hostedOnboarding?: boolean;
     controlPoolMax?: number;
     platformAdmin?: boolean;
@@ -105,6 +106,12 @@ export function startAccountsApp(
       ? {}
       : { RETAINER_GOOGLE_CLIENT_ID: 'test-client', RETAINER_GOOGLE_CLIENT_SECRET: 'test-secret' }),
     ...(options.microsoft ? MICROSOFT_SETTINGS : {}),
+    ...(options.mail
+      ? {
+          RETAINER_SMTP_URL: 'smtp://mail.invalid',
+          RETAINER_MAIL_FROM: 'Retainer <test@example.test>',
+        }
+      : {}),
     RETAINER_PUBLIC_ORIGIN: ORIGIN,
     LOG_LEVEL: 'error',
     ...(options.extensionCatalog

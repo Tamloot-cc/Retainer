@@ -455,3 +455,54 @@ describe('retainer-ops job-plan purge', () => {
     expect(await rowsOf(target)).toEqual(nothing);
   });
 });
+
+it('requires the workspace ID for an incident pause and records one operator decision on concurrent retries', async () => {
+  const { planId } = await seed({ job: false, status: 'active' });
+  const pause = (confirm: string) =>
+    cli(
+      'job-plan',
+      'pause',
+      planId,
+      '--workspace',
+      workspace.slug,
+      '--confirm-workspace',
+      confirm,
+      '--reason',
+      'Stop the incorrect reminder',
+    );
+  expect((await pause(randomUUID())).code).toBe(1);
+  expect(
+    (await Promise.all([pause(workspace.id), pause(workspace.id)])).map((result) => result.code),
+  ).toEqual([0, 0]);
+  expect(await db.owner`select status,operator_pauses from job_plans where id=${planId}`).toEqual([
+    {
+      status: 'paused',
+      operator_pauses: [
+        {
+          at: expect.any(String),
+          actor: { type: 'system', id: 'operator' },
+          reason: 'Stop the incorrect reminder',
+        },
+      ],
+    },
+  ]);
+});
+
+it('permits an operator user key only in key mode', async () => {
+  const args = [
+    'key',
+    'create',
+    '--workspace',
+    workspace.slug,
+    '--name',
+    'Test',
+    '--actor',
+    'user:pat',
+    '--scopes',
+    'read',
+  ];
+  expect(
+    await runCli(args, { sql: db.owner, accountsMode: true, out: () => {}, err: () => {} }),
+  ).toBe(1);
+  expect((await cli(...args)).code).toBe(0);
+});

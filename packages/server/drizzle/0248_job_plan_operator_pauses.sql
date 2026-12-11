@@ -1,0 +1,1 @@
+ALTER TABLE "job_plans" ADD COLUMN "operator_pauses" jsonb DEFAULT '[]'::jsonb NOT NULL;

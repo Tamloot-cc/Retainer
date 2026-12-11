@@ -13,6 +13,7 @@ import type {
   JobPlanVersionInput,
   JobPreviewReport,
 } from '@retainer/shared';
+import { pauseForIncident } from '../src/operator/job-plan.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -290,6 +291,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     });
     await accounts.checkJobDrafts(workspaceId);
     await page.goto(new URL(draft.reviewPath, accounts.url).href);
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
     // The proposed schedule reads plainly on the card and in the trigger list.
@@ -334,6 +336,21 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     );
     await page.goto(new URL(bulk.path, accounts.url).href);
     await expect(page.getByText('Bulk handoff', { exact: true })).toBeVisible();
+    const reason = 'Check the delivery schedule before sending more reminders.';
+    await pauseForIncident(
+      accounts.owner,
+      { id: workspaceId, slug: 'browser-jobs', name: 'Browser Jobs' },
+      base.planId,
+      reason,
+    );
+    await page.goto(planPath);
+    await expect(page.getByText(reason, { exact: false })).toBeVisible();
+    const screenshots = process.env.RETAINER_CLI_SCREENSHOTS;
+    if (screenshots) {
+      await page.screenshot({ path: join(screenshots, 'incident-phone.png') });
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await page.screenshot({ path: join(screenshots, 'incident.png') });
+    }
   } finally {
     await member.close();
   }

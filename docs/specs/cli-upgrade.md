@@ -431,3 +431,10 @@ Following the repo's preference for fewer, larger PRs:
 - `retainer-ops key create --actor user:…` is refused in accounts mode and
   allowed in key mode; `retainer-ops job-plan pause` records
   `system:operator` and its reason.
+
+## Differences from the spec
+
+- The three workspace click commands request approval through `POST /account/cli/actions`. The account service can create approvals and queue mail. The workspace service redeems the bound approval in the same transaction as the action, without acquiring general access to account tables.
+- Archiving a plan through the CLI returns its ID and final status. A shared plan leaves the CLI’s existing read scope when archived, so fetching the plan after the write cannot serve as its receipt.
+- The hosted control function accepts a scheduled `deliver-cli-mail` event. Self-hosted accounts services poll the same outbox.
+- Each remote approval creates one outbox message. If SMTP accepts it and the worker stops before recording delivery, a retry can deliver it twice. SMTP offers no atomic delivery acknowledgement shared with Postgres.
