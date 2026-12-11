@@ -199,7 +199,12 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
   await kickoff.focus();
   const scrollTop = await grid.evaluate((element) => element.scrollTop);
+  // Enter opens the meeting's card with focus on Open; Enter again opens the record.
   await kickoff.press('Enter');
+  await expect(
+    page.getByRole('dialog', { name: 'Customer kickoff' }).getByRole('link', { name: 'Join' }),
+  ).toHaveAttribute('href', joinUrl);
+  await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
   await expect(sheet.getByText(newGuest, { exact: true })).toBeVisible();
@@ -254,6 +259,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     await teammatePage.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
     await teammatePage.getByLabel('Add teammate calendar').selectOption(owner.userId);
     await teammatePage.getByRole('button', { name: /Customer kickoff/ }).click();
+    await teammatePage.getByRole('button', { name: 'Open', exact: true }).click();
     const shared = teammatePage.getByRole('dialog');
     await expect(shared.getByText(newGuest, { exact: true })).toBeVisible();
     await expect(shared.getByRole('link', { name: 'Join meeting' })).toHaveAttribute(

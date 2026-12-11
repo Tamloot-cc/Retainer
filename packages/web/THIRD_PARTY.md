@@ -13,8 +13,9 @@ Suggestion, Prompt Input).
 heading-above measure) is ported from [Fumadocs](https://github.com/fuma-nama/fumadocs)'
 `fumadocs-core/toc`, MIT.
 `src/routes/calendars/all-day.ts` (lane packing), `overlap.ts` (overlap
-columns), `block-layout.ts` (card text by size) and `isDayItem` and `daySpan`
-in `calendar-model.ts` are ported from
+columns), `block-layout.ts` (card text by size), `free-gaps.ts` (free gaps,
+from `src/core/models/lists.ts`'s `selectFlowDay`) and `isDayItem` and
+`daySpan` in `calendar-model.ts` are ported from
 [CalendarKit Pro](https://github.com/Zesor/calendarkit-pro) (commit `a7794fa`),
 MIT. CalendarKit's lane-packing algorithm is ported from its PR #1 by
 @HannanSolo.

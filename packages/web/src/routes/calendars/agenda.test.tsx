@@ -54,6 +54,7 @@ function renderAgenda(props: Partial<Parameters<typeof Agenda>[0]> = {}) {
       open={vi.fn()}
       showDay={vi.fn()}
       complete
+      colors={new Map()}
       calendars={calendars}
       now={now}
       {...props}

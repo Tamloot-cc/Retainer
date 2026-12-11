@@ -3,19 +3,20 @@ import type { CalendarResponse, PresentedRecord } from '@retainer/shared';
 import { ExternalLink, MapPin } from 'lucide-react';
 import {
   cloneElement,
+  createContext,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
+  useContext,
   useEffect,
   useId,
   useRef,
   useState,
 } from 'react';
 import { BottomSheet } from '../../ui/bottom-sheet.js';
-import type { CategoryColor } from '../../ui/colors.js';
+import type { CalendarColor } from '../../ui/colors.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
-import { ColorDot } from '../../ui/identity.js';
 import { Button } from '../../ui/index.js';
 import { useRecord } from '../records/record-view.js';
 import { civil, dateLabel, localDateTime, type Meeting, meetingTime } from './calendar-model.js';
@@ -28,6 +29,10 @@ export const responseLabels: Partial<Record<CalendarResponse, string>> = {
   tentative: 'Tentative',
   needs_action: 'No response',
 };
+
+/** Set by the Calendar page from `usePhoneLayout`: whether meeting cards open as bottom sheets. */
+export const PhoneLayout = createContext(false);
+export const usePhone = () => useContext(PhoneLayout);
 
 /** Whether the calendar is laid out for a phone; follows the window as it resizes. */
 export function usePhoneLayout() {
@@ -130,11 +135,11 @@ function Details({
   );
 }
 
-function Heading({ item, color }: { item: Meeting; color?: CategoryColor }) {
+function Heading({ item, color }: { item: Meeting; color?: CalendarColor }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="flex h-[1lh] items-center">
-        <ColorDot color={color} />
+      <span className="flex h-[1lh] items-center" data-color={color}>
+        <span aria-hidden className="category-dot inline-flex size-2 shrink-0 rounded-full" />
       </span>
       <span className="min-w-0 wrap-anywhere">{item.label}</span>
     </span>
@@ -159,7 +164,7 @@ export function MeetingPeek({
 }: {
   item: Meeting & { id: string };
   zone: string;
-  color?: CategoryColor;
+  color?: CalendarColor;
   response?: CalendarResponse;
   phone: boolean;
   open: (id: string) => void;

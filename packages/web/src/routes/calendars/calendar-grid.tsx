@@ -25,8 +25,11 @@ import {
   meetingTime,
   meetingTimeLabel,
   meetingTitle,
+  type Slot,
   timedBlocks,
 } from './calendar-model.js';
+import { FreeTimeSelect } from './free-time-select.js';
+import { MeetingPeek, usePhone } from './meeting-card.js';
 import { layoutColumns, type TimedSegment } from './overlap.js';
 
 const rem = (minutes: number) => `${minutes / 20}rem`;
@@ -110,6 +113,7 @@ export function MeetingCard({
   const start = day ? null : meetingStart(item.from, zone);
   const title = day && !continues?.before ? dayItemLabel(item, zone) : item.label;
   const id = item.id;
+  const phone = usePhone();
   if (!id) {
     // Busy: neutral everywhere, no hue and no button.
     return (
@@ -136,11 +140,12 @@ export function MeetingCard({
     'data-record-sheet-trigger': id,
     'aria-label': label,
     title: label,
-    onClick: () => open(id),
+    // In a "more" panel a click opens the record; elsewhere it opens the meeting's card.
+    ...(variant === 'panel' ? { onClick: () => open(id) } : {}),
     'data-color': item.color,
     'data-response': item.response,
   };
-  let button: ReactElement;
+  let button: ReactElement<{ onClick?: () => void }>;
   if (variant === 'row') {
     button = (
       <button
@@ -206,7 +211,19 @@ export function MeetingCard({
       </button>
     );
   }
-  return variant === 'panel' ? <PopoverClose asChild>{button}</PopoverClose> : button;
+  if (variant === 'panel') return <PopoverClose asChild>{button}</PopoverClose>;
+  return (
+    <MeetingPeek
+      item={{ ...item, id }}
+      zone={zone}
+      color={item.color}
+      response={item.response}
+      phone={phone}
+      open={open}
+    >
+      {button}
+    </MeetingPeek>
+  );
 }
 
 /** The items of a "more" panel: what it hides, listed whole. */
@@ -257,6 +274,7 @@ function TimedDay({
   maxColumns,
   open,
   select,
+  selectRange,
 }: {
   day: CalendarDayData;
   zone: string;
@@ -266,6 +284,7 @@ function TimedDay({
   maxColumns?: number;
   open: (id: string) => void;
   select?: (instant: number) => void;
+  selectRange?: (slot: Slot) => void;
 }) {
   const { start, end, items, date } = day;
   const total = (end - start) / MINUTE;
@@ -328,20 +347,14 @@ function TimedDay({
           labelled={!segments.some((meeting) => meeting.top < top + 30 && meeting.bottom > top)}
         />
       ))}
-      {select && total > 0 ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={`Choose a time on ${dateLabel(date, { dateStyle: 'full' })}`}
-          className="absolute inset-0 w-full cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const minute = event.detail
-              ? ((event.clientY - rect.top) / rect.height) * total
-              : 9 * 60;
-            const offset = Math.max(0, Math.min(total - 30, Math.floor(minute / 30) * 30));
-            select(start + offset * MINUTE);
-          }}
+      {select && selectRange && total > 0 ? (
+        <FreeTimeSelect
+          date={date}
+          start={start}
+          total={total}
+          zone={zone}
+          select={select}
+          selectRange={selectRange}
         />
       ) : null}
       {layout.blocks.map(({ item, top, bottom, column, span, columns }) => (
@@ -468,6 +481,7 @@ export function TimedGrid({
   today,
   open,
   select,
+  selectRange,
   showDay,
   scroll,
 }: {
@@ -478,6 +492,8 @@ export function TimedGrid({
   today: string;
   open: (id: string) => void;
   select?: (instant: number) => void;
+  /** A dragged range of free time, for "Ask agent to schedule". */
+  selectRange?: (slot: Slot) => void;
   /** Week view: a day header opens that day. */
   showDay?: (date: string) => void;
   scroll: { current: number | undefined };
@@ -633,6 +649,7 @@ export function TimedGrid({
               maxColumns={single ? DAY_COLUMNS : undefined}
               open={open}
               select={select}
+              selectRange={selectRange}
             />
           ))}
         </div>

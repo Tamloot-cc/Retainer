@@ -547,3 +547,51 @@ and surface (no response, tentative and Month rows); and the accent at least
   in the all-day row and a Busy row in Month are neutral hatching too.
 - **A long timed item's start time** shows only on the segment where it
   starts, not on its continuation into the next week.
+
+### PR 2: Interaction
+
+What PR 2 built (§7 and §9), and the choices made while building it.
+
+- **The meeting card** is `MeetingPeek` in `routes/calendars/meeting-card.tsx`.
+  It wraps every meeting button in Week, Day, the all-day row and Month. On
+  a desktop it is a Radix popover on the meeting's right, flipping to the
+  left when there is no room, so it never covers the meeting. Enter or a
+  click opens it with focus on **Open**; Escape closes it and focus returns
+  to the meeting. **Open** hands focus to the record sheet, which returns it
+  to the meeting when it closes.
+- **The when line** reads "Wed, Mar 20 · 3:00 – 4:00 PM · 1 hr". An all-day
+  item reads "Tue, Dec 8 · All day", or its first and last dates when it
+  covers several. A long timed item reads its full range and length.
+- **Location and Join** come from the entry record, through `useRecord`
+  (the record sheet's own query and cache key). The card opens at once and
+  adds them when they arrive. The web schema carries no field IDs, so the
+  card reads the protected calendar fields by name (`location`,
+  `conferenceLink`). Only `http` and `https` links are shown as Join.
+- **The "N more" panels** in Month and in a Week cluster still open the
+  record sheet directly. They already list the time and title, and a card
+  opening from inside a popover would stack two panels.
+- **Phones.** The card opens as `BottomSheet` (`ui/bottom-sheet.tsx`) when
+  the window is under 48rem, the same test the page uses to open on Agenda.
+  The page provides it once (`PhoneLayout`), not each card. The sheet is
+  modal and slides up only with motion allowed. It is at most 85% of the
+  screen tall, its close button and **Open** are 44 px, and it keeps clear
+  of the home bar.
+- **Drag over free time** is `FreeTimeSelect` (`free-time-select.tsx`),
+  replacing the day column's button. The maths is pure, in `drag-select.ts`.
+  A press must move 4 px to become a drag. Both ends snap outwards to 15
+  minutes, so the slot pressed is always in the range, and the range is at
+  least 15 minutes. The selection shows its time range while dragging.
+- **The date picker** is `MonthPicker` (`ui/month-picker.tsx`), opened from
+  `CalendarHeader`'s title. Six weeks from Sunday. Today has the accent
+  circle and the dates in view are tinted. Arrow keys move by day and week,
+  Home and End to the week's ends, Page Up and Page Down by month. Picking
+  keeps the period.
+- **Free time in Agenda** comes from `freeGaps` (`free-gaps.ts`, ported from
+  `selectFlowDay`), over every calendar's `busy` intervals. A gap already
+  under way starts at the next quarter hour, so **Schedule** offers a clean
+  start time. The 8:00 and 20:00 limits are wall times in the display zone,
+  corrected on daylight-saving days.
+- **Tests:** unit tests next to each file, and
+  `packages/server/e2e/calendar-interaction.spec.ts` for the card from the
+  keyboard, the bottom sheet at phone width, drag-select into the schedule
+  dialog, the date picker and Agenda's free gaps.

@@ -1,6 +1,6 @@
-import type { CalendarColor } from '../../ui/colors.js';
 import { CalendarPlus } from 'lucide-react';
 import { useMemo } from 'react';
+import type { CalendarColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Empty } from '../../ui/index.js';
 import {

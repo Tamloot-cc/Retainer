@@ -28,6 +28,7 @@ import {
   slotDefaults,
   visibleDates,
 } from './calendar-model.js';
+import { PhoneLayout, usePhoneLayout } from './meeting-card.js';
 import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
 
@@ -66,6 +67,7 @@ export function CalendarsPage() {
   const [slot, setSlot] = useState<Slot>();
   const scheduleOpener = useRef<HTMLElement | null>(null);
   const scroll = useRef<number | undefined>(undefined);
+  const phone = usePhoneLayout();
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
@@ -167,190 +169,195 @@ export function CalendarsPage() {
 
   return (
     <Page title="Calendar" layout="fill">
-      <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-        <CalendarHeader
-          title={heading}
-          period={rangeLabel[period]}
-          responsive
-          picker={{ value: selected, today, shown: [first, last], onPick: setSelected }}
-          onPrevious={() => setSelected((date) => moveDate(date, period, -1))}
-          onNext={() => setSelected((date) => moveDate(date, period, 1))}
-          onToday={() => setSelected(civil(new Date(), zone))}
-        >
-          <fieldset className="flex rounded-md bg-muted p-0.5">
-            <legend className="sr-only">Calendar view</legend>
-            {periods.map((option) => (
-              <Button
-                key={option}
-                size="small"
-                variant="ghost"
-                aria-pressed={option === period}
-                onClick={() => setPeriod(option)}
-                className="px-2 capitalize aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+      <PhoneLayout.Provider value={phone}>
+        <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+          <CalendarHeader
+            title={heading}
+            period={rangeLabel[period]}
+            responsive
+            picker={{ value: selected, today, shown: [first, last], onPick: setSelected }}
+            onPrevious={() => setSelected((date) => moveDate(date, period, -1))}
+            onNext={() => setSelected((date) => moveDate(date, period, 1))}
+            onToday={() => setSelected(civil(new Date(), zone))}
+          >
+            <fieldset className="flex rounded-md bg-muted p-0.5">
+              <legend className="sr-only">Calendar view</legend>
+              {periods.map((option) => (
+                <Button
+                  key={option}
+                  size="small"
+                  variant="ghost"
+                  aria-pressed={option === period}
+                  onClick={() => setPeriod(option)}
+                  className="px-2 capitalize aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+                >
+                  {option}
+                </Button>
+              ))}
+            </fieldset>
+          </CalendarHeader>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
+            <span className="font-semibold">My calendar</span>
+            {teammates.map((id) => {
+              const name = others.find((item) => item.userId === id)?.name ?? 'Teammate';
+              const teammateCalendar = calendars.find((item) => item.owner === id);
+              return (
+                <Button
+                  key={id}
+                  variant="outline"
+                  size="small"
+                  onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
+                  aria-label={`Remove ${name} calendar`}
+                >
+                  {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
+                  {name} <X size={12} />
+                </Button>
+              );
+            })}
+            {addable.length ? (
+              <select
+                aria-label="Add teammate calendar"
+                value=""
+                className="max-w-full rounded border border-border bg-card p-1"
+                onChange={(event) => {
+                  const id = event.currentTarget.value;
+                  if (id) setTeammates((list) => [...list, id]);
+                }}
               >
-                {option}
-              </Button>
-            ))}
-          </fieldset>
-        </CalendarHeader>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
-          <span className="font-semibold">My calendar</span>
-          {teammates.map((id) => {
-            const name = others.find((item) => item.userId === id)?.name ?? 'Teammate';
-            const teammateCalendar = calendars.find((item) => item.owner === id);
-            return (
+                <option value="">Add teammate</option>
+                {addable.map((item) => (
+                  <option key={item.userId} value={item.userId} disabled={members.length >= 20}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {zones.length > 1 ? (
+              <select
+                aria-label="Calendar time zone"
+                value={zone}
+                className="max-w-full rounded border border-border bg-card p-1"
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  if (selected === today) setSelected(civil(now, next));
+                  setZone(next);
+                }}
+              >
+                {zones.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-muted-foreground">{zone}</span>
+            )}
+            {canSchedule ? (
               <Button
-                key={id}
                 variant="outline"
                 size="small"
-                onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
-                aria-label={`Remove ${name} calendar`}
+                className="@lg:ms-auto"
+                onClick={() =>
+                  openSchedule({ start: `${selected}T09:00`, end: `${selected}T09:30` })
+                }
               >
-                {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
-                {name} <X size={12} />
+                <CalendarPlus size={14} /> Ask agent to schedule
               </Button>
-            );
-          })}
-          {addable.length ? (
-            <select
-              aria-label="Add teammate calendar"
-              value=""
-              className="max-w-full rounded border border-border bg-card p-1"
-              onChange={(event) => {
-                const id = event.currentTarget.value;
-                if (id) setTeammates((list) => [...list, id]);
-              }}
+            ) : null}
+          </div>
+          {calendars.length ? (
+            <ul
+              aria-label="Calendar sync status"
+              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
-              <option value="">Add teammate</option>
-              {addable.map((item) => (
-                <option key={item.userId} value={item.userId} disabled={members.length >= 20}>
-                  {item.name}
-                </option>
+              {calendars.map((item) => (
+                <li key={item.id} className="flex items-center gap-1.5">
+                  <ColorDot color={colors.get(item.id)} />
+                  <strong className="font-medium text-foreground">{item.name}</strong>
+                  {item.freshness === 'fresh' ? (
+                    <Check size={12} aria-hidden />
+                  ) : (
+                    <CircleAlert size={12} aria-hidden />
+                  )}
+                  {syncLabel(item, member, zone)}
+                </li>
               ))}
-            </select>
+            </ul>
           ) : null}
-          {zones.length > 1 ? (
-            <select
-              aria-label="Calendar time zone"
-              value={zone}
-              className="max-w-full rounded border border-border bg-card p-1"
-              onChange={(event) => {
-                const next = event.currentTarget.value;
-                if (selected === today) setSelected(civil(now, next));
-                setZone(next);
-              }}
+          {calendar.isError ? (
+            <QueryError error={calendar.error} retry={() => void calendar.refetch()} />
+          ) : null}
+          {calendar.isPending ? (
+            <div className="p-3 md:px-5" role="status">
+              <Notice>Loading calendar…</Notice>
+            </div>
+          ) : null}
+          {calendar.data && !ownConnected ? (
+            <div className="shrink-0 px-3 py-2 md:px-5">
+              <Notice>
+                {installed ? (
+                  <Link
+                    to="/extensions/$id"
+                    params={{ id: installed.id }}
+                    search={{ tab: 'connections' }}
+                  >
+                    {ownNeedsReconnect ? reconnectText : connectText}
+                  </Link>
+                ) : (
+                  <Link to="/extensions">{connectText}</Link>
+                )}
+              </Notice>
+            </div>
+          ) : null}
+          {coverageLabel ? (
+            <p
+              role="status"
+              className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
-              {zones.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-          ) : (
-            <span className="text-muted-foreground">{zone}</span>
-          )}
-          {canSchedule ? (
-            <Button
-              variant="outline"
-              size="small"
-              className="@lg:ms-auto"
-              onClick={() => openSchedule({ start: `${selected}T09:00`, end: `${selected}T09:30` })}
-            >
-              <CalendarPlus size={14} /> Ask agent to schedule
-            </Button>
+              Availability incomplete for {coverageLabel}.
+            </p>
+          ) : null}
+          {calendar.data && period === 'agenda' ? (
+            <Agenda
+              days={days}
+              zone={zone}
+              today={today}
+              open={setEntry}
+              complete={availability.length > 0 && !unknown.length}
+              colors={colors}
+              showDay={showDay}
+              calendars={calendars}
+              now={now}
+              schedule={canSchedule ? openSchedule : undefined}
+            />
+          ) : null}
+          {calendar.data && period === 'month' ? (
+            <MonthView
+              label={heading}
+              days={days}
+              month={selected.slice(0, 7)}
+              today={today}
+              zone={zone}
+              open={setEntry}
+              showDay={showDay}
+            />
+          ) : null}
+          {calendar.data && (period === 'day' || period === 'week') ? (
+            <TimedGrid
+              days={days}
+              heading={heading}
+              zone={zone}
+              now={now}
+              today={today}
+              open={setEntry}
+              select={
+                canSchedule ? (instant) => openSchedule(slotDefaults(instant, zone)) : undefined
+              }
+              selectRange={canSchedule ? openSchedule : undefined}
+              showDay={showDay}
+              scroll={scroll}
+            />
           ) : null}
         </div>
-        {calendars.length ? (
-          <ul
-            aria-label="Calendar sync status"
-            className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
-          >
-            {calendars.map((item) => (
-              <li key={item.id} className="flex items-center gap-1.5">
-                <ColorDot color={colors.get(item.id)} />
-                <strong className="font-medium text-foreground">{item.name}</strong>
-                {item.freshness === 'fresh' ? (
-                  <Check size={12} aria-hidden />
-                ) : (
-                  <CircleAlert size={12} aria-hidden />
-                )}
-                {syncLabel(item, member, zone)}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {calendar.isError ? (
-          <QueryError error={calendar.error} retry={() => void calendar.refetch()} />
-        ) : null}
-        {calendar.isPending ? (
-          <div className="p-3 md:px-5" role="status">
-            <Notice>Loading calendar…</Notice>
-          </div>
-        ) : null}
-        {calendar.data && !ownConnected ? (
-          <div className="shrink-0 px-3 py-2 md:px-5">
-            <Notice>
-              {installed ? (
-                <Link
-                  to="/extensions/$id"
-                  params={{ id: installed.id }}
-                  search={{ tab: 'connections' }}
-                >
-                  {ownNeedsReconnect ? reconnectText : connectText}
-                </Link>
-              ) : (
-                <Link to="/extensions">{connectText}</Link>
-              )}
-            </Notice>
-          </div>
-        ) : null}
-        {coverageLabel ? (
-          <p
-            role="status"
-            className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
-          >
-            Availability incomplete for {coverageLabel}.
-          </p>
-        ) : null}
-        {calendar.data && period === 'agenda' ? (
-          <Agenda
-            days={days}
-            zone={zone}
-            today={today}
-            open={setEntry}
-            complete={availability.length > 0 && !unknown.length}
-            colors={colors}
-            showDay={showDay}
-            calendars={calendars}
-            now={now}
-            schedule={canSchedule ? openSchedule : undefined}
-          />
-        ) : null}
-        {calendar.data && period === 'month' ? (
-          <MonthView
-            label={heading}
-            days={days}
-            month={selected.slice(0, 7)}
-            today={today}
-            zone={zone}
-            open={setEntry}
-            showDay={showDay}
-          />
-        ) : null}
-        {calendar.data && (period === 'day' || period === 'week') ? (
-          <TimedGrid
-            days={days}
-            heading={heading}
-            zone={zone}
-            now={now}
-            today={today}
-            open={setEntry}
-            select={
-              canSchedule ? (instant) => openSchedule(slotDefaults(instant, zone)) : undefined
-            }
-            showDay={showDay}
-            scroll={scroll}
-          />
-        ) : null}
-      </div>
+      </PhoneLayout.Provider>
       {entry ? <RecordSheet id={entry} onClose={() => setEntry(undefined)} readOnly /> : null}
       {slot ? (
         <ScheduleDialog
