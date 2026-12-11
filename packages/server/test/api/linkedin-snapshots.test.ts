@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { RECORDER_CLIENT_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { requestHash } from '../../src/idempotency.js';
+import { rebuildLinkedInIdentifiers } from '../../src/records/rebuild-linkedin.js';
 import { setOrganizationMember, setWorkspaceMember } from '../../src/workspaces/organizations.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -356,6 +358,189 @@ describe('LinkedIn thread snapshots', () => {
     ).json()) as Imported;
     expect(imported).toMatchObject({ matched: true, created: true });
     expect(await eventContacts(target, imported.eventId)).toEqual([survivor]);
+  });
+
+  it('rederives lowercased opaque identifiers from the stored links on upgrade', async () => {
+    const target = await workspace('Opaque repair');
+    const profiles = await app.v1('/v1/schema/changes', {
+      cookie: target.owner.cookie,
+      workspace: target.id,
+      method: 'POST',
+      body: {
+        operations: [
+          {
+            op: 'create_field',
+            object: 'person',
+            field: { name: 'profiles', label: 'Profiles', type: 'links' },
+          },
+        ],
+      },
+    });
+    expect(((await profiles.json()) as { status: string }).status).toBe('applied');
+    const escapedId = 'ACoAASynthEscapedIdZx98765';
+    const escapedTwinId = 'ACoAASynthEscapedTwinIdRs78Tu';
+    const portId = 'ACoAASynthDefaultPortIdGh34Jk';
+    const queryId = 'ACoAASynthQueryTrapIdMn56Op';
+    const deletedId = 'ACoAASynthDeletedIdPq4321Lm';
+    const otherFieldId = 'ACoAASynthOtherFieldIdAb12Cd';
+    const malformedId = 'ACoAASynthMalformedIdVw90Xy';
+    const vanityTwin = OPAQUE.toLowerCase();
+    const person = (first: string, values: Record<string, unknown>) =>
+      addContact(target, { name: { first, last: 'Synthetic' }, ...values });
+    const links = (...urls: string[]) => ({
+      linkedinUrl: { primary: { url: urls[0] }, additional: urls.slice(1).map((url) => ({ url })) },
+    });
+
+    const first = await addContact(target, linkedin(opaque(OPAQUE)));
+    const second = await person('Second', {
+      ...links(`HTTP://IL.LINKEDIN.COM/in/${OPAQUE_OTHER_CASE}/?trk=x#about`, opaque(vanityTwin)),
+      profiles: { primary: { url: opaque(otherFieldId) }, additional: [] },
+    });
+    const escaped = await person(
+      'Escaped',
+      links(`https://www.linkedin.com/in/%41${escapedId.slice(1)}`),
+    );
+    // An escaped vanity handle that lowercases to the same value as the opaque ID beside it.
+    const escapedTwin = await person(
+      'Twin',
+      links(
+        opaque(escapedTwinId),
+        `https://www.linkedin.com/in/%61${escapedTwinId.slice(1).toLowerCase()}`,
+      ),
+    );
+    const port = await person('Port', links(`https://linkedin.com:443/in/${portId}`));
+    // A query string never makes a profile: only the vanity link derives an identifier.
+    const query = await person(
+      'Query',
+      links(opaque(queryId.toLowerCase()), `https://linkedin.com/IN/ignored?next=/in/${queryId}`),
+    );
+    const malformed = await person('Malformed', links(opaque(malformedId)));
+    const deleted = await person('Deleted', links(opaque(deletedId)));
+    expect(
+      (
+        await app.v1(`/v1/records/${deleted}`, {
+          cookie: target.owner.cookie,
+          workspace: target.id,
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(200);
+    const derived = await linkedInIdentifiers(target);
+    expect(derived.map((r) => r.value).sort()).toEqual(
+      [
+        OPAQUE,
+        OPAQUE_OTHER_CASE,
+        vanityTwin,
+        otherFieldId,
+        escapedId,
+        escapedTwinId,
+        escapedTwinId.toLowerCase(),
+        portId,
+        queryId.toLowerCase(),
+        malformedId,
+        deletedId,
+      ].sort(),
+    );
+
+    // Recreate what the lowercasing canonicalizer stored: one row per lowercase slug.
+    await db.owner`delete from record_identifiers a using record_identifiers b
+      where a.workspace_id=${target.id} and a.kind='linkedin' and b.kind='linkedin'
+        and b.record_id=a.record_id and b.field_id=a.field_id and b.id<>a.id
+        and b.value=lower(a.value) and a.value<>lower(a.value)`;
+    await db.owner`update record_identifiers set value=lower(value)
+      where workspace_id=${target.id} and kind='linkedin'`;
+    // A stored value no write accepts: its row must not gain an exact match.
+    await db.owner`update records r set data = jsonb_set(r.data, array[f.key],
+        jsonb_build_object('primary', jsonb_build_array(r.data -> f.key -> 'primary'), 'additional', '[]'::jsonb))
+      from fields f where r.id=${malformed} and f.workspace_id=r.workspace_id and f.key is not null
+        and f.id = (select field_id from record_identifiers where record_id=${malformed} and kind='linkedin')`;
+    const access = await login(target.owner.cookie, target.id);
+    expect(await (await lookup(access, 'repair-first', opaque(OPAQUE))).json()).toEqual({
+      matched: false,
+    });
+    // Both contacts now share one lowercase identifier: ambiguous.
+    expect(await (await lookup(access, 'repair-lower', opaque(vanityTwin))).json()).toEqual({
+      matched: false,
+    });
+
+    const rederive = () => rebuildLinkedInIdentifiers(db.connect({ max: 1 }));
+    // Competing boots: one rederives, the others return at once or find nothing left.
+    const counts = await Promise.all([rederive(), rederive(), rederive()]);
+    expect(counts.reduce((a, b) => a + b)).toBe(7);
+    const repaired = await linkedInIdentifiers(target);
+    // Every field now holds what its stored links derive; the malformed one keeps its old row.
+    expect(repaired.filter((r) => r.record_id !== malformed)).toEqual(
+      derived.filter((r) => r.record_id !== malformed),
+    );
+    expect(repaired.filter((r) => r.record_id === malformed).map((r) => r.value)).toEqual([
+      malformedId.toLowerCase(),
+    ]);
+    expect(await rederive()).toBe(0);
+    expect(await linkedInIdentifiers(target)).toEqual(repaired);
+
+    for (const [threadId, url, contact] of [
+      ['repair-first', opaque(OPAQUE), first],
+      ['repair-second', opaque(OPAQUE_OTHER_CASE), second],
+      ['repair-lower', opaque(vanityTwin), second],
+      ['repair-escaped', opaque(escapedId), escaped],
+      ['repair-twin', opaque(escapedTwinId), escapedTwin],
+      ['repair-twin-lower', opaque(escapedTwinId.toLowerCase()), escapedTwin],
+      ['repair-port', opaque(portId), port],
+      ['repair-query-lower', opaque(queryId.toLowerCase()), query],
+      ['repair-query', opaque(queryId), null],
+      ['repair-malformed', opaque(malformedId), null],
+      ['repair-deleted', opaque(deletedId), null],
+    ] as const) {
+      const imported = (await (
+        await snapshot(access, {
+          threadId,
+          profileUrl: url,
+          expectedRevisionId: null,
+          messages: rows('Hello'),
+        })
+      ).json()) as Imported | { matched: false };
+      if (!contact) expect(imported, threadId).toEqual({ matched: false });
+      else
+        expect(await eventContacts(target, (imported as Imported).eventId), threadId).toEqual([
+          contact,
+        ]);
+    }
+  });
+
+  it('replays a capture whose receipt was stored before opaque IDs kept their case', async () => {
+    const target = await workspace('Opaque receipts');
+    await addContact(target, linkedin(opaque(OPAQUE)));
+    const access = await login(target.owner.cookie, target.id);
+    const capture = {
+      threadId: 'receipt-thread',
+      profileUrl: opaque(OPAQUE),
+      captureId: randomUUID(),
+      expectedRevisionId: null,
+      messages: rows('Hello'),
+    };
+    const first = (await (await snapshot(access, capture)).json()) as Imported;
+    expect(first).toMatchObject({ matched: true, created: true });
+    // The hash a receipt got when the profile slug was lowercased.
+    const legacy = requestHash({
+      threadId: capture.threadId,
+      profile: OPAQUE.toLowerCase(),
+      expectedRevisionId: null,
+      truncated: false,
+      messages: capture.messages.map((m) => ({
+        text: m.text,
+        sender: m.sender,
+        displayedAt: m.displayedAt,
+        occurredAt: null,
+        approximateOccurredAt: null,
+      })),
+    });
+    const [receipt] = await db.owner<{ request_hash: string }[]>`
+      select request_hash from linkedin_receipts where capture_id=${capture.captureId}`;
+    expect(receipt?.request_hash).toBe(legacy);
+    expect(await (await snapshot(access, capture)).json()).toEqual(first);
+    const changed = await snapshot(access, { ...capture, messages: rows('Changed') });
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ error: { code: 'capture_id_conflict' } });
   });
 
   it('indexes existing profile values when a workspace binds its LinkedIn field', async () => {

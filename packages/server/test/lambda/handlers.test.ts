@@ -281,12 +281,14 @@ describe('ops function', () => {
         command: 'migrate',
         logins: { runtime: false, control: false },
         rebuiltSearchText: 0,
+        rebuiltLinkedInIdentifiers: 0,
         workspaceUpgrade: NOTHING_UPGRADED,
       });
       expect(await ops({ command: 'migrate' })).toEqual({
         command: 'migrate',
         logins: { runtime: false, control: false },
         rebuiltSearchText: 0,
+        rebuiltLinkedInIdentifiers: 0,
         workspaceUpgrade: NOTHING_UPGRADED,
       });
 
@@ -333,6 +335,7 @@ describe('deploy lock: one version at a time', () => {
       command: 'migrate',
       logins: { runtime: false, control: false },
       rebuiltSearchText: 0,
+      rebuiltLinkedInIdentifiers: 0,
       workspaceUpgrade: NOTHING_UPGRADED,
     });
   });
