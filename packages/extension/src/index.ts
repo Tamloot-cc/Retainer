@@ -843,16 +843,25 @@ function checkDescriptions(manifest: ExtensionManifest): void {
       }
 }
 
-/** Validates the manifest before a release enters the catalog. */
-export function defineExtension(value: unknown): ExtensionManifest {
+/**
+ * Validates a release manifest. With `retained`, used for a catalog's older
+ * releases that installations still run, a release published before
+ * descriptions were required loads as it was published.
+ */
+export function defineExtension(
+  value: unknown,
+  options: { retained?: boolean } = {},
+): ExtensionManifest {
   const manifest = validManifest(value);
-  for (const fn of manifest.functions) {
-    if (fn.agent && ['configure', 'uninstall', 'disconnect'].includes(fn.trigger.kind))
-      throw new Error(
-        `unsupported_manifest: a ${fn.trigger.kind} function cannot hand tasks to the agent`,
-      );
+  if (!options.retained) {
+    for (const fn of manifest.functions) {
+      if (fn.agent && ['configure', 'uninstall', 'disconnect'].includes(fn.trigger.kind))
+        throw new Error(
+          `unsupported_manifest: a ${fn.trigger.kind} function cannot hand tasks to the agent`,
+        );
+    }
+    checkDescriptions(manifest);
   }
-  checkDescriptions(manifest);
   return manifest;
 }
 

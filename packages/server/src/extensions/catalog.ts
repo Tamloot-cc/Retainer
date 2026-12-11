@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  compareVersions,
   defineExtension,
   type ExtensionManifest,
   runsHostedCode,
@@ -9,7 +10,7 @@ import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { stableJson } from '../stable-json.js';
-import { VERSION } from '../version.js';
+import { EXTENSION_SERVER_COMPATIBILITY, VERSION } from '../version.js';
 
 /** The removed Last Contact extension. Its installations were uninstalled by migration. */
 export const LAST_CONTACT_REGISTRATION_ID = 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606';
@@ -28,13 +29,42 @@ export class ExtensionCatalog {
   private readonly releases = new Map<string, ReviewedRelease & { digest: string }>();
   /** The same releases by digest, which identifies a release across registrations. */
   private readonly digests = new Map<string, ReviewedRelease & { digest: string }>();
-  constructor(releases: readonly ReviewedRelease[] = []) {
+  private readonly compatible: ReadonlySet<string>;
+  constructor(
+    releases: readonly ReviewedRelease[] = [],
+    reviewedVersions: Readonly<Record<string, readonly string[]>> = EXTENSION_SERVER_COMPATIBILITY,
+  ) {
+    this.compatible = new Set(
+      Object.entries(reviewedVersions)
+        .filter(([, versions]) => versions.includes(VERSION))
+        .map(([digest]) => digest),
+    );
     const actors = new Map<string, string>();
     const connections = new Map<string, string>();
     const locators = new Map<string, string>();
     const clientOwners = new Map<string, string>();
-    for (const release of releases) {
-      const manifest = defineExtension(release.manifest);
+    const loaded = releases.map((release) => ({
+      release,
+      manifest: defineExtension(release.manifest, { retained: true }),
+    }));
+    const newest = new Map<string, string>();
+    for (const { manifest } of loaded) {
+      // A release this server can't run is never offered, so it isn't the newest.
+      if (!supportsServer(manifest, VERSION)) continue;
+      const prior = newest.get(manifest.universalId);
+      if (!prior || compareVersions(manifest.version, prior) > 0)
+        newest.set(manifest.universalId, manifest.version);
+    }
+    for (const { release, manifest: retained } of loaded) {
+      let manifest = retained;
+      try {
+        manifest = defineExtension(release.manifest);
+      } catch (error) {
+        // New installs and upgrades get a registration's newest release this
+        // server runs, so it meets every rule. Older releases that
+        // installations still run may predate required descriptions.
+        if (newest.get(retained.universalId) === retained.version) throw error;
+      }
       const connection = connections.get(manifest.universalId);
       if (connection && connection !== manifest.connection)
         throw new Error('registration connection mode cannot change across releases');
@@ -90,19 +120,19 @@ export class ExtensionCatalog {
     });
   }
   private canRun(release: ReviewedRelease & { digest: string }) {
-    return supportsServer(release.manifest, VERSION);
+    return this.compatible.has(release.digest) || supportsServer(release.manifest, VERSION);
   }
   list() {
     return [...this.releases.values()]
       .filter((r) => supportsServer(r.manifest, VERSION))
       .map((r) => structuredClone(r));
   }
+  /** Includes verified retained releases for activation and runtime checks. */
   runnable() {
     return [...this.releases.values()]
       .filter((release) => this.canRun(release))
       .map((release) => structuredClone(release));
   }
-
   /** The release if this catalog still holds it, for reads that must survive its removal. */
   find(id: string, version: string) {
     return this.releases.get(`${id}:${version}`);
@@ -153,6 +183,35 @@ export function parseExtensionCatalog(raw?: string): ExtensionCatalog {
     )
     .parse(raw ? JSON.parse(raw) : []);
   return new ExtensionCatalog(
-    entries.map((entry) => ({ ...entry, manifest: defineExtension(entry.manifest) })),
+    entries.flatMap((entry) => {
+      // Published snapshots can retain releases retired by the binding migration.
+      const manifest = entry.manifest;
+      if (manifest && typeof manifest === 'object') {
+        if ('schema' in manifest || 'mapping' in manifest) return [];
+        if (
+          'functions' in manifest &&
+          Array.isArray(manifest.functions) &&
+          manifest.functions.some(
+            (fn) => fn?.trigger?.kind === 'change' && 'objectId' in fn.trigger,
+          )
+        )
+          return [];
+        if (
+          'source' in manifest &&
+          manifest.source &&
+          typeof manifest.source === 'object' &&
+          'eventTypeIds' in manifest.source
+        )
+          return [];
+        // Last Contact was removed; a published snapshot may still list its releases.
+        if (
+          'lastContact' in manifest ||
+          ('universalId' in manifest && manifest.universalId === LAST_CONTACT_REGISTRATION_ID)
+        )
+          return [];
+      }
+      // The catalog holds each registration's newest release to every rule.
+      return [{ ...entry, manifest: defineExtension(manifest, { retained: true }) }];
+    }),
   );
 }

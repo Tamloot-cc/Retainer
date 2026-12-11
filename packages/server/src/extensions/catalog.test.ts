@@ -59,6 +59,23 @@ describe('release-owned catalog', () => {
     expect(catalog.list()).toEqual([]);
     expect(() => catalog.get(incompatible.universalId, incompatible.version)).toThrow('support');
   });
+  it('accepts a reviewed exact digest only for its reviewed server version and retains its identity', () => {
+    const retained = { ...manifest(), serverVersions: ['999.0.0'] };
+    const different = { ...retained, version: '2.0.0' };
+    const digest = hash(retained);
+    const releases = [retained, different].map((manifest) => ({
+      manifest,
+      actorCeiling: 'integration' as const,
+    }));
+    const catalog = new ExtensionCatalog(releases, { [digest]: [VERSION] });
+    expect(catalog.get(retained.universalId, retained.version).digest).toBe(digest);
+    expect(catalog.runtime.resolve(retained.universalId, retained.version)).toEqual(retained);
+    expect(catalog.byDigest(retained.universalId, hash(different))).toBeUndefined();
+    expect(catalog.runnable().map((release) => release.digest)).toEqual([digest]);
+    expect(catalog.list()).toEqual([]);
+    const unreviewed = new ExtensionCatalog(releases, { [digest]: ['999.0.1'] });
+    expect(unreviewed.byDigest(retained.universalId, digest)).toBeUndefined();
+  });
   it('resolves a reviewed server range across server lines and keeps exact-list digests', () => {
     const { serverVersions: _, ...base } = manifest();
     const ranged = { ...base, serverRange: `>=${VERSION} <999.0.0` };
@@ -78,7 +95,7 @@ describe('release-owned catalog', () => {
     expect(listed?.digest).toBe(hash(exact));
     expect(listed?.manifest).not.toHaveProperty('serverRange');
   });
-  it('requires descriptions for every release', () => {
+  it('holds the newest release to required descriptions and loads older ones as published', () => {
     const binding = {
       key: 'order',
       label: 'Orders',
@@ -102,8 +119,9 @@ describe('release-owned catalog', () => {
           releases.map((release) => ({ manifest: release, actorCeiling: 'integration' })),
         ),
       ).list();
-    expect(() => load(older, newer)).toThrow('describe orderId in binding order');
-    expect(load(newer)).toHaveLength(1);
+    const listed = load(older, newer).find((release) => release.manifest.version === '1.0.0');
+    expect(listed?.digest).toBe(hash(older));
+    expect(listed?.manifest.bindings?.[0]?.fields[0]).not.toHaveProperty('description');
     expect(() => load(older)).toThrow('describe orderId in binding order');
     // A higher release this server can't run leaves the older one the newest offered.
     const { serverVersions: _, ...unversioned } = newer;
