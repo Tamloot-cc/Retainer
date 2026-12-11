@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
+import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -10,6 +12,7 @@ import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { extensionFixture } from '../helpers/extensions.js';
 import { connect, fetchClientMetadata } from '../helpers/oauth.js';
 
 /**
@@ -18,11 +21,55 @@ import { connect, fetchClientMetadata } from '../helpers/oauth.js';
  * moment their access or the CLI login's elevation ends.
  */
 const db = useTestDatabase();
+/** One extension with a `read` tool, for the CLI chat's extension calls. */
+const checker = extensionFixture({
+  functions: [
+    {
+      universalId: randomUUID(),
+      name: 'setup',
+      description: 'Tool fixture setup',
+      handlerDigest: 'b'.repeat(64),
+      timeoutSeconds: 60,
+      trigger: { kind: 'install' },
+      inputSchema: { type: 'object', additionalProperties: false },
+    },
+    {
+      universalId: randomUUID(),
+      name: 'check_address',
+      description: 'Checks whether an address is deliverable.',
+      handlerDigest: 'b'.repeat(64),
+      timeoutSeconds: 60,
+      trigger: {
+        kind: 'tool',
+        title: 'Check an address',
+        effect: 'read',
+        connection: 'workspace',
+        outputSchema: {
+          type: 'object',
+          properties: { deliverable: { type: 'boolean' } },
+          required: ['deliverable'],
+          additionalProperties: false,
+        },
+      },
+      inputSchema: {
+        type: 'object',
+        properties: { address: { type: 'string' } },
+        required: ['address'],
+        additionalProperties: false,
+      },
+    },
+  ],
+});
+const catalog = new ExtensionCatalog([
+  { manifest: checker, actorCeiling: 'integration', runtimeEnabled: true },
+]);
 let app: AccountsTestApp;
 beforeAll(() => {
   app = startAccountsApp(db, {
     fetchClientMetadata,
-    agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url },
+    extensionCatalog: catalog,
+    extensionActivation: new Set([catalog.get(checker.universalId, checker.version).digest]),
+    agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url, extensionWaitMs: 300 },
   });
 });
 
@@ -298,4 +345,56 @@ it('sends a CLI chat the same tools block before and after an elevation (§8.3)'
   );
   expect(again.status, JSON.stringify(again.body)).toBe(200);
   expect(JSON.stringify(again.body.session.tools)).toBe(before);
+});
+
+it('calls read extension tools from a CLI chat without an elevation (§6.7)', async () => {
+  const t = await fixture();
+  const key = await createApiKey(db.owner, {
+    workspace: t.workspace.id,
+    name: 'Installer',
+    actor: { type: 'user', id: 'admin', name: 'Ada' },
+    scopes: ['admin'],
+  });
+  const admin = { authorization: `Bearer ${key.key}` };
+  const input = { registrationId: checker.universalId, version: checker.version, settings: {} };
+  const plan = await t.request('/v1/extensions/preview', 'POST', input, admin);
+  expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+  const installed = await t.request(
+    '/v1/extensions',
+    'POST',
+    { ...input, planDigest: plan.body.planDigest },
+    { ...admin, 'idempotency-key': randomUUID() },
+  );
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const queue = new ExtensionQueue(db.owner, catalog.runtime);
+  const [setup] = await db.owner<{ id: string }[]>`
+    select id from extension_jobs where installation_id=${installed.body.id} and trigger_kind='install'`;
+  const run = await queue.claim(t.workspace.id, setup?.id ?? '', 'setup');
+  if (!run) throw new Error('setup missing');
+  await queue.complete(run, { status: 'succeeded' });
+
+  const login = await connect(app.accounts, {
+    cookie: t.person.cookie,
+    clientId: 'retainer-cli',
+    redirectUri: redir,
+    scope: 'read offline_access',
+    resource: `${ORIGIN}/cli`,
+    state: `${randomBytes(32).toString('base64url')}.VGVzdCBNYWM`,
+  });
+  const chat = await t.turn({
+    authorization: `Bearer ${login.access_token}`,
+    'x-retainer-workspace': t.workspace.id,
+  });
+  // Not elevated: the read tool runs as its job, and writes still wait for an elevation.
+  expect((await chat.tool('ext_check_address', { address: '1 Main St' })).body).toEqual({
+    pending: true,
+  });
+  expect(
+    await db.owner`select 1 from extension_jobs
+      where workspace_id=${t.workspace.id} and trigger_kind <> 'install'`,
+  ).toHaveLength(1);
+  expect((await chat.tool('upsert_record', person('Still'))).body).toMatchObject({
+    ok: false,
+    error: { code: 'elevation_required' },
+  });
 });
