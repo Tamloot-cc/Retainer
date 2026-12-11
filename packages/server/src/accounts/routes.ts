@@ -20,6 +20,8 @@ import { CLI_CLIENT_ID } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { staffAccessLost } from '../db/platform-admin.js';
+import { setScope, type Tx } from '../db/tx.js';
+import { getWorkspace } from '../db/workspaces.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
@@ -31,12 +33,20 @@ import { type AccountSession, type Auth, CLIENT_IP_HEADER } from './auth.js';
 import {
   approvalForBrowser,
   approvalStatus,
+  createApproval,
   decideApproval,
   endElevation,
   openElevations,
   startElevation,
 } from './cli-approvals.js';
-import { cliConsent, ensureCliClient, recordCliLogin, revokeCliLogin } from './cli-logins.js';
+import {
+  cliConsent,
+  ensureCliClient,
+  lockCliLogin,
+  recordCliLogin,
+  revokeCliLogin,
+} from './cli-logins.js';
+import { queueCliRequest, remoteScreen, screenExpiry, screenPath } from './cli-mail.js';
 import * as connections from './connections.js';
 import {
   AGENT_OAUTH_SCOPES,
@@ -85,6 +95,7 @@ export type AccountsEnv = {
 };
 
 export type AccountsDeps = {
+  mailEnabled?: boolean;
   auth: Auth;
   platformAdmin?: boolean;
   hostedOnboarding?: boolean;
@@ -96,6 +107,49 @@ export type AccountsDeps = {
   /** The client's address, from the connection, API Gateway or CloudFront, never a header the client set. */
   clientIp: (c: Context) => string | undefined;
 };
+
+/** Runs `read` as the app role in the workspace's row-level scope, then returns to the control role. */
+async function inWorkspaceApp<T>(tx: Tx, workspaceId: string, read: () => Promise<T>) {
+  await tx`set local role retainer_app`;
+  await setScope(tx, workspaceId);
+  const result = await read();
+  await tx`set local role retainer_control`;
+  return result;
+}
+
+/** The name the approval page shows for a CLI action's target, or undefined when the caller cannot act on it. */
+async function actionTargetName(
+  tx: Tx,
+  catalog: ExtensionCatalog,
+  operation: 'archive job plan' | 'archive routine' | 'enable extension',
+  id: string,
+  personId: string,
+  admin: boolean,
+): Promise<string | undefined> {
+  switch (operation) {
+    case 'archive job plan': {
+      const [plan] = await tx<
+        { name: string }[]
+      >`select coalesce((select v.name from job_plan_versions v where v.plan_id=p.id order by number desc limit 1),'Job plan') as name
+        from job_plans p where id=${id} and (kind='one_off' and owner_user_id=${personId} or ${admin})`;
+      return plan?.name;
+    }
+    case 'archive routine': {
+      const [routine] = await tx<{ name: string }[]>`select name from routines where id=${id}`;
+      return routine?.name;
+    }
+    case 'enable extension': {
+      const [installation] = await tx<
+        { registration_id: string; version: string }[]
+      >`select registration_id,version from extension_installations where id=${id}`;
+      if (!installation) return undefined;
+      return (
+        catalog.find(installation.registration_id, installation.version)?.manifest.name ??
+        installation.registration_id
+      );
+    }
+  }
+}
 
 export function createAccountsApp(deps: AccountsDeps) {
   const app = new Hono<AccountsEnv>();
@@ -259,6 +313,16 @@ export function createAccountsApp(deps: AccountsDeps) {
       cli: {
         ...identity,
         origin: deps.publicOrigin,
+        ...(c.req.header('x-retainer-remote') === '1'
+          ? {
+              remote: {
+                mailEnabled: deps.mailEnabled,
+                reason:
+                  new URLSearchParams(c.req.header('x-retainer-cli-reason') ?? '').get('reason') ??
+                  undefined,
+              },
+            }
+          : {}),
         ...(workspace ? { workspace } : {}),
         ...(approvalId ? { approvalId } : {}),
       },
@@ -291,6 +355,78 @@ export function createAccountsApp(deps: AccountsDeps) {
       deps.publicOrigin,
     );
     return c.body(null, 204);
+  });
+  account.post('/cli/actions', async (c) => {
+    const person = c.get('person');
+    const cli = person.cli;
+    if (!cli?.workspace) throw forbidden('Use a CLI login with a workspace.');
+    const workspaceId = cli.workspace;
+    const { operation, id } = await readBody(
+      c,
+      z.strictObject({
+        operation: z.enum(['archive job plan', 'archive routine', 'enable extension']),
+        id: z.uuid(),
+      }),
+    );
+    return c.json(
+      await sql.begin(async (tx) => {
+        await lockWorkspaceOrganization(tx, workspaceId);
+        const { role } = await people.workspaceAccess(tx, person, workspaceId);
+        if (role !== 'admin' && (role !== 'editor' || operation !== 'archive job plan'))
+          throw forbidden('This action requires workspace admin access.');
+        await lockCliLogin(tx, cli);
+        const name = await inWorkspaceApp(tx, workspaceId, () =>
+          actionTargetName(tx, catalog, operation, id, person.id, role === 'admin'),
+        );
+        if (name === undefined) throw notFound('action target');
+        return createApproval(
+          tx,
+          cli,
+          { workspaceId },
+          'action',
+          { operation, arguments: { id: id.toLowerCase(), name } },
+          deps.publicOrigin,
+          cli.remote,
+        );
+      }),
+      201,
+    );
+  });
+  account.post('/cli/remote-links', async (c) => {
+    const person = c.get('person');
+    const cli = person.cli;
+    if (!cli?.workspace) throw forbidden('Use a CLI login with a workspace.');
+    const workspaceId = cli.workspace;
+    const { screen, reason } = await readBody(
+      c,
+      z.strictObject({ screen: remoteScreen, reason: z.string().max(1000) }),
+    );
+    return c.json(
+      await sql.begin(async (tx) => {
+        await lockWorkspaceOrganization(tx, workspaceId);
+        await people.workspaceAccess(tx, person, workspaceId);
+        await lockCliLogin(tx, cli);
+        const { slug } = await getWorkspace(tx, workspaceId);
+        const url = deps.publicOrigin + screenPath(screen, workspaceId, slug);
+        const expiresAt = await screenExpiry(tx, screen, person.id, (read) =>
+          inWorkspaceApp(tx, workspaceId, read),
+        );
+        await queueCliRequest(
+          tx,
+          cli,
+          { workspaceId },
+          { reason, mailEnabled: deps.mailEnabled },
+          {
+            origin: deps.publicOrigin,
+            url,
+            operation: `${screen.screen} (${screen.target})`,
+            expiresAt: expiresAt?.toISOString(),
+          },
+        );
+        return { url };
+      }),
+      201,
+    );
   });
   account.post('/cli/approvals', async (c) => {
     const person = c.get('person');
@@ -326,6 +462,7 @@ export function createAccountsApp(deps: AccountsDeps) {
             body.minutes,
             body.reason,
             deps.publicOrigin,
+            identity.remote,
           );
         }
         if (!organizationId) throw notFound('organization');
@@ -338,6 +475,7 @@ export function createAccountsApp(deps: AccountsDeps) {
           body.minutes,
           body.reason,
           deps.publicOrigin,
+          identity.remote,
         );
       }),
       201,

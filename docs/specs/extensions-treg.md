@@ -1,7 +1,8 @@
 # treg extension: spec
 
-Status: **built in Retainer**, 2026-12-11. The hosted rollout and operator
-setup are separate steps (§14). Spike tests against treg's live API on
+Status: **built and live on hosted**, 2026-12-11 (Retainer #370,
+`retainer-cloud` #85). The treg balance top-up and the live test are still
+open (§14). Spike tests against treg's live API on
 2026-12-11 are in §11.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the
@@ -148,6 +149,14 @@ audiences, which Retainer doesn't upload).
 | `treg.people.search`, `treg.companies.search` | `strictFilters on` | A search for "fintech in Tel Aviv" must not come back with whatever the serving provider could match. Searches are priced per row, so the default ceiling also bounds the page: Ocean.io ($1.62 per row) and Enrich Layer ($3 per row) are always skipped. |
 | `treg.web.search` | `maxCost 0.02` | 16 of 19 providers cost two cents or less. It skips Linkup ($0.055), Exa ($0.10) and ScrapeGraphAI ($0.16, which works 17% of the time). |
 | `treg.web.extract` | `maxCost 0.02`, `exclude tavily, olostep` | Every provider costs a cent or less. Tavily works 8% of the time and Olostep 15%. Their failures are free but slow, and a run has 120 seconds. |
+
+**Advice.** `treg.companies.search` also carries a fixed line of advice,
+added to its summary in `treg_find_tool` (`tregRouteAdvice`): describe the
+companies in `q` with the place written in, and leave `country` empty. On the
+live routes (2026-12-11), `q` with `country` matched no provider (a free
+422), and `industry` with `country` missed at the ceiling, with or without
+strict filters. `q` with the place in its text, or `industry` alone, was
+served. The structured miss is treg's mapping and was reported to treg.
 
 The other 60 routes use the defaults. The $0.25 ceiling also skips dearer
 providers such as People Data Labs and CompanyEnrich in `treg.people.enrich`,
@@ -370,8 +379,11 @@ result includes `costUsd` and `callId`, so the agent can say what a call cost.
   (`retainer-cloud/docs/extensions.md`). The token is captured in each
   immutable runner version, so a rotation is applied before the next release
   and the old token stays valid while installations still run older versions.
-- Add the bundle to `EXTENSION_BUNDLES`, pin its registration and function
-  IDs in `RUNNER_BUNDLES`, and run `deploy-aws.yml`.
+- Allow `treg` in `FIRST_PARTY_BUNDLES` (`release-descriptor.mjs`). It is an
+  extension with a manifest, like enrichment, not a runner, so it doesn't go
+  in `RUNNER_BUNDLES`. Then an operator apply with `treg` in the bundles
+  creates the runner and widens the invoke policies, `treg` goes into
+  `EXTENSION_BUNDLES`, and `deploy-aws.yml` publishes it.
 - Top up the treg team's balance and turn on automatic top-ups, so a dry
   balance doesn't stop every workspace's calls at once (402
   `insufficient_balance`).
@@ -486,13 +498,45 @@ One Retainer PR and one `retainer-cloud` PR, then the operator's setup.
 - The install notice (§8).
 - The tests in §10, with the spike's answers as fixtures.
 
-**`retainer-cloud` PR**: the secret, the Terraform variable, the bundle in
-`EXTENSION_BUNDLES` and `RUNNER_BUNDLES` (§9).
+**`retainer-cloud` PR**: the secret, the Terraform variable, and the bundle in
+`FIRST_PARTY_BUNDLES` (§9).
 
 **Operator, before the hosted release**: create the agent token
 (`treg org agent-new retainer`, no tool list, no cap), store it as the
 secret, top up the treg balance and turn on automatic top-ups. Then the
 live staging test in §10.
 
-The **Retainer implementation is built**. The snapshot can be refreshed with
-`node scripts/snapshot-treg-catalog.mjs`.
+**Done, 2026-12-11:**
+
+- Retainer #370, live as `2bcb35cd`.
+- `retainer-cloud` #85, merged as `218e6de`.
+- The agent token `retainer` (all tools, no cap), stored as the `TREG_TOKEN`
+  production secret and as `TF_VAR_treg_token` in the operator's `.env`.
+- The operator apply: the runner and its log group, plus three invoke
+  policies and the Lambda endpoint policy widened. 2 resources added,
+  4 changed.
+- `treg` added to `EXTENSION_BUNDLES`.
+- `deploy-aws.yml` published runner version 1.
+
+**Still open:**
+
+- The treg balance top-up and automatic top-ups. They need the owner's
+  card, through `treg topup`.
+- Structured company searches. `treg.companies.search` with `industry` and
+  `country` misses on treg's side (reported). The route's advice (§5) steers
+  the agent to `q` until it's fixed.
+
+**Live test, 2026-12-11.** Run in the Co-Retainer workspace through
+`retainer agent chat`, with the CLI login elevated. A non-elevated CLI chat
+gets `elevation_required` on every extension tool call, because a tool run
+writes a run record; web chat doesn't need elevation. Every call used the
+`retainer` agent token and was tagged `installation=<id>` in treg's ledger.
+
+| Call | Served by | Cost |
+| --- | --- | --- |
+| `treg.companies.enrich` `{domain: stripe.com}` | getleadsio | $0.0009 |
+| `treg.people.email.find` (name + domain), verify strict | crawl4ai + bounceban check: `valid`, `domain_match: true` | $0.00495 |
+| `treg.companies.search` `{industry, country}` | none: tomba missed, quickenrich 422, prospeo 400, enrichlayer over the ceiling | $0 |
+| `treg.companies.search` `{q}`, run directly with the same headers | hunter, 5 rows | $0 |
+
+The snapshot can be refreshed with `node scripts/snapshot-treg-catalog.mjs`.

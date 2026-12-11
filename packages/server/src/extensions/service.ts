@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
-import { recheckElevation } from '../db/cli.js';
+import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { extensionAiConsent } from '../db/extension-ai.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -2293,6 +2293,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const current = await this.lockedInstallation(tx, caller, id);
+      await redeemCliAction(tx, caller.cli, 'enable extension', id, 'admin');
       if (['active', 'installing', 'upgrading'].includes(current.state)) return present(current);
       if (['uninstalled', 'uninstalling'].includes(current.state))
         throw conflict('installation_disabled', 'finish setup or reinstall before enabling');

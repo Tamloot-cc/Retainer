@@ -35,7 +35,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
-import { CLI_CLIENT_ID, recheckCliDataWrite } from '../db/cli.js';
+import { CLI_CLIENT_ID, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -1021,35 +1021,6 @@ export class Jobs {
     return this.closePlan(caller, planId);
   }
 
-  private async setPlanPause(tx: Tx, workspaceId: string, plan: Plan, status: 'active' | 'paused') {
-    if (status === plan.status) return;
-    // Resuming clears an automatic pause and its count of failed runs (§10.4).
-    await tx`update job_plans set status=${status},updated_at=clock_timestamp(),
-      paused_reason=${status === 'paused' ? 'admin' : null},
-      failed_streak=case when ${status === 'active'} then 0 else failed_streak end
-      where workspace_id=${workspaceId} and id=${plan.id}`;
-    if (status === 'paused') {
-      const leased = await tx<JobView[]>`select j.* from jobs j
-        where j.workspace_id=${workspaceId} and j.plan_id=${plan.id} and exists (
-          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='leased'
-        ) order by j.id for update`;
-      for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
-      return;
-    }
-    const [workspace] = await tx<{ time_zone: string }[]>`
-      select coalesce(settings->>'timeZone','UTC') as time_zone from workspaces where id=${workspaceId}`;
-    const now = await jobClock(tx);
-    const schedules = await tx<{ id: string; cron: string }[]>`
-      select id,source_spec->>'cron' as cron from job_triggers where workspace_id=${workspaceId}
-        and plan_id=${plan.id} and status='enabled' and source_kind='schedule' and next_tick_at<=${now}
-      order by id for update`;
-    for (const schedule of schedules) {
-      const next = nextInZone(schedule.cron, now, workspace?.time_zone ?? 'UTC');
-      await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)}
-        where id=${schedule.id}`;
-    }
-  }
-
   private async adminPlan(tx: Tx, caller: Caller, planId: string, expectedVersionId: string) {
     await lockJobConfiguration(tx, caller.workspaceId, true);
     const plan = await this.plan(tx, caller, planId, true);
@@ -1063,7 +1034,7 @@ export class Jobs {
       const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
       await recheckCliDataWrite(tx, caller.workspaceId, cli, 'admin');
-      await this.setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
+      await setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
     });
   }
 
@@ -1080,7 +1051,7 @@ export class Jobs {
           select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='retry_due'
         )) order by j.id for update`;
       if (input.action === 'run') {
-        await this.setPlanPause(tx, workspaceId, plan, 'active');
+        await setPlanPause(tx, workspaceId, plan, 'active');
         return { planId, status: 'active', affectedJobs: held.length };
       }
       for (const job of held) await closeJob(tx, job, 'stopped', 'discarded_by_admin');
@@ -1154,14 +1125,25 @@ export class Jobs {
 
   private async closePlan(caller: Caller, planId: string, versionId?: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const { userId, admin } = await this.human(tx, caller, 'write');
+      const member = versionId
+        ? await this.human(tx, caller, 'write')
+        : await this.controlMember(tx, caller, 'write');
+      const admin = member.admin || ('role' in member && member.role === 'admin');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const plan = await this.plan(tx, caller, planId, admin);
-      this.checkEditor(plan, userId, admin);
+      this.checkEditor(plan, member.userId, admin);
       if (versionId) {
         await this.version(tx, caller.workspaceId, planId, versionId);
         await tx`update job_plan_versions set withdrawn_at=coalesce(withdrawn_at,clock_timestamp()),withdrawn_by=coalesce(withdrawn_by,${tx.json(jsonValue(caller.actor))}::jsonb)
           where workspace_id=${caller.workspaceId} and id=${versionId}`;
+      } else {
+        await redeemCliAction(
+          tx,
+          caller.cli,
+          'archive job plan',
+          planId,
+          plan.kind === 'shared' ? 'admin' : 'editor',
+        );
       }
       if (!versionId || plan.active_version_id === versionId) {
         if (plan.status === 'paused') {
@@ -2456,5 +2438,39 @@ export class Jobs {
         and ${after(tx, tx`created_at`, tx`id`, options.cursor, true)} order by created_at desc,id desc limit ${n + 1}`;
       return page(rows, n);
     });
+  }
+}
+
+export async function setPlanPause(
+  tx: Tx,
+  workspaceId: string,
+  plan: Pick<Plan, 'id' | 'status'>,
+  status: 'active' | 'paused',
+) {
+  if (status === plan.status) return;
+  // Resuming clears an automatic pause and its count of failed runs (§10.4).
+  await tx`update job_plans set status=${status},updated_at=clock_timestamp(),
+      paused_reason=${status === 'paused' ? 'admin' : null},
+      failed_streak=case when ${status === 'active'} then 0 else failed_streak end
+      where workspace_id=${workspaceId} and id=${plan.id}`;
+  if (status === 'paused') {
+    const leased = await tx<JobView[]>`select j.* from jobs j
+        where j.workspace_id=${workspaceId} and j.plan_id=${plan.id} and exists (
+          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='leased'
+        ) order by j.id for update`;
+    for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
+    return;
+  }
+  const [workspace] = await tx<{ time_zone: string }[]>`
+      select coalesce(settings->>'timeZone','UTC') as time_zone from workspaces where id=${workspaceId}`;
+  const now = await jobClock(tx);
+  const schedules = await tx<{ id: string; cron: string }[]>`
+      select id,source_spec->>'cron' as cron from job_triggers where workspace_id=${workspaceId}
+        and plan_id=${plan.id} and status='enabled' and source_kind='schedule' and next_tick_at<=${now}
+      order by id for update`;
+  for (const schedule of schedules) {
+    const next = nextInZone(schedule.cron, now, workspace?.time_zone ?? 'UTC');
+    await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)}
+        where id=${schedule.id}`;
   }
 }

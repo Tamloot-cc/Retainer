@@ -103,3 +103,16 @@ const overrides: Partial<Record<TregRoute, Partial<RouteSettings>>> = {
 export function tregRouteSettings(route: TregRoute): RouteSettings {
   return { maxCost: 0.25, ...overrides[route] };
 }
+
+/**
+ * Fixed guidance for routes whose inputs combine badly (spec §5), added to the
+ * route's summary in treg_find_tool. Measured on treg's live routes 2026-12-11.
+ */
+const advice: Partial<Record<TregRoute, string>> = {
+  'treg.companies.search':
+    'Describe the companies in q and write the place into it ("fintech startups in Berlin, Germany"). Leave country empty: no provider takes country with q, and with industry it misses. industry alone gives a broad list.',
+};
+
+export function tregRouteAdvice(route: TregRoute): string | undefined {
+  return advice[route];
+}

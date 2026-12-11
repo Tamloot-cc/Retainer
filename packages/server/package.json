@@ -76,6 +76,7 @@
     "jose": "6.2.19",
     "libphonenumber-js": "^1.13.18",
     "music-metadata": "^13.0.5",
+    "nodemailer": "^10.6.6",
     "postgres": "^4.2.0",
     "twilio": "^6.4.0",
     "zod": "^4.6.7"

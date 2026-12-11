@@ -25,6 +25,7 @@ import {
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
+import { pauseForIncident } from './job-plan.js';
 import { releaseDeletedRecord } from './records.js';
 
 export const USAGE = `Usage: retainer-ops <command>
@@ -57,6 +58,7 @@ Records
                                            Free a deleted record's unique values, such as its email
 
 Jobs
+  retainer-ops job-plan pause <plan-id> --workspace <slug|id> --confirm-workspace <id> --reason <text>
   retainer-ops job-plan purge <plan-id> --workspace <slug|id> --confirm-workspace <id>
                                            Remove an archived or never-approved plan for good,
                                            with its versions, drafts, triggers and jobs
@@ -93,6 +95,8 @@ export type CliIo = {
   out: (line: string) => void;
   err: (line: string) => void;
   hosted?: boolean;
+  accountsMode?: boolean;
+  mailOrigin?: string;
 };
 
 async function changePlatformGrant(sql: Sql, userId: string, grant: boolean) {
@@ -321,10 +325,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         return 0;
       }
       case 'key create': {
+        const actor = parseActor(required(values.actor, 'actor'));
+        if ((io.hosted || io.accountsMode) && actor.type === 'user')
+          throw new AppError(400, 'invalid_actor', 'Accounts-mode keys cannot act as a person.');
         const key = await createApiKey(io.sql, {
           workspace: required(values.workspace, 'workspace'),
           name: required(values.name, 'name'),
-          actor: parseActor(required(values.actor, 'actor')),
+          actor,
           scopes: parseScopes(required(values.scopes, 'scopes')),
         });
         print(
@@ -373,6 +380,18 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
             : `Released ${result.released.map((r) => r.value).join(', ')}.`,
           result,
         );
+        return 0;
+      }
+      case 'job-plan pause': {
+        if (rest.length !== 1 || !isUuid(rest[0] ?? ''))
+          throw new AppError(400, 'invalid_request', 'Give one plan ID.');
+        const workspace = await getWorkspace(io.sql, required(values.workspace, 'workspace'));
+        if (workspace.id !== required(values['confirm-workspace'], 'confirm-workspace'))
+          throw new AppError(400, 'wrong_workspace', 'Confirm the workspace ID.');
+        const reason = required(values.reason?.trim(), 'reason');
+        const planId = rest[0] as string;
+        const result = await pauseForIncident(io.sql, workspace, planId, reason, io.mailOrigin);
+        print(`Plan ${planId} is paused in ${workspace.slug}.`, result);
         return 0;
       }
       case 'job-plan purge': {
@@ -547,6 +566,7 @@ function parse(argv: string[]) {
       email: { type: 'string' },
       role: { type: 'string' },
       actor: { type: 'string' },
+      reason: { type: 'string' },
       scopes: { type: 'string' },
       id: { type: 'string' },
       'user-id': { type: 'string' },

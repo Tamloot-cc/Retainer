@@ -7,6 +7,21 @@ export const CLI_VIA = 'Retainer CLI';
 export const CLI_REDIRECT = 'http://127.0.0.1/callback';
 
 export type CliIdentity = { loginId: string; userId: string };
+export async function redeemCliAction(
+  tx: Tx,
+  cli: (CliIdentity & { approvalId?: string }) | undefined,
+  operation: string,
+  resource: string,
+  role: 'admin' | 'editor',
+) {
+  if (!cli) return;
+  const [row] = await tx<
+    { allowed: boolean }[]
+  >`select retainer_cli_redeem(${cli.userId},${cli.loginId},${cli.approvalId ?? null},${operation},${resource},${role}) as allowed`;
+  if (!row?.allowed)
+    throw new AppError(409, 'approval_invalid', 'Ask for confirmation of this exact action.');
+}
+
 export type CliDecision = CliIdentity & { elevationId?: string };
 
 /** The caller must take the decision's own locks before taking this lock. */

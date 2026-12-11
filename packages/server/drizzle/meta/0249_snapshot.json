@@ -1,6 +1,6 @@
 {
-  "id": "b153247f-0c50-421c-93e7-7a18fb4f9183",
-  "prevId": "7863b9a7-302a-47e1-b9aa-3aeba2f43d8c",
+  "id": "f7fc1634-73f8-441a-af20-3a2345a42915",
+  "prevId": "cf436177-1062-46c3-9e57-c44d4d27d2c2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4534,6 +4534,97 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.cli_mail": {
+      "name": "cli_mail",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link": {
+          "name": "link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_link": {
+          "name": "account_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "cli_mail_due_idx": {
+          "name": "cli_mail_due_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"cli_mail\".\"sent_at\" is null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "control_access": {
+          "name": "control_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_control"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.comments": {
       "name": "comments",
       "schema": "",
@@ -7261,6 +7352,144 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.extension_access_approvals": {
+      "name": "extension_access_approvals",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "release_digest": {
+          "name": "release_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settings_revision": {
+          "name": "settings_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scopes": {
+          "name": "scopes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uses": {
+          "name": "uses",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_refs": {
+          "name": "secret_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "extension_access_approvals_workspace_id_workspaces_id_fk": {
+          "name": "extension_access_approvals_workspace_id_workspaces_id_fk",
+          "tableFrom": "extension_access_approvals",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "extension_access_approvals_workspace_id_installation_id_extension_installations_workspace_id_id_fk": {
+          "name": "extension_access_approvals_workspace_id_installation_id_extension_installations_workspace_id_id_fk",
+          "tableFrom": "extension_access_approvals",
+          "columnsFrom": [
+            "workspace_id",
+            "installation_id"
+          ],
+          "tableTo": "extension_installations",
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "extension_access_approvals_workspace_id_installation_id_release_digest_pk": {
+          "name": "extension_access_approvals_workspace_id_installation_id_release_digest_pk",
+          "columns": [
+            "workspace_id",
+            "installation_id",
+            "release_digest"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "extension_access_approvals_workspace": {
+          "name": "extension_access_approvals_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_app"
+          ],
+          "using": "\"extension_access_approvals\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "\"extension_access_approvals\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.extension_attempts": {
       "name": "extension_attempts",
       "schema": "",
@@ -8449,25 +8678,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "upgrade_input_keys": {
-          "name": "upgrade_input_keys",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgrade_setup_failed": {
-          "name": "upgrade_setup_failed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "version_changed_at": {
-          "name": "version_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "jsonb",
@@ -8574,7 +8784,7 @@
       "checkConstraints": {
         "extension_installations_state": {
           "name": "extension_installations_state",
-          "value": "\"extension_installations\".\"state\" in ('installing', 'active', 'setup_failed', 'disabled', 'upgrading', 'uninstalling', 'uninstalled')"
+          "value": "\"extension_installations\".\"state\" in ('configuring', 'installing', 'active', 'setup_failed', 'disabled', 'upgrading', 'uninstalling', 'uninstalled')"
         },
         "extension_installations_actor": {
           "name": "extension_installations_actor",
@@ -9352,12 +9562,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "release_digest": {
-          "name": "release_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "registration_id": {
           "name": "registration_id",
@@ -14488,6 +14692,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "operator_pauses": {
+          "name": "operator_pauses",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "paused_reason": {
           "name": "paused_reason",

@@ -160,6 +160,7 @@ export type RetainerClientOptions = {
   accessToken?: string;
   /** The browser approval ID for a CLI action that requires individual confirmation. */
   approval?: string;
+  remote?: { reason?: string };
   /** Fetch credential mode. Defaults to same-origin, which works for Retainer session cookies. */
   credentials?: 'omit' | 'same-origin' | 'include';
   /**
@@ -482,6 +483,14 @@ export class RetainerClient {
       return {
         authorization: `Bearer ${this.options.accessToken}`,
         ...(this.options.workspace ? { 'X-Retainer-Workspace': this.options.workspace } : {}),
+        ...(this.options.remote
+          ? {
+              'X-Retainer-Remote': '1',
+              'X-Retainer-CLI-Reason': new URLSearchParams({
+                reason: this.options.remote.reason ?? '',
+              }).toString(),
+            }
+          : {}),
         ...(this.options.approval ? { 'X-Retainer-Approval': this.options.approval } : {}),
       };
     }
@@ -2061,7 +2070,10 @@ export class RetainerClient {
     );
   }
   archiveJobPlan(planId: string) {
-    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/archive`, {});
+    return this.post<Pick<JobPlan, 'id' | 'status'>>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/archive`,
+      {},
+    );
   }
   pauseJobPlan(planId: string, expectedVersionId: string) {
     return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/pause`, {
@@ -2680,6 +2692,18 @@ export class RetainerAccountClient extends RetainerClient {
       'DELETE',
       `${workspaceId ? ws(workspaceId) : '/account'}/connections/${encodeURIComponent(id)}`,
     );
+  }
+  remoteLink(
+    screen: { screen: string; target: string; version?: string; review?: string; merged?: string },
+    reason: string,
+  ) {
+    return this.send<{ url: string }>('POST', '/account/cli/remote-links', { screen, reason });
+  }
+  requestAction(
+    operation: 'archive job plan' | 'archive routine' | 'enable extension',
+    id: string,
+  ) {
+    return this.send<CliApprovalRequest>('POST', '/account/cli/actions', { operation, id });
   }
   startElevation(input: {
     workspaceId?: string;

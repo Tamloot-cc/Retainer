@@ -303,6 +303,25 @@ export const cliApprovals = pgTable(
   ],
 ).enableRLS();
 
+/** Account mail is private to the control worker. */
+export const cliMail = pgTable(
+  'cli_mail',
+  {
+    id: id(),
+    recipient: text('recipient').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    link: text('link').notNull(),
+    accountLink: text('account_link'),
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    sentAt: timestamptz('sent_at'),
+  },
+  (t) => [
+    index('cli_mail_due_idx').on(t.dueAt).where(sql`${t.sentAt} is null`),
+    pgPolicy('control_access', { to: 'retainer_control', using: sql`true`, withCheck: sql`true` }),
+  ],
+).enableRLS();
+
 /** A verified passkey change, consumed by the write trigger. */
 export const passkeyChangeAuthorizations = pgTable(
   'passkey_change_authorizations',
@@ -5384,6 +5403,10 @@ export const jobPlans = pgTable(
     feedError: text('feed_error'),
     /** Failed runs in a row across the plan's jobs; five pause the plan (jobs-upgrade §11.2). */
     failedStreak: integer('failed_streak').notNull().default(0),
+    operatorPauses: jsonb('operator_pauses')
+      .$type<{ at: string; actor: Actor; reason: string }[]>()
+      .notNull()
+      .default([]),
     /** Why a paused plan is paused: 'admin' or 'failures'. */
     pausedReason: text('paused_reason'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),

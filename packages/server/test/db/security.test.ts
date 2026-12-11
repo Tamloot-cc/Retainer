@@ -362,6 +362,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_set_workspace_time_zone: RUNTIME_ROLE,
     retainer_token_access: RUNTIME_ROLE,
     retainer_cli_access: RUNTIME_ROLE,
+    retainer_cli_redeem: RUNTIME_ROLE,
     retainer_cli_elevation: RUNTIME_ROLE,
     retainer_cli_elevation_deadline: RUNTIME_ROLE,
     retainer_token_keys: RUNTIME_ROLE,

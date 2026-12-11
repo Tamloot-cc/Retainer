@@ -1727,29 +1727,50 @@
     {
       "idx": 246,
       "version": "7",
-      "when": 1797000432074,
-      "tag": "0246_cancel_configuring_installations",
+      "when": 1796995951742,
+      "tag": "0246_cli_mail",
       "breakpoints": true
     },
     {
       "idx": 247,
       "version": "7",
-      "when": 1797000434321,
-      "tag": "0247_extension_simple_access",
+      "when": 1796995955603,
+      "tag": "0247_cli_click_access",
       "breakpoints": true
     },
     {
       "idx": 248,
       "version": "7",
-      "when": 1797000436445,
-      "tag": "0248_extension_simple_access_functions",
+      "when": 1796996135915,
+      "tag": "0248_job_plan_operator_pauses",
       "breakpoints": true
     },
     {
       "idx": 249,
       "version": "7",
-      "when": 1797000438623,
-      "tag": "0249_pending_secret_release_lookup",
+      "when": 1797003846721,
+      "tag": "0249_cancel_configuring_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1797003849099,
+      "tag": "0250_extension_simple_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1797003851370,
+      "tag": "0251_extension_simple_access_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1797003853573,
+      "tag": "0252_pending_secret_release_lookup",
       "breakpoints": true
     }
   ]
