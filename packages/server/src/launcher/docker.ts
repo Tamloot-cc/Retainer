@@ -155,6 +155,23 @@ class DockerEngine {
   }
 }
 
+/** The deployment credential each first-party bundle receives, by env name. */
+const BUNDLE_CREDENTIALS: Readonly<Record<string, 'EXA_API_KEY' | 'TREG_TOKEN'>> = {
+  enrichment: 'EXA_API_KEY',
+  treg: 'TREG_TOKEN',
+};
+
+function bundleCredential(
+  bundleId: string,
+  credentials: Partial<Record<string, string>> | undefined,
+): string[] {
+  const name = Object.hasOwn(BUNDLE_CREDENTIALS, bundleId)
+    ? BUNDLE_CREDENTIALS[bundleId]
+    : undefined;
+  const value = name ? credentials?.[name] : undefined;
+  return name && value ? [`${name}=${value}`] : [];
+}
+
 export class DockerSandbox {
   private readonly engine: DockerEngine;
   private readonly bundles = new Map<string, Bundle>();
@@ -173,8 +190,8 @@ export class DockerSandbox {
       proxyContainer: string;
       proxyOrigin: string;
       apiOrigin: string;
-      exaApiKey?: string;
-      tregToken?: string;
+      /** Deployment credentials by env name; each reaches only its bundle (BUNDLE_CREDENTIALS). */
+      credentials?: Partial<Record<(typeof BUNDLE_CREDENTIALS)[string], string>>;
       bundles: readonly z.input<typeof bundleSchema>[];
       /** Concurrent launches per kind; defaults to 32 runs and 8 verifiers. */
       capacity?: { run?: number; verify?: number };
@@ -454,12 +471,7 @@ export class DockerSandbox {
                   `HTTPS_PROXY=${this.options.proxyOrigin}`,
                   'NO_PROXY=',
                   'NODE_USE_ENV_PROXY=1',
-                  ...(bundle.id === 'enrichment' && this.options.exaApiKey
-                    ? [`EXA_API_KEY=${this.options.exaApiKey}`]
-                    : []),
-                  ...(bundle.id === 'treg' && this.options.tregToken
-                    ? [`TREG_TOKEN=${this.options.tregToken}`]
-                    : []),
+                  ...bundleCredential(bundle.id, this.options.credentials),
                 ],
           Labels: {
             'retainer.extension.run': '1',

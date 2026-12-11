@@ -1,4 +1,9 @@
-import { type ExecutionResult, type Invocation, lifecycleInputSchema } from '@retainer/extension';
+import {
+  type ExecutionResult,
+  executionResultSchema,
+  type Invocation,
+  lifecycleInputSchema,
+} from '@retainer/extension';
 import { z } from 'zod';
 import catalog from './treg-catalog.json' with { type: 'json' };
 import { TREG, TREG_ANSWER_BYTES, TREG_PARAM_LENGTH, TREG_RESULT_BYTES } from './treg-contract.js';
@@ -180,13 +185,12 @@ function callOutput(error: CallOutput['error']): CallOutput {
 
 function boundedOutput(output: CallOutput): CallOutput {
   // Result is JSON inside the protocol's JSON. Quotes and control characters
-  // can exhaust the wire limit even when the unescaped result fits 48 KiB.
+  // can exhaust the protocol's size limit even when the result fits 48 KiB.
   const { result } = output;
   const fits = (prefix: string) =>
     Buffer.byteLength(prefix) <= TREG_RESULT_BYTES &&
-    Buffer.byteLength(
-      JSON.stringify({ status: 'succeeded', output: { ...output, result: prefix } }),
-    ) <= 65536;
+    executionResultSchema.safeParse({ status: 'succeeded', output: { ...output, result: prefix } })
+      .success;
   if (fits(result)) return output;
 
   let low = 0;
@@ -268,34 +272,35 @@ async function callTool(
     callId: (response.headers.get('X-Treg-Call-Id') ?? '').slice(0, 200),
     servedBy: (response.headers.get('X-Treg-Served-By') ?? '').slice(0, 200),
   };
+  // An answer that can't be used is a provider error unless treg already said otherwise.
+  const failed = (extra: Partial<CallOutput> = {}): CallOutput => ({
+    ...output,
+    ...extra,
+    error: output.error || 'provider_error',
+  });
+  let text: string | null;
   try {
-    const text = await readBounded(response, TREG_ANSWER_BYTES);
-    if (text === null) {
-      return {
-        ...output,
-        error: output.error || 'provider_error',
-        result: JSON.stringify({
-          detail: `treg's answer was larger than ${TREG_ANSWER_BYTES / 1024 / 1024} MiB and was not read. Narrow the request.`,
-        }),
-      };
-    }
-    // A final answer with no body is not a lookup that found nothing.
-    if (!text && !output.error) output.error = 'provider_error';
-    if (text) {
-      let answer: Json;
-      try {
-        answer = JSON.parse(text);
-      } catch {
-        answer = text;
-        if (!output.error) output.error = 'provider_error';
-      }
-      return boundedOutput({ ...output, ...shape(answer, input.maxItems) });
-    }
+    text = await readBounded(response, TREG_ANSWER_BYTES);
   } catch (error) {
     if (signal.aborted) throw error;
-    if (!output.error) output.error = 'provider_error';
+    return failed();
   }
-  return output;
+  if (text === null) {
+    return failed({
+      result: JSON.stringify({
+        detail: `treg's answer was larger than ${TREG_ANSWER_BYTES / 1024 / 1024} MiB and was not read. Narrow the request.`,
+      }),
+    });
+  }
+  // An empty final answer is not a lookup that found nothing (`pending` stays pending).
+  if (!text) return failed();
+  let answer: Json;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    return boundedOutput(failed(shape(text, input.maxItems)));
+  }
+  return boundedOutput({ ...output, ...shape(answer, input.maxItems) });
 }
 
 export async function executeTreg(

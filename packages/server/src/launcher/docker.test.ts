@@ -280,8 +280,7 @@ it('passes each deployment credential only to its job bundle', async () => {
       apiOrigin: 'https://api.example',
       proxyContainer: 'trusted-proxy',
       proxyOrigin: 'http://proxy:3128',
-      exaApiKey: 'fixture-deployment-key',
-      tregToken: 'fixture-treg-token',
+      credentials: { EXA_API_KEY: 'fixture-deployment-key', TREG_TOKEN: 'fixture-treg-token' },
       bundles,
     });
     for (const { id } of bundles) {

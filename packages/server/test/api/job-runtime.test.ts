@@ -1,7 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -1637,41 +1635,29 @@ it('approves and runs a checked treg job against a local provider', async () => 
   const installationId = installed.body.id;
 
   const received: Received[] = [];
-  const upstream = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk);
+  // A fake treg answering in process, recording each request the tool makes.
+  const transport: typeof fetch = async (url, options) => {
+    const target = new URL(String(url));
+    expect(target.origin).toBe('https://treg.to');
     received.push({
-      method: req.method ?? '',
-      url: req.url ?? '',
-      headers: req.headers,
-      body: Buffer.concat(chunks).toString(),
+      method: options?.method ?? 'GET',
+      url: target.pathname + target.search,
+      headers: Object.fromEntries(new Headers(options?.headers)),
+      body: String(options?.body ?? ''),
     });
-    res.writeHead(200, {
-      'content-type': 'application/json',
-      'X-Treg-Call-Id': 'fake-company-search',
-      'X-Treg-Cost-Micro': '900',
-      'X-Treg-Served-By': 'fake-provider',
-    });
-    res.end(
-      JSON.stringify({
-        output: { companies: [{ name: 'Example Company' }] },
-        raw: { unused: true },
-      }),
+    return Response.json(
+      { output: { companies: [{ name: 'Example Company' }] }, raw: { unused: true } },
+      {
+        headers: {
+          'X-Treg-Call-Id': 'fake-company-search',
+          'X-Treg-Cost-Micro': '900',
+          'X-Treg-Served-By': 'fake-provider',
+        },
+      },
     );
-  }).listen(0, '127.0.0.1');
+  };
   vi.stubEnv('TREG_TOKEN', 'fixture-treg-token');
   try {
-    await once(upstream, 'listening');
-    const address = upstream.address();
-    if (!address || typeof address === 'string') throw new Error('fake treg has no port');
-    const transport: typeof fetch = (url, options) => {
-      const target = new URL(String(url));
-      expect(target.origin).toBe('https://treg.to');
-      return fetch(
-        new URL(target.pathname + target.search, `http://127.0.0.1:${address.port}`),
-        options,
-      );
-    };
     const executor = new ExtensionExecutor({
       sql,
       discoverySql: db.owner,
@@ -1826,10 +1812,6 @@ it('approves and runs a checked treg job against a local provider', async () => 
     ]);
   } finally {
     vi.unstubAllEnvs();
-    upstream.closeAllConnections();
-    await new Promise<void>((resolve, reject) =>
-      upstream.close((error) => (error ? reject(error) : resolve())),
-    );
   }
 });
 
