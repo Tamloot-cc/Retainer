@@ -292,12 +292,8 @@ no new extension release: installed releases keep their digests and stay availab
 Before moving to a new server line, verify compatibility for each referenced
 release, including disabled installations and outstanding cleanup. You can
 publish a release tested on both server lines and upgrade the installations
-before deploying the server. An installed release can also stay pinned if its
-exact digest is reviewed for the new server version. Hosted 1.0.0 uses that
-path for the reviewed 0.2 installations. A later server patch needs to review
-those pins for its exact version or move the installations to compatible releases.
-Releases built with the earlier `serverVersions` list retain their exact list
-and original digest. Prerelease server builds match no release range or list.
+before deploying the server. Rebuild and deploy compatible bundles before retiring their old executable targets.
+Prerelease server builds match no release range or list.
 An incompatible adapter requires a migration or removal plan. Hosted preflight
 refuses a server rollout with unsupported pins.
 
