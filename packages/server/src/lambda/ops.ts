@@ -21,6 +21,7 @@ import {
   lambdaRuntimeCompatible,
   type RuntimeCompatibility,
 } from '../operator/extension-runtime.js';
+import { rebuildLinkedInIdentifiers } from '../records/rebuild-linkedin.js';
 import { backfillSearchTextBatch, rebuildSearchText } from '../records/rebuild-search.js';
 import {
   type UpgradeReport,
@@ -391,6 +392,7 @@ export function createOpsHandler(
           // Before the api and consolidate functions start with the new login.
           const logins = await applyLogins(config, migrationSql);
           const rebuiltSearchText = await rebuildSearchText(migrationSql);
+          const rebuiltLinkedInIdentifiers = await rebuildLinkedInIdentifiers(migrationSql);
           const workspaceUpgrade = await upgradeWorkspaces(migrationSql);
           if (workspaceUpgrade.failed.length > 0)
             throw new Error('Workspace upgrades failed; keep maintenance enabled and retry.');
@@ -400,6 +402,7 @@ export function createOpsHandler(
             command: 'migrate' as const,
             logins,
             rebuiltSearchText,
+            rebuiltLinkedInIdentifiers,
             workspaceUpgrade,
             ...(admission && journal
               ? { writerTiming: { ...admission, journalAppliedAt: journal.at } }

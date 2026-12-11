@@ -7,8 +7,19 @@
 /** Unicode letters, marks and decimal digits, plus hyphen and underscore. */
 const SLUG = /^[\p{L}\p{M}\p{Nd}_-]+$/u;
 
+/**
+ * An opaque LinkedIn member ID (`/in/ACoAA…`), tested on the decoded slug
+ * before any case folding. These IDs are case-sensitive: two that differ
+ * only by case are different people, so they keep their exact case. This
+ * pattern is the contract with Companion; change it in both repos together.
+ */
+export const LINKEDIN_OPAQUE_ID = /^ACoAA[A-Za-z0-9_-]{20,}$/;
+
 export type LinkedInProfile = {
-  /** Decoded, NFC-normalized, lowercase slug: the `linkedin` record identifier. */
+  /**
+   * The `linkedin` record identifier: an opaque member ID exactly as given,
+   * otherwise the vanity handle decoded, NFC-normalized and lowercased.
+   */
   slug: string;
   /** `https://www.linkedin.com/in/<slug>`, canonically percent-encoded. */
   url: string;
@@ -19,7 +30,8 @@ export type LinkedInProfile = {
  * stored URLs go through this same function. Any `linkedin.com` host or
  * subdomain is accepted, with no credentials or explicit port; query and
  * fragment are ignored. Stored values often omit the scheme or use http, so
- * both are read as the same profile.
+ * both are read as the same profile. Vanity handles compare without case;
+ * opaque member IDs ({@link LINKEDIN_OPAQUE_ID}) compare exactly.
  */
 export function canonicalLinkedInProfile(raw: string): LinkedInProfile | null {
   const input = raw.trim();
@@ -53,7 +65,7 @@ export function canonicalLinkedInProfile(raw: string): LinkedInProfile | null {
   } catch {
     return null;
   }
-  const slug = decoded.normalize('NFC').toLowerCase();
+  const slug = LINKEDIN_OPAQUE_ID.test(decoded) ? decoded : decoded.normalize('NFC').toLowerCase();
   if (!SLUG.test(slug)) return null;
   return { slug, url: `https://www.linkedin.com/in/${encodeURIComponent(slug)}` };
 }

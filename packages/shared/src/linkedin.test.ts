@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalLinkedInProfile } from './linkedin.js';
+import { canonicalLinkedInProfile, LINKEDIN_OPAQUE_ID } from './linkedin.js';
+
+/** Synthetic opaque member IDs; never a real profile. */
+const OPAQUE = 'ACoAASynthTestIdQwErTy01_-';
+const OPAQUE_OTHER_CASE = 'ACoAASynthTestIdqWeRtY01_-';
 
 describe('canonicalLinkedInProfile', () => {
   it('reads the same profile from browser and stored spellings', () => {
@@ -25,6 +29,41 @@ describe('canonicalLinkedInProfile', () => {
     const decomposed = canonicalLinkedInProfile('https://www.linkedin.com/in/René_M');
     expect(decomposed?.slug).toBe('rené_m');
     expect(decomposed?.url).toBe(`https://www.linkedin.com/in/${encodeURIComponent('rené_m')}`);
+  });
+
+  it('keeps the exact case of an opaque member ID, from any host or spelling', () => {
+    for (const url of [
+      `https://www.linkedin.com/in/${OPAQUE}`,
+      `https://linkedin.com/in/${OPAQUE}/?trk=public_profile`,
+      `http://IL.LinkedIn.com/in/${OPAQUE}#about`,
+      `linkedin.com/in/${OPAQUE}`,
+      `//www.linkedin.com/in/${encodeURIComponent(OPAQUE).replace('A', '%41')}`,
+    ])
+      expect(canonicalLinkedInProfile(url), url).toEqual({
+        slug: OPAQUE,
+        url: `https://www.linkedin.com/in/${OPAQUE}`,
+      });
+    expect(canonicalLinkedInProfile(`https://www.linkedin.com/in/${OPAQUE_OTHER_CASE}`)?.slug).toBe(
+      OPAQUE_OTHER_CASE,
+    );
+  });
+
+  it('reads anything not exactly opaque as a vanity handle and lowercases it', () => {
+    for (const [slug, expected] of [
+      // Wrong prefix case, too short, or a character outside the ID alphabet.
+      ['AcoAASynthTestIdQwErTy01_-', 'acoaasynthtestidqwerty01_-'],
+      ['acoaasynthtestidqwerty01_-', 'acoaasynthtestidqwerty01_-'],
+      ['ACoAAShortId', 'acoaashortid'],
+      ['ACoAASynthTestIdQwErTy01é', 'acoaasynthtestidqwerty01é'],
+    ] as const)
+      expect(canonicalLinkedInProfile(`https://www.linkedin.com/in/${slug}`)?.slug, slug).toBe(
+        expected,
+      );
+  });
+
+  it('pins the opaque pattern shared with Companion', () => {
+    expect(LINKEDIN_OPAQUE_ID.source).toBe('^ACoAA[A-Za-z0-9_-]{20,}$');
+    expect(LINKEDIN_OPAQUE_ID.flags).toBe('');
   });
 
   it('refuses everything but one profile slug on a LinkedIn host', () => {

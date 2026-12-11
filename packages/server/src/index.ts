@@ -32,6 +32,7 @@ import {
 import { jobRuntimeFrom } from './extension-control/job-runtime.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
+import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
 import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
@@ -62,6 +63,9 @@ try {
   // A migration that changes how search text is built leaves it null (5.1).
   const rebuilt = await rebuildSearchText(owner);
   if (rebuilt > 0) log.info(`Rebuilt the search text of ${rebuilt} records.`);
+  // Opaque LinkedIn IDs used to be lowercased; their identifiers regain case (companion-linkedin-sync.md §2).
+  const linkedIn = await rebuildLinkedInIdentifiers(owner);
+  if (linkedIn > 0) log.info(`Rederived the LinkedIn identifiers of ${linkedIn} fields.`);
   // A release that adds built-in objects, fields or protection brings older
   // workspaces up to it (3); it logs what it did.
   await upgradeWorkspaces(owner);

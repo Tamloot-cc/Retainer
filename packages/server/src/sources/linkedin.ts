@@ -215,11 +215,16 @@ export function lookupLinkedInContact(
   );
 }
 
-/** Everything a retry must repeat exactly for its capture ID to replay. */
+/**
+ * Everything a retry must repeat exactly for its capture ID to replay. The
+ * profile is hashed lowercase, as receipts stored before opaque IDs kept
+ * their case were, so a retry across that upgrade still replays. Receipts
+ * are read only after the exact-case contact match, so case stays checked.
+ */
 function snapshotRequestHash(input: SnapshotInput) {
   return requestHash({
     threadId: input.threadId,
-    profile: input.profileUrl,
+    profile: input.profileUrl.toLowerCase(),
     expectedRevisionId: input.expectedRevisionId,
     truncated: input.truncated === true,
     messages: input.messages.map((m) => ({

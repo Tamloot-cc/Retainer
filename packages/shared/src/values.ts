@@ -11,6 +11,7 @@ import {
   moneyValueSchema,
   type PhonesValue,
 } from './field-types.js';
+import { canonicalLinkedInProfile } from './linkedin.js';
 import { type FieldSettings, isCollectionRelation, isInverseRelation } from './schema.js';
 export type ValueField = { type: FieldType; settings: FieldSettings; isNullable?: boolean };
 
@@ -141,6 +142,16 @@ function normalizeUrl(url: string): string {
   return parseWith(urlSchema, withScheme);
 }
 
+/**
+ * Links compare without case, except a LinkedIn profile's slug, which keeps
+ * the case its canonical form does: an opaque member ID is case-sensitive,
+ * so two that differ only by case are different people.
+ */
+function linkKey(url: string): string {
+  const slug = canonicalLinkedInProfile(url)?.slug;
+  return slug ? `${url.toLowerCase()}#${slug}` : url.toLowerCase();
+}
+
 /** Composite multi-value fields accept a bare value as shorthand for `{ primary }`. */
 function multiValue<T>(
   value: unknown,
@@ -258,7 +269,7 @@ export function normalizeFieldValue(field: ValueField, value: unknown): unknown 
           const parsed = parseWith(linkInputSchema, link);
           return { ...parsed, url: normalizeUrl(parsed.url) };
         },
-        (link) => link.url.toLowerCase(),
+        (link) => linkKey(link.url),
         field.settings.maxValues,
       ) satisfies LinksValue;
     case 'full_name': {
