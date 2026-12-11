@@ -1,3 +1,4 @@
+import { LINKEDIN_OPAQUE_ID } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { lockSchemaShared, type Tx } from '../db/tx.js';
 import { getSchema } from '../schema/compiled.js';
@@ -7,10 +8,11 @@ import { identifiersFor } from './derive.js';
 const REBUILD_LOCK = 0x52544e08;
 
 /**
- * The value an opaque LinkedIn member ID (`/in/ACoAA…`) took when every
- * profile slug was lowercased. Such a row may have lost its case.
+ * The value an opaque member ID took when every profile slug was
+ * lowercased. The pattern has only literal letters and ranges, so its
+ * lowercase source matches exactly the lowercase forms of opaque IDs.
  */
-const LOWERCASED_OPAQUE_ID = '^acoaa[a-z0-9_-]{20,}$';
+const LOWERCASED_OPAQUE_ID = LINKEDIN_OPAQUE_ID.source.toLowerCase();
 
 /**
  * Rederives the `linkedin` identifiers that may have lost their case
@@ -34,21 +36,12 @@ export async function rebuildLinkedInIdentifiers(sql: Sql): Promise<number> {
     select pg_try_advisory_lock(${REBUILD_LOCK}) as locked`;
   if (!lock?.locked) return 0;
   try {
-    const candidates = await sql<{ workspace_id: string; record_id: string; field_id: string }[]>`
-      select distinct workspace_id, record_id, field_id from record_identifiers
-      where kind = 'linkedin' and value ~ ${LOWERCASED_OPAQUE_ID}
-      order by workspace_id, record_id, field_id`;
-    const byWorkspace = new Map<string, { record: string; field: string }[]>();
-    for (const c of candidates) {
-      const list = byWorkspace.get(c.workspace_id) ?? [];
-      list.push({ record: c.record_id, field: c.field_id });
-      byWorkspace.set(c.workspace_id, list);
-    }
+    const workspaces = await sql<{ workspace_id: string }[]>`
+      select distinct workspace_id from record_identifiers
+      where kind = 'linkedin' and value ~ ${LOWERCASED_OPAQUE_ID}`;
     let rewritten = 0;
-    for (const [workspaceId, fields] of byWorkspace) {
-      rewritten += (await sql.begin((tx) =>
-        rederive(tx as unknown as Tx, workspaceId, fields),
-      )) as number;
+    for (const { workspace_id: workspaceId } of workspaces) {
+      rewritten += (await sql.begin((tx) => rederive(tx as unknown as Tx, workspaceId))) as number;
     }
     return rewritten;
   } finally {
@@ -56,43 +49,39 @@ export async function rebuildLinkedInIdentifiers(sql: Sql): Promise<number> {
   }
 }
 
-async function rederive(
-  tx: Tx,
-  workspaceId: string,
-  candidates: { record: string; field: string }[],
-): Promise<number> {
+async function rederive(tx: Tx, workspaceId: string): Promise<number> {
   await lockSchemaShared(tx, workspaceId);
   const records = await tx<{ id: string; data: Record<string, unknown> }[]>`
     select id, data from records
-    where workspace_id = ${workspaceId} and id = any(${[...new Set(candidates.map((c) => c.record))]}::uuid[])
+    where workspace_id = ${workspaceId} and id in (
+      select record_id from record_identifiers
+      where workspace_id = ${workspaceId} and kind = 'linkedin' and value ~ ${LOWERCASED_OPAQUE_ID})
     order by id for update`;
+  // Read under the row locks, so no write lands between this and the rewrite.
+  const fields = await tx<{ record_id: string; field_id: string; stored: string[] }[]>`
+    select record_id, field_id, array_agg(value) as stored from record_identifiers
+    where workspace_id = ${workspaceId} and kind = 'linkedin'
+      and record_id = any(${records.map((r) => r.id)}::uuid[])
+    group by record_id, field_id
+    having bool_or(value ~ ${LOWERCASED_OPAQUE_ID})`;
   const data = new Map(records.map((r) => [r.id, r.data]));
   const schema = await getSchema(tx, workspaceId);
   let rewritten = 0;
-  for (const { record, field: fieldId } of candidates) {
+  for (const { record_id: record, field_id: fieldId, stored } of fields) {
     const field = schema.fieldOwners.get(fieldId)?.fieldsById.get(fieldId);
     const values = data.get(record);
     if (field?.type !== 'links' || !values) continue;
     let derived: string[];
     try {
-      derived = [
-        ...new Set(
-          identifiersFor(field, values[field.key] ?? null)
-            .filter((identifier) => identifier.kind === 'linkedin')
-            .map((identifier) => identifier.value),
-        ),
-      ].sort();
+      derived = identifiersFor(field, values[field.key] ?? null)
+        .filter((identifier) => identifier.kind === 'linkedin')
+        .map((identifier) => identifier.value)
+        .sort();
     } catch {
       // A value no write could store derives nothing; leave its rows rather than fail the boot.
       continue;
     }
-    const stored = (
-      await tx<{ value: string }[]>`
-        select value from record_identifiers
-        where record_id = ${record} and field_id = ${fieldId} and kind = 'linkedin'
-        order by value`
-    ).map((row) => row.value);
-    if (JSON.stringify([...stored].sort()) === JSON.stringify(derived)) continue;
+    if (JSON.stringify(stored.sort()) === JSON.stringify(derived)) continue;
     await tx`delete from record_identifiers
       where record_id = ${record} and field_id = ${fieldId} and kind = 'linkedin'`;
     await tx`
