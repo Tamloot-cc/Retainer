@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentClient, waitFor, withAgentResult } from './agent.js';
-import { agentUseNotice, functionSchema } from './index.js';
+import { functionSchema, MODEL_USE_NOTICE, usesAi } from './index.js';
 import { executionResultSchema } from './protocol.js';
 
 const fn = {
@@ -24,10 +24,10 @@ describe('agent use in a release', () => {
     );
   });
 
-  it('says what the agent can do, and that data goes to Anthropic', () => {
-    const notice = agentUseNotice(['retainer.read', 'web.search']);
-    expect(notice).toContain('read this workspace and search the web');
-    expect(notice).toContain('Anthropic');
+  it('includes agent use in the shared workspace AI decision', () => {
+    expect(usesAi(['agent'])).toBe(true);
+    expect(MODEL_USE_NOTICE).toContain('all current and future extensions');
+    expect(MODEL_USE_NOTICE).toContain('Anthropic');
   });
 });
 

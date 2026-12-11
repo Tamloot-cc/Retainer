@@ -313,6 +313,20 @@ describe('fill-only mapped writes', () => {
     ).toEqual({ outcome: 'skipped', reason: 'nothing_to_fill', fields: {} });
   });
 
+  it('rejects a stale stamped delete from a workspace run', async () => {
+    const h = await setup();
+    const record = await h.company({ name: 'Retained company', domain: 'keep.example' });
+    const { token } = await h.run(record);
+    const result = await h.app.request(`/v1/records/${record}`, {
+      key: token,
+      method: 'DELETE',
+      body: { bindings: { bindings_revision: 999, objectId: randomUUID(), fieldIds: {} } },
+    });
+    expect(result.status).toBe(409);
+    expect(result.body.error.code).toBe('binding_unavailable');
+    expect((await h.read(record)).fields.name).toBe('Retained company');
+  });
+
   it('refuses unmapped outputs, null and invalid values, and non-run credentials', async () => {
     const h = await setup();
     const acme = await h.company({ name: 'Acme', domain: 'acme.com' });

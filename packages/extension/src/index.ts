@@ -46,32 +46,9 @@ export const EXTENSION_USES = [
   'calendar_all',
 ] as const;
 export type ExtensionUse = (typeof EXTENSION_USES)[number];
-/**
- * What approving `model` means, in plain words, wherever access is shown
- * (model calls spec 3.1). One sentence for every release: the grant is model
- * use, not a particular extent of it.
- */
+/** The workspace-wide notice for releases that use models or agents. */
 export const MODEL_USE_NOTICE =
   'Allow all current and future extensions to send workspace data to Anthropic for AI processing.';
-/**
- * What approving `agent` means (agent spec §9.4): the agent's tool groups in
- * plain words, then the model notice, since what it reads goes to Anthropic.
- */
-export function agentUseNotice(tools: readonly string[]): string {
-  const can = [
-    tools.includes('retainer.read') ? 'read this workspace' : undefined,
-    tools.includes('retainer.write') ? 'write to it' : undefined,
-    tools.includes('web.search') ? 'search the web' : undefined,
-    tools.some((tool) => tool.startsWith('tools.'))
-      ? "call this workspace's read tools"
-      : undefined,
-  ].filter(Boolean);
-  const list =
-    can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can.at(-1)}` : (can[0] ?? 'work');
-  return `Uses an agent that can ${list}.${
-    tools.includes('web.search') ? ' Workspace data it reads can appear in its searches.' : ''
-  } ${MODEL_USE_NOTICE}`;
-}
 export const TAMLOOT_REGISTRATION_ID = '54326882-cc28-4983-a5fe-cf0298520b68';
 /**
  * The installation setting that chooses what happens when the source deletes
@@ -745,12 +722,6 @@ export function releaseUses(
 /** Whether these uses send workspace data to a model, which needs the workspace's AI consent. */
 export function usesAi(uses: readonly string[]): boolean {
   return uses.includes('model') || uses.includes('agent');
-}
-/** Tamloot can install with manual mappings when only its configure hook needs a model. */
-export function hasOptionalSetupModel(manifest: ExtensionManifest): boolean {
-  if (manifest.universalId !== TAMLOOT_REGISTRATION_ID || !manifest.bindings?.length) return false;
-  const modelFunctions = manifest.functions.filter((fn) => functionUses(fn).includes('model'));
-  return modelFunctions.length > 0 && modelFunctions.every((fn) => fn.trigger.kind === 'configure');
 }
 /** Whether a release supports this server: inside its range, or in its exact list. */
 export function supportsServer(

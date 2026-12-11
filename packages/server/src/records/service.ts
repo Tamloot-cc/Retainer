@@ -656,7 +656,7 @@ export async function deleteRecordInTransaction(
   bindings?: BindingWriteStamp,
   reviewed?: ReviewedDeletion,
 ): Promise<DeleteRecordResult> {
-  if (context.installation) {
+  if (bindings && (context.installation || context.run)) {
     const record = await lockRecord(tx, context.workspaceId, id);
     await checkWriteStamp(tx, context, objectOf(context.schema, record), [], bindings);
   }
