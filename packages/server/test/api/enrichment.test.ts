@@ -13,6 +13,7 @@ import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/que
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -226,38 +227,28 @@ async function setup(
       company: {
         action: 'existing',
         objects: ['company'],
-        fields: { ...companyFields, ...options.company },
+        fields: {
+          domain: { action: 'existing', field: 'domain' },
+          name: { action: 'existing', field: 'name' },
+          ...companyFields,
+          ...options.company,
+        },
       },
       person: options.person ?? { action: 'skip' },
     },
   };
-  const { bindings: _bindings, ...access } = { ...input, secretRefs };
-  const accessPreview = await app.request('/v1/extensions/preview', {
-    key: keys.admin,
-    body: access,
-  });
-  const configuring = await app.request('/v1/extensions', {
-    key: keys.admin,
-    body: { ...access, planDigest: accessPreview.body.planDigest },
-    headers: { 'Idempotency-Key': randomUUID() },
-  });
-  expect(configuring.status).toBe(201);
-  const finalInput = {
-    ...input,
-    installationId: configuring.body.id,
-    turnOn: true,
-  };
+  const installInput = { ...input, secretRefs, aiConsent: true };
   const preview = await app.request('/v1/extensions/preview', {
     key: keys.admin,
-    body: finalInput,
+    body: installInput,
   });
   expect(preview.status).toBe(200);
-  const installed = await app.request(`/v1/extensions/${configuring.body.id}/turn-on`, {
+  const installed = await app.request('/v1/extensions', {
     key: keys.admin,
-    body: { ...finalInput, planDigest: preview.body.planDigest },
+    body: { ...installInput, planDigest: preview.body.planDigest },
     headers: { 'Idempotency-Key': randomUUID() },
   });
-  expect(installed.status).toBe(200);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
   const id = installed.body.id as string;
   const queue = new ExtensionQueue(app.sql, catalog.runtime);
   const legacyDigest = options.legacy
@@ -336,7 +327,7 @@ async function setup(
     return result;
   }
   /** Dispatches changes and runs every due job, returning each result in order. */
-  async function drain() {
+  async function drain(runConfigure = false) {
     await queue.dispatchChanges(workspace.id, id).catch(() => undefined);
     const results = [];
     for (let i = 0; i < 20; i++) {
@@ -346,7 +337,9 @@ async function setup(
       if (!next) return results;
       const run = await queue.claim(workspace.id, next.id, 'enrichment-test');
       if (!run) throw new Error('claim failed');
-      results.push(await execute(run));
+      if (run.functionId === ENRICHMENT.configure && !runConfigure) {
+        await queue.complete(run, { status: 'succeeded' });
+      } else results.push(await execute(run));
     }
     return results;
   }
@@ -371,29 +364,16 @@ async function setup(
   const fields = async (record: string) =>
     (await app.request(`/v1/records/${record}`, { key: keys.admin })).body.fields;
   const detail = async () => (await app.request(`/v1/extensions/${id}`, { key: keys.admin })).body;
-  /** The current release's input for upgrading this installation. */
-  const upgradeInput = {
-    registrationId: ENRICHMENT.registration,
-    version: current.version,
-    installationId: id,
-    settings: { shareLookups: true },
-  };
-  /** Previews and approves the upgrade to the current release, as an admin reviewing it. */
   async function upgrade() {
-    const preview = await app.request('/v1/extensions/preview', {
-      key: keys.admin,
-      body: upgradeInput,
-    });
-    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    const upgraded = await app.request(`/v1/extensions/${id}/upgrade`, {
-      key: keys.admin,
-      body: { ...upgradeInput, planDigest: preview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
-    expect(upgraded.status, JSON.stringify(upgraded.body)).toBe(200);
+    const service = new Extensions(
+      app.sql,
+      catalog,
+      extensionSecrets,
+      new Set(catalog.list().map((r) => r.digest)),
+    );
+    expect(await service.autoUpgrade(workspace.id, id)).toBe('upgraded');
   }
   return {
-    upgradeInput,
     upgrade,
     app,
     keys,
@@ -680,15 +660,7 @@ describe('Exa enrichment through a fake Exa', () => {
     const previous = await h.detail();
     // A setup run at the installed release failed, as on the hosted service.
     await db.owner`update extension_installations set state='disabled', setup_kind='upgrade',
-      last_error='handler_failed' where id=${h.id}`;
-    // Suggestions need an active installation, and the refusal says so.
-    const access = await h.app.request('/v1/extensions/preview', {
-      key: h.keys.admin,
-      body: { ...h.upgradeInput, accessOnly: true },
-    });
-    expect(access.status).toBe(409);
-    expect(access.body.error.code).toBe('installation_disabled');
-    // The full review upgrades it, keeps its mapping and turns it back on.
+      last_error='handler_failed', upgrade_setup_failed=true where id=${h.id}`;
     await h.upgrade();
     const runs = await h.drain();
     expect(runs.length).toBeGreaterThan(0);
@@ -1096,7 +1068,7 @@ describe('enrichment configure and backfill', () => {
       (await h.app.request(`/v1/extensions/${h.id}/configure`, { key: h.keys.admin, body: {} }))
         .status,
     ).toBe(202);
-    const results = await h.drain();
+    const results = await h.drain(true);
     const saved = await h.app.request(`/v1/extensions/${h.id}/suggestions`, { key: h.keys.admin });
     expect(saved.body.status).toBe('ready');
     return {

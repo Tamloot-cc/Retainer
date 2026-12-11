@@ -10,6 +10,7 @@ import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { createOpsHandler } from '../../src/lambda/ops.js';
 import { IngressLimiter } from '../../src/webhooks/limiter.js';
 import { Webhooks } from '../../src/webhooks/service.js';
@@ -944,20 +945,13 @@ describe('verified public ingress with real Postgres', () => {
       extensionSecrets: broker,
       runTokens: tokens,
     });
-    const input = {
-      installationId: h.id,
-      registrationId: next.universalId,
-      version: next.version,
-      settings: {},
-    };
-    const plan = await app.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
-    expect(plan.status, JSON.stringify(plan.body)).toBe(200);
-    const upgraded = await app.request(`/v1/extensions/${h.id}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: plan.body.planDigest },
-    });
-    expect(upgraded.status, JSON.stringify(upgraded.body)).toBe(200);
+    const service = new Extensions(
+      app.sql,
+      catalog,
+      broker,
+      new Set(catalog.list().map((r) => r.digest)),
+    );
+    expect(await service.autoUpgrade(h.workspace, h.id)).toBe('upgraded');
     const bindings = await db.owner<{ route: string; state: string }[]>`
       select route, state from webhook_bindings where installation_id=${h.id} order by route`;
     expect(bindings.find((b) => b.route === 'global-notes')?.state).toBe('retired');

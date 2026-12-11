@@ -7,6 +7,7 @@ import {
   type Invocation,
   isRetryLater,
 } from '@retainer/extension';
+import { AiConsentRequired } from '@retainer/extension/model';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
 import {
   isRecordId,
@@ -198,12 +199,15 @@ function mappingOf(plan: ExtensionBindingPlan, key: EnrichmentBindingKey): Mappi
     const name = rule.lookup && field(rule.key);
     if (name) lookups[rule.key] = name;
   }
+  if (
+    destination.status === 'ok' &&
+    rules.some((rule) => rule.lookup && rule.required && !lookups[rule.key])
+  )
+    return null;
   return {
     key,
     object: object.name,
-    usable:
-      destination.status === 'ok' &&
-      rules.every((rule) => !rule.lookup || !rule.required || !!lookups[rule.key]),
+    usable: destination.status === 'ok',
     lookups,
     outputs: OUTPUTS_BY_BINDING[key].flatMap((output) => {
       const name = field(output.key);
@@ -554,12 +558,17 @@ export async function executeEnrichment(
         return done('not_applicable');
       recordId = change.recordId;
     }
-    if (!mapping) return { status: 'failed', code: 'binding_unavailable' };
+    if (!mapping) return done('not_applicable');
     if (!mapping.usable) return { status: 'failed', code: 'schema_binding_conflict' };
     const record = await readRecord(sdk, recordId, signal);
     if (!record) return done('record_gone');
     return done(await enrichRecord(ctx(), mapping, record, manual));
   } catch (error) {
+    if (
+      error instanceof AiConsentRequired ||
+      (error instanceof RetainerApiError && error.code === 'ai_consent_required')
+    )
+      return { status: 'failed', code: 'ai_consent_required' };
     if (error instanceof RetainerApiError && error.code === 'stale_write')
       return done('lookup_changed');
     if (error instanceof ExaError) {

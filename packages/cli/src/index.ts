@@ -800,18 +800,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ),
       });
     }
-    case 'extension configure': {
-      const extension = await api.extension(first());
-      return waiting({
-        url:
-          extension.state === 'configuring'
-            ? ctx.workspacePage(
-                workspace,
-                `extensions/new/${encodeURIComponent(extension.registrationId)}`,
-              )
-            : extensionPath('/bindings'),
-      });
-    }
+    case 'extension configure':
+      return waiting({ url: extensionPath('/bindings') });
     case 'extension upgrade':
       return waiting({ url: extensionPath('/upgrade') });
     case 'jobs':

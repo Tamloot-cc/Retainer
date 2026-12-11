@@ -91,6 +91,7 @@ export class SecretCipher {
 export type PendingSecret = {
   id: string;
   draft_installation_id: string;
+  release_digest: string | null;
   connection_id?: string | null;
   owner_id?: string | null;
   registration_id: string;
@@ -107,6 +108,7 @@ export class SecretBroker {
     input: {
       registrationId: string;
       installationId?: string;
+      releaseDigest?: string;
       connectionId?: string;
       name: string;
       value: string;
@@ -131,8 +133,8 @@ export class SecretBroker {
       const [row] = await tx<
         { id: string; expiresAt: Date }[]
       >`insert into extension_pending_secrets
-        (workspace_id,draft_installation_id,registration_id,connection_id,owner_id,name,envelope,created_by)
-        values(${caller.workspaceId},${installationId},${input.registrationId},${input.connectionId ?? null},${input.connectionId ? caller.actor.id : null},${input.name},${tx.json(envelope)},${tx.json(caller.actor)})
+        (workspace_id,draft_installation_id,registration_id,release_digest,connection_id,owner_id,name,envelope,created_by)
+        values(${caller.workspaceId},${installationId},${input.registrationId},${input.releaseDigest ?? null},${input.connectionId ?? null},${input.connectionId ? caller.actor.id : null},${input.name},${tx.json(envelope)},${tx.json(caller.actor)})
         returning id,expires_at as "expiresAt"`;
       if (!row) throw new Error('pending secret insert returned no row');
       return {
@@ -177,18 +179,11 @@ export class SecretBroker {
   async readRuntime(identity: SecretIdentity, run: RunBinding) {
     return inWorkspace(this.sql, identity.workspaceId, async (tx) => {
       await this.admit(tx, identity, run, false);
-      // Target-review material remains staged: ordinary runs never read it.
-      const [pending] = await tx<{ envelope: unknown; revision: number }[]>`
-        select envelope,1 as revision from extension_pending_secrets
-        where id=retainer_configure_secret_reference(${run.jobId}::uuid,${identity.name})
-        and draft_installation_id=${identity.installationId} and name=${identity.name}
-        and consumed_at is null and expires_at>clock_timestamp()`;
-      const [stored] = await tx<
+      const [row] = await tx<
         { envelope: unknown; revision: number }[]
       >`select envelope,revision from extension_secrets
         where installation_id=${identity.installationId} and connection_id is not distinct from ${identity.connectionId ?? null}::uuid
         and name=${identity.name} and (delete_after is null or delete_after>clock_timestamp())`;
-      const row = pending ?? stored;
       if (!row)
         throw new AppError(
           409,

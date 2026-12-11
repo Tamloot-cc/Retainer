@@ -86,7 +86,7 @@ describe('uses in the manifest (model calls spec 3.1)', () => {
 
 describe('what approving model use means, in plain words (spec 3.1)', () => {
   it('says data goes to Anthropic when the model is used, not that it always does', () => {
-    expect(MODEL_USE_NOTICE).toMatch(/^When this extension uses a model, it sends/);
+    expect(MODEL_USE_NOTICE).toMatch(/all current and future extensions/);
     expect(MODEL_USE_NOTICE).toContain('Anthropic');
   });
 });

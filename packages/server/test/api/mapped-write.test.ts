@@ -131,6 +131,7 @@ async function setup() {
   workspaceIds.push(workspace.id);
   const queue = new ExtensionQueue(app.sql, catalog.runtime);
   const fields = {
+    domain: { action: 'existing', field: 'domain' },
     employee_count: { action: 'create' },
     linkedin_url: { action: 'create' },
     headquarters: { action: 'existing', field: 'address' },
@@ -202,12 +203,6 @@ async function setup() {
     return {
       input,
       preview: () => app.request('/v1/extensions/preview', { key: keys.admin, body: input }),
-      approve: (planDigest: string) =>
-        app.request(`/v1/extensions/${id}/upgrade`, {
-          key: keys.admin,
-          body: { ...input, planDigest },
-          headers: { 'Idempotency-Key': randomUUID() },
-        }),
     };
   };
   return { app, workspace, keys, queue, id, company, run, write, patch, read, assertions, review };
@@ -303,6 +298,21 @@ describe('fill-only mapped writes', () => {
     }
   });
 
+  it('drops waiting values while storing mapped outputs from the same run', async () => {
+    const h = await setup();
+    const recordId = await h.company({ name: 'Partial', domain: 'partial.example' });
+    const { token } = await h.run(recordId);
+    const mixed = await h.write(token, {
+      recordId,
+      values: { website: 'https://partial.example', employee_count: 23 },
+    });
+    expect(mixed.body).toEqual({ outcome: 'applied', fields: { employee_count: 'applied' } });
+    expect((await h.read(recordId)).fields.employeeCount).toBe(23);
+    expect(
+      (await h.write(token, { recordId, values: { website: 'https://partial.example' } })).body,
+    ).toEqual({ outcome: 'skipped', reason: 'nothing_to_fill', fields: {} });
+  });
+
   it('refuses unmapped outputs, null and invalid values, and non-run credentials', async () => {
     const h = await setup();
     const acme = await h.company({ name: 'Acme', domain: 'acme.com' });
@@ -349,10 +359,35 @@ describe('fill-only mapped writes', () => {
     const first = await h.company({ name: 'Acme', domain: 'acme.com' });
     const { token, claimed } = await h.run(first);
     const second = await h.company({ name: 'Other', domain: 'other.com' });
-    const review = h.review({ headquarters: { action: 'skip' } });
-    const plan = await review.preview();
-    expect(plan.status, JSON.stringify(plan.body)).toBe(200);
-    expect((await review.approve(plan.body.planDigest)).status).toBe(200);
+    const base = `/v1/extensions/${h.id}`;
+    const detail = (await h.app.request(base, { key: h.keys.admin })).body;
+    const schema = await h.app.request('/v1/schema/changes', {
+      key: h.keys.admin,
+      body: {
+        reason: 'Second address',
+        operations: [
+          {
+            op: 'create_field',
+            object: 'company',
+            field: { name: 'registeredAddress', label: 'Registered address', type: 'address' },
+          },
+        ],
+      },
+    });
+    expect(schema.body.status).toBe('applied');
+    const fresh = (await h.app.request(base, { key: h.keys.admin })).body;
+    const target = fresh.bindingTargets
+      .find((obj: { name: string }) => obj.name === 'company')
+      .fields.find((field: { name: string }) => field.name === 'registeredAddress');
+    const applied = await h.app.request(`${base}/bindings`, {
+      key: h.keys.admin,
+      body: {
+        releaseDigest: detail.releaseDigest,
+        revision: detail.bindingsRevision,
+        changes: [{ binding: 'company', field: 'headquarters', action: 'existing', id: target.id }],
+      },
+    });
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
     expect((await h.write(token, { recordId: first, values: { employee_count: 52 } })).status).toBe(
       409,
     );

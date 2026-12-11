@@ -9,6 +9,7 @@ import { logEvent } from '../memory/events.js';
 import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import type { classify } from './kapso.js';
+import { missingEventFields } from './policy.js';
 
 export const channel = 'whatsapp';
 export type Connection = {
@@ -220,6 +221,8 @@ export async function recordObservation(
     }
     return old.event_id;
   }
+  if (!plan?.destinations.conversation?.fields.medium || !plan.destinations.person?.fields.phones)
+    return;
   const { conversation, medium, message } = whatsappBindings(context.schema, plan);
   const [dispatch] =
     !options?.providerAccepted && input.direction === 'outbound' && input.source === 'cloud_api'
@@ -234,6 +237,7 @@ export async function recordObservation(
   // Provider timestamps have second precision, so equality at a boundary cannot prove ownership.
   if (!match || occurredAt.getTime() <= Math.floor(match.began.getTime() / 1000) * 1000) return;
   if (!input.opensWindow && !body) return;
+  if (missingEventFields(conversation, { [medium.name]: message })) return;
   const [thread] = await tx<{ id: string }[]>`
     insert into whatsapp_threads(workspace_id,business,recipient,period,person)
     values(${workspace},${connection.business},${input.recipient},${match.id},${match.person})

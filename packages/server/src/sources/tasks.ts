@@ -3,6 +3,7 @@ import type {
   SourceTaskBatchResult,
   SourceTaskSchema,
 } from '@retainer/extension';
+import { writeRules } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
@@ -200,16 +201,20 @@ export async function reconcileTasks(
       result.unchanged++;
       continue;
     }
+    const data: Record<string, unknown> = {
+      [title.name]: task.title,
+      [status.name]: definition.statuses[task.status],
+      ...(person ? { [person.name]: personId } : {}),
+    };
+    if (
+      !record &&
+      object.activeFields.some((f) => writeRules(f).required && data[f.name] == null)
+    ) {
+      result.unchanged++;
+      continue;
+    }
     if (!(await budget())) break;
-    const values = prepareValues(
-      object,
-      {
-        [title.name]: task.title,
-        [status.name]: definition.statuses[task.status],
-        ...(person ? { [person.name]: personId } : {}),
-      },
-      record ? 'update' : 'create',
-    );
+    const values = prepareValues(object, data, record ? 'update' : 'create');
     if (!record) {
       record = await insertRecord(tx, context, object);
     } else if (record.deleted_at) {

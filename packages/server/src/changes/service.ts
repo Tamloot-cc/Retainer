@@ -195,7 +195,7 @@ export class Changes {
               .map((field) => field.universalId),
           );
           const changedKeys = Object.entries(binding.fields)
-            .filter(([, field]) => changedIds.has(field.id))
+            .filter(([, field]) => field && changedIds.has(field.id))
             .map(([key]) => key)
             .sort();
           return { ...item, changedKeys };

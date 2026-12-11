@@ -50,8 +50,7 @@ export async function uninstallForWorkspaceDeletion(
     if (!current || ['uninstalling', 'uninstalled'].includes(current.state)) continue;
     const resolution = catalog ? resolveRelease(catalog, current) : undefined;
     const next =
-      current.state === 'configuring' ||
-      (resolution?.available && resolution.manifest.execution === 'standalone')
+      resolution?.available && resolution.manifest.execution === 'standalone'
         ? 'uninstalled'
         : 'uninstalling';
     await cancelRuns(tx, current.id, current.generation + 1);
@@ -60,11 +59,6 @@ export async function uninstallForWorkspaceDeletion(
       generation=generation+1,grant_generation=grant_generation+1,updated_at=now()
       where id=${current.id}`;
     await retireInstallation(tx, workspace, current.id);
-    if (current.state === 'configuring') {
-      await tx`delete from extension_kv where installation_id=${current.id}`;
-      await tx`delete from extension_jobs where installation_id=${current.id}`;
-      await tx`select retainer_finish_extension_cleanup(${current.id}::uuid)`;
-    }
     moved++;
   }
   return moved;

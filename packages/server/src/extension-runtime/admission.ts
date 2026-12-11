@@ -62,17 +62,8 @@ export async function admitRun(
   if (run.connectionId && (!connection || connection.generation !== run.connectionGeneration))
     throw new AppError(409, 'connection_disconnected', 'connection was disconnected or replaced');
   const configure =
-    job.trigger_kind === 'configure' &&
-    !connection &&
-    ['configuring', 'active'].includes(installation.state);
-  if (configure && installation.release_digest !== run.releaseDigest) {
-    const [approval] =
-      await tx`select 1 from extension_access_approvals where installation_id=${run.installationId}
-      and release_digest=${run.releaseDigest} and generation=${run.generation}
-      and settings_revision=(select settings_revision from extension_installations where id=${run.installationId})`;
-    if (!approval)
-      throw new AppError(409, 'installation_disabled', 'target access approval expired');
-  } else if (installation.release_digest !== run.releaseDigest)
+    job.trigger_kind === 'configure' && !connection && installation.state === 'active';
+  if (installation.release_digest !== run.releaseDigest)
     throw new AppError(409, 'installation_disabled', 'release changed');
   if (configure && (write || run.scopes.length !== 1 || run.scopes[0] !== 'read'))
     throw new AppError(403, 'forbidden', 'configure is read only');

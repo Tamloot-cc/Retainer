@@ -69,9 +69,6 @@ it.each(['configure', 'uninstall', 'disconnect'] as const)(
       ],
     };
     expect(() => defineExtension(manifest)).toThrow(`a ${kind} function cannot hand tasks`);
-    expect(defineExtension(manifest, { retained: true }).functions.at(-1)?.agent?.tools).toEqual([
-      'retainer.read',
-    ]);
   },
 );
 
@@ -1125,14 +1122,6 @@ describe('standalone apps (spec 8)', () => {
     };
     const manifest = standalone({ bindings: [published as never] });
     expect(() => defineExtension(manifest)).toThrow();
-    const retained = defineExtension(manifest, { retained: true });
-    expect(retained.bindings?.[0]).toEqual(published);
-    // Every other rule still applies.
-    expect(() =>
-      defineExtension(standalone({ bindings: [{ ...published, class: 'other' } as never] }), {
-        retained: true,
-      }),
-    ).toThrow();
   });
 });
 

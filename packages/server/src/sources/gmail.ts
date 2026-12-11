@@ -12,6 +12,7 @@ import { normalizeEmail } from '../records/derive.js';
 import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { routeJobGmailMessage } from './job-gmail.js';
+import { missingEventFields } from './policy.js';
 
 const channel = 'gmail';
 /** A Gmail message, thread or draft ID. */
@@ -69,7 +70,7 @@ export async function matchGmailPeople(
   mailbox?: { connectionId: string; occurredAt: string },
 ) {
   const people = plan?.destinations.person;
-  if (!people) return [];
+  if (!people?.fields.emails) return [];
   const person = context.schema.objectsByUniversalId.get(people.objects[0] ?? '');
   const email = person?.activeFields.find(
     (field) => field.universalId === people.fields.emails?.id,
@@ -132,6 +133,7 @@ export async function appendGmailMessage(
   input: Input,
 ) {
   const { workspaceId } = context;
+  if (!binding.plan?.destinations.email?.fields.medium) return { kind: 'no_match' as const };
   const { object, medium, value } = gmailConversationSchema(context.schema, binding.plan);
   await lockJobThread(tx, workspaceId, {
     provider: channel,
@@ -243,6 +245,7 @@ export async function appendGmailMessage(
       { resolveHandles: false },
     );
   } else {
+    if (missingEventFields(object, { [medium.name]: value })) return { kind: 'no_match' as const };
     requireBindingCreation(binding.plan, 'email');
     const event = await logEvent(
       tx,

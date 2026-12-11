@@ -4,6 +4,7 @@ import {
   RetryLater,
   retryLaterResult,
 } from '@retainer/extension';
+import { AiConsentRequired } from '@retainer/extension/model';
 import { RetainerApiError } from '@retainer/sdk';
 
 /**
@@ -23,6 +24,11 @@ export async function settle(
     return result;
   } catch (error) {
     if (signal.aborted) return { status: 'retry', code: 'execution_timeout' };
+    if (
+      error instanceof AiConsentRequired ||
+      (error instanceof RetainerApiError && error.code === 'ai_consent_required')
+    )
+      return { status: 'failed', code: 'ai_consent_required' };
     if (isRetryLater(error)) return retryLaterResult(error);
     return { status: 'failed', code: 'handler_failed' };
   }

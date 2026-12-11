@@ -221,6 +221,7 @@ describe('member connection persistence on real Postgres', () => {
       expect(
         (await sql`select value,revision from extension_kv where installation_id=${id}`)[0],
       ).toMatchObject({ value: 'after', revision: 10 });
+      // A staged secret from before release pinning cannot be adopted.
       const [pending] =
         await sql`select id from extension_pending_secrets where draft_installation_id=${id}`;
       expect(
@@ -230,7 +231,7 @@ describe('member connection persistence on real Postgres', () => {
           (tx) =>
             tx`select retainer_adopt_extension_secret(${pending?.id}::uuid,${id}::uuid,${registration}::uuid,'apiKey') as adopted`,
         ),
-      ).toMatchObject([{ adopted: true }]);
+      ).toMatchObject([{ adopted: false }]);
     } finally {
       await sql.end();
       await db.owner.unsafe(`drop database if exists "${name}" with (force)`);

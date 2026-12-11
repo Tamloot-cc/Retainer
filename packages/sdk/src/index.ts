@@ -1484,10 +1484,9 @@ export class RetainerClient {
     );
   }
   syncSourceEvent(installationId: string, input: import('@retainer/shared').SourceEventImport) {
-    return this.post<import('@retainer/shared').SourceEventResult>(
-      `/v1/extensions/${encodeURIComponent(installationId)}/source-events`,
-      input,
-    );
+    return this.post<
+      import('@retainer/shared').SourceEventResult | { skipped: true; sourceItemId: string }
+    >(`/v1/extensions/${encodeURIComponent(installationId)}/source-events`, input);
   }
   sourceTaskSchema(installationId: string) {
     return this.get<import('@retainer/extension').SourceTaskSchema>(
@@ -1539,6 +1538,7 @@ export class RetainerClient {
   extension(id: string, signal?: AbortSignal) {
     return this.get<
       ExtensionInstallation & {
+        bindingTargets?: { id: string; name: string; fields: { id: string; name: string }[] }[];
         contributions: { kind: string; universalId: string; elementId: string }[];
       }
     >(`/v1/extensions/${encodeURIComponent(id)}`, {}, signal);
@@ -1697,14 +1697,34 @@ export class RetainerClient {
   }
   upgradeExtension(
     id: string,
-    input: ExtensionInstallInput & { planDigest: string },
-    idempotencyKey: string,
+    input: {
+      releaseDigest: string;
+      rollback?: true;
+      settings?: ExtensionInstallInput['settings'];
+      secretRefs?: Record<string, string>;
+    },
   ) {
     return this.post<ExtensionInstallation>(
       `/v1/extensions/${encodeURIComponent(id)}/upgrade`,
-      { ...input, installationId: id },
-      undefined,
-      idempotencyKey,
+      input,
+    );
+  }
+  updateExtensionBindings(
+    id: string,
+    input: {
+      releaseDigest: string;
+      revision: number;
+      changes: {
+        binding: string;
+        field?: string;
+        action: 'skip' | 'existing' | 'create';
+        id?: string;
+      }[];
+    },
+  ) {
+    return this.post<ExtensionInstallation>(
+      `/v1/extensions/${encodeURIComponent(id)}/bindings`,
+      input,
     );
   }
   reconnectExtension(
@@ -1933,26 +1953,6 @@ export class RetainerClient {
       'PUT',
       `/v1/extensions/${encodeURIComponent(id)}/runtime/suggestions`,
       input,
-    );
-  }
-  turnOnExtension(id: string, input: ExtensionInstallInput & { planDigest: string }, key: string) {
-    return this.post<ExtensionInstallation>(
-      `/v1/extensions/${encodeURIComponent(id)}/turn-on`,
-      input,
-      undefined,
-      key,
-    );
-  }
-  approveExtensionAccess(
-    id: string,
-    input: ExtensionInstallInput & { planDigest: string },
-    key: string,
-  ) {
-    return this.post<ExtensionInstallation>(
-      `/v1/extensions/${encodeURIComponent(id)}/access`,
-      input,
-      undefined,
-      key,
     );
   }
   uninstallExtension(id: string) {
@@ -2536,6 +2536,12 @@ export class RetainerClient {
   }
   routineButtons(object: string, signal?: AbortSignal) {
     return this.get<{ buttons: RoutineButton[] }>('/v1/routines/buttons', { object }, signal);
+  }
+  extensionAiConsent(signal?: AbortSignal) {
+    return this.get<{ enabled: boolean | null }>('/v1/workspace/extension-ai', {}, signal);
+  }
+  setExtensionAiConsent(enabled: boolean) {
+    return this.send<{ enabled: boolean }>('PUT', '/v1/workspace/extension-ai', { enabled });
   }
   workspaceTimeZone(signal?: AbortSignal) {
     return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);

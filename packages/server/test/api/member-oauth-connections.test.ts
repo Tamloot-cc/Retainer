@@ -16,6 +16,7 @@ import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import type { ExtensionOAuthClients } from '../../src/extensions/oauth-clients.js';
 import { parseOAuthClients } from '../../src/extensions/oauth-clients.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
@@ -812,25 +813,17 @@ describe('partial release jobs', () => {
   it('holds a release change while blocking and fails, not cancels, it after the deadline', async () => {
     const h = await setup();
     const f = await failedConnect(h, h.keys.dana);
-    const upgrade = async () => {
-      const input = {
-        installationId: h.id,
-        registrationId: nextManifest.universalId,
-        version: nextManifest.version,
-        settings: { share: true },
-      };
-      const preview = await t.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
-      return t.request(`${h.base}/upgrade`, {
-        key: h.keys.admin,
-        headers: { 'Idempotency-Key': randomUUID() },
-        body: { ...input, planDigest: preview.body.planDigest },
-      });
-    };
-    const held = await upgrade();
-    expect(held.body.error?.code).toBe('cleanup_pending');
+    const service = new Extensions(
+      t.sql,
+      catalog,
+      broker,
+      new Set(catalog.list().map((r) => r.digest)),
+    );
+    const upgrade = () => service.autoUpgrade(h.workspace, h.id);
+    expect(await upgrade()).toBe('skipped');
     await db.owner`update extension_jobs set expires_at=clock_timestamp()-interval '1 second' where id=${f.job.id}`;
     const accepted = await upgrade();
-    expect(accepted.status).toBeLessThan(300);
+    expect(accepted).toBe('upgraded');
     const [job] = await partialJobs(f.cid);
     expect([job?.status, job?.code]).toEqual(['failed', 'cleanup_deadline_expired']);
     expect((await connectionRow(f.cid))?.release_incidents).toEqual([`cleanup:${f.job.id}`]);

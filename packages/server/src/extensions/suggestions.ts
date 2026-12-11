@@ -12,7 +12,6 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { admitCaller, admitRun } from '../extension-runtime/admission.js';
 import type { BindingIssue, StoredBindingPlan } from '../extension-runtime/bindings.js';
-import { pendingSecrets } from '../extension-runtime/secrets.js';
 import { loadSchemaState } from '../schema/load.js';
 import type { SchemaState } from '../schema/types.js';
 import { resolveBindingPlan } from './bindings.js';
@@ -27,12 +26,7 @@ export const suggestionsSchema = z.strictObject({
     .optional(),
 });
 
-/**
- * What the review resolves suggestions against besides the schema: the
- * installation's stored plan, and the contact policy its approved access
- * settings ask for. Before the first turn-on there is no plan yet, so the
- * policy comes from that approval, not the release's ceiling.
- */
+/** Validate suggestions against the installed release and workspace contact policy. */
 async function reviewBasis(
   tx: Tx,
   installationId: string,
@@ -41,10 +35,7 @@ async function reviewBasis(
   const [row] = await tx<
     { plan: StoredBindingPlan | null; settings: Record<string, unknown> | null }[]
   >`
-    select i.bindings as plan, a.settings from extension_installations i
-    left join extension_access_approvals a on a.installation_id=i.id and a.workspace_id=i.workspace_id
-      and a.release_digest=${release.digest} and a.generation=i.generation
-      and a.settings_revision=i.settings_revision
+    select i.bindings as plan, i.settings from extension_installations i
     where i.id=${installationId}`;
   const requested = row?.settings?.createPeople;
   return {
@@ -52,7 +43,7 @@ async function reviewBasis(
     createPeople:
       requested === undefined
         ? (row?.plan?.createPeople ?? release.manifest.createPeople)
-        : creationPolicy(release.manifest, requested, 'migration'),
+        : creationPolicy(release.manifest, requested),
   };
 }
 
@@ -195,21 +186,6 @@ export async function getSuggestions(
       String(installation.registration_id),
       version ?? String(installation.version),
     );
-    const [approval] = await tx<
-      {
-        secret_refs: Record<string, string>;
-        settings: NonNullable<ExtensionSuggestions['access']>['settings'];
-      }[]
-    >`
-      select a.secret_refs,a.settings from extension_access_approvals a
-      join extension_installations i on i.id=a.installation_id and i.workspace_id=a.workspace_id
-      where a.installation_id=${id} and a.release_digest=${release.digest}
-      and a.generation=i.generation and a.settings_revision=i.settings_revision`;
-    const refs = Object.values(approval?.secret_refs ?? {});
-    const access =
-      approval && (await pendingSecrets(tx, refs)).length === refs.length
-        ? { settings: approval.settings, secrets: Object.keys(approval.secret_refs) }
-        : undefined;
     const [row] = await tx<
       {
         settings: ExtensionSuggestions['settings'];
@@ -227,7 +203,6 @@ export async function getSuggestions(
         status: 'failed',
         code: 'suggestions_unavailable',
         issues: {},
-        ...(access ? { access } : {}),
       };
     const status =
       row.status === 'succeeded'
@@ -246,7 +221,6 @@ export async function getSuggestions(
     }
     return {
       status,
-      ...(access ? { access } : {}),
       ...(row.code ? { code: row.code } : {}),
       issues,
       ...(status === 'ready' && row.bindings

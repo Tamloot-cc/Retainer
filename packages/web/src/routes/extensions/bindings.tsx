@@ -43,31 +43,29 @@ const CREATE = '__create',
   SKIP = '__skip';
 
 /** A menu's own rows after the workspace's: add a new one, and not importing when optional. */
-function extraOptions(create: string | undefined, required: boolean): PickerOption[] {
+function extraOptions(create: string | undefined, _required: boolean): PickerOption[] {
   return [
     ...(create
       ? [{ value: CREATE, label: create, content: <IconLabel icon={Plus}>{create}</IconLabel> }]
       : []),
-    ...(required
-      ? []
-      : [
-          {
-            value: SKIP,
-            label: 'Don’t import',
-            content: <IconLabel icon={Ban}>Don’t import</IconLabel>,
-          },
-        ]),
+    ...[
+      {
+        value: SKIP,
+        label: 'Don’t import',
+        content: <IconLabel icon={Ban}>Don’t import</IconLabel>,
+      },
+    ],
   ];
 }
 /** A choice as a menu value: the existing name, a new one, not imported, or none yet. */
 function menuValue(
   choice: { action: 'existing' | 'create' | 'skip' },
   existing: string | undefined,
-  required: boolean,
+  _required: boolean,
 ) {
   if (choice.action === 'existing') return existing ?? null;
   if (choice.action === 'create') return CREATE;
-  return required ? null : SKIP;
+  return SKIP;
 }
 /** A picked menu value back as an action, with `existing` building the choice for a name. */
 function fromMenu<T>(value: string, existing: (name: string) => T) {
@@ -113,6 +111,32 @@ function defaultField(binding: ExtensionBinding, rule: Rule, object?: ObjectView
   );
   if (suggested && !rule.owned) return { action: 'existing', field: suggested.name };
   return canCreateField(binding, rule) ? { action: 'create' } : { action: 'skip' };
+}
+
+export function displayedChoices(
+  declarations: ExtensionBinding[],
+  objects: readonly ObjectView[],
+  choices: ExtensionBindingChoices,
+) {
+  const selected: ExtensionBindingChoices = {};
+  for (const binding of declarations) {
+    const choice = choices[binding.key] ?? defaultChoice(binding, candidatesFor(binding, objects));
+    if (choice.action === 'skip') continue;
+    const object =
+      choice.action === 'existing'
+        ? objects.find((entry) => entry.nameSingular === choice.objects[0])
+        : undefined;
+    const fields = Object.fromEntries(
+      binding.fields.flatMap((rule) => {
+        const field = choice.fields?.[rule.key] ?? defaultField(binding, rule, object);
+        if (field.action === 'skip' && !(choice.action === 'create' && choice.fields?.[rule.key]))
+          return [];
+        return [[rule.key, field]];
+      }),
+    );
+    selected[binding.key] = { ...choice, fields };
+  }
+  return selected;
 }
 
 /** The extension's own name for one of its values, such as "Open" for `open`. */

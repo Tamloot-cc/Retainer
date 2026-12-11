@@ -232,39 +232,9 @@ accumulate none. An expired worker cannot acknowledge or write after replacement
 
 ## Automatic upgrades
 
-First-party release versions count commits on main, so most new versions change
-code but nothing an admin approves. The executor checks about once a minute
-(and on every hosted pass) for active installations behind the newest release
-of their registration, when this server can run that release. It plans the
-upgrade as the system actor, under the same locks as a reviewed upgrade, and
-applies it only when the new manifest equals the installed one apart from its
-version and its package and handler digests, and the plan finds no schema, view
-or mapping work. Any other manifest change (access, settings, schema, views,
-mapping, triggers, source) needs an admin. The upgrade keeps settings, secrets,
-mapping and grants, advances the generation and re-runs setup, like a reviewed
-one.
+The executor checks about once a minute for the newest deployed release. It applies upgrades under the schema and installation locks, including changes to access, triggers, settings, and views. A new destination on another workspace object waits for an admin while the extension runs. A release that needs input or conflicts with the schema stays pinned. An explicit rollback holds the newer release until the admin chooses to upgrade.
 
-Anything else is held: the installation keeps running its release, records the
-held release digest (`upgrade_held_digest`) and why (`upgrade_held_reason`: the
-hold reason, `downgraded` after an admin moved back, or the code of the error
-that stopped the plan) so it is not planned again, and its card in the web app
-offers **Upgrade to …** for an admin to review. A newer release is checked
-afresh. Disabled, failed and uninstalled installations are never upgraded
-automatically, and a newest release that is not deployed yet is waited for
-rather than replaced by an older one. Each upgrade or hold logs one line with
-the extension, the versions and the workspace.
-
-`GET /v1/extensions` and `GET /v1/extensions/:id` report the upgrade each
-installation will get as `availableUpgrade` (version, digest, `mode`, and
-`reason` when it is held), from the same targets and rules as the pass, so a
-release that is not deployed is never offered. `automatic` means the pass will
-apply it; the web app says **Upgrading to …** with no button. `needs_approval`
-means it is held, or the installation is not active, or its manifest differs
-from the installed one (`release_changes`); the web app offers **Upgrade to …**
-and says why. The read does not plan the upgrade, so a same-manifest release
-the plan would hold (the workspace drifted) reads `automatic` until the next
-pass holds it, about a minute. The field is absent when there is nothing newer
-to move to.
+The installation list and detail return a held release in `availableUpgrade`, with its version, digest, reason, and any requested input keys. They list undecided destinations in `waiting`. An admin-disabled installation stays disabled. An installation disabled by failed upgrade setup is eligible for recovery on the next newer release.
 
 ## Unavailable releases and server upgrades
 

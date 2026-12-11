@@ -3,16 +3,22 @@ import { AppError } from '../errors.js';
 
 const levels = ['never', 'contacted_first', 'everyone'] as const;
 
+export function allowedCreationPolicy(
+  ceiling: ExtensionManifest['createPeople'],
+  requested: unknown,
+) {
+  const choice = levels.find((level) => level === requested);
+  return choice && levels.indexOf(choice) <= levels.indexOf(ceiling) ? choice : undefined;
+}
+
 export function creationPolicy(
   manifest: Pick<ExtensionManifest, 'createPeople'>,
   requested: unknown,
-  mode: 'review' | 'migration' = 'review',
 ): ExtensionManifest['createPeople'] {
   const ceiling = manifest.createPeople;
   if (requested === undefined) return ceiling;
-  const choice = levels.find((level) => level === requested);
-  if (choice && levels.indexOf(choice) <= levels.indexOf(ceiling)) return choice;
-  if (mode === 'migration') return choice ? ceiling : 'never';
+  const choice = allowedCreationPolicy(ceiling, requested);
+  if (choice) return choice;
   throw new AppError(
     422,
     'invalid_settings',

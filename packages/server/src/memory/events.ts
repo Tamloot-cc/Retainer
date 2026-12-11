@@ -168,7 +168,6 @@ export async function logEvent(
   options: {
     resolveHandles?: boolean;
     sharedEmailMatchesOnly?: boolean;
-    beforeInsert?: (object: CompiledObject) => Promise<void>;
   } = {},
 ): Promise<LogEventResult> {
   const { workspaceId, schema } = context;
@@ -229,7 +228,6 @@ export async function logEvent(
     }
   }
 
-  await options.beforeInsert?.(object);
   const record = await insertRecord(tx, context, object);
   await tx`
     insert into event_records (workspace_id, record_id, occurred_at, channel, external_id)

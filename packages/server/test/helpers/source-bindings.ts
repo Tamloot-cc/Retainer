@@ -1,4 +1,4 @@
-import type { ExtensionBinding } from '@retainer/extension';
+import type { ExtensionBinding, ExtensionBindingChoices } from '@retainer/extension';
 
 export const sourceTestBindings: ExtensionBinding[] = [
   {
@@ -52,3 +52,19 @@ export const sourceTestBindings: ExtensionBinding[] = [
     ],
   },
 ];
+
+export const sourceTestChoices: ExtensionBindingChoices = {
+  conversation: {
+    action: 'existing',
+    objects: ['conversation'],
+    fields: { transcript: { action: 'existing', field: 'transcript' } },
+  },
+  person: {
+    action: 'existing',
+    objects: ['person'],
+    fields: {
+      emails: { action: 'existing', field: 'emails' },
+      name: { action: 'existing', field: 'name' },
+    },
+  },
+};

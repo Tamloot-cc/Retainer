@@ -1,6 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Invocation } from './protocol.js';
 
+export class AiConsentRequired extends Error {
+  readonly code = 'ai_consent_required';
+  constructor() {
+    super('ai_consent_required');
+  }
+}
+
 /**
  * An Anthropic client for a run's model calls (model calls spec 3.2). It talks
  * to Retainer's model proxy with the run's model token, never to Anthropic with
@@ -13,9 +20,10 @@ import type { Invocation } from './protocol.js';
  * `uses: ['model']`, or the installation's grant doesn't include it.
  */
 export function modelClient(
-  invocation: Pick<Invocation, 'model' | 'deadline'>,
+  invocation: Pick<Invocation, 'model' | 'deadline' | 'modelError'>,
   now: () => number = Date.now,
 ): Anthropic {
+  if (invocation.modelError) throw new AiConsentRequired();
   const model = invocation.model;
   if (!model)
     throw new Error(

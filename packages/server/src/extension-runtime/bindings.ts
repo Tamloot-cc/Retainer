@@ -1,8 +1,9 @@
 import {
-  type BindingWriteStamp,
   bindableField,
   type ExtensionBinding,
+  type ExtensionBindingChoices,
   type ExtensionBindingPlan,
+  type ExtensionInstallation,
   type ExtensionManifest,
 } from '@retainer/extension';
 import { HIDDEN_TYPE_IDS } from '@retainer/shared';
@@ -11,7 +12,7 @@ import type { FieldState, ObjectState, SchemaState } from '../schema/types.js';
 
 export type StoredBinding = {
   objects: string[];
-  fields: Record<string, { id: string; values: Record<string, string> }>;
+  fields: Record<string, { id: string; values: Record<string, string> } | null>;
 };
 
 export type StoredBindingPlan = {
@@ -21,6 +22,39 @@ export type StoredBindingPlan = {
   createPeople: ExtensionManifest['createPeople'];
   destinations: Record<string, StoredBinding | null>;
 };
+
+export function waitingDestinations(
+  plan: StoredBindingPlan | null,
+  suggestions?: ExtensionBindingChoices | null,
+) {
+  return (
+    plan?.declarations.flatMap<NonNullable<ExtensionInstallation['waiting']>[number]>((binding) => {
+      const dest = plan?.destinations[binding.key];
+      const suggestion = suggestions?.[binding.key];
+      if (dest === undefined)
+        return [
+          {
+            kind: 'binding',
+            binding: binding.key,
+            key: binding.key,
+            label: binding.label,
+            suggestion,
+          },
+        ];
+      if (!dest) return [];
+      return binding.fields
+        .filter((rule) => !Object.hasOwn(dest.fields, rule.key))
+        .map((rule) => ({
+          kind: 'field',
+          binding: binding.key,
+          key: rule.key,
+          label: rule.label,
+          suggestion:
+            suggestion && suggestion.action !== 'skip' ? suggestion.fields?.[rule.key] : undefined,
+        }));
+    }) ?? []
+  );
+}
 
 /** Buttons follow the approved destination's stable ID, including after an object rename. */
 export function recordButtonsFor(
@@ -84,10 +118,7 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
     const binding = plan.destinations[declaration.key];
     const issue = (message: string, field?: string) =>
       issues.push({ binding: declaration.key, ...(field ? { field } : {}), message });
-    if (!binding) {
-      if (declaration.required) issue(`Choose a destination for ${declaration.label}.`);
-      continue;
-    }
+    if (!binding) continue;
 
     const many = declaration.class === 'event' && declaration.access === 'read';
     if (
@@ -112,14 +143,10 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
     if (!object) continue;
     const fields = new Map(object.fields.map((field) => [field.universalId, field]));
     const seen = new Map<string, boolean>();
-    const supplied = new Set<string>();
     const creating = createsRecords(declaration, plan.createPeople);
     for (const rule of declaration.fields) {
       const choice = binding.fields[rule.key];
-      if (!choice) {
-        if (rule.required) issue(`Choose a field for ${rule.label}.`, rule.key);
-        continue;
-      }
+      if (!choice) continue;
       const field = fields.get(choice.id);
       if (!field || !eligibleField(field, rule) || targets.length !== 1) {
         issue(`Choose an active ${rule.types.join(' or ')} field for ${rule.label}.`, rule.key);
@@ -136,7 +163,6 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
         );
       }
       seen.set(choice.id, write);
-      if (rule.required && write) supplied.add(choice.id);
 
       if (rule.key === declaration.match && plan.createPeople !== 'never' && !field.isUnique)
         issue(
@@ -147,9 +173,10 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
       if (rule.target) {
         const target = plan.destinations[rule.target]?.objects;
         if (
-          target?.length !== 1 ||
-          field.settings.targetObjectId !== target[0] ||
-          field.settings.relationCardinality !== 'many_to_one'
+          target &&
+          (target.length !== 1 ||
+            field.settings.targetObjectId !== target[0] ||
+            field.settings.relationCardinality !== 'many_to_one')
         )
           issue(`${field.label} must link to the selected ${rule.target} object.`, rule.key);
       }
@@ -157,20 +184,6 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
       for (const value of rule.values ?? []) {
         if (!field.settings.options?.some((option) => option.value === choice.values[value]))
           issue(`Choose an option in ${field.label} for “${value}”.`, rule.key);
-      }
-    }
-    if (creating) {
-      for (const field of object.fields) {
-        if (
-          field.status === 'active' &&
-          !field.isNullable &&
-          !field.coreRole &&
-          !field.settings.isInverse &&
-          !supplied.has(field.universalId)
-        )
-          issue(
-            `${plan.extension} creates records without ${field.label}. Make ${field.label} optional?`,
-          );
       }
     }
   }
@@ -198,6 +211,7 @@ export function presentBindingPlan(
         });
         const fields = Object.fromEntries(
           Object.entries(target.fields).flatMap(([key, choice]) => {
+            if (!choice) return [];
             const field = objects[0]?.fields.find(
               (entry) => entry.universalId === choice.id && entry.status === 'active',
             );
@@ -236,60 +250,4 @@ export function presentBindingPlan(
       }),
     ),
   };
-}
-
-/** Validated after credential admission, while the workspace's schema is stable. */
-export function checkStandaloneBindingWrite(
-  plan: StoredBindingPlan,
-  revision: number,
-  object: ObjectState,
-  fields: readonly string[],
-  stamp?: BindingWriteStamp,
-  requirements: { lookups?: readonly string[]; create?: boolean } = {},
-): boolean {
-  if (!stamp || stamp.bindings_revision !== revision || stamp.objectId !== object.id) return false;
-  return checkBindingWrite(plan, object, fields, { ...requirements, fieldIds: stamp.fieldIds });
-}
-
-export function checkBindingWrite(
-  plan: StoredBindingPlan,
-  object: ObjectState,
-  fields: readonly string[],
-  {
-    lookups = [],
-    create = false,
-    fieldIds,
-  }: {
-    lookups?: readonly string[];
-    create?: boolean;
-    fieldIds?: BindingWriteStamp['fieldIds'];
-  } = {},
-): boolean {
-  const selected = plan.declarations.filter(
-    (declaration) =>
-      declaration.access === 'write' &&
-      (!create || createsRecords(declaration, plan.createPeople)) &&
-      plan.destinations[declaration.key]?.objects.includes(object.universalId),
-  );
-  if (!selected.length) return false;
-  const allowed = (name: string, write: boolean) => {
-    const field = object.fields.find((field) => field.status === 'active' && field.name === name);
-    return (
-      !!field?.id &&
-      (!fieldIds || fieldIds[name] === field.id) &&
-      selected.some((declaration) =>
-        declaration.fields.some(
-          (rule) =>
-            (!write ||
-              (!rule.lookup &&
-                (rule.key !== declaration.match ||
-                  createsRecords(declaration, plan.createPeople)))) &&
-            plan.destinations[declaration.key]?.fields[rule.key]?.id === field.universalId,
-        ),
-      )
-    );
-  };
-  return (
-    fields.every((name) => allowed(name, true)) && lookups.every((name) => allowed(name, false))
-  );
 }

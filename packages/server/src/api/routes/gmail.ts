@@ -245,7 +245,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         id,
         messageId ? 'ingest' : path === 'profile' ? 'profile' : 'scan',
       );
-      if (binding.isSetup)
+      if (binding.isSetup && binding.plan?.destinations.email?.fields.medium)
         gmailConversationSchema(await getSchema(tx, caller.workspaceId), binding.plan);
       if (messageId) {
         const full = query.get('format') === 'FULL';
@@ -340,7 +340,8 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
     return c.json(
       await withRead(sql, caller, async (tx, schema) => {
         const binding = await gmailRun(tx, catalog, caller, id, 'scan');
-        gmailConversationSchema(schema, binding.plan);
+        if (binding.plan?.destinations.email?.fields.medium)
+          gmailConversationSchema(schema, binding.plan);
         if (input.complete && input.additionId) {
           await tx`insert into gmail_contact_scans(workspace_id,installation_id,connection_id,addition_id)
           select a.workspace_id,${id},${binding.connectionId},a.id
@@ -400,7 +401,8 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         caller,
         async (tx, context) => {
           const binding = await gmailRun(tx, catalog, caller, id);
-          gmailConversationSchema(context.schema, binding.plan);
+          if (binding.plan?.destinations.email?.fields.medium)
+            gmailConversationSchema(context.schema, binding.plan);
           const item = await messageReservation(
             tx,
             caller,

@@ -22,6 +22,7 @@ export function SettingFields({
   providedLabel = 'Provided for approval',
   omitSecrets = false,
   omitSetting,
+  onlyKeys,
 }: {
   release: Release;
   values: Settings;
@@ -39,6 +40,7 @@ export function SettingFields({
   /** Only the non-secret settings, as beside an OAuth connect button. */
   omitSecrets?: boolean;
   omitSetting?: string;
+  onlyKeys?: string[];
 }) {
   const presence = connectionSecrets
     ? Object.fromEntries(connectionSecrets.map((name) => [name, true]))
@@ -48,6 +50,7 @@ export function SettingFields({
       {Object.entries(release.manifest.settings)
         .filter(
           ([key, definition]) =>
+            (!onlyKeys || onlyKeys.includes(key)) &&
             key !== omitSetting &&
             !definition.generated &&
             !(omitSecrets && definition.secret) &&

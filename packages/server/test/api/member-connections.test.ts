@@ -17,7 +17,7 @@ import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { sessionCaller, team } from '../helpers/people.js';
-import { sourceTestBindings } from '../helpers/source-bindings.js';
+import { sourceTestBindings, sourceTestChoices } from '../helpers/source-bindings.js';
 
 const db = useTestDatabase();
 const disconnectId = randomUUID();
@@ -186,6 +186,8 @@ const taskBindingChoices = {
     action: 'existing',
     objects: ['task'],
     fields: {
+      title: { action: 'existing', field: 'title' },
+      person: { action: 'existing', field: 'person' },
       status: { action: 'existing', field: 'status', values: { open: 'todo', done: 'done' } },
     },
   },
@@ -208,7 +210,7 @@ async function setup() {
     registrationId: manifest.universalId,
     version: manifest.version,
     settings: { share: true },
-    bindings: { task: { ...taskBindingChoices.task, objects: ['task'] } },
+    bindings: { ...sourceTestChoices, task: { ...taskBindingChoices.task, objects: ['task'] } },
   };
   const preview = await t.request('/v1/extensions/preview', { key: keys.admin, body: input });
   expect(preview.status).toBe(200);
@@ -581,7 +583,7 @@ describe('member connection API, broker and execution with real Postgres', () =>
       registrationId: manifest.universalId,
       version: manifest.version,
       settings: { share: true },
-      bindings: { task: { ...taskBindingChoices.task, objects: ['task'] } },
+      bindings: { ...sourceTestChoices, task: { ...taskBindingChoices.task, objects: ['task'] } },
     };
     const preview = await extensions.preview(admin, input),
       installed = await extensions.install(
@@ -1148,13 +1150,10 @@ describe('managed task value validation', () => {
         ],
       },
     });
-    expect(changed.status).toBe(422);
-    expect(changed.body.error.details.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: 'task', message: expect.stringContaining('Approval') }),
-      ]),
-    );
-    expect((await h.tasks([managedTask('requires-approval')])).status).toBe(200);
+    expect(changed.status).toBe(200);
+    const result = await h.tasks([managedTask('requires-approval')]);
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ applied: 0 });
   });
 });
 
@@ -1176,7 +1175,7 @@ describe('member upgrade hook input', () => {
         expect((await unavailable.discover(discovery)).some((row) => row.job_id === job.id)).toBe(
           false,
         );
-        expect((await upgrade(h)).body.error.code).toBe('cleanup_pending');
+        expect(await upgrade(h)).toBe('skipped');
         // Simulate the original, never-extended cleanup window passing with no
         // executor able to claim this release. Retention has no runnable filter.
         await db.owner`update extension_connections set disconnected_at=now()-interval '25 hours' where id=${c.cid}`;
@@ -1193,7 +1192,11 @@ describe('member upgrade hook input', () => {
             await db.owner`select health,last_error from extension_connections where id=${c.cid}`
           )[0],
         ).toMatchObject({ health: 'degraded', last_error: 'job_expired' });
-        expect((await upgrade(h)).status).toBe(200);
+        if (disabled)
+          expect(
+            (await t.request(`${h.base}/enable`, { key: h.keys.admin, body: {} })).body.version,
+          ).toBe(upgradedManifest.version);
+        else expect(await upgrade(h)).toBe('upgraded');
       } finally {
         await discovery.end();
       }
@@ -1218,7 +1221,9 @@ describe('member upgrade hook input', () => {
     expect((await t.request(`${h.base}/disable`, { key: h.keys.admin, body: {} })).status).toBe(
       200,
     );
-    expect((await t.request(`${h.base}/enable`, { key: h.keys.admin, body: {} })).status).toBe(200);
+    expect(
+      (await t.request(`${h.base}/enable`, { key: h.keys.admin, body: {} })).body.error.code,
+    ).toBe('cleanup_pending');
     const [retained] = await db.owner`select * from extension_jobs where id=${job.id}`;
     expect(retained).toMatchObject({
       status: 'queued',
@@ -1293,20 +1298,13 @@ describe('member upgrade hook input', () => {
     ).toMatchObject({ status: 'failed', code: 'cleanup_deadline_expired' });
   });
 
-  async function upgrade(h: Setup) {
-    const input = {
-      installationId: h.id,
-      registrationId: manifest.universalId,
-      version: upgradedManifest.version,
-      settings: { share: true },
-    };
-    const plan = await t.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
-    expect(plan.status).toBe(200);
-    return t.request(`${h.base}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: plan.body.planDigest },
-    });
+  function upgrade(h: Setup) {
+    return new Extensions(
+      t.sql,
+      catalog,
+      broker,
+      new Set(catalog.list().map((r) => r.digest)),
+    ).autoUpgrade(h.workspace, h.id);
   }
   async function disconnect(h: Setup, cid: string) {
     expect(
@@ -1326,12 +1324,7 @@ describe('member upgrade hook input', () => {
     const job = await disconnect(h, c.cid);
     const lease = running ? await h.queue.claim(h.workspace, job.id, 'pending-cleanup') : null;
     if (running && !lease) throw new Error('cleanup lease missing');
-    const response = await upgrade(h);
-    expect(response.status).toBe(409);
-    expect(response.body.error).toMatchObject({
-      code: 'cleanup_pending',
-      details: { retryAfterSeconds: 15 },
-    });
+    expect(await upgrade(h)).toBe('skipped');
     const [retained] =
       await db.owner`select generation,status from extension_jobs where id=${job.id}`;
     expect(retained).toMatchObject({
@@ -1341,7 +1334,7 @@ describe('member upgrade hook input', () => {
     const run = lease ?? (await h.queue.claim(h.workspace, job.id, 'finish-cleanup'));
     if (!run) throw new Error('cleanup lease missing');
     await h.queue.complete(run, { status: 'succeeded' });
-    expect((await upgrade(h)).status).toBe(200);
+    expect(await upgrade(h)).toBe('upgraded');
   });
 
   it('serializes disconnect and upgrade without dropping either release cleanup', async () => {
@@ -1349,10 +1342,9 @@ describe('member upgrade hook input', () => {
       c = await connecting(h, h.keys.dana, 'race-key');
     await activate(h, c, 'race-account');
     const [response, job] = await Promise.all([upgrade(h), disconnect(h, c.cid)]);
-    expect([200, 409]).toContain(response.status);
-    if (response.status === 409) expect(response.body.error.code).toBe('cleanup_pending');
+    expect(['upgraded', 'skipped']).toContain(response);
     const run = await h.queue.claim(h.workspace, job.id, 'racing-cleanup');
-    expect(run?.functionId).toBe(response.status === 200 ? upgradedDisconnectId : disconnectId);
+    expect(run?.functionId).toBe(response === 'upgraded' ? upgradedDisconnectId : disconnectId);
     if (!run) throw new Error('cleanup lease missing');
     await h.queue.complete(run, { status: 'succeeded' });
   });
@@ -1506,23 +1498,7 @@ describe('member upgrade hook input', () => {
       const h = await setup(),
         c = await connecting(h, h.keys.dana, 'cleanup-key');
       await activate(h, c, 'cleanup-account');
-      const input = {
-        installationId: h.id,
-        registrationId: manifest.universalId,
-        version: upgradedManifest.version,
-        settings: { share: true },
-      };
-      const plan = await t.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
-      expect(plan.status).toBe(200);
-      expect(
-        (
-          await t.request(`${h.base}/upgrade`, {
-            key: h.keys.admin,
-            headers: { 'Idempotency-Key': randomUUID() },
-            body: { ...input, planDigest: plan.body.planDigest },
-          })
-        ).status,
-      ).toBe(200);
+      expect(await upgrade(h)).toBe('upgraded');
       const [job] =
         await db.owner`select j.id from extension_jobs j join extension_installations i on i.id=j.installation_id and i.generation=j.generation where i.id=${h.id} and j.trigger_kind='install' and j.status='queued'`;
       const setupRun = await h.queue.claim(h.workspace, job?.id, 'upgrade-cleanup');
@@ -1551,20 +1527,7 @@ describe('member upgrade hook input', () => {
     const h = await setup(),
       c = await connecting(h, h.keys.dana, 'upgrade-key');
     await activate(h, c, 'upgrade-account');
-    const input = {
-      installationId: h.id,
-      registrationId: manifest.universalId,
-      version: upgradedManifest.version,
-      settings: { share: true },
-    };
-    const plan = await t.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
-    expect(plan.status).toBe(200);
-    const upgraded = await t.request(`${h.base}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: plan.body.planDigest },
-    });
-    expect(upgraded.status).toBe(200);
+    expect(await upgrade(h)).toBe('upgraded');
     const [job] =
       await db.owner`select j.id,j.input from extension_jobs j join extension_installations i on i.id=j.installation_id and i.generation=j.generation where i.id=${h.id} and j.trigger_kind='install' and j.status='queued'`;
     expect(job?.input).toEqual({ previousVersion: '1.0.0' });

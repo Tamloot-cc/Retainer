@@ -138,19 +138,25 @@ async function setup(target = base) {
     registrationId: base.universalId,
     version: target.version,
     settings: { enabled: true },
+    bindings: {},
     secretRefs: { apiKey: staged.body.pendingSecretId },
   };
   const preview = await t.request('/v1/extensions/preview', { key: keys.admin, body: input });
   expect(preview.status).toBe(200);
   expect(preview.body.operations).toEqual([]);
-  expect(preview.body.grants.scopes).toEqual(['read']);
+  expect(preview.body.grants.scopes).toEqual(target.scopes);
   const installed = await t.request('/v1/extensions', {
     key: keys.admin,
     body: { ...input, planDigest: preview.body.planDigest },
     headers: { 'Idempotency-Key': randomUUID() },
   });
   expect(installed.status).toBe(201);
-  expect(installed.body.state).toBe('configuring');
+  expect(installed.body.state).toBe('installing');
+  const [queued] =
+    await db.owner`select id from extension_jobs where installation_id=${installed.body.id} and trigger_kind='install'`;
+  const job = await queue().claim(workspace.id, queued?.id, randomUUID());
+  if (!job) throw new Error('setup missing');
+  await queue().complete(job, { status: 'succeeded' });
   return {
     workspace: workspace.id,
     key: keys.admin,
@@ -168,28 +174,8 @@ async function claim(workspace: string, id: string) {
   const token = await tokens.issue(t.sql, job, job.registrationId, job.scopes);
   return { job, token };
 }
-async function turnOn(key: string, id: string) {
-  const input = {
-    installationId: id,
-    registrationId: base.universalId,
-    version: base.version,
-    settings: { enabled: true },
-    turnOn: true,
-  };
-  const preview = await t.request('/v1/extensions/preview', { key, body: input });
-  expect(preview.status).toBe(200);
-  const result = await t.request(`/v1/extensions/${id}/turn-on`, {
-    key,
-    body: { ...input, planDigest: preview.body.planDigest },
-    headers: { 'Idempotency-Key': randomUUID() },
-  });
-  expect(result.status).toBe(200);
-  expect(result.body.state).toBe('installing');
-  return result;
-}
-
-describe('configuration before installation approval', () => {
-  it('admits reads and secret reads, refuses writes and runtime mutations, and fences on turn-on', async () => {
+describe('configuration on an active installation', () => {
+  it('admits reads and secret reads, refuses writes and runtime mutations, and fences on disable', async () => {
     const { workspace, key, id } = await setup();
     const { job, token } = await claim(workspace, id);
     expect(job.scopes).toEqual(['read']);
@@ -222,7 +208,7 @@ describe('configuration before installation approval', () => {
     const before = await t.request(`/v1/extensions/${id}/suggestions`, { key });
     expect(before.body.status).toBe('running');
     expect(before.body.settings).toBeUndefined();
-    await turnOn(key, id);
+    expect((await t.request(`/v1/extensions/${id}/disable`, { key, body: {} })).status).toBe(200);
     expect(
       (
         await t.request(`/v1/extensions/${id}/runtime/suggestions`, {
@@ -234,11 +220,43 @@ describe('configuration before installation approval', () => {
     ).toBe(409);
     const rows =
       await db.owner`select trigger_kind,status from extension_jobs where installation_id=${id}`;
-    expect(rows.some((r) => r.trigger_kind === 'install' && r.status === 'queued')).toBe(true);
+    expect(rows.some((r) => r.trigger_kind === 'install' && r.status === 'succeeded')).toBe(true);
     expect(rows.some((r) => r.trigger_kind === 'configure' && r.status === 'running')).toBe(false);
     expect(
       await db.owner`select 1 from extension_suggestions where installation_id=${id}`,
     ).toHaveLength(0);
+  });
+
+  it('runs configure after a release upgrade even when no outputs are waiting', async () => {
+    const { workspace, id } = await setup();
+    const upgrade = extensionFixture({ ...base, version: '1.0.1' });
+    const releases = new ExtensionCatalog(
+      [base, upgrade].map((manifest) => ({
+        manifest,
+        actorCeiling: 'integration' as const,
+        runtimeEnabled: true,
+      })),
+    );
+    const service = new Extensions(
+      t.sql,
+      releases,
+      undefined,
+      new Set(releases.list().map((r) => r.digest)),
+    );
+    expect(await service.autoUpgrade(workspace, id)).toBe('upgraded');
+    const jobs = new ExtensionQueue(t.sql, releases.runtime);
+    const [queued] = await db.owner`select id from extension_jobs where installation_id=${id}
+      and trigger_kind='install' and status='queued'`;
+    const job = await jobs.claim(workspace, queued?.id, randomUUID());
+    if (!job) throw new Error('upgrade setup missing');
+    await jobs.complete(job, { status: 'succeeded' });
+    const [configure] = await db.owner`select input from extension_jobs where installation_id=${id}
+      and trigger_kind='configure' and status='queued' and generation=${job.generation}`;
+    expect(configure?.input).toMatchObject({
+      reason: 'upgrade',
+      previousVersion: base.version,
+      newOutputs: [],
+    });
   });
 
   it('deduplicates concurrent requests, validates suggestions, and exposes only successful results', async () => {
@@ -315,42 +333,6 @@ describe('configuration before installation approval', () => {
     expect(read.body.issues['company.company_name']).toContain('Company name');
   });
 
-  it('serializes suggestion saves with turn-on and rejects stale plans', async () => {
-    const a = await setup();
-    const { token } = await claim(a.workspace, a.id);
-    const input = {
-      installationId: a.id,
-      registrationId: base.universalId,
-      version: base.version,
-      settings: { enabled: true },
-      turnOn: true,
-    };
-    const preview = await t.request('/v1/extensions/preview', { key: a.key, body: input });
-    const [save, commit] = await Promise.all([
-      t.request(`/v1/extensions/${a.id}/runtime/suggestions`, {
-        method: 'PUT',
-        key: token,
-        body: { settings: { enabled: false } },
-      }),
-      t.request(`/v1/extensions/${a.id}/turn-on`, {
-        key: a.key,
-        body: { ...input, planDigest: preview.body.planDigest },
-        headers: { 'Idempotency-Key': randomUUID() },
-      }),
-    ]);
-    expect([200, 409]).toContain(save.status);
-    expect(commit.status).toBe(200);
-    expect(
-      await db.owner`select 1 from extension_suggestions where installation_id=${a.id}`,
-    ).toHaveLength(0);
-    const stale = await t.request(`/v1/extensions/${a.id}/turn-on`, {
-      key: a.key,
-      body: { ...input, planDigest: preview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
-    expect(stale.status).toBe(409);
-  });
-
   it("discards a failed attempt's partial suggestions before a successful retry", async () => {
     const a = await setup();
     const first = await claim(a.workspace, a.id);
@@ -387,6 +369,11 @@ describe('configuration before installation approval', () => {
       return result.body;
     };
     const b = await install(other, { enabled: true });
+    const [queued] =
+      await db.owner`select id from extension_jobs where installation_id=${b.id} and trigger_kind='install'`;
+    const setupJob = await queue().claim(a.workspace, queued?.id, randomUUID());
+    if (!setupJob) throw new Error('setup missing');
+    await queue().complete(setupJob, { status: 'succeeded' });
     const bRun = await claim(a.workspace, b.id);
     expect(
       (
@@ -464,112 +451,10 @@ describe('configuration before installation approval', () => {
     });
   });
 
-  it('cancel and expiry remove jobs, secrets and suggestions without running uninstall', async () => {
+  it('keeps active installations after the former setup deadline', async () => {
     const a = await setup();
-    expect(
-      (await t.request(`/v1/extensions/${a.id}`, { method: 'DELETE', key: a.key })).body.state,
-    ).toBe('uninstalled');
-    const b = await setup();
-    await db.owner`update extension_installations set created_at=now()-interval '15 days' where id=${b.id}`;
+    await db.owner`update extension_installations set created_at=now()-interval '15 days' where id=${a.id}`;
     await queue().maintain(db.connect({ role: 'retainer_executor' }));
-    for (const id of [a.id, b.id]) {
-      expect(
-        (await db.owner`select state from extension_installations where id=${id}`)[0]?.state,
-      ).toBe('uninstalled');
-      for (const table of ['extension_jobs', 'extension_suggestions', 'extension_secrets'])
-        expect(
-          await db.owner.unsafe(`select 1 from ${table} where installation_id=$1`, [id]),
-        ).toHaveLength(0);
-    }
-  });
-
-  it('requires human approval and keeps an active release isolated while configuring an upgrade', async () => {
-    const a = await setup();
-    await turnOn(a.key, a.id);
-    const [setupJob] =
-      await db.owner`select id from extension_jobs where installation_id=${a.id} and trigger_kind='install'`;
-    const install = await queue().claim(a.workspace, setupJob?.id, randomUUID());
-    if (!install) throw new Error('install claim failed');
-    await queue().complete(install, { status: 'succeeded' });
-    expect(
-      (await t.request(`/v1/extensions/${a.id}/configure`, { key: a.agent, body: {} })).status,
-    ).toBe(403);
-    expect(
-      (
-        await t.request(`/v1/extensions/${a.id}/configure`, {
-          key: a.key,
-          body: { version: next.version },
-        })
-      ).status,
-    ).toBe(409);
-    const staged = await t.request('/v1/extensions/secrets', {
-      key: a.key,
-      body: {
-        installationId: a.id,
-        registrationId: base.universalId,
-        version: next.version,
-        name: 'extraKey',
-        value: 'target-only',
-      },
-    });
-    const input = {
-      installationId: a.id,
-      registrationId: base.universalId,
-      version: next.version,
-      settings: { enabled: true },
-      accessOnly: true,
-      secretRefs: { extraKey: staged.body.pendingSecretId },
-    };
-    const preview = await t.request('/v1/extensions/preview', { key: a.key, body: input });
-    expect(preview.status).toBe(200);
-    const approval = await t.request(`/v1/extensions/${a.id}/access`, {
-      key: a.key,
-      body: { ...input, planDigest: preview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
-    expect(approval.status).toBe(200);
-    expect(approval.body).toMatchObject({
-      state: 'active',
-      version: base.version,
-      grantedScopes: ['read', 'write'],
-    });
-    const review = await t.request(`/v1/extensions/${a.id}/suggestions?version=${next.version}`, {
-      key: a.key,
-    });
-    expect(review.body.access).toEqual({ settings: { enabled: true }, secrets: ['extraKey'] });
-    expect(JSON.stringify(review.body)).not.toContain('target-only');
-    const { job, token } = await claim(a.workspace, a.id);
-    expect(job.releaseDigest).toBe(catalog.get(base.universalId, next.version).digest);
-    expect(job.scopes).toEqual(['read']);
-    expect(
-      (await t.request(`/v1/extensions/${a.id}/runtime/secrets/extraKey`, { key: token })).body
-        .value,
-    ).toBe('target-only');
-    expect(
-      await db.owner`select 1 from extension_secrets where installation_id=${a.id} and name='extraKey'`,
-    ).toHaveLength(0);
-    await queue().renew(job);
-    await queue().complete(job, { status: 'succeeded' });
-    const upgradedInput = {
-      installationId: a.id,
-      registrationId: base.universalId,
-      version: next.version,
-      settings: { enabled: true },
-    };
-    const finalPreview = await t.request('/v1/extensions/preview', {
-      key: a.key,
-      body: upgradedInput,
-    });
-    expect(finalPreview.status).toBe(200);
-    const upgraded = await t.request(`/v1/extensions/${a.id}/upgrade`, {
-      key: a.key,
-      body: { ...upgradedInput, planDigest: finalPreview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
-    expect(upgraded.status).toBe(200);
-    expect(upgraded.body.version).toBe(next.version);
-    expect(
-      await db.owner`select 1 from extension_access_approvals where installation_id=${a.id}`,
-    ).toHaveLength(0);
+    expect((await t.request(`/v1/extensions/${a.id}`, { key: a.key })).body.state).toBe('active');
   });
 });

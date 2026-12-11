@@ -54,7 +54,7 @@ const releases = [
   release(setting, '1.0.1', {
     settings: {
       enabled,
-      region: { type: 'string', label: 'Region', required: false, secret: false, reconnect: false },
+      region: { type: 'string', label: 'Region', required: true, secret: false, reconnect: false },
     },
   }),
   release(disabled, '1.0.0'),
@@ -154,13 +154,11 @@ describe('automatic extension upgrades', () => {
     expect((await row(installed.id)).generation).toBe(after.generation);
   });
 
-  it('holds an upgrade that asks for more access, and does not check it again', async () => {
+  it('adopts wider scopes and does not repeat the upgrade', async () => {
     const { installed, workspaceId } = await install(wider);
     await extensions.upgradeDue(discovery());
     const held = await row(installed.id);
-    expect(held).toMatchObject({ version: '1.0.0', state: 'active' });
-    expect(held.upgrade_held_digest).toBe(catalog.get(wider, '1.0.1').digest);
-    // Held for this release: a direct retry skips it rather than planning again.
+    expect(held).toMatchObject({ version: '1.0.1', state: 'active', upgrade_held_digest: null });
     expect(await extensions.autoUpgrade(workspaceId, installed.id)).toBe('skipped');
   });
 
@@ -175,6 +173,23 @@ describe('automatic extension upgrades', () => {
         ${[setting]}::uuid[], ${[catalog.get(setting, '1.0.1').digest]}::text[])
       where installation_id = ${installed.id}`;
     expect(due?.count).toBe(0);
+  });
+
+  it('adopts a release after its predecessor leaves the catalog and ends its standalone credentials', async () => {
+    const h = await install(standalone);
+    const issued = await h.sdk.createExtensionKey(h.installed.id, {
+      expectedGeneration: h.installed.generation,
+      scopes: ['read'],
+    });
+    const latest = catalog.get(standalone, '1.0.1');
+    const onlyLatest = new ExtensionCatalog([
+      { manifest: latest.manifest, actorCeiling: 'agent', runtimeEnabled: true },
+    ]);
+    expect(await new Extensions(t.sql, onlyLatest).autoUpgrade(h.workspaceId, h.installed.id)).toBe(
+      'upgraded',
+    );
+    expect((await row(h.installed.id)).version).toBe('1.0.1');
+    expect((await t.request('/v1/me', { key: issued.key })).status).toBe(401);
   });
 
   it('leaves a disabled installation alone', async () => {
@@ -202,13 +217,10 @@ describe('automatic extension upgrades', () => {
     await extensions.upgradeDue(discovery());
     expect((await row(installed.id)).version).toBe('1.0.1');
     // 1.0.1 is broken: an admin moves back to 1.0.0.
-    const back = { registrationId: downgrade, version: '1.0.0', settings: { enabled: true } };
-    const plan = await sdk.previewExtension({ ...back, installationId: installed.id });
-    await sdk.upgradeExtension(
-      installed.id,
-      { ...back, installationId: installed.id, planDigest: plan.planDigest },
-      'back',
-    );
+    await sdk.upgradeExtension(installed.id, {
+      releaseDigest: catalog.get(downgrade, '1.0.0').digest,
+      rollback: true,
+    });
     const moved = await row(installed.id);
     expect(moved).toMatchObject({
       version: '1.0.0',
@@ -286,6 +298,42 @@ describe('automatic extension upgrades', () => {
     expect((await row(waiting.installed.id)).version).toBe('1.0.1');
   });
 
+  it('reenables the installed release while a newer release needs input', async () => {
+    const { sdk, installed } = await install(setting);
+    await sdk.disableExtension(installed.id);
+    await sdk.enableExtension(installed.id);
+    expect(await sdk.extension(installed.id)).toMatchObject({
+      state: 'active',
+      version: '1.0.0',
+      availableUpgrade: { reason: 'input_required' },
+    });
+  });
+
+  it('applies a reconnect setting default after the installed release leaves the catalog', async () => {
+    const { workspaceId, sdk, installed } = await install(same);
+    const newest = release(same, '2.0.0', {
+      settings: {
+        enabled,
+        region: {
+          type: 'string',
+          label: 'Region',
+          required: false,
+          secret: false,
+          reconnect: true,
+          default: 'us',
+        },
+      },
+    });
+    const onlyNewest = new ExtensionCatalog([{ manifest: newest, actorCeiling: 'agent' }]);
+    expect(await new Extensions(t.sql, onlyNewest).autoUpgrade(workspaceId, installed.id)).toBe(
+      'upgraded',
+    );
+    expect(await sdk.extension(installed.id)).toMatchObject({
+      version: '2.0.0',
+      settings: { region: 'us' },
+    });
+  });
+
   it('never targets a release that is not deployed', () => {
     expect(extensions.upgradeTargets().map((target) => target.registrationId)).not.toContain(
       hosted,
@@ -309,48 +357,30 @@ describe('the upgrade an installation reports', () => {
     expect(await reported(sdk, installed.id)).toBeUndefined();
   });
 
-  it('reports a code-only release as automatic until the pass applies it', async () => {
+  it('omits code-only releases from the list of held upgrades', async () => {
     const { sdk, installed } = await install(reportSame);
-    expect(await reported(sdk, installed.id)).toEqual({
-      version: '1.0.1',
-      digest: catalog.get(reportSame, '1.0.1').digest,
-      mode: 'automatic',
-    });
+    expect(await reported(sdk, installed.id)).toBeUndefined();
     await extensions.upgradeDue(discovery());
     expect((await row(installed.id)).version).toBe('1.0.1');
     expect(await reported(sdk, installed.id)).toBeUndefined();
   });
 
-  it('reports a release with wider access as needing approval, before and after the pass', async () => {
+  it('omits a wider release before and after automatic adoption', async () => {
     const { sdk, installed } = await install(reportWider);
-    const offer = {
-      version: '1.0.1',
-      digest: catalog.get(reportWider, '1.0.1').digest,
-      mode: 'needs_approval',
-    };
-    expect(await reported(sdk, installed.id)).toEqual({ ...offer, reason: 'release_changes' });
+    expect(await reported(sdk, installed.id)).toBeUndefined();
     await extensions.upgradeDue(discovery());
-    const held = await row(installed.id);
-    expect(held.upgrade_held_digest).toBe(offer.digest);
-    expect(held.upgrade_held_reason).toBeTruthy();
-    // After the pass the stored hold speaks.
-    expect(await reported(sdk, installed.id)).toEqual({
-      ...offer,
-      reason: held.upgrade_held_reason,
-    });
+    expect(await row(installed.id)).toMatchObject({ version: '1.0.1', upgrade_held_digest: null });
+    expect(await reported(sdk, installed.id)).toBeUndefined();
   });
 
   it('reports the newer release as needing approval after an admin moves back', async () => {
     const { sdk, installed } = await install(reportBack);
     await extensions.upgradeDue(discovery());
     expect((await row(installed.id)).version).toBe('1.0.1');
-    const back = { registrationId: reportBack, version: '1.0.0', settings: { enabled: true } };
-    const plan = await sdk.previewExtension({ ...back, installationId: installed.id });
-    await sdk.upgradeExtension(
-      installed.id,
-      { ...back, installationId: installed.id, planDigest: plan.planDigest },
-      'back',
-    );
+    await sdk.upgradeExtension(installed.id, {
+      releaseDigest: catalog.get(reportBack, '1.0.0').digest,
+      rollback: true,
+    });
     expect(await row(installed.id)).toMatchObject({
       version: '1.0.0',
       upgrade_held_reason: 'downgraded',
@@ -359,17 +389,12 @@ describe('the upgrade an installation reports', () => {
     expect(await reported(sdk, installed.id)).toEqual({
       version: '1.0.1',
       digest: catalog.get(reportBack, '1.0.1').digest,
-      mode: 'needs_approval',
       reason: 'downgraded',
     });
     // Moving forward again by hand clears the hold and its reason.
-    const forward = { ...back, version: '1.0.1' };
-    const again = await sdk.previewExtension({ ...forward, installationId: installed.id });
-    await sdk.upgradeExtension(
-      installed.id,
-      { ...forward, installationId: installed.id, planDigest: again.planDigest },
-      'forward',
-    );
+    await sdk.upgradeExtension(installed.id, {
+      releaseDigest: catalog.get(reportBack, '1.0.1').digest,
+    });
     expect(await row(installed.id)).toMatchObject({
       version: '1.0.1',
       upgrade_held_digest: null,

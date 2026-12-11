@@ -12,6 +12,7 @@ import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { parseOAuthClients } from '../../src/extensions/oauth-clients.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { requireObject } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
 import { type LockedRecord, writeFields } from '../../src/records/write.js';
@@ -301,25 +302,13 @@ async function setup(google: ReturnType<typeof fakeGoogle>, { legacy = false } =
     workspace: workspace.id,
     keys,
     upgrade: async () => {
-      const request = {
-        ...input,
-        installationId: id,
-        version: manifest.version,
-        grantChange: true,
-      };
-      const preview = await app.request('/v1/extensions/preview', {
-        key: keys.admin,
-        body: request,
-      });
-      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-      expect(preview.body.grants.uses).toContain('calendar_guests');
-      expect(preview.body.notices.join(' ')).toContain('including personal meetings');
-      const adopted = await app.request('/v1/extensions', {
-        key: keys.admin,
-        body: { ...request, planDigest: preview.body.planDigest },
-        headers: { 'Idempotency-Key': randomUUID() },
-      });
-      expect(adopted.status, JSON.stringify(adopted.body)).toBe(201);
+      const service = new Extensions(
+        app.sql,
+        catalog,
+        broker,
+        new Set(catalog.list().map((r) => r.digest)),
+      );
+      expect(await service.autoUpgrade(workspace.id, id)).toBe('upgraded');
       await drain();
     },
     connect,

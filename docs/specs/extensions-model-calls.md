@@ -114,65 +114,15 @@ deterministic) is unchanged.
 
 ## 3. Model proxy
 
-### 3.1 Manifest and grant
+### 3.1 Manifest and workspace consent
 
-A function declares what platform capabilities it uses:
-
-```ts
-uses: ['model']
-```
-
-Like `mappedWrite` and `secrets`, the list is part of the reviewed release
-digest. Any function kind may declare `model`, `configure` included, except
-webhook verifiers, which have no network. A release's uses are the union of
-its functions'. The list is open for later capabilities (`agent`,
-`memberAgent`, §11).
-
-Model use is access, so an admin approves it and the installation stores it:
-
-- **Stored.** `extension_installations.granted_uses`, next to `granted_scopes`,
-  and `uses` on `extension_access_approvals` (configure spec §6.1).
-- **Shown.** The access preview (configure spec §4.1) lists the release's uses
-  with its scopes, actor and secrets, and its plan digest covers them. For
-  `model` it says, in plain words: "When this extension uses a model, it
-  sends the workspace data involved to Anthropic for processing."
-  (`MODEL_USE_NOTICE`). Tamloot's notice names the exact inputs for mapping
-  suggestions. The grant is model use, not a particular extent of it: a release that uses
-  the model only for setup suggestions and one that uses it on every run are
-  approved alike, and an upgrade between them is no grant change. It is a
-  plain note with the access (the preview's `notices`), not a warning, shown
-  where model use is newly granted, before any call: at access approval for
-  a release with `configure`, or in the single approval of one without. A
-  review after this release's access approval (turning on a `configuring`
-  installation, or a reviewed upgrade) doesn't repeat it. There's no separate
-  list of which fields or records may be sent. Recording the approved extent
-  (setup only, or every run) is deferred until an extension needs the
-  distinction.
-- **Granted at access approval.** Committing the access approval grants the
-  release's uses in full, so `configure` can call the model before the mapping
-  is reviewed. A release without `configure` grants them in its single
-  approval. A manual Tamloot install skips this approval and omits the model
-  grant. Subsequent upgrades keep that choice unless an admin approves AI
-  suggestions.
-- **Per run.** A run gets a capability only when its function declares it and
-  the grant includes it, the rule scopes already follow
-  (`extension-runtime/queue.ts:1023`).
-- **Upgrades.** The access check before a reviewed upgrade (configure spec
-  §5.2) compares uses along with actor, scopes and secrets. A release that
-  uses more needs the new access approved first (configure spec §5.3), and a
-  `configure` job pinned to the target release runs with the target
-  approval's uses.
-- **Automatic upgrades.** A release that adds a use differs in its contract,
-  so the automatic upgrade pass already holds it (`releaseContract`,
-  `extensions/auto-upgrade.ts`). No new rule is needed.
-
-Recording notes use a third model credential, scoped to the workspace,
-recording and attempt. It admits only a plain `POST /v1/messages` for the
-configured model and output limit. The recording job waits up to 600 seconds
-and its token lasts up to 660 seconds. The request can use the provider's
-default fallback. Notes usage is recorded with kind `notes`. Trace data for
-notes is operator-only because a request can include private recorder
-memory. See [recording notes](recording-notes.md) §6 and §9.4.
+Functions declare `uses: ['model']` or `uses: ['agent']`. A human admin can
+allow all current and future extensions to send workspace data to Anthropic.
+The first AI-capable install asks when the workspace has no recorded decision.
+Workspace settings can change it at any time. Installations and upgrades proceed
+with AI off. The worker withholds the model token and the handler can continue
+with its other work. Already-issued tokens expire within five minutes. Extension
+agent tasks check consent at staging and before model steps.
 
 ### 3.2 Endpoint
 

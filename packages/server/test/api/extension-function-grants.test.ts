@@ -8,6 +8,7 @@ import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
@@ -194,15 +195,17 @@ describe('function-scoped run credentials', () => {
   });
 
   it('passes the previously installed version to upgrade setup and null to a first install', async () => {
-    const { key, id } = await setup();
+    const { workspace, id } = await setup();
     expect(await lifecycleInput(id)).toEqual({ previousVersion: null });
     await db.owner`update extension_installations set state='active' where id=${id}`;
     await db.owner`update extension_jobs set status='succeeded',lease_until=null where installation_id=${id}`;
-    await install(
-      key,
-      { installationId: id, registrationId: v2.universalId, version: v2.version, settings: {} },
-      'upgrade',
+    const service = new Extensions(
+      t.sql,
+      catalog,
+      broker,
+      new Set(catalog.list().map((r) => r.digest)),
     );
+    expect(await service.autoUpgrade(workspace, id)).toBe('upgraded');
     expect(await lifecycleInput(id)).toEqual({ previousVersion: '1.0.0' });
   });
 });

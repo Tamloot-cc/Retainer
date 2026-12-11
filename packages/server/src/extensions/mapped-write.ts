@@ -101,6 +101,12 @@ export async function mappedWrite(
       const declaration = installation.bindings?.declarations.find(
         (entry) => entry.key === input.binding,
       );
+      for (const key of Object.keys(input.values)) {
+        if (!declaration?.fields.some((rule) => rule.key === key && !rule.lookup))
+          throw new AppError(422, 'bindings_invalid', `Unknown writable output ${key}.`);
+      }
+      const nothing = { outcome: 'skipped', reason: 'nothing_to_fill', fields: {} } as const;
+      if (declaration && !destination) return nothing;
       const object = context.schema.objectsByUniversalId.get(destination?.objects[0] ?? '');
       if (!destination || !declaration || !object || !visibleObject(object.state, declaration))
         throw new AppError(
@@ -115,12 +121,8 @@ export async function mappedWrite(
       for (const key of Object.keys(input.values)) {
         const rule = declaration.fields.find((field) => field.key === key);
         const target = destination.fields[key];
-        if (!rule || !target || rule.lookup)
-          throw new AppError(
-            422,
-            'bindings_invalid',
-            `No writable destination is approved for ${key}.`,
-          );
+        if (!rule || !target || (rule.target && !installation.bindings?.destinations[rule.target]))
+          continue;
         const field = object.activeFields.find((entry) => entry.universalId === target.id);
         if (!field || !eligibleField(field, rule) || used.has(target.id) || target.id === lookupId)
           throw new AppError(
@@ -131,6 +133,7 @@ export async function mappedWrite(
         used.add(target.id);
         targets.set(key, field);
       }
+      if (!targets.size || (lookup && !lookupId)) return nothing;
       const record = await lockExact(tx, caller.workspaceId, input.recordId);
       if (!record) throw notFound('record', { id: input.recordId });
       if (record.object_type_id !== object.id)
@@ -144,7 +147,7 @@ export async function mappedWrite(
       if (record.deleted_at) return skip('record_deleted');
       if (input.lookup !== undefined) {
         const field = object.activeFields.find((f) => f.universalId === lookupId);
-        if (!field || field.status !== 'active')
+        if (field?.status !== 'active')
           throw new AppError(
             409,
             'binding_unavailable',

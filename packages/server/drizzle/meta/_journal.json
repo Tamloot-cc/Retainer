@@ -1723,6 +1723,34 @@
       "when": 1796930802060,
       "tag": "0245_linkedin-snapshots-access",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1796992768356,
+      "tag": "0246_extension_simple_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1796992784510,
+      "tag": "0247_extension_simple_access_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1796993051760,
+      "tag": "0248_pending_secret_release",
+      "breakpoints": true
+    },
+    {
+      "idx": 249,
+      "version": "7",
+      "when": 1796993053953,
+      "tag": "0249_pending_secret_release_lookup",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,7 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'list_extensions',
     {
       description:
-        'List workspace extension installations, current lifecycle state, connection health and approved grants.',
+        'List workspace extension installations, lifecycle state, connection health, waiting destinations and stopped upgrades.',
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -19,7 +19,7 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'get_extension',
     {
       description:
-        'Read an installed extension, grants and schema/view contributions. No secrets are returned.',
+        'Read an installed extension, waiting destinations, stopped upgrades and schema/view contributions. No secrets are returned.',
       inputSchema: z.strictObject({ id: z.uuid() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

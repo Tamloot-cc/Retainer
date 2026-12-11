@@ -7,6 +7,7 @@ import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { deriveUuid } from '../../src/schema-engine/apply.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
@@ -109,7 +110,7 @@ const secretSetting = {
   required: true,
   reconnect: true,
 };
-const secretV1 = extensionFixture({ settings: { apiKey: secretSetting } });
+const secretV1 = extensionFixture({ execution: 'standalone', settings: { apiKey: secretSetting } });
 const secretV2 = extensionFixture({
   ...secretV1,
   version: '2.0.0',
@@ -147,7 +148,7 @@ const reV2 = extensionFixture({
 });
 
 // A secret declared, dropped by the next release, then declared again.
-const tokenV1 = extensionFixture({ settings: { token: secretSetting } });
+const tokenV1 = extensionFixture({ execution: 'standalone', settings: { token: secretSetting } });
 const tokenV2 = extensionFixture({ ...tokenV1, version: '2.0.0', settings: {} });
 const tokenV3 = extensionFixture({ ...tokenV1, version: '3.0.0' });
 
@@ -244,7 +245,7 @@ async function installManaged() {
     settings: { enabled: true },
   };
   const installed = await commit(w.keys.admin, input, 'install');
-  expect(installed.status).toBe(201);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
   return { ...w, input, id: installed.body.id as string };
 }
 async function claim(workspace: string, id: string, kind: string) {
@@ -284,6 +285,66 @@ describe('hosted settings update in place (grant_generation)', () => {
     await queue().complete(await claim(h.workspace, h.id, 'install'), { status: 'succeeded' });
     expect((await row(h.id))?.state).toBe('active');
   });
+  it.each([false, true])(
+    'recovers a failed upgrade unless disabled after discovery (disable=%s)',
+    async (disable) => {
+      const h = await installManaged();
+      const fixed = extensionFixture({ ...managedNext, version: '1.2.0' });
+      const registry = new ExtensionCatalog(
+        [managed, managedNext, fixed].map((manifest) => ({
+          manifest,
+          actorCeiling: 'integration',
+          runtimeEnabled: true,
+        })),
+      );
+      const service = new Extensions(
+        t.sql,
+        registry,
+        broker,
+        new Set(registry.list().map((r) => r.digest)),
+      );
+      const finish = async (status: 'succeeded' | 'failed') => {
+        const [pending] =
+          await db.owner`select id from extension_jobs where installation_id=${h.id} and status='queued' and trigger_kind='install'`;
+        const q = new ExtensionQueue(t.sql, registry.runtime);
+        const job = await q.claim(h.workspace, pending?.id, 'recovery');
+        if (!job) throw new Error('setup missing');
+        await q.complete(job, {
+          status,
+          ...(status === 'failed' ? { code: 'handler_failed' } : {}),
+        });
+      };
+      await finish('succeeded');
+      const target = (version: string) => ({
+        registrationId: managed.universalId,
+        version,
+        digest: registry.get(managed.universalId, version).digest,
+      });
+      expect(await service.autoUpgrade(h.workspace, h.id, [target(managedNext.version)])).toBe(
+        'upgraded',
+      );
+      await finish('failed');
+      expect((await row(h.id))?.state).toBe('disabled');
+      const next = target(fixed.version);
+      const due =
+        await db.owner`select installation_id from retainer_extension_upgrades_due(100,${[next.registrationId]}::uuid[],${[next.digest]}::text[]) where installation_id=${h.id}`;
+      expect(due).toHaveLength(1);
+      if (disable)
+        expect(
+          (await t.request(`/v1/extensions/${h.id}/disable`, { key: h.keys.admin, method: 'POST' }))
+            .status,
+        ).toBe(200);
+      expect(await service.autoUpgrade(h.workspace, h.id, [next])).toBe(
+        disable ? 'skipped' : 'upgraded',
+      );
+      if (!disable) await finish('succeeded');
+      expect(await row(h.id)).toMatchObject(
+        disable
+          ? { state: 'disabled', version: managedNext.version }
+          : { state: 'active', version: fixed.version },
+      );
+    },
+  );
   it('disables a running installation when no reviewed executable is deployed', async () => {
     const h = await installManaged();
     await queue().complete(await claim(h.workspace, h.id, 'install'), { status: 'succeeded' });
@@ -405,7 +466,13 @@ describe('contributed schema (R6a)', () => {
         registrationId: addsToProject.universalId,
         version: addsToProject.version,
         settings: {},
-        bindings: { project: { action: 'existing', objects: ['initiative'] } },
+        bindings: {
+          project: {
+            action: 'existing',
+            objects: ['initiative'],
+            fields: { budget: { action: 'create' } },
+          },
+        },
       };
       const preview = await t.request('/v1/extensions/preview', { key: w.keys.admin, body: input });
       expect(preview.status, JSON.stringify(preview.body)).toBe(200);
@@ -456,19 +523,17 @@ describe('contributed schema (R6a)', () => {
       (await db.owner`select status from object_types where id=${object?.id}`)[0]?.status,
     ).toBe('active');
   });
-  it('reviews a fresh destination if the prior owned object is unavailable', async () => {
+  it('holds the upgrade if its installed object no longer resolves', async () => {
     const h = await installManaged();
+    const run = await claim(h.workspace, h.id, 'install');
+    if (!run) throw new Error('setup missing');
+    await queue().complete(run, { status: 'succeeded' });
     await db.owner`update object_types set status='deprecated' where universal_id=${objectId} and workspace_id=${h.workspace}`;
-    const upgrade = { ...h.input, installationId: h.id, version: managedNext.version };
-    const preview = await t.request('/v1/extensions/preview', { key: h.keys.admin, body: upgrade });
-    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    expect(preview.body.bindings.ticket.action).toBe('create');
-    expect(
-      preview.body.views.map((v: { name: string; action: string }) => [v.name, v.action]),
-    ).toEqual([
-      ['Tickets', 'create'],
-      ['Extra', 'create'],
-    ]);
+    const service = new Extensions(t.sql, catalog, broker, activation);
+    expect(await service.autoUpgrade(h.workspace, h.id)).toBe('held');
+    const [row] =
+      await db.owner`select version,upgrade_held_reason from extension_installations where id=${h.id}`;
+    expect(row).toEqual({ version: managed.version, upgrade_held_reason: 'upgrade_conflict' });
   });
 });
 
@@ -505,32 +570,28 @@ describe('secrets added by an upgrade (R6b)', () => {
       },
       'install',
     );
-    expect(installed.status).toBe(201);
+    expect(installed.status, JSON.stringify(installed.body)).toBe(201);
     const id = installed.body.id as string;
-    const upgrade = { ...base, installationId: id, version: '2.0.0' };
-    const missing = await t.request('/v1/extensions/preview', { key: w.keys.admin, body: upgrade });
-    expect(missing.body.error.code).toBe('connection_required');
-    // Replacing the existing credential through an upgrade is still refused.
-    const replace = await t.request('/v1/extensions/preview', {
-      key: w.keys.admin,
-      body: {
-        ...upgrade,
-        secretRefs: {
-          apiKey: await stage(w.keys.admin, 'apiKey', '2.0.0', id),
-          signingKey: await stage(w.keys.admin, 'signingKey', '2.0.0', id),
-        },
-      },
+    const service = new Extensions(t.sql, catalog, broker);
+    expect(await service.autoUpgrade(w.workspace, id)).toBe('held');
+    const detail = await t.request(`/v1/extensions/${id}`, { key: w.keys.admin });
+    expect(detail.body.availableUpgrade).toMatchObject({
+      reason: 'input_required',
+      inputKeys: ['signingKey'],
+    });
+    const releaseDigest = detail.body.availableUpgrade.digest;
+    const submit = (secretRefs: Record<string, string>) =>
+      t.request(`/v1/extensions/${id}/upgrade`, {
+        key: w.keys.admin,
+        body: { releaseDigest, secretRefs },
+      });
+    const signingKey = await stage(w.keys.admin, 'signingKey', '2.0.0', id);
+    const replace = await submit({
+      signingKey,
+      apiKey: await stage(w.keys.admin, 'apiKey', '2.0.0', id),
     });
     expect(replace.body.error.code).toBe('connection_required');
-    const upgraded = await commit(
-      w.keys.admin,
-      {
-        ...upgrade,
-        secretRefs: { signingKey: await stage(w.keys.admin, 'signingKey', '2.0.0', id) },
-      },
-      'upgrade',
-      `/v1/extensions/${id}/upgrade`,
-    );
+    const upgraded = await submit({ signingKey });
     expect(upgraded.status).toBe(200);
     expect(upgraded.body).toMatchObject({
       version: '2.0.0',
@@ -559,22 +620,15 @@ describe('secrets added by an upgrade (R6b)', () => {
       },
       'install',
     );
-    expect(installed.status).toBe(201);
+    expect(installed.status, JSON.stringify(installed.body)).toBe(201);
     const id = installed.body.id as string;
-    const upgrade = (version: string, receipt: string, secretRefs?: Record<string, string>) =>
-      commit(
-        w.keys.admin,
-        { ...base, installationId: id, version, ...(secretRefs ? { secretRefs } : {}) },
-        receipt,
-        `/v1/extensions/${id}/upgrade`,
-      );
-    expect((await upgrade('2.0.0', 'v2')).status).toBe(200);
-    // v2 dropped the declaration, but the stored credential is still there.
-    const replace = await upgrade('3.0.0', 'v3-replace', {
-      token: await stage(w.keys.admin, 'token', '3.0.0', id, registrationId),
-    });
-    expect(replace.status).toBe(409);
-    expect(replace.body.error.code).toBe('connection_required');
+    const service = new Extensions(t.sql, catalog, broker);
+    for (const version of ['2.0.0', '3.0.0']) {
+      const digest = catalog.get(registrationId, version).digest;
+      expect(
+        await service.autoUpgrade(w.workspace, id, [{ registrationId, version, digest }]),
+      ).toBe('upgraded');
+    }
     const identity = {
       workspaceId: w.workspace,
       installationId: id,
@@ -583,7 +637,7 @@ describe('secrets added by an upgrade (R6b)', () => {
     };
     expect((await broker.read(identity)).value).toBe('token-value');
     // Without a reference the stored secret satisfies the required setting.
-    const upgraded = await upgrade('3.0.0', 'v3');
+    const upgraded = await t.request(`/v1/extensions/${id}`, { key: w.keys.admin });
     expect(upgraded.status).toBe(200);
     expect(upgraded.body).toMatchObject({ version: '3.0.0', secrets: { token: true } });
   });
@@ -594,7 +648,7 @@ describe('reinstall after the installed release is gone (R6c)', () => {
     const w = await workspace();
     const base = { registrationId: reV1.universalId, settings: {} };
     const installed = await commit(w.keys.admin, { ...base, version: '1.0.0' }, 'install');
-    expect(installed.status).toBe(201);
+    expect(installed.status, JSON.stringify(installed.body)).toBe(201);
     const id = installed.body.id as string;
     const bindings = async () =>
       db.owner`select kind,universal_id,element_id from extension_contributions where installation_id=${id} order by universal_id`;

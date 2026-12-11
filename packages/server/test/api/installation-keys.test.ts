@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lookupInstallationKey } from '../../src/extension-runtime/credentials.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { createFileServer, LocalFileStorage } from '../../src/file-storage/local.js';
 import { createRecord, requireObject, withWrite } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
@@ -166,7 +167,7 @@ describe('standalone installation keys with real RLS Postgres', () => {
       key: credential.key,
       body: { values: { name: 'Unstamped write' } },
     });
-    expect(unstamped.body.error.code).toBe('binding_unavailable');
+    expect(unstamped.status).toBe(201);
     const created = await app.request('/v1/objects/company/records', {
       key: credential.key,
       body: { values: { name: 'Connected app' }, bindings: await h.stamp(credential.key) },
@@ -198,7 +199,7 @@ describe('standalone installation keys with real RLS Postgres', () => {
       ).status,
     ).toBe(400);
   });
-  it('stamps a lookup field without allowing the installation to write it', async () => {
+  it('accepts a matching lookup stamp and rejects a stale field ID', async () => {
     const h = await setup();
     const credential = await h.issue();
     const seed = await app.request('/v1/objects/company/records', {
@@ -220,7 +221,7 @@ describe('standalone installation keys with real RLS Postgres', () => {
     const matched = await update('existing');
     expect(matched.status, JSON.stringify(matched.body)).toBe(200);
     expect(matched.body.id).toBe(seed.body.id);
-    expect((await update('missing')).body.error.code).toBe('binding_unavailable');
+    expect((await update('missing')).body.created).toBe(true);
     expect(
       (
         await update('existing', {
@@ -230,7 +231,7 @@ describe('standalone installation keys with real RLS Postgres', () => {
       ).body.error.code,
     ).toBe('binding_unavailable');
   });
-  it('refuses standalone record writes if no destination was approved', async () => {
+  it('accepts standalone record writes without a binding', async () => {
     const h = await setup();
     const installed = await h.install(7);
     const credential = await app.request(`/v1/extensions/${installed.id}/keys`, {
@@ -242,8 +243,7 @@ describe('standalone installation keys with real RLS Postgres', () => {
       key: credential.body.key,
       body: { values: { name: 'Unbound write' } },
     });
-    expect(written.status).toBe(409);
-    expect(written.body.error.code).toBe('binding_unavailable');
+    expect(written.status).toBe(201);
   });
   it('inherits an approved agent rank rather than escalating a standalone app to integration', async () => {
     const h = await setup(),
@@ -616,13 +616,13 @@ describe('standalone credentials bind to the grant, not the release (grant_gener
         headers: { 'Idempotency-Key': randomUUID() },
       });
     };
-    const upgrade = (version: string) =>
-      commit(`${base}/upgrade`, {
-        installationId: installed.id,
-        registrationId: configured.universalId,
-        version,
-        settings: {},
-      });
+    const upgrade = async (version: string) => {
+      const { digest } = catalog.get(configured.universalId, version);
+      await new Extensions(app.sql, catalog).autoUpgrade(h.workspace.id, installed.id, [
+        { registrationId: configured.universalId, version, digest },
+      ]);
+      return app.request(base, { key: h.keys.admin });
+    };
     const write = async (key: string) =>
       app.request('/v1/objects/company/records', {
         key,
@@ -645,13 +645,14 @@ describe('standalone credentials bind to the grant, not the release (grant_gener
     const listing = await app.request(`${h.base}/credentials`, { key: h.keys.admin });
     expect(listing.body.credentials[0]).toMatchObject({ id: credential.id, active: true });
   });
-  it('revokes keys when an upgrade narrows the grant', async () => {
+  it('narrows active key scopes on upgrade', async () => {
     const h = await configuredApp(),
       credential = await h.issue();
     const narrowed = await h.upgrade('1.2.0');
     expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
-    expect(narrowed.body.grantGeneration).toBeGreaterThan(h.installed.grantGeneration);
-    expect((await app.request('/v1/me', { key: credential.key })).status).toBe(401);
+    expect(narrowed.body.grantGeneration).toBe(h.installed.grantGeneration);
+    expect((await app.request('/v1/me', { key: credential.key })).body.scopes).toEqual(['read']);
+    expect((await h.write(credential.key)).status).toBe(403);
   });
   it('updates ordinary settings in place: fences runs, keeps the installation active and its keys valid', async () => {
     const h = await configuredApp(),
