@@ -387,6 +387,19 @@ button:not(:disabled) {
   );
   box-shadow: inset 0 0 0 1px var(--category-fg);
 }
+/* Forced colors drop shadows and gradients: keep each card's edge and its
+   response as a border style (solid, dashed for no response, dotted for tentative). */
+@media (forced-colors: active) {
+  .calendar-item {
+    border: 1px solid CanvasText;
+  }
+  .calendar-item[data-response="needs_action"] {
+    border-style: dashed;
+  }
+  .calendar-item[data-response="tentative"] {
+    border-style: dotted;
+  }
+}
 .calendar-busy {
   background: repeating-linear-gradient(
     135deg,
