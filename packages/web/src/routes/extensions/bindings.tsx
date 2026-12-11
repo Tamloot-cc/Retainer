@@ -119,19 +119,25 @@ export function displayedChoices(
   objects: readonly ObjectView[],
   choices: ExtensionBindingChoices,
 ) {
+  // An admin's "Don't import" is a dismissal and is sent; a default that
+  // imports nothing is left out, so the destination waits for a decision.
   const selected: ExtensionBindingChoices = {};
   for (const binding of declarations) {
-    const choice = choices[binding.key] ?? defaultChoice(binding, candidatesFor(binding, objects));
-    if (choice.action === 'skip') continue;
+    const chosen = choices[binding.key];
+    const choice = chosen ?? defaultChoice(binding, candidatesFor(binding, objects));
+    if (choice.action === 'skip') {
+      if (chosen) selected[binding.key] = choice;
+      continue;
+    }
     const object =
       choice.action === 'existing'
         ? objects.find((entry) => entry.nameSingular === choice.objects[0])
         : undefined;
     const fields = Object.fromEntries(
       binding.fields.flatMap((rule) => {
-        const field = choice.fields?.[rule.key] ?? defaultField(binding, rule, object);
-        if (field.action === 'skip' && !(choice.action === 'create' && choice.fields?.[rule.key]))
-          return [];
+        const chosenField = choice.fields?.[rule.key];
+        const field = chosenField ?? defaultField(binding, rule, object);
+        if (field.action === 'skip' && !chosenField) return [];
         return [[rule.key, field]];
       }),
     );
