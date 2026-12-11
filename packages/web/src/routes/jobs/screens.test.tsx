@@ -7,7 +7,7 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
@@ -355,3 +355,46 @@ it('opens only the requested version and scopes its dry run to that version', as
     ).length,
   ).toBeGreaterThan(0);
 });
+
+it.each([
+  { canGrant: true, granted: false },
+  { canGrant: false, granted: false },
+  { canGrant: true, granted: true },
+])(
+  'approves a version only with account access ($canGrant, $granted)',
+  async ({ canGrant, granted }) => {
+    router.params = { planId: 'clinic' };
+    router.search = { version: 'clinic-v2' };
+    const first = detail().versions[0];
+    if (!first) throw new Error('Missing fixture version');
+    const version = {
+      ...first,
+      id: 'clinic-v2',
+      number: 2,
+      approvedAt: null,
+      consent: { canGrant, granted, member: 'Ada', accounts: [], bindingDigest: 'reviewed' },
+    };
+    vi.spyOn(api, 'jobPlan').mockResolvedValue(detail({ versions: [first, version] }));
+    const consent = vi.spyOn(api, 'consentJobPlanVersion').mockResolvedValue(version);
+    const approve = vi.spyOn(api, 'approveJobPlanVersion').mockResolvedValue(version);
+    show(<JobPlanPage />);
+    const button = await screen.findByRole('button', {
+      name: canGrant && !granted ? 'Allow account access and approve' : 'Approve version',
+    });
+    if (!canGrant && !granted) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(screen.getByText('Waiting for account access from Ada')).toBeTruthy();
+      fireEvent.click(button);
+      expect(approve).not.toHaveBeenCalled();
+      expect(consent).not.toHaveBeenCalled();
+      return;
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('clinic', 'clinic-v2', 'clinic-v1'));
+    if (granted) expect(consent).not.toHaveBeenCalled();
+    else {
+      expect(consent).toHaveBeenCalledWith('clinic', 'clinic-v2', 'reviewed');
+      expect(consent).toHaveBeenCalledBefore(approve);
+    }
+  },
+);

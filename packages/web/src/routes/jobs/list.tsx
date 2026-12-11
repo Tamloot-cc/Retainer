@@ -187,7 +187,11 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
             <PlanStatusBadge plan={plan} />
           </div>
         </div>
-        <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+        <ChevronRight
+          size={16}
+          className="shrink-0 text-muted-foreground rtl:rotate-180"
+          aria-hidden
+        />
       </Link>
       {rows.length ? (
         <div className="mx-4 mb-3 rounded-lg border border-warning/40 px-3">
