@@ -968,6 +968,20 @@ it('resolves select values against the newly selected field', async () => {
   const path = `/v1/extensions/${installed.body.id}`;
   const detail = (await h.app.request(path, { key: h.key })).body;
   const company = detail.bindingTargets.find((obj: { name: string }) => obj.name === 'company');
+  const prior = company.fields.find((f: { name: string }) => f.name === 'priorStatus');
+  const unchanged = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'company', field: 'status', action: 'existing', id: prior.id }],
+    },
+  });
+  expect(unchanged.status, JSON.stringify(unchanged.body)).toBe(200);
+  expect(unchanged.body.bindingsRevision).toBe(detail.bindingsRevision);
+  expect(
+    (await h.app.request(path, { key: h.key })).body.bindingChoices.company.fields.status.values,
+  ).toEqual({ open: 'todo', done: 'completed' });
   const field = company.fields.find((f: { name: string }) => f.name === 'newStatus');
   const updated = await h.app.request(`${path}/bindings`, {
     key: h.key,
@@ -981,4 +995,26 @@ it('resolves select values against the newly selected field', async () => {
   expect(
     (await h.app.request(path, { key: h.key })).body.bindingChoices.company.fields.status,
   ).toMatchObject({ field: 'newStatus', values: { open: 'open', done: 'done' } });
+});
+
+it('requires the target binding before approving a waiting relation', async () => {
+  const h = await setup();
+  const input = { ...installation, bindings: {} };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const refused = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'ticket', field: 'person', action: 'create' }],
+    },
+  });
+  expect(refused.status).toBe(409);
+  expect(refused.body.error.message).toMatch(/target binding/i);
+  expect((await h.app.request(path, { key: h.key })).body.bindingsRevision).toBe(
+    detail.bindingsRevision,
+  );
 });

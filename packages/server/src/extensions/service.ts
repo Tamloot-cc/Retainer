@@ -1991,6 +1991,14 @@ export class Extensions {
           throw conflict('stale_plan', error.message);
         throw error;
       });
+      for (const pick of request.changes) {
+        if (
+          pick.field &&
+          pick.action !== 'skip' &&
+          !plan.bound?.plan.destinations[pick.binding]?.fields[pick.field]
+        )
+          throw conflict('stale_plan', 'Approve the target binding before mapping this relation.');
+      }
       if (!plan.replan) return present(row);
       return this.commitPlan(
         tx,
