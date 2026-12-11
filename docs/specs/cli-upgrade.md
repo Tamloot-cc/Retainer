@@ -1,12 +1,13 @@
 # CLI upgrade: remote approval and unattended mode
 
-Status: **proposed**, 2026-12-11. Nothing here is built. The product owner
-decided three things: an agent can ask its person for an approval by email
-and wait while the person approves from wherever they are (**remote
-approval**); an elevated CLI gets a `--dangerously-skip-permissions` mode
-in which the agent acts first and the person is told afterwards (**unattended
-mode**); and the approval and notice reach the person by **email link**. The
-rest is a proposal.
+Status: **accepted**, 2026-12-11. Nothing here is built. The product owner
+decided: an agent can ask its person for an approval by email and wait
+while the person approves from wherever they are (**remote approval**); an
+elevated CLI gets a `--dangerously-skip-permissions` mode in which the agent
+acts first and the person is told afterwards (**unattended mode**); the
+approval and notice reach the person by **email link**; and the spec stays
+lean, since Retainer is early and has no users asking for more controls.
+The answers to the open questions are in §11.
 
 This spec extends [the `retainer` CLI](cli.md). It keeps that spec's login,
 elevation, `cli_approvals` table and exit codes, and changes only what is
@@ -156,11 +157,8 @@ the extension configure screens are checked as part of this work.
 - A remote request lasts 12 hours while pending, against 10 minutes for a
   request made while present. An approved action must then be resent within
   60 minutes, against 10.
-- A login can have at most 3 remote requests pending at once, and send at
-  most 20 remote emails a day. Past that the CLI gets `remote_limit` and
-  says when it can ask again.
-- A denied request can't be asked again with the same action and reason
-  for an hour.
+- A login can have at most 3 remote requests pending at once. Past that the
+  CLI gets `remote_limit` until one is decided or expires.
 - Each email ends with a link that ends every window and pending request of
   that login ("Stop this agent"), behind the same sign-in.
 
@@ -180,14 +178,14 @@ Sales without asking: decide duplicates, change members' roles, approve
 plans, archive them, even delete the workspace… You get an email for each action." It
 lists the actions that stay closed (§5.4) and how to stop it.
 
+There is no workspace setting to allow it: the person's passkey approval is
+the permission, as for any elevation. A setting can be added when a
+workspace with several members asks for one.
+
 Rules, on top of elevation's (cli.md §5.1):
 
 - **A passkey is required.** There is no recent-sign-in fallback: a person
   with no passkey is told to add one first.
-- **The workspace must allow it.** A new workspace setting, "Unattended CLI
-  windows", is off by default. Only a workspace admin can turn it on, in the
-  web app, with a passkey. Turning it off ends every open unattended window
-  in that workspace.
 - **One workspace, never an organization.** Organization actions (members
   across workspaces, organization roles) stay with present or remote
   elevation.
@@ -249,8 +247,8 @@ Even in an unattended window, the CLI can't:
 - **Keep anything after the window:** create an API key, connect an app,
   start or extend a window. Otherwise the agent could make the window
   last forever.
-- **Change who controls the workspace:** make or remove an owner, invite
-  one, or change the "Unattended CLI windows" setting.
+- **Change who controls the workspace:** make or remove an owner, or invite
+  one.
 - **Touch the person's account:** passkeys, sign-in methods, the address
   notices go to, Connected apps.
 - **Give consent on another service's screen:** the Google consent that
@@ -333,18 +331,15 @@ Retainer's core gets outbound mail, off unless configured:
 | `RETAINER_SMTP_URL` | `smtp://` or `smtps://` URL with credentials. Without it the server sends nothing |
 | `RETAINER_MAIL_FROM` | The sender, such as `Retainer <no-reply@retainer.example>` |
 
-- Self-hosted servers use any SMTP service. The hosted service sets both in
-  retainer-cloud; Amazon SES or Resend both offer SMTP, and the choice is
-  the cloud repo's (§11).
+- Self-hosted servers use any SMTP service. The hosted service uses Resend's
+  SMTP, set in retainer-cloud (§11).
 - Mail goes only to a person's verified account address, only for the
   emails in this spec, and only from a worker reading the outbox (§5.3), so
   a slow mail server never holds a request or a transaction.
-- Plain text with a simple HTML part, no tracking pixels and no link
-  rewriting. Links point at the server's own public origin
-  (`RETAINER_PUBLIC_ORIGIN`).
+- Plain text with a simple HTML part. Links point at the server's own public
+  origin (`RETAINER_PUBLIC_ORIGIN`).
 - Without mail configured, `--remote` and `--dangerously-skip-permissions`
-  fail with `email_not_configured`, and the setting for unattended windows
-  can't be turned on.
+  fail with `email_not_configured`.
 
 This changes the accounts spec's "Retainer sends no email at all" for these
 emails only. Sending invitations by email can follow, but isn't part of this
@@ -374,7 +369,7 @@ The CLI's skill (cli.md §7) gets these rules:
   `kind` (`request`, `action`, `digest`, `summary`), `urgent`, `summary`
   (plain text written at the time of the action), `undo` (command and link,
   or null), `created_at`, `sent_at`, `attempts`. Written in the action's
-  transaction; sent by a worker; rows kept 90 days.
+  transaction; sent by a worker.
 - **Mail** is a small module in `packages/server` (the AGPL server), behind
   one `sendMail` function, so tests can capture what would be sent.
 - **Admission** (cli.md §9.1): the decision routes learn `unattended`. A
@@ -386,21 +381,25 @@ The CLI's skill (cli.md §7) gets these rules:
   `--dangerously-skip-permissions`, `--hours`, `wait --timeout`, and the new
   commands in §6. `retainer whoami` shows the mode and time left.
 
-## 11. Open questions
+## 11. Decided
 
-1. **Window lengths.** Unattended 2 hours by default and 12 at most; remote
-   requests pending for 12 hours. Should an overnight run be allowed 12?
-2. **Workspace setting.** Off by default, turned on by an admin. Or on for
-   workspaces with a single member?
-3. **Digest interval.** 15 minutes, or one email per hour?
-4. **Undo.** Add undo for a dismissed duplicate suggestion (back to pending)
-   and an archived job plan (back to paused), or leave both as "can't be
-   undone"?
-5. **Hosted mail provider.** Amazon SES (same AWS account and region) or
-   Resend (already used by the team's other mail).
-6. **Plans that send outside.** Allow unattended approval of a job plan
-   whose steps send email, with the at-once notice as the only check, or
-   keep that one as remote approval only?
+The product owner took these answers on 2026-12-11, choosing the lean option
+each time:
+
+1. **Window lengths.** Unattended windows last 2 hours by default and 12 at
+   most, so an overnight run fits. Remote requests stay pending for 12 hours.
+2. **No workspace setting.** The person's passkey approval of the window is
+   enough (§5.1).
+3. **Digest every 15 minutes**, plus the at-once notices and the summary.
+4. **No new undo.** A dismissed suggestion, a merge and an archived plan stay
+   "This can't be undone" in the notices.
+5. **Resend** for the hosted service's mail, over SMTP, since the team
+   already uses it. The core only knows SMTP.
+6. **Plans that send outside can be approved unattended.** The at-once
+   notice is the check, which is what the flag's name warns about (§6).
+
+Kept out to stay lean: a daily email cap and a cool-down after a denial
+(§4.3 keeps only the limit of 3 pending), and a retention rule for notices.
 
 ## 12. Order
 
@@ -410,8 +409,8 @@ Following the repo's preference for fewer, larger PRs:
    enable clicks and new commands (§6, present and remote columns), and the
    operator changes (§7).
 2. **PR 1, retainer-cloud:** the mail settings for the hosted service.
-3. **PR 2, Retainer:** unattended mode (§5), the workspace setting, the
-   unattended column of §6, and the skill (§9).
+3. **PR 2, Retainer:** unattended mode (§5), the unattended column of §6,
+   and the skill (§9).
 
 ## 13. Tests
 
@@ -419,8 +418,7 @@ Following the repo's preference for fewer, larger PRs:
   a link opened by a scanner decides nothing; a second person opening it
   sees "This request is for another account."
 - The limits in §4.3 hold under concurrent requests from one login.
-- An unattended window can't be approved without a passkey, or when the
-  workspace setting is off; turning the setting off ends open windows.
+- An unattended window can't be approved without a passkey.
 - An action and its notice commit together or not at all; a window ending
   while an action waits on its locks refuses the action (`recheckElevation`,
   run concurrently).
