@@ -1,0 +1,487 @@
+# Resend Inbox extension, v1
+
+Status: proposed, 2026-12-11.
+
+Builds on the extension platform ([extensions.md](extensions.md)), extension
+tools ([extensions-tools.md](extensions-tools.md)) and the managed source
+importer that Granola uses (extensions.md §10). The operator key follows
+[extensions-treg.md](extensions-treg.md) §8–9.
+
+## 1. Problem and context
+
+A workspace has no email address of its own. Mail about its customers goes to
+members' personal mailboxes, and Gmail import
+([extensions-gmail.md](extensions-gmail.md)) covers only members who connect
+one. A new prospect has no workspace address to write to, and a thread in a
+personal mailbox can become inaccessible to the team when its owner leaves.
+
+The **Resend Inbox** extension gives each workspace one address,
+`<workspace-slug>@<inbox domain>` (hosted: `acme@inbox.tamloot.cc`). Mail in it
+shows up as Conversation events. Approved Jobs and routines can send new mail
+from it and reply in its threads.
+
+It runs on [Resend Inboxes](https://resend.com/docs/dashboard/inboxes/introduction)
+(beta). Each inbox has its own ID, and Resend stores its threads and sent mail,
+so each installation only works with its own inbox. Plain domain receiving
+would deliver the whole domain as one stream, which needs a router that sees
+every workspace's mail. The root `tamloot.cc` stays on Google Workspace; its MX
+points there.
+
+**The risk.** A Resend API key can't be limited to one inbox. Reading needs
+full access, so the key in every run of this bundle can read and send from
+*every* inbox in the Resend team. Resend doesn't enforce single-inbox access;
+the bundle does. A leaked Exa or treg key costs money. A leaked or misused
+Resend key exposes every customer's mail and lets someone send as any
+workspace. v1 answers with the lean safeguards in §4.5.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- One inbox per workspace, created when an admin installs the extension,
+  named after the workspace slug.
+- Every email in the inbox, received or sent, becomes one Conversation event
+  with medium `email`, matched to People by address, readable with
+  `get_event_content` and found by search.
+- Tools to send a new email and to reply in a thread, used by member-approved
+  Jobs and approved routines.
+- The lean safeguards for the shared key (§4.5), including a test that two
+  workspaces can't reach each other's mail.
+- Self-hosters run it with their own Resend team and key, with no code change.
+
+Non-goals (v1):
+
+- Caps and rate limits: per-workspace send caps, Resend's API rate limit and
+  the plan's inbox limit.
+- Webhooks. v1 polls (§4.3).
+- Sending straight from chat. Chat prepares a Job, and the member starts it
+  (§3.4).
+- Attachments as files, in or out. Inbound attachments are listed by name;
+  outbound mail has none.
+- HTML mail out, CC, BCC and reply-all.
+- Drafts, labels, folders, assignment, the spam folder, bounce handling and
+  Resend's inbox agent.
+- More than one address per workspace, a custom address or a custom domain.
+
+## 3. User-visible behavior
+
+### 3.1 Install
+
+An admin installs **Resend Inbox** from Extensions without entering a key or
+choosing an address. The install description says:
+
+- the workspace gets the address `<slug>@<inbox domain>`;
+- mail sent to it, and mail sent from it, is stored as Conversations that
+  every member and agent in the workspace can read;
+- approved Jobs and routines can send email from it;
+- after uninstall the address keeps receiving mail, and Retainer stops
+  importing it until the extension is installed again (§3.3).
+
+The actual address is returned by the `inbox_info` tool. The workspace name at
+install becomes the From name. Both stay fixed: a later rename, upgrade or
+re-enable keeps them. (Renaming a workspace updates its name and preserves its slug,
+`packages/server/src/accounts/people.ts`.)
+
+Bindings follow Granola's (`artifacts/extensions/granola/manifest.json`): the
+Conversation event type with its `medium` field set to `email`, and People
+matched by email. The existing **Create people** policy applies, default
+`never`.
+
+Setup fails, and the installation shows the reason, when:
+
+| Code | When |
+|---|---|
+| `provider_not_configured` | The deployment has no `RESEND_INBOX_API_KEY` (§4.6). |
+| `domain_not_configured` | The key's Resend team doesn't have exactly one verified domain with receiving on. |
+| `address_invalid` | The slug is longer than 64 characters or isn't a valid local part. |
+| `address_reserved` | The slug is `postmaster`, `abuse`, `hostmaster`, `webmaster` or `mailer-daemon`. |
+| `address_taken` | Resend has an inbox at that address that this workspace didn't create (§4.2). |
+| `inbox_limit` | Resend refused with 403 at the plan's inbox limit. Named only; not designed around. |
+
+### 3.2 Receiving
+
+With the poller caught up, mail normally appears within about two minutes.
+Each email discovered in the inbox, archive and sent folders gets one Conversation event:
+
+- **Title:** the subject, cut to the event title limit of 500 characters, or "(no subject)".
+- **When:** the email's time at Resend.
+- **Participants:** the addresses in From, To and Cc, minus the inbox's own
+  address. A unique match by email links the person; an unmatched or
+  ambiguous address stays as a handle under the default creation policy. For
+  outbound mail, recipients count as contacted. Deduplicate addresses and link
+  up to the importer’s 200-participant limit so a large CC list cannot block
+  import (`packages/server/src/sources/contract.ts`). The importer validates
+  each participant as an email address (at most 320 characters) and each
+  display name to at most 200, so leave out addresses that fail and cut long
+  names rather than fail the email. They still show in the header.
+- **Content** (`get_event_content`, searchable): a short header, then the
+  body.
+
+  ```
+  Reply reference: <source item ID>
+  From: Dana Levi <dana@example.com>
+  To: acme@inbox.tamloot.cc
+  Cc: …
+  Reply goes to: dana@example.com
+  Date: 2026-12-11T09:14:03Z
+  Direction: inbound
+  Attachments: quote.pdf (182 KB), logo.png (4 KB)
+
+  <body text>
+  ```
+
+  "Reply goes to" is Reply-To when present, else From for inbound mail and
+  the original To for outbound mail. The body is Resend's `text`, or inert
+  text extracted from `html` when there is no text (no remote loads). The
+  whole string, header included, is cut at `EVENT_CONTENT_MAX`
+  (`packages/shared/src/sources.ts`). The reply reference is what
+  `inbox_reply` takes (§3.4).
+
+Spam and trash are never read. Bounce notices that land in the inbox are
+imported like any other email.
+
+### 3.3 Disable, uninstall, reinstall
+
+- **Disable:** polling stops and the inbox keeps receiving. On enable, the
+  next polls import what arrived meanwhile.
+- **Uninstall:** the same, and the mailbox is kept at Resend. Events already
+  imported stay in Retainer. Keeping the mailbox means a slug can never pass
+  an earlier holder's mail to someone else, and reinstall can catch up.
+- **Reinstall:** resumes the same inbox from the kept binding (§4.2) and
+  imports what arrived while it was uninstalled.
+- **Workspace deletion:** the mailbox remains recoverable during Retainer’s
+  seven-day restore window. Once Retainer permanently removes the workspace,
+  the operator retires the mailbox at Resend (§7).
+
+### 3.4 Sending
+
+Three tools, all with a `workspace` connection:
+
+| Tool | Effect | Input | Output |
+|---|---|---|---|
+| `inbox_info` | `read` | none | `address` |
+| `inbox_send_email` | `send` | `to` (one address), `subject` (1–500 characters, one line), `body` (plain text, 1–50,000 characters) | `emailId`, `from` |
+| `inbox_reply` | `send` | `replyReference` (from an event's content), `body` | `emailId`, `from` |
+
+No tool takes an inbox ID, a sender address or a Resend thread or email ID.
+Mail always goes from the workspace's own inbox. A reply goes to Resend's
+default recipients for that email ("Reply goes to" in §3.2); it works on
+inbound and outbound mail, so a follow-up to an unanswered email works too.
+The send receipt confirms provider acceptance. The poll imports the sent
+event with its local reply reference, including when the send response was lost.
+
+Who sends:
+
+- **A member, through a Job.** In chat, the agent prepares a one-off Job with
+  `prepare_job` (`docs/specs/jobs-authoring.md`). The member reviews it and
+  presses Start, and the Job calls its granted send tool. Job grants already
+  accept installed workspace `send` tools
+  (`packages/server/src/jobs/tool-contracts.ts`,
+  `packages/server/src/jobs/capabilities.ts`).
+- **An approved routine**, like any installed workspace tool
+  (extensions-tools.md §4).
+- Not plain chat, not agent tasks (`read` tools only), not staff sessions.
+
+Errors: `not_in_inbox` (the reply reference isn't a live email of this
+inbox), `provider_not_configured`, `send_failed` (Resend refused; a fixed
+reason, never Resend's own message), `unknown_outcome` (§4.6).
+
+## 4. Design
+
+### 4.1 Shape
+
+A first-party bundle, `resend-inbox`, with `connection: 'workspace'`, scopes
+`read` and `write`, and a managed `source` policy (`identity: 'account'`; the
+source account is the inbox ID). Runner code sits beside the others:
+`packages/runner/src/resend-inbox.ts` and `resend-inbox-contract.ts`.
+
+| Function | Trigger | Does |
+|---|---|---|
+| `setup` | `install` | Creates or resumes the inbox, stores it, verifies the source account (§4.2). |
+| `poll` | `schedule`, `* * * * *` UTC (scan function) | Finds new emails, reserves one source item each and queues `import-email` (§4.3). |
+| `import-email` | `job` (sync function, input `{ sourceItemId }`) | Imports one email as an event (§4.4). |
+| `inbox_info`, `inbox_send_email`, `inbox_reply` | `tool` | §3.4. |
+
+No uninstall function: the mailbox is kept (§3.3). No new trigger kind, table
+or migration.
+
+### 4.2 Creating the inbox
+
+`setup` runs on every install, re-enable, upgrade and reinstall.
+
+1. Require the operator key, or fail `provider_not_configured`.
+2. Read KV `inbox`. If present, reverify the source account using that binding
+   as described in step 7, then finish setup without provisioning or rewriting KV.
+3. Read the workspace's ID, `slug` and `name` from `sdk.me()` (`GET /v1/me`,
+   `packages/server/src/auth/session.ts`). The run envelope has no slug.
+4. Check the local part: at most 64 characters, not reserved (§3.1).
+5. `GET /domains`, keep the verified ones with receiving on. Exactly one must
+   remain, or fail `domain_not_configured`. The domain comes from the team,
+   never from configuration.
+6. `POST /inboxes` with the address, `from_name` (the workspace name with
+   `: < >` and line breaks removed, cut to 78 characters) and
+   `name: "retainer:<workspaceId>"`.
+   - On 409, `GET /inboxes/<address>`. Adopt it only if its `name` is exactly
+     `retainer:<workspaceId>`. That covers a setup that died after Resend
+     created the inbox and before step 7 committed it. A missing or different
+     name fails `address_taken`. Because the team belongs to one deployment
+     (§4.5), no other deployment can make a matching inbox.
+7. Write KV `inbox` = `{ id, address }` with `expectedRevision: null` (create
+   only). On a revision conflict, reread and proceed only if the binding
+   matches. Verify with `{ accountId: id, sharing: 'workspace' }` at
+   `POST /v1/extensions/:id/source/verify`. The returned `sourceAccountId`
+   is Retainer’s local ID for source-item operations.
+
+KV `inbox` is the only place any later function reads the inbox ID. A
+workspace installation's KV survives uninstall (reinstall reuses the
+installation row, `packages/server/src/extensions/service.ts`), which is what
+lets reinstall resume.
+
+### 4.3 Receiving by polling
+
+Resend's inbox webhooks are account-wide, with `data.inbox_id` in the JSON
+body, and a `serverRoute` routes only by a header (the same gap as
+extensions-slack.md §6). Polling needs no router and no platform change.
+
+`poll` runs every minute. Resend lists threads newest activity first, and a
+thread's `received_at` is its latest activity.
+
+1. Start at the newest thread in inbox, archive and sent, or resume the saved
+   position. Freeze the upper watermark when the scan starts so activity during
+   a long scan is covered by the next one. Stop after the last page or when
+   activity falls below the previous completed watermark minus five minutes.
+   The first scan covers the mailbox from creation.
+2. Page through each thread’s emails and reserve `<threadId>:<emailId>` under
+   the verified local source account in batches of at most 30. Skip live
+   imports and deleted/retracted items. A reservation alone does not mean
+   the import was queued. Queue outstanding items even when a previous
+   attempt already reserved them, using the same child dedupe key on replay.
+3. Checkpoint each bounded batch of children with its next position, using
+   the scan KV revision. Count both thread-list and email-list pages toward
+   the five-page budget per scheduled run. Keep the thread and email cursors
+   when a thread spans runs. On the last page, record the frozen upper
+   watermark and clear the cursors in that checkpoint. If a cursor becomes
+   invalid, rescan from the completed watermark with the same overlap.
+
+This uses the reservation and checkpoint semantics in
+`packages/server/src/sources/service.ts` and `packages/runner/src/granola.ts`.
+An empty inbox costs one Resend request per poll.
+
+### 4.4 Importing an email
+
+`import-email` reads its source item (`GET /v1/extensions/:id/source-items/:item`),
+splits the external ID into thread and email, fetches the email under
+`/inboxes/<id>/threads/<thread>/emails/<email>` and writes it with
+`POST /v1/extensions/:id/source-events` (`SourceEventImport`), content as in
+§3.2, its own source item ID as the reply reference. Bodies never sit in queue
+payloads or scan state.
+
+**One event per email, not per thread.** A managed item that gets a new
+revision replaces its event and retracts claims citing it (extensions.md §10).
+One item per thread would retract what agents wrote from earlier messages on
+every reply. An email never changes, so its event and citations hold.
+
+### 4.5 The shared key: lean safeguards
+
+1. **The inbox ID is fixed at install** (§4.2) and read only from KV. No tool
+   input, function input or setting names an inbox, a sender or a Resend ID.
+   Tool input schemas are closed (`additionalProperties: false`).
+2. **Retainer proves ownership before any Resend call.** `inbox_reply` takes
+   the reply reference, a local source item ID, and reads it with
+   `GET /v1/extensions/:id/source-items/:item`. The server returns an item
+   only when it belongs to this installation's source account, the inbox ID
+   (`packages/server/src/sources/service.ts`, `usable`). The item must be live
+   with a current event, or the tool refuses `not_in_inbox`. Only then does it
+   reply to the thread and email in the item's external ID. Those IDs came
+   from the poll's listing of the bundle's own inbox, so the check never
+   relies on Resend refusing a foreign ID under `/inboxes/<id>/…`, and it
+   costs one local read however big the inbox is. Recipient addresses prove
+   nothing, since two workspaces can be on the same message.
+3. **One request helper.** Every Resend request goes through a bundle-local
+   helper with a fixed origin (`https://api.resend.com`), a closed list of
+   operations and validated path segments. Apart from setup's `GET /domains`,
+   `POST /inboxes` and `GET /inboxes/<address>`, every path is under
+   `/inboxes/<own id>/`, built from KV. A unit test drives every function and
+   tool against a fake Resend and fails on any other request.
+4. **A dedicated Resend team per deployment**, holding only the inbox
+   subdomain. Its key can't reach Tamloot's own team (`tamloot.cc`,
+   `mail.tamloot.cc` and `agent@mail.tamloot.cc`), and that team's keys can't
+   reach workspace mail.
+5. **The key reaches only this bundle's runs** as `RESEND_INBOX_API_KEY`,
+   separate from any other Resend key a deployment holds. Tool outputs, run
+   errors and logs never include the key, request headers or raw Resend
+   responses.
+6. **A two-workspace test** (§6, criterion 6) that a recipient-address check
+   would fail.
+
+### 4.6 Sending and retries
+
+- **New mail:** create a draft in the inbox, then send it, with a stable
+  `Idempotency-Key` per phase derived from the durable extension job ID
+  (`toolKey` is Calendar's only, `packages/server/src/extension-runtime/queue.ts`).
+- **Reply:** Resend's reply endpoint for the email, with one key from the job
+  ID.
+- Resend keeps keys for 24 hours. An admin can retry a failed run later than
+  that, so a call whose job is older than 23 hours returns `unknown_outcome`
+  and makes no Resend request. The job's age needs no new state: the
+  invocation's `runId` is the job ID (`packages/server/src/worker/extensions.ts`),
+  and job IDs are UUIDv7 (`uuidv7()` default, `packages/server/src/db/schema.ts`),
+  so the handler reads the job's creation time from it. A job is created
+  before its first attempt, so its age bounds the age of every key it used,
+  and the hour's margin covers clock skew. The next poll imports the email if
+  it went out. No new state or screen.
+
+### 4.7 Configuration and self-hosting
+
+One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
+one receiving domain and verified MX, SPF and DKIM. The domain comes from the
+team (§4.2, step 5), so a self-hoster brings their own team, domain and key
+and changes no code. Without the key, setup and the send tools fail
+`provider_not_configured`.
+
+### 4.8 Alternatives considered
+
+| Alternative | Why not |
+|---|---|
+| Plain domain receiving (`email.received`) | One stream for the whole domain; needs a router that sees every workspace's mail. |
+| Webhooks in v1 | Account-wide and routed by a body field; needs a router or a `serverRoute` change (extensions-slack.md §6). |
+| One event per thread | Each reply would retract claims citing earlier messages (§4.4). |
+| Generic `log_event` writes | Puts the body in the 20,000-character `summary`, which fills every person's timeline and context. The managed importer stores full content apart and applies the Create people policy. |
+| Ownership by paging the thread list | Costs a request per 100 threads per call, against a rate limit every workspace shares. The source item check is one local read. |
+| Ownership by recipient address | Two workspace addresses can be on one message. |
+| Delete the inbox on uninstall | Cleanup runs can't read KV (`queue.ts`), so the delete can't find the inbox; also lets a reused slug receive old mail. |
+| Fail closed on any 409 | A setup retry after a lost create response would block the workspace for good. The `retainer:<workspaceId>` name tells ours from others. |
+| Domain as a second variable | `BUNDLE_CREDENTIALS` maps one name per bundle; reading it from the team needs nothing. |
+| Chat sends directly | Needs a new trust rule in tool discovery and dispatch. Jobs already do it. |
+
+## 5. Data model, API and platform changes
+
+No table, column, migration or trigger kind. One change outside the bundle:
+the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
+(`packages/server/src/launcher/docker.ts`) and the launcher credentials
+(`packages/server/src/extension-launcher.ts`), to the Compose extensions
+environment (`docker/compose.extensions.yml`) and to the hosted runner
+environment (retainer-cloud), as treg did.
+
+## 6. Acceptance criteria
+
+1. Installing in a workspace with slug `acme` creates an inbox at
+   `acme@<team domain>`, named `retainer:<workspaceId>`, with the workspace
+   name as From name, and stores `{ id, address }` in KV once. A rename,
+   re-enable and upgrade keep the same address and inbox ID.
+2. A setup that dies after the create and before KV is retried and adopts its
+   own inbox. An inbox at that address with another name or none fails
+   `address_taken`. Invalid, reserved and domain cases fail with their codes
+   and create nothing.
+3. Without `RESEND_INBOX_API_KEY`, setup and the send tools fail
+   `provider_not_configured`. The key is in no other bundle's environment and
+   in no tool output or run error.
+4. Mail from an unknown sender, from a known person, HTML-only, attachment-only
+   and a reply in a months-old thread each appear as one event within two
+   polls, with the §3.2 header and participants. A thread with three emails
+   gives three events, and a claim citing the first still counts after the
+   third. A 501-character subject, an email with more than 200 distinct
+   participants and one with a malformed address in From or Cc still import
+   with a usable reply reference. Spam and trash give none.
+5. Polling survives a single thread longer than the page budget, equal timestamps,
+   a new reply during catch-up, interruption after reservation but before
+   checkpoint, and a retried import after its event committed. Each eligible
+   email eventually has exactly one event.
+6. **Two workspaces, A and B.** The fake Resend returns A's details under B's
+   nested paths, and both inboxes have mail with the same participants. B's
+   `inbox_reply` with a reference to A's email fails `not_in_inbox`. Extra
+   provider IDs alongside a valid reference fail input validation before
+   dispatch. In both cases B makes zero requests that
+   read A's bodies or reply to A's threads, and imports none of A's mail. The
+   same in reverse. B's valid reply works in the same test. Run once against
+   the real beta API before release.
+7. Every function and tool, run against a fake Resend, makes no request
+   outside `/inboxes/<own id>/` apart from setup's three calls.
+8. An approved Job sends new mail and a reply from the workspace address; the
+   next poll imports each as an outbound event. A Job without the send grant,
+   plain chat and an agent task can't send. A lost response after the draft,
+   after the send and after the reply each give one delivered email on retry.
+   A retry of a job older than 23 hours returns `unknown_outcome` and makes no
+   Resend request.
+9. Disable, receive mail, enable: it's imported. Uninstall keeps the events
+   and the mailbox; reinstall resumes the same inbox and imports what arrived
+   meanwhile. A reply reference taken before a re-enable, an upgrade or a
+   reinstall still works after it. Source bindings are per generation, but
+   re-verifying the same inbox ID returns the same local source account
+   (`source_accounts` is upserted on workspace, registration, provider and
+   namespace in `packages/server/src/sources/service.ts`, `verify`), so old
+   items stay usable.
+
+
+## 7. Rollout
+
+- **Resend:** a new team (say "Retainer workspace inboxes") with the domain
+  `inbox.tamloot.cc`, receiving on, and its MX, SPF and DKIM records in the
+  `tamloot.cc` zone. `retainer.tamloot.cc` can't take MX alongside the app's
+  hostname record. Any other deployment, such as staging, gets its own team
+  and subdomain.
+- **retainer-cloud:** a `RESEND_INBOX_API_KEY` production secret, applied as
+  `TF_VAR_…`; `resend-inbox` in `FIRST_PARTY_BUNDLES`, operator apply, then
+  `EXTENSION_BUNDLES` and the release allowlist, as treg §9 describes. Check
+  the hosted trigger kind list (`install`, `schedule`, `job`, `tool`) and the
+  release descriptor before release.
+- **Workspace deletion runbook:** keep the workspace ID with the deletion
+  request. After confirming the permanent purge, the operator deletes the
+  mailbox named `retainer:<workspaceId>` in the dedicated team and verifies
+  its removal. Cancel retirement if the workspace is restored during the
+  grace period (`packages/server/src/workspaces/deletion.ts`).
+- **Before release, on the staging team:** install, outside mail in, a send
+  and a threaded reply; criterion 6 against the real API; and the beta checks:
+  thread ordering and `received_at` moving with a new email, and idempotency
+  keys holding on draft, send and reply.
+
+## 8. Risks
+
+- **Untrusted inbound mail.** Agents read mail an outsider wrote. Its content
+  is data, and send authority comes only from a member-approved Job or an
+  approved routine. The cross-workspace checks hold, but a steered automation
+  can still send *this* workspace's CRM data to an outside recipient. Same
+  exposure as Gmail sending; accepted for v1.
+- **Deliverability.** Every workspace sends from one subdomain, so one
+  workspace's spam hurts all, and a Resend suspension stops them all. Caps are
+  out of v1.
+- **Beta API.** Inboxes launched 2026-10. The behavior the design depends on
+  is checked before release (§7).
+- **Polling load.** Every installation polls at the top of the minute, a burst
+  of requests on one team. Rate limits are out of v1.
+
+## 9. Open questions
+
+1. **Retention.** Keeping the mailbox after uninstall (§3.3) means an
+   uninstalled address keeps accepting mail no one reads, and workspace
+   deletion relies on an operator step. Is that the promise we want, and
+   should workspace deletion delete the mailbox automatically later?
+
+## 10. Later
+
+- A platform-side Resend proxy, like the model proxy, so runs hold a token for
+  their own inbox and never the key.
+- Webhooks, once `serverRoute` can route by a body field (shared with Slack).
+- Attachments, CC and reply-all, HTML mail.
+
+## Decisions
+
+| # | Topic | Claude's draft | Codex's draft | Chosen | Why |
+|---|---|---|---|---|---|
+| 1 | Who sends | Routines, plus a new chat allowlist for workspace `send` tools | Approved Jobs (chat prepares, member starts) and routines | Codex | Jobs already accept workspace send tools; the allowlist is platform change the direction rules out. Claude accepted. |
+| 2 | Storage | Managed source importer, full content | Generic `log_event`, body in `summary` | Claude | The summary fills timelines and context; the importer stores content apart and applies Create people. Codex accepted. |
+| 3 | Import unit | One job per thread | One event per email | One sync job per email | The sync-job contract takes one `sourceItemId` (`index.ts`, `sources/service.ts`). Both accepted. |
+| 4 | Ownership check | Fetch email, check addresses / `inbox_id` | Page the inbox's thread list | Reply reference is the local source item; the server checks it belongs to this installation | Addresses prove nothing with two workspaces on one message; paging is O(inbox). `GET /source-items/:item` is open to any run of the installation and checks the account (`sources/service.ts` `get`, `usable`), so this needs no platform change. Claude thought it did; it doesn't. |
+| 5 | Uninstall | Delete the inbox | Keep the mailbox, resume on reinstall | Keep | Cleanup can't read KV (`queue.ts`), so the delete can't work; keeping also avoids slug reuse leaks. Deletion of the workspace becomes an operator step; open question 1. |
+| 6 | 409 on create | Adopt on exact `retainer:<workspaceId>` name | Fail closed | Adopt on exact name | A lost create response would otherwise block the workspace for good. Codex accepted. |
+| 7 | Setup on rerun | Create, then compare KV | Read KV first | Read KV first | Avoids a second remote mailbox on re-enable or upgrade. Claude accepted. |
+| 8 | Slug source | `GET /v1/schema` | `sdk.me()` | `sdk.me()` | Returns exactly ID, name and slug. |
+| 9 | Polling | List threads, cursor, one checkpoint | Search by date window | List threads with 5-minute overlap, bounded pages | Resend documents latest-activity ordering; bounded pages keep under the 1,000-child cap. Both accepted. |
+| 10 | Domain | Discovered from the team | Operator-supplied | Discovered | `BUNDLE_CREDENTIALS` takes one name per bundle. Codex accepted. |
+| 11 | Send recipients | Up to 50 plus CC | One recipient, no CC | One | Lean; replies use Resend's defaults. |
+| 12 | Reply on outbound mail | Allowed | Inbound only | Allowed | The follow-up to an unanswered email is the common case. Codex accepted. |
+| 13 | Read tools | `inbox_info` only | List threads, read thread | `inbox_info` only | Events and `get_event_content` already read mail. Codex accepted. |
+| 14 | Send retries | One key from `toolKey`/`runId` | Per-phase keys from the job ID, unknown outcome after 24 h | Codex | `toolKey` is Calendar's only; admin retries can outlive Resend's window. Claude accepted. |
+| 15 | Egress | Request helper + test | "Restrict to Resend's origin" | Bundle-local helper | A platform egress allowlist would be new machinery. Codex accepted. |
+| 16 | Reserved names | 8 names | postmaster, abuse | RFC 2142 roles + `mailer-daemon` | One line; both accepted. |
+| 17 | Open questions | Seven | One (retention) | One | Defaults settled in the spec; beta checks moved to release. |
