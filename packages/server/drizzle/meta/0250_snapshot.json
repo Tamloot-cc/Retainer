@@ -1,6 +1,6 @@
 {
-  "id": "849250fa-f811-49aa-ba85-bf6d89f4a7c1",
-  "prevId": "1015b3cb-fe8d-4dd4-b826-dc142b26bf94",
+  "id": "046450f7-57d6-4219-9604-b8856aad1a39",
+  "prevId": "d2c7def0-50ae-4c8e-bcb3-a42f17cc3e57",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4711,15 +4711,15 @@
         }
       },
       "foreignKeys": {
-        "cli_notices_window_id_cli_windows_id_fk": {
-          "name": "cli_notices_window_id_cli_windows_id_fk",
+        "cli_notices_window_id_cli_windows_approval_id_fk": {
+          "name": "cli_notices_window_id_cli_windows_approval_id_fk",
           "tableFrom": "cli_notices",
           "columnsFrom": [
             "window_id"
           ],
           "tableTo": "cli_windows",
           "columnsTo": [
-            "id"
+            "approval_id"
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
@@ -4746,8 +4746,8 @@
       "name": "cli_windows",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "approval_id": {
+          "name": "approval_id",
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
@@ -4798,11 +4798,11 @@
         }
       },
       "foreignKeys": {
-        "cli_windows_id_cli_approvals_id_fk": {
-          "name": "cli_windows_id_cli_approvals_id_fk",
+        "cli_windows_approval_id_cli_approvals_id_fk": {
+          "name": "cli_windows_approval_id_cli_approvals_id_fk",
           "tableFrom": "cli_windows",
           "columnsFrom": [
-            "id"
+            "approval_id"
           ],
           "tableTo": "cli_approvals",
           "columnsTo": [

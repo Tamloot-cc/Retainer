@@ -397,7 +397,7 @@ it('approves a validated named version and starts its reviewed records once thro
   const { id } = (await start.json()) as { id: string };
   await db.owner.begin(async (tx) => {
     await tx`update cli_approvals set status='approved',decided_at=now(),decided_by=${person.userId},expires_at=now()+interval '2 hours' where id=${id}`;
-    await tx`insert into cli_windows(id,recipient,origin) select ${id},email,${ORIGIN} from users where id=${person.userId}`;
+    await tx`insert into cli_windows(approval_id,recipient,origin) select ${id},email,${ORIGIN} from users where id=${person.userId}`;
   });
   const [object] = await db.owner<
     { id: string }[]

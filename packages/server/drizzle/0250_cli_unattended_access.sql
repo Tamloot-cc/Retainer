@@ -7,7 +7,7 @@ DECLARE
 BEGIN
   SELECT a.expires_at INTO deadline
   FROM public.cli_approvals a
-  WHERE ((approval IS NULL AND NOT (a.action->'arguments' @> '{"unattended":true}')) OR a.id = approval) AND a.login_id = login AND a.workspace_id = target
+  WHERE ((approval IS NULL AND NOT (a.action @> '{"arguments":{"unattended":true}}')) OR a.id = approval) AND a.login_id = login AND a.workspace_id = target
     AND a.kind = 'elevation' AND a.status = 'approved' AND a.expires_at > clock_timestamp()
   ORDER BY a.expires_at DESC, a.id
   LIMIT 1
@@ -29,7 +29,7 @@ GRANT SELECT,INSERT,UPDATE ON cli_windows,cli_notices TO retainer_control;
 --> statement-breakpoint
 CREATE FUNCTION retainer_cli_window(subject uuid,login uuid,workspace uuid)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT a.id FROM public.cli_windows w JOIN public.cli_approvals a ON a.id=w.id
+  SELECT a.id FROM public.cli_windows w JOIN public.cli_approvals a ON a.id=w.approval_id
   JOIN public.cli_logins l ON l.id=a.login_id AND l.user_id=subject AND l.revoked_at IS NULL
   WHERE a.login_id=login AND a.workspace_id=workspace AND a.kind='elevation' AND a.status='approved'
     AND a.expires_at>statement_timestamp() AND NOT w.summarized
@@ -45,8 +45,8 @@ RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_ca
 BEGIN
   IF approval IS NULL OR public.retainer_cli_elevation_deadline(subject,login,approval,required_role) IS NULL THEN RETURN false; END IF;
   INSERT INTO public.cli_notices(window_id,kind,detail,undo,urgent,workspace_path)
-    SELECT w.id,kind,detail,
-      CASE WHEN undo LIKE '%retainer %' AND undo NOT LIKE '%--workspace %' THEN undo || ' --workspace ' || current_setting('app.workspace_id') ELSE undo END,urgent,workspace_path FROM public.cli_windows w WHERE w.id=approval AND NOT w.summarized;
+    SELECT w.approval_id,kind,detail,
+      CASE WHEN undo LIKE '%retainer %' AND undo NOT LIKE '%--workspace %' THEN undo || ' --workspace ' || current_setting('app.workspace_id') ELSE undo END,urgent,workspace_path FROM public.cli_windows w WHERE w.approval_id=approval AND NOT w.summarized;
   RETURN FOUND;
 END
 $$;

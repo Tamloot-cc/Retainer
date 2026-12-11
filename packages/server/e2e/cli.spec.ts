@@ -314,7 +314,9 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   await page.getByRole('button', { name: 'Allow with passkey' }).click();
   const payload = (await captured).postDataJSON() as object;
   await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
-  expect(await accounts.owner`select id from cli_windows where id=${first.id}`).toHaveLength(1);
+  expect(
+    await accounts.owner`select approval_id from cli_windows where approval_id=${first.id}`,
+  ).toHaveLength(1);
   await accounts.owner`insert into cli_notices(window_id,kind,detail,undo,urgent)
     values(${first.id},'Archived job plan','Archived the finished example plan.','This can''t be undone.',true)`;
   await page.reload();

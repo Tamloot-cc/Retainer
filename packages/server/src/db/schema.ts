@@ -325,7 +325,7 @@ export const cliMail = pgTable(
 export const cliWindows = pgTable(
   'cli_windows',
   {
-    id: uuid('id')
+    approvalId: uuid('approval_id')
       .primaryKey()
       .references(() => cliApprovals.id, { onDelete: 'cascade' }),
     recipient: text('recipient').notNull(),
@@ -345,7 +345,7 @@ export const cliNotices = pgTable(
     id: id(),
     windowId: uuid('window_id')
       .notNull()
-      .references(() => cliWindows.id, { onDelete: 'cascade' }),
+      .references(() => cliWindows.approvalId, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
     detail: text('detail').notNull(),
     undo: text('undo').notNull(),

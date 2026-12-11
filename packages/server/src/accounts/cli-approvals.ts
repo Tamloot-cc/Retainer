@@ -45,7 +45,7 @@ const digest = (value: unknown) =>
   createHash('sha256').update(stableJson(value)).digest('base64url');
 const actionHash = (target: CliTarget, action: Action) => digest({ target, action });
 const challengeFor = ({ id, action_hash }: Approval) => digest([id, action_hash]);
-const isUnattended = (action: Action) => action.arguments.unattended === true;
+const isUnattended = (action: Action) => action.arguments?.unattended === true;
 const windowEnded = () =>
   new AppError(403, 'elevation_required', 'The unattended window has ended.');
 
@@ -325,7 +325,7 @@ export async function decideApproval(
     // The users row is locked above, so the recipient is the address verified at approval.
     if (allow && unattended) {
       const recipient = await verifiedEmail(tx, subject, 'approving');
-      await tx`insert into cli_windows(id,recipient,origin) values (${id},${recipient},${origin})`;
+      await tx`insert into cli_windows(approval_id,recipient,origin) values (${id},${recipient},${origin})`;
     }
     return { status: allow ? 'approved' : 'denied' };
   });
@@ -343,7 +343,7 @@ async function useUnattended(
   if (!binding.windowId || !('workspaceId' in target)) return false;
   const [window] = await tx<
     { expires_at: string }[]
-  >`select a.expires_at::text from cli_windows w join cli_approvals a on a.id=w.id
+  >`select a.expires_at::text from cli_windows w join cli_approvals a on a.id=w.approval_id
     where a.id=${binding.windowId} and a.login_id=${binding.loginId} and a.workspace_id=${target.workspaceId} and a.status='approved'
     and a.expires_at>clock_timestamp() and not w.summarized for share of a`;
   if (!window) throw windowEnded();
@@ -376,7 +376,7 @@ export async function accountElevation(
     select expires_at from cli_approvals where login_id = ${binding.loginId}
       and workspace_id is not distinct from ${workspace}::uuid
       and organization_id is not distinct from ${organization}::uuid
-      and kind = 'elevation' and not (action->'arguments' @> '{"unattended":true}') and status = 'approved' and expires_at > clock_timestamp()
+      and kind = 'elevation' and not (action @> '{"arguments":{"unattended":true}}') and status = 'approved' and expires_at > clock_timestamp()
     order by expires_at desc, id limit 1 for share`;
   const [checked] = await tx<
     { allowed: boolean }[]

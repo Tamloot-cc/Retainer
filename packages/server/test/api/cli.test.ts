@@ -990,7 +990,7 @@ async function unattendedFixture() {
   // The browser suite approves with a real WebAuthn assertion. Start these domain tests at that committed state.
   await db.owner.begin(async (tx) => {
     await tx`update cli_approvals set status='approved',decided_at=now(),decided_by=${t.person.userId},expires_at=now()+interval '2 hours' where id=${id}`;
-    await tx`insert into cli_windows(id,recipient,origin) values(${id},${t.email},${ORIGIN})`;
+    await tx`insert into cli_windows(approval_id,recipient,origin) values(${id},${t.email},${ORIGIN})`;
   });
   return { ...t, window: id, path };
 }
@@ -1108,7 +1108,7 @@ it('queues urgent, digest and end-of-window mail once, with the actions that com
       body: expect.stringContaining("can't be undone"),
     },
   ]);
-  await db.owner`update cli_windows set next_digest_at=now()-interval '1 second' where id=${t.window}`;
+  await db.owner`update cli_windows set next_digest_at=now()-interval '1 second' where approval_id=${t.window}`;
   await Promise.all([worker(), worker()]);
   expect(sent[1]).toMatchObject({
     subject: expect.stringContaining('Unattended activity'),
