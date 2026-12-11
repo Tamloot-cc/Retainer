@@ -10,8 +10,8 @@ jobs already call. It needs no platform change.
 ## 1. The idea
 
 The workspace agent often needs data that isn't in the workspace: a person's
-work email, a company's headcount, the clinics in a city, who is hiring for a
-role, what a prospect posted last week. [treg](https://treg.to/docs) serves
+work email, a company's headcount, the companies in a market, who is hiring
+for a role, what a prospect posted last week. [treg](https://treg.to/docs) serves
 that data. It is one API in front of about 120 data providers, and it picks
 the provider, holds the provider keys and bills a prepaid balance.
 
@@ -20,11 +20,10 @@ publishes two `read` tools: one finds the right treg tool for a job, and one
 calls it. Retainer pays from its own treg balance, so a workspace installs
 the extension and uses it, with no account or key of its own.
 
-For example, a member asks the chat to "find 20 dental clinics in Tel Aviv
-with a website and add them as companies". The agent calls `treg_find_tool`
-with "local businesses google maps", gets `treg.google.serp.maps` first,
-calls it with `{"q": "dental clinic Tel Aviv", "country": "il"}`, and upserts
-the results. A job that
+For example, a member asks the chat to "find 20 fintech companies in Tel
+Aviv and add them as companies". The agent calls `treg_find_tool` with
+"search companies by industry and location", gets `treg.companies.search`
+first, calls it, and upserts the results. A job that
 qualifies every new lead calls `treg.companies.enrich` on the lead's domain,
 then `treg.companies.jobs` to see who is hiring.
 
@@ -40,6 +39,7 @@ then `treg.companies.jobs` to see who is hiring.
 | Bulk jobs, research agents, premium lookups | Out. The price rule removes them today, and they don't fit an agent that works one record at a time. No routed tool uses them, so routes lose nothing. |
 | Budget per workspace | None in v1. The prepaid balance is the only hard stop. |
 | Where is spend recorded? | In treg's ledger, tagged with the installation (§6). Retainer stores no cost in v1. |
+| Google Maps? | Out, by the owner's choice: Maps search, the local pack, and Maps reviews, ranks and posts (§3). |
 | Can a workspace turn sources off? | Not in v1. Installing the extension turns all of it on; uninstalling turns it off. |
 
 ## 3. The set of platforms
@@ -50,19 +50,28 @@ jobs (capabilities), each served by one or more provider endpoints.
 | Group | Platforms (jobs) |
 |---|---|
 | People and companies | `people` (52), `companies` (107), `linkedin` (35), `crunchbase` (1) |
-| Web search and scraping | `web` (49), `google` (32: search results, Maps, local, news, keywords), `bing` (13), `duckduckgo` (3) |
+| Web search and scraping | `web` (49), `google` (23: search results, news, keywords; no Maps), `bing` (13), `duckduckgo` (3) |
 | Local businesses and reviews | `places` (3), `apple-maps` (2), `yelp` (3), `tripadvisor` (4), `trustpilot` (2), `glassdoor` (2) |
 | Hiring signals | `jobs` (2), `indeed` (1), `remoteok` (1), `weworkremotely` (1), `hackernews` (3) |
 | Social and community signals | `x` (60), `instagram` (29), `tiktok` (40), `facebook` (18), `youtube` (17), `reddit` (14), `github` (12), `creators` (9), `threads` (8), `bluesky` (3), `producthunt` (3), `linkinbio` |
 | Ad spend | `ads` (14), `tiktok-ads` (4, the public ad library) |
 
-That is 547 jobs, 72 of them with a routed tool, over about 1,980 endpoints.
+That is 538 jobs, 69 of them with a routed tool, over about 1,955 endpoints.
 Within these platforms the set excludes:
 
 - **Endpoints on the caller's own account** (`scope: own_account`). With
   Retainer's token they would act on Retainer's treg accounts.
 - **Actions** (`kind: action`), such as publishing a post.
 - **Endpoints listed above $0.25** (§5).
+- **Google Maps**, by the owner's choice: the jobs `google.serp.maps`,
+  `google.serp.local` (the local pack) and every `google.maps.*` job
+  (reviews, contributor reviews, popular times, posts, photo details, rank
+  and rank grid), with their routed tools `treg.google.serp.maps`,
+  `treg.google.serp.local` and `treg.google.maps.reviews`, and the two Maps
+  endpoints treg lists outside any job (`anyapi.maps.contacts`,
+  `dataforseo.x.serp-google-maps-task-post`). Other map sources stay:
+  `bing.maps.search`, `duckduckgo.maps.search`, Apple Maps, `places` and the
+  review sites.
 
 Left out entirely: Chinese platforms (Douyin, Weibo, Xiaohongshu and the
 rest), AI generation (video, image, voice, music), own-account advertising
@@ -71,12 +80,17 @@ Business Profile), Slack and Postiz, market data, marketplaces and
 entertainment. `app-store`, `google-play`, `shopify` and `ai-judge` were
 considered and left out; adding a platform later is a one-line change.
 
-The extension holds the platform slugs, not the endpoint list. Endpoint ids
+The extension holds the platform slugs and the excluded job ids, not the
+endpoint list. A job id such as `google.serp.maps` names the job across
+every provider that serves it, so excluding it removes them all. Endpoint ids
 don't reliably name their platform (`scrapecreators.x.v1-linkedin-ad` is a
 LinkedIn tool), so the extension reads each platform's endpoints from
 `GET https://treg.to/catalog/platforms/<slug>` (public, no token, no charge)
-and keeps the list in its installation storage, refreshed once a day. New
-treg endpoints in these platforms arrive without a new release.
+and keeps the list in its installation storage, refreshed once a day,
+leaving out the excluded jobs and endpoints, and any endpoint of the
+`google` platform whose id contains `maps`, so a Maps tool treg adds later
+stays out too. Other new treg endpoints in these platforms arrive without a
+new release.
 
 ## 4. The tools
 
@@ -93,11 +107,11 @@ Finds treg tools for a job, described in plain words.
 Input:
 
 - `query`: string, up to 300 characters. The job and the kind of source,
-  not the subject and not a vendor: "find a person's work email", "local
-  businesses google maps", "companies similar to a domain". treg's search
-  matches words in tool descriptions, so a query about the subject finds
-  nothing: "dental clinics Tel Aviv" returned no tools in the spike, "local
-  businesses google maps" returned `treg.google.serp.maps` (§10). May be
+  not the subject and not a vendor: "find a person's work email", "search
+  companies by industry and location", "companies similar to a domain".
+  treg's search matches words in tool descriptions, so a query about the
+  subject finds nothing: "dental clinics Tel Aviv" returned no tools in the
+  spike, while a query naming the job found its tool first (§10). May be
   empty.
 - `platform`: optional string, one of the set's slugs.
 
@@ -119,7 +133,7 @@ and need no token.
 
 When the query is empty, or the search keeps nothing, the tool returns the
 set's routed tools instead, those of `platform` when it is given, from the
-stored platform lists. The 72 routed tools cover the common jobs, so the
+stored platform lists. The 69 routed tools cover the common jobs, so the
 agent always gets somewhere to start.
 
 ### 4.2 `treg_call`
@@ -301,8 +315,9 @@ Retainer stores no cost in v1, as with Exa today. `treg_call` returns
 
 ## 9. Tests
 
-- **Unit:** the set from fixture platform pages (own-account, actions and
-  over-price endpoints excluded); routed tools first; refusals before a call
+- **Unit:** the set from fixture platform pages (own-account, actions,
+  over-price endpoints and the Google Maps jobs excluded, and a Maps call
+  refused as `not_in_set`); routed tools first; refusals before a call
   (`not_in_set`, `over_price`, `invalid_json`); the headers on every call,
   with the tag from the envelope; `Idempotency-Key` equal to the run id
   across attempts; shaping (`raw` and `_treg.dropped` removed, nulls
@@ -334,6 +349,9 @@ Retainer code. Eleven calls, six of them charged, $0.048 in all.
 | 7 | Typical answers | `treg.companies.enrich` monday.com; `treg.web.extract` a clinic site; `treg.companies.jobs` monday.com | 2.4 KB; 19 KB; 114 KB (`output` 56 KB), served by the second provider at $0.04 | $0.0009, $0.00025, $0.04 |
 | 8 | Verify the guess from 1 | `treg.people.email.verify` `zp@stripe.com` | `valid: false`, `catch_all` | $0.00075 |
 | 9 | Ledger | `GET /orgs/{org}/usage/by-tag` | Tagged calls listed per tag value, with attributed and unattributed totals | $0 |
+
+Calls 4 and 5 used Google Maps search, which the set no longer includes
+(§3); their findings on input errors, replay and answer size still apply.
 
 What changed in this spec because of them:
 
