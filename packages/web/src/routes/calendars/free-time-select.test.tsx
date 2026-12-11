@@ -98,7 +98,7 @@ describe('FreeTimeSelect', () => {
     expect(schedule).toHaveBeenCalledWith({ start: '2026-12-08T09:00', end: '2026-12-08T09:30' });
   });
 
-  it('ignores a second pointer while one draws ', () => {
+  it('ignores a second pointer while one draws', () => {
     const { column, schedule } = setup();
     const first = { pointerId: 1, pointerType: 'mouse', button: 0 };
     const second = { pointerId: 2, pointerType: 'mouse', button: 0 };

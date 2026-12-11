@@ -337,8 +337,9 @@ minutes, with its time range on it. Releasing opens "Ask agent to schedule"
 with that range. Escape during the drag cancels it.
 
 A click without a drag keeps today's behaviour: 30 minutes from the slot
-clicked. Only a mouse or a pen drags; on touch, a drag scrolls and a tap
-picks 30 minutes, as today. The keyboard path (the grid's button, which picks
+clicked. Only a mouse drags; on touch or with a pen, a drag scrolls and a
+tap picks 30 minutes, as today. (Planned for a pen too; PR 2 found browsers
+pan for a pen before a handler runs, see §15.) The keyboard path (the grid's button, which picks
 9:00) stays.
 
 The selection stays in one day. Daylight-saving days keep today's handling:

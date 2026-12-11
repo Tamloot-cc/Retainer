@@ -91,7 +91,7 @@ export function FreeTimeSelect({
         }}
         onPointerUp={(event) => {
           const pressed = press.current;
-          // Another pointer (a finger while a pen draws) neither moves nor ends the selection.
+          // A second pointer while one draws neither moves nor ends the selection.
           if (!pressed || pressed.pointerId !== event.pointerId) return;
           end(event);
           if (!pressed.range && !pressed.cancelled) return;
