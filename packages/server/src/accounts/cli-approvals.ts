@@ -96,7 +96,7 @@ export async function createApproval(
   const [row] = await tx<{ expires_at: Date }[]>`
     insert into cli_approvals (id, login_id, kind, workspace_id, organization_id, action, action_hash, expires_at)
     values (${id}, ${identity.loginId}, ${kind}, ${workspace}, ${organization},
-      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, clock_timestamp() + make_interval(mins => ${remote ? 720 : 10}))
+      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, clock_timestamp() + make_interval(mins => ${remote ? 720 : 30}))
     returning expires_at`;
   if (!row) throw new Error('approval was not created');
   const request = {

@@ -123,6 +123,42 @@ export const previewFailure = (code: string): PreviewOutcome => ({
   evidence: { status: 'failed', code, operations: [] },
 });
 
+const previewReads = new Set([
+  'records.get',
+  'records.query',
+  'records.context',
+  'records.timeline',
+  'events.content',
+  'history',
+]);
+
+/**
+ * Why a dry run stopped early, in words. A dry run reads only the sample
+ * record and performs nothing, so it stops at the first step that needs a
+ * live result, and the steps after it do not run.
+ */
+export function previewOutcome(evidence: JobPreviewEvidence): PreviewOutcome {
+  if (evidence.status !== 'incomplete' || evidence.code !== 'requires_live_result')
+    return { evidence };
+  const stop = evidence.operations.findLast(
+    ({ disposition }) => disposition === 'requires_live_result',
+  )?.operation;
+  const reason =
+    stop === 'agent.turn'
+      ? 'Dry runs do not call the agent'
+      : stop === 'model.generate'
+        ? 'Dry runs do not call a model'
+        : stop && previewReads.has(stop)
+          ? 'Dry runs read only the sample record'
+          : 'Dry runs do not send, write or call tools';
+  return {
+    evidence,
+    problems: [
+      `The dry run stopped at ${stop ?? 'a step that needs a live result'}. ${reason}, so the steps after it did not run.`,
+    ],
+  };
+}
+
 async function finish(
   tx: Tx,
   workspaceId: string,

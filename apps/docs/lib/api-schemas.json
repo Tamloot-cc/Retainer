@@ -3842,6 +3842,7 @@
               }
             },
             "triggerMember": {
+              "description": "The member a shared plan acts for when a trigger starts a job. Give only userId.",
               "type": "object",
               "properties": {
                 "userId": {
@@ -3850,6 +3851,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "accounts": {
+                  "description": "Filled in by Retainer from the member's connected accounts when the plan is prepared, and replaced if given. Omit it.",
                   "maxItems": 20,
                   "type": "array",
                   "items": {
@@ -3923,7 +3925,7 @@
                   }
                 }
               },
-              "required": ["userId", "accounts"],
+              "required": ["userId"],
               "additionalProperties": false
             }
           },

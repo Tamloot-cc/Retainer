@@ -61,6 +61,13 @@ retainer job-plan preview <plan-id> <version-id> --file sample.json
 retainer job-plan preview-status <plan-id> <version-id> <preview-id>
 ```
 
+`retainer guide jobs` prints the plan format with a complete worked example,
+and `retainer job capabilities` lists the object IDs and tools to use in it.
+A shared plan names its member as `triggerMember: {"userId": …}`; Retainer
+fills in that member's connected accounts, so don't copy account bindings.
+A dry run stops at the first agent turn, send, write or tool call, and its
+report says where.
+
 Preparation and dry runs require workspace elevation. Prepare accepts a
 complete one-off or shared candidate. Its version needs a `name` of at most 60
 characters and may have a `description`. Add `revisesDraftId` to a complete

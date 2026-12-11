@@ -18,7 +18,7 @@ import type { JobVersion } from '../job-runtime/types.js';
 import { jobAgentWorker, jobFocusContext } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
-import { previewFailure, processJobPreview } from '../jobs/previews.js';
+import { previewFailure, previewOutcome, processJobPreview } from '../jobs/previews.js';
 import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
@@ -198,7 +198,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
               .map((problem) => problem.message.slice(0, 1024)),
           };
         if (!checked.preview) return previewFailure('preview_runner_unavailable');
-        return { evidence: checked.preview };
+        return previewOutcome(checked.preview);
       } catch (error) {
         if (error instanceof AppError && error.status === 422)
           return { ...previewFailure(error.code), problems: [error.message.slice(0, 1024)] };

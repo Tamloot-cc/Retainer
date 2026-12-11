@@ -159,11 +159,13 @@ export async function jobAccountLabels(
   tx: Tx,
   workspaceId: string,
   bindings: JobAccountBinding[],
+  visible = true,
 ): Promise<JobAccountLabel[]> {
   const [row] = await tx<{ accounts: JobAccountLabel[] }[]>`${accountLabels(
     tx,
     tx`${workspaceId}::uuid`,
     tx`${tx.json(jsonValue(bindings))}::jsonb`,
+    tx`${visible}`,
   )}`;
   return row?.accounts ?? [];
 }

@@ -285,3 +285,15 @@ it('asks for a new login once the login has ended', async () => {
     data: { error: 'not_logged_in', next: expect.stringContaining('retainer login') },
   });
 });
+
+it('takes the same workspace from the global flag and elevate, and keeps the link open 30 minutes', async () => {
+  const t = await fixture();
+  const elevate = await t.cli('--workspace', t.workspace.slug, 'elevate', '--reason', 'review');
+  expect(elevate).toMatchObject({ code: 6, data: { id: expect.any(String) } });
+  const minutes = (Date.parse(elevate.data.expiresAt) - Date.now()) / 60_000;
+  expect(minutes).toBeGreaterThan(29);
+  expect(minutes).toBeLessThanOrEqual(30);
+  expect(await t.cli('--workspace', randomUUID(), 'elevate', '--reason', 'review')).toMatchObject({
+    data: { error: 'invalid_usage', message: 'Give one --workspace.' },
+  });
+});

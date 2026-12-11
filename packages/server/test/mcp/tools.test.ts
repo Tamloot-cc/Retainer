@@ -417,7 +417,16 @@ describe('the discover_schema guide', () => {
         'customer_agent',
         'find_times',
         ...(name === 'jobs'
-          ? [...JOB_GUIDE_TOOLS, 'one_off', 'record_change', 'record_event', 'send_gap']
+          ? [
+              ...JOB_GUIDE_TOOLS,
+              'one_off',
+              'record_change',
+              'record_event',
+              'send_gap',
+              // The first-party tool operations its worked example grants.
+              'gmail_send_email',
+              'google_calendar_create_event',
+            ]
           : []),
         ...(name === 'routines' ? ['prepare_job'] : []),
       ]);
