@@ -14,7 +14,7 @@ import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { bindingStamp, extensionFixture, testCompanyBinding } from '../helpers/extensions.js';
 import { setupGmailEvidence } from '../helpers/gmail-evidence.js';
-import { sourceTestBindings } from '../helpers/source-bindings.js';
+import { sourceTestBindings, sourceTestChoices } from '../helpers/source-bindings.js';
 
 const db = useTestDatabase({ perTestPools: true });
 let storage: LocalFileStorage,
@@ -193,10 +193,12 @@ async function setup(
     ...(withTasks
       ? {
           bindings: {
+            ...sourceTestChoices,
             task: {
               action: 'existing',
               objects: ['task'],
               fields: {
+                title: { action: 'existing', field: 'title' },
                 status: {
                   action: 'existing',
                   field: 'status',
@@ -914,22 +916,23 @@ describe('managed source evidence with real RLS Postgres', () => {
       },
     });
     expect(change.status).toBe(200);
-    const input = {
-      installationId: h.id,
-      registrationId: h.manifest.universalId,
-      version: h.manifest.version,
-      settings: {},
-      bindings: { conversation: { action: 'existing', objects: ['call'] } },
-    };
-    const reviewed = await h.app.request('/v1/extensions/preview', {
+    const details = (await h.app.request(h.base, { key: h.keys.admin })).body;
+    const target = details.bindingTargets.find((obj: { name: string }) => obj.name === 'call');
+    const adopted = await h.app.request(`${h.base}/bindings`, {
       key: h.keys.admin,
-      body: input,
-    });
-    expect(reviewed.status, JSON.stringify(reviewed.body)).toBe(200);
-    const adopted = await h.app.request(`${h.base}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: reviewed.body.planDigest },
+      body: {
+        releaseDigest: details.releaseDigest,
+        revision: details.bindingsRevision,
+        changes: [
+          { binding: 'conversation', action: 'existing', id: target.id },
+          {
+            binding: 'conversation',
+            field: 'tag',
+            action: 'existing',
+            id: target.fields.find((f: { name: string }) => f.name === 'tag').id,
+          },
+        ],
+      },
     });
     expect(adopted.status).toBe(200);
     expect((await h.sync(source.key, source.itemId, '1', null)).status).toBe(409);
@@ -1531,12 +1534,14 @@ it.each([
     'standalone record creation',
     async () => {
       const h = await standaloneCreationAudit();
-      await expectCreationRefused(
-        await h.app.request('/v1/objects/company/records', {
-          key: h.key,
-          body: { bindings: h.stamp('company'), values: { name: 'New company' } },
-        }),
-      );
+      expect(
+        (
+          await h.app.request('/v1/objects/company/records', {
+            key: h.key,
+            body: { bindings: h.stamp('company'), values: { name: 'New company' } },
+          })
+        ).status,
+      ).toBe(201);
     },
   ],
   [
@@ -1558,7 +1563,7 @@ it.each([
             ifMissing: 'create',
           },
         });
-      await expectCreationRefused(await upsert('missing-company'));
+      expect((await upsert('missing-company')).body.created).toBe(true);
       expect((await upsert('existing-company')).body).toMatchObject({
         id: record.body.id,
         created: false,
@@ -1581,11 +1586,10 @@ it.each([
           key: h.key,
           body: { ...eventInput, bindings: h.stamp('conversation') },
         });
-      await expectCreationRefused(await log(event));
-      const { externalId: _externalId, ...unidentified } = event;
-      await expectCreationRefused(await log(unidentified));
-      const saved = await h.app.request('/v1/events', { key: h.keys.admin, body: event });
+      const saved = await log(event);
       expect(saved.status).toBe(201);
+      const { externalId: _externalId, ...unidentified } = event;
+      expect((await log(unidentified)).status).toBe(201);
       const about = await h.app.request('/v1/objects/company/records', {
         key: h.keys.admin,
         body: { values: { name: 'Linked company' } },
@@ -1607,12 +1611,14 @@ it.each([
     async () => {
       const h = await setup();
       const { key } = await h.start();
-      await expectCreationRefused(
-        await h.app.request('/v1/objects/person/records', {
-          key,
-          body: { values: { name: 'No contact creation' } },
-        }),
-      );
+      expect(
+        (
+          await h.app.request('/v1/objects/person/records', {
+            key,
+            body: { values: { name: { first: 'New', last: 'contact' } } },
+          })
+        ).status,
+      ).toBe(201);
       const logged = await h.app.request('/v1/events', {
         key,
         body: { type: 'conversation', channel: 'audit-run', occurredAt: '2026-01-01T12:00:00Z' },

@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -143,6 +144,46 @@ describe('access preview and approval', () => {
     expect(read.status).toBe(404);
   });
 
+  it.each([false, true])(
+    'keeps the explicit workspace decision when an older form arrives (concurrent=%s)',
+    async (concurrent) => {
+      const { keys } = await workspace();
+      const body = {
+        registrationId: configured.universalId,
+        version: configured.version,
+        settings: { enabled: true },
+        aiConsent: true,
+      };
+      const plan = await t.request('/v1/extensions/preview', { key: keys.admin, body });
+      expect(plan.body.notices).toContain(MODEL_USE_NOTICE);
+      const decide = () =>
+        t.request('/v1/workspace/extension-ai', {
+          key: keys.admin,
+          method: 'PUT',
+          body: { enabled: false },
+        });
+      const commit = () =>
+        t.request('/v1/extensions', {
+          key: keys.admin,
+          headers: { 'Idempotency-Key': randomUUID() },
+          body: { ...body, planDigest: plan.body.planDigest },
+        });
+      const [decision, install] = concurrent
+        ? await Promise.all([decide(), commit()])
+        : [await decide(), await commit()];
+      expect(decision.body).toEqual({ enabled: false });
+      expect(install.status, JSON.stringify(install.body)).toBe(201);
+      expect(
+        (await t.request('/v1/workspace/extension-ai', { key: keys.admin })).body.enabled,
+      ).toBe(false);
+      const second = await t.request('/v1/extensions/preview', {
+        key: keys.admin,
+        body: { registrationId: single.universalId, version: single.version, settings: {} },
+      });
+      expect(second.body.notices).not.toContain(MODEL_USE_NOTICE);
+    },
+  );
+
   it('a release without model use lists none and shows no notice', async () => {
     const { preview, id } = await installModelRelease(t, db, plainV1);
     expect(preview.grants.uses).toEqual([]);
@@ -150,35 +191,43 @@ describe('access preview and approval', () => {
     expect((await installation(id))?.granted_uses).toEqual([]);
   });
 
-  it('grants model use at access approval, so configure can call the model before turn-on', async () => {
+  it('runs configure with workspace AI consent after setup completes', async () => {
     const { workspace: ws, keys } = await workspace();
     const body = {
       registrationId: configured.universalId,
       version: '1.0.0',
       settings: { enabled: true },
+      aiConsent: true,
     };
     const { preview, installation: created } = await approve(keys.admin, body);
-    expect(preview.grants).toEqual({ actor: 'agent', scopes: ['read'], uses: ['model'] });
+    expect(preview.grants).toEqual({ actor: 'agent', scopes: configured.scopes, uses: ['model'] });
     // Said at access approval, before configure calls the model.
     expect(preview.notices).toContain(MODEL_USE_NOTICE);
     expect(preview.warnings).toEqual([]);
-    expect(created.state).toBe('configuring');
+    expect(created.state).toBe('installing');
+    const queue = new ExtensionQueue(t.sql, catalog.runtime);
+    const [pending] =
+      await db.owner`select id from extension_jobs where installation_id=${created.id} and trigger_kind='install'`;
+    const setup = await queue.claim(ws.id, pending?.id, randomUUID());
+    if (!setup) throw new Error('setup missing');
+    await queue.complete(setup, { status: 'succeeded' });
     expect(created.grantedUses).toEqual(['model']);
     const job = await claimConfigure(ws.id, created.id);
     expect(job.scopes).toEqual(['read']);
     expect(job.uses).toEqual(['model']);
-    const response = await callModel(await tokens.issueModel(job));
+    const existingToken = await tokens.issueModel(job);
+    expect(
+      (
+        await t.request('/v1/workspace/extension-ai', {
+          method: 'PUT',
+          key: keys.admin,
+          body: { enabled: false },
+        })
+      ).status,
+    ).toBe(200);
+    const response = await callModel(existingToken);
     expect(response.status).toBe(200);
     await response.text();
-    // Turning it on doesn't repeat it, nor present the first full grant as a change.
-    const turnOn = await t.request('/v1/extensions/preview', {
-      key: keys.admin,
-      body: { ...body, installationId: created.id, turnOn: true, grantChange: true },
-    });
-    expect(turnOn.status).toBe(200);
-    expect(turnOn.body.notices.join(' ')).not.toContain('Anthropic');
-    expect(turnOn.body.warnings.join(' ')).not.toContain('Anthropic');
-    expect(turnOn.body.previousGrants).toBeUndefined();
   });
 
   it("a preview's digest covers the uses: the same plan with different uses is a different plan", async () => {
@@ -214,7 +263,7 @@ describe('model tokens per run', () => {
   });
 
   it('the coordinator puts { origin, token } in the invocation only for those runs', async () => {
-    const { workspace: ws, id } = await installModelRelease(t, db, single);
+    const { workspace: ws, id, key } = await installModelRelease(t, db, single);
     const digest = digestOf(single);
     const invocations: Invocation[] = [];
     const executor = (modelOrigin?: string) =>
@@ -249,6 +298,19 @@ describe('model tokens per run', () => {
     await executor('https://model.retainer.test/').execute(
       await claimRun(t, catalog, ws, id, PICK),
     );
+    const queued = await claimRun(t, catalog, ws, id, PICK);
+    expect(
+      (
+        await t.request('/v1/workspace/extension-ai', {
+          method: 'PUT',
+          key,
+          body: { enabled: false },
+        })
+      ).status,
+    ).toBe(200);
+    await executor().execute(queued);
+    expect(invocations[3]?.model).toBeUndefined();
+    expect(invocations[3]?.modelError).toBe('ai_consent_required');
     const [pick, plain, hosted] = invocations;
     expect(pick?.model?.origin).toBe('https://api.retainer.test/v1/extensions/runtime/model');
     expect(await tokens.verifyModel(pick?.model?.token ?? '')).toMatchObject({
@@ -265,64 +327,11 @@ describe('model tokens per run', () => {
 });
 
 describe('upgrades', () => {
-  it('a release that adds model use needs its access approved before a reviewed upgrade', async () => {
-    const { id, key } = await installModelRelease(t, db, plainV1);
-    const body = {
-      installationId: id,
-      registrationId: modelV2.universalId,
-      version: '2.0.0',
-      settings: {},
-    };
-    const refused = await t.request('/v1/extensions/preview', { key, body });
-    expect(refused.status).toBe(409);
-    expect(refused.body.error.code).toBe('grant_required');
-    const { preview } = await approve(key, { ...body, grantChange: true });
-    expect(preview.previousGrants).toEqual({ actor: 'agent', scopes: ['read', 'write'], uses: [] });
-    expect(preview.grants.uses).toEqual(['model']);
-    expect(preview.notices).toContain(MODEL_USE_NOTICE);
+  it('adopts model use automatically while workspace consent is off', async () => {
+    const { workspace: ws, id, key } = await installModelRelease(t, db, plainV1);
+    const extensions = new Extensions(t.sql, catalog, undefined, new Set(releases.map(digestOf)));
+    expect(await extensions.autoUpgrade(ws, id)).toBe('upgraded');
     expect((await installation(id))?.granted_uses).toEqual(['model']);
-  });
-
-  it("an upgrade's configure run needs the new access approved, then runs with the target approval's uses", async () => {
-    const { workspace: ws, keys } = await workspace();
-    const first = {
-      registrationId: upgradeV1.universalId,
-      version: '1.0.0',
-      settings: { enabled: true },
-    };
-    const { installation: created } = await approve(keys.admin, first);
-    await db.owner`update extension_installations set state='active' where id=${created.id}`;
-    await db.owner`update extension_jobs set status='succeeded',lease_until=null where installation_id=${created.id}`;
-    // Asking configure to suggest for v2 without approving its new access is refused.
-    const early = await t.request(`/v1/extensions/${created.id}/configure`, {
-      key: keys.admin,
-      body: { version: '2.0.0' },
-    });
-    expect(early.status).toBe(409);
-    expect(early.body.error.code).toBe('grant_required');
-    const { preview } = await approve(keys.admin, {
-      ...first,
-      installationId: created.id,
-      version: '2.0.0',
-      accessOnly: true,
-    });
-    expect(preview.grants.uses).toEqual(['model']);
-    const [approval] = await db.owner`select uses from extension_access_approvals
-      where installation_id=${created.id}`;
-    expect(approval?.uses).toEqual(['model']);
-    // The installation itself is still on v1, without model use.
-    expect((await installation(created.id))?.granted_uses).toEqual([]);
-    const digest = digestOf(upgradeV2);
-    const job = await claimConfigure(ws.id, created.id, digest);
-    expect(job.releaseDigest).toBe(digest);
-    expect(job.uses).toEqual(['model']);
-    // The access approval said it; the upgrade review doesn't say it again.
-    expect(preview.notices).toContain(MODEL_USE_NOTICE);
-    const upgrade = await t.request('/v1/extensions/preview', {
-      key: keys.admin,
-      body: { ...first, installationId: created.id, version: '2.0.0' },
-    });
-    expect(upgrade.status, JSON.stringify(upgrade.body)).toBe(200);
-    expect(upgrade.body.notices.join(' ')).not.toContain('Anthropic');
+    expect((await t.request('/v1/workspace/extension-ai', { key })).body.enabled).not.toBe(true);
   });
 });

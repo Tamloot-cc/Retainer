@@ -63,6 +63,7 @@ import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { extensionAiConsent } from '../db/extension-ai.js';
 import { admitStaff, staffAccessLost, staffIdentity, staffOwner } from '../db/platform-admin.js';
 import type { WorkspaceSettings } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockMemberShared, type Tx } from '../db/tx.js';
@@ -767,6 +768,10 @@ export class AgentSessions {
         await completeTask(tx, sessionId, { status: 'failed', code: 'timed_out' });
         return new AppError(409, 'task_expired', 'the task expired before it could run');
       }
+      if (task.caller_kind === 'extension' && !(await extensionAiConsent(tx, workspaceId))) {
+        await completeTask(tx, sessionId, { status: 'failed', code: 'ai_consent_required' });
+        return new AppError(403, 'ai_consent_required', 'Extension AI is off for this workspace.');
+      }
       const access = { kind: 'task' as const, sessionId };
       // The grant holds only while the caller waits on this task (§9.2).
       await agentCaller(tx, workspaceId, access);
@@ -814,6 +819,7 @@ export class AgentSessions {
         addedParts: [],
         channel: undefined,
         task: {
+          extension: task.caller_kind === 'extension',
           firstMessage: taskFirstMessage(task.input ?? undefined, day),
           outputSchema: task.output_schema,
           repaired: task.repaired,

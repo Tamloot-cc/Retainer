@@ -93,6 +93,7 @@ export type WorkspaceBindingsReview = {
 };
 
 export type WorkspaceSettings = {
+  aiConsent?: { enabled: boolean; at: string; by: Actor };
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold?: number;
   /** An IANA time zone; routine schedules are read in it (routines spec §7). UTC when unset. */
@@ -1628,6 +1629,9 @@ export const extensionInstallations = pgTable(
      * stopped the upgrade. Shown on the extension's card; null with no hold.
      */
     upgradeHeldReason: text('upgrade_held_reason'),
+    upgradeInputKeys: text('upgrade_input_keys').array(),
+    upgradeSetupFailed: boolean('upgrade_setup_failed').notNull().default(false),
+    versionChangedAt: timestamptz('version_changed_at'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     lastClaimedAt: timestamptz('last_claimed_at'),
     createdAt: createdAt(),
@@ -1642,7 +1646,7 @@ export const extensionInstallations = pgTable(
       .where(sql`${t.state} = 'active'`),
     check(
       'extension_installations_state',
-      sql`${t.state} in ('configuring', 'installing', 'active', 'setup_failed', 'disabled', 'upgrading', 'uninstalling', 'uninstalled')`,
+      sql`${t.state} in ('installing', 'active', 'setup_failed', 'disabled', 'upgrading', 'uninstalling', 'uninstalled')`,
     ),
     check('extension_installations_actor', sql`${t.grantedActor} in ('agent', 'integration')`),
     check('extension_installations_generation', sql`${t.generation} > 0`),
@@ -2210,6 +2214,7 @@ export const extensionPendingSecrets = pgTable(
     connectionId: uuid('connection_id'),
     ownerId: text('owner_id'),
     draftInstallationId: uuid('draft_installation_id').notNull(),
+    releaseDigest: text('release_digest'),
     registrationId: uuid('registration_id').notNull(),
     name: text('name').notNull(),
     envelope: jsonb('envelope').notNull(),
@@ -3115,39 +3120,6 @@ export const extensionBindingProposals = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.releaseDigest] }),
     pgPolicy('extension_binding_proposals_workspace', {
-      for: 'all',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId} = nullif(current_setting('app.workspace_id', true), '')::uuid`,
-      withCheck: sql`${t.workspaceId} = nullif(current_setting('app.workspace_id', true), '')::uuid`,
-    }),
-  ],
-).enableRLS();
-
-// A target-release review cannot alter the active release's grant or credentials.
-export const extensionAccessApprovals = pgTable(
-  'extension_access_approvals',
-  {
-    workspaceId: workspaceId(),
-    installationId: uuid('installation_id').notNull(),
-    releaseDigest: text('release_digest').notNull(),
-    generation: integer('generation').notNull(),
-    settingsRevision: integer('settings_revision').notNull(),
-    scopes: jsonb('scopes').notNull(),
-    /** The release's uses, granted with its access (model calls spec 3.1). */
-    uses: jsonb('uses').$type<string[]>().notNull().default([]),
-    actor: text('actor').notNull(),
-    secretRefs: jsonb('secret_refs').notNull().default({}),
-    settings: jsonb('settings').notNull().default({}),
-    approvedBy: jsonb('approved_by').$type<Actor>().notNull(),
-    approvedAt: timestamptz('approved_at').notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.workspaceId, t.installationId, t.releaseDigest] }),
-    foreignKey({
-      columns: [t.workspaceId, t.installationId],
-      foreignColumns: [extensionInstallations.workspaceId, extensionInstallations.id],
-    }).onDelete('cascade'),
-    pgPolicy('extension_access_approvals_workspace', {
       for: 'all',
       to: 'retainer_app',
       using: sql`${t.workspaceId} = nullif(current_setting('app.workspace_id', true), '')::uuid`,

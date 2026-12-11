@@ -1758,6 +1758,34 @@
       "when": 1797000648712,
       "tag": "0250_cli_unattended_access",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1797004031979,
+      "tag": "0251_cancel_configuring_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1797004034300,
+      "tag": "0252_extension_simple_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1797004036531,
+      "tag": "0253_extension_simple_access_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 254,
+      "version": "7",
+      "when": 1797004038778,
+      "tag": "0254_pending_secret_release_lookup",
+      "breakpoints": true
     }
   ]
 }

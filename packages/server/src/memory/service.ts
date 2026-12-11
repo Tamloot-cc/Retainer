@@ -12,13 +12,7 @@ import type { Sql } from '../db/client.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { claimIdempotencyKey, storeIdempotentResult } from '../idempotency.js';
 import { getRecord } from '../records/read.js';
-import {
-  eventsAmong,
-  requireRecordCreationBinding,
-  requireStandaloneBinding,
-  withRead,
-  withWrite,
-} from '../records/service.js';
+import { checkWriteStamp, eventsAmong, withRead, withWrite } from '../records/service.js';
 import { softDeleteRecord } from '../records/write.js';
 import { eventContentPage } from './event-bodies.js';
 import type { AddLinksInput } from './event-links.js';
@@ -53,24 +47,15 @@ export async function logEventFor(
   input: LogEventInput,
 ): Promise<LogEventResult> {
   return withWrite(sql, caller, async (tx, context) => {
-    if (context.installation)
-      await requireStandaloneBinding(
+    if (input.bindings && (context.installation || context.run))
+      await checkWriteStamp(
         tx,
         context,
         requireEventType(context.schema, input.type),
         Object.keys(input.fields),
         input.bindings,
       );
-    return logEvent(tx, context, input, {
-      beforeInsert: (object) =>
-        requireRecordCreationBinding(
-          tx,
-          context,
-          object,
-          Object.keys(input.fields),
-          input.bindings,
-        ),
-    });
+    return logEvent(tx, context, input);
   });
 }
 
@@ -102,9 +87,9 @@ export async function addEventLinksFor(
   input: AddLinksInput,
 ): Promise<PresentedRecord & { added: AddedLinks }> {
   return withWrite(sql, caller, async (tx, context) => {
-    if (context.installation) {
+    if (input.bindings && (context.installation || context.run)) {
       const record = await getRecord(tx, caller.workspaceId, context.schema, id);
-      await requireStandaloneBinding(
+      await checkWriteStamp(
         tx,
         context,
         requireEventType(context.schema, record.object),
@@ -145,8 +130,8 @@ export async function retractEventFor(
       throw error;
     });
     if (!record.event) throw notFound('event', { id });
-    if (context.installation)
-      await requireStandaloneBinding(
+    if (bindings && (context.installation || context.run))
+      await checkWriteStamp(
         tx,
         context,
         requireEventType(context.schema, record.object),

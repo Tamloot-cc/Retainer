@@ -3,7 +3,6 @@ import { disconnectConnection } from './connections.js';
 
 export async function clearInstallationReview(tx: Tx, installationId: string) {
   await tx`delete from extension_suggestions where installation_id=${installationId}`;
-  await tx`delete from extension_access_approvals where installation_id=${installationId}`;
 }
 
 /** Retires shared installation state after its jobs have been fenced under the extension lock. */

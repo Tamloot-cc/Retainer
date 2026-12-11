@@ -5,6 +5,7 @@ import {
   type SourceSyncStatus,
   sourceScanSchema,
   type ValueField,
+  writeRules,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
@@ -45,7 +46,12 @@ import {
   sourceUnavailableSchema,
 } from './contract.js';
 import { carrySourceEventCorrections } from './corrections.js';
-import { compareRevision, resolveSourcePolicy, type SourcePolicy } from './policy.js';
+import {
+  compareRevision,
+  missingEventFields,
+  resolveSourcePolicy,
+  type SourcePolicy,
+} from './policy.js';
 import { reserveSourceItem } from './reserve.js';
 import { reconcileTasks, taskSchema } from './tasks.js';
 
@@ -217,8 +223,8 @@ export class Sources {
         await tx`select generation,state from extension_installations where id=${id}`;
       if (!current) throw notFound('installation source');
       // Disconnecting would move an uninstall back to disabled and cancel its
-      // cleanup, and a configuring installation has no source yet.
-      if (['configuring', 'uninstalling', 'uninstalled'].includes(current.state))
+      // cleanup.
+      if (['uninstalling', 'uninstalled'].includes(current.state))
         throw new AppError(409, 'installation_disabled', 'the extension is not installed');
       await cancelRuns(tx, id, current.generation + 1);
       await tx`delete from source_bindings where installation_id=${id}`;
@@ -584,7 +590,11 @@ export class Sources {
     const projection: SourceProjection = accepted ?? {
       binding,
       fields: Object.fromEntries(
-        Object.entries(destination?.fields ?? {}).map(([key, target]) => {
+        Object.entries(destination?.fields ?? {}).flatMap(([key, target]) => {
+          const rule = policy.plan.declarations
+            .find((d) => d.key === policy.event)
+            ?.fields.find((f) => f.key === key);
+          if (!target || (rule?.target && !policy.plan.destinations[rule.target])) return [];
           const field = object?.activeFields.find((entry) => entry.universalId === target.id);
           if (!field || field.coreRole || field.settings.isInverse)
             throw conflict(
@@ -592,11 +602,13 @@ export class Sources {
               `The approved event field ${key} is unavailable.`,
             );
           return [
-            key,
-            {
-              field: { type: field.type, settings: field.settings, isNullable: field.isNullable },
-              values: target.values,
-            },
+            [
+              key,
+              {
+                field: { type: field.type, settings: field.settings, isNullable: field.isNullable },
+                values: target.values,
+              },
+            ],
           ];
         }),
       ),
@@ -675,7 +687,7 @@ export class Sources {
   ) {
     const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
     const binding = declaration && policy.plan.destinations[declaration.key];
-    if (!declaration || !binding || !declaration.match)
+    if (!declaration || !binding || !declaration.match || !binding.fields[declaration.match])
       return participants.map(({ email }) => ({ handle: email }));
     const object = context.schema.objectsByUniversalId.get(binding.objects[0] ?? '');
     const field = object?.activeFields.find(
@@ -708,21 +720,22 @@ export class Sources {
         createsRecords(declaration, mode) &&
         (mode === 'everyone' || (mode === 'contacted_first' && participant.contacted))
       ) {
-        const values = prepareValues(
-          object,
-          {
-            [field.name]: { primary: email, additional: [] },
-            ...(name && participant.name
-              ? {
-                  [name.name]:
-                    name.type === 'full_name'
-                      ? { first: participant.name, last: '' }
-                      : participant.name,
-                }
-              : {}),
-          },
-          'create',
-        );
+        const data: Record<string, unknown> = {
+          [field.name]: { primary: email, additional: [] },
+          ...(name && participant.name
+            ? {
+                [name.name]:
+                  name.type === 'full_name'
+                    ? { first: participant.name, last: '' }
+                    : participant.name,
+              }
+            : {}),
+        };
+        if (object.activeFields.some((f) => writeRules(f).required && data[f.name] == null)) {
+          output.push({ handle: email });
+          continue;
+        }
+        const values = prepareValues(object, data, 'create');
         const record = await insertRecord(tx, context, object);
         await writeFields(tx, context, object, record, values);
         output.push({ handle: email, recordId: record.id });
@@ -735,8 +748,8 @@ export class Sources {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       await admitRun(tx, caller.workspaceId, run, false, 'runtime');
-      const { policy } = await this.release(tx, caller);
-      if (!policy.tasks) throw notFound('managed tasks');
+      const { policy, manifest } = await this.release(tx, caller);
+      if (!manifest.source?.tasks) throw notFound('managed tasks');
       return taskSchema(await getSchema(tx, caller.workspaceId), policy).response;
     });
   }
@@ -754,8 +767,8 @@ export class Sources {
       async (tx, context) => {
         const binding = await this.binding(tx, caller),
           { manifest, policy } = await this.release(tx, caller);
-        if (!policy.tasks || !manifest.source?.tasks) throw notFound('managed tasks');
-        requireBindingCreation(policy.plan, manifest.source.tasks);
+        if (!manifest.source?.tasks) throw notFound('managed tasks');
+        if (policy.tasks) requireBindingCreation(policy.plan, manifest.source.tasks);
         await this.ingestionJob(tx, caller, policy, itemId);
         // Serialize first sightings across accounts before taking source-item or record locks.
         const identities = input.tasks.map((t) => t.externalId).sort();
@@ -810,7 +823,7 @@ export class Sources {
     caller: Caller,
     id: string,
     raw: z.input<typeof sourceEventSchema>,
-  ): Promise<SourceResult> {
+  ): Promise<SourceResult | { skipped: true; sourceItemId: string }> {
     const run = this.runtime(caller, id),
       input = sourceEventSchema.parse(raw);
     return withWrite(
@@ -837,6 +850,16 @@ export class Sources {
             'source_retracted',
             'retracted source identities cannot be silently recreated',
           );
+        const destination = policy.plan.destinations[policy.event];
+        const declaration = policy.plan.declarations.find((entry) => entry.key === policy.event);
+        if (
+          input.event.binding !== policy.event ||
+          Object.keys(input.event.fields).some(
+            (key) => !declaration?.fields.some((rule) => rule.key === key),
+          )
+        )
+          throw new AppError(422, 'invalid_source_field', 'Use declared event and field keys.');
+        if (!destination) return { skipped: true, sourceItemId: item.id };
         const revisionKey =
           input.providerRevision !== undefined
             ? requestHash({ providerRevision: input.providerRevision })
@@ -949,6 +972,8 @@ export class Sources {
         } else {
           if (!normalized.object)
             throw conflict('binding_unavailable', 'The approved event destination is unavailable.');
+          if (missingEventFields(normalized.object, normalized.fields))
+            return { skipped: true, sourceItemId: item.id };
           requireBindingCreation(policy.plan, policy.event);
           for (const participant of normalized.participants)
             await tx`select pg_advisory_xact_lock(21066::int4,hashtext(${JSON.stringify([caller.workspaceId, participant.email])}))`;

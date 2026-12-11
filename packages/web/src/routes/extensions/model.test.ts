@@ -63,7 +63,7 @@ describe('plain words before and during setup', () => {
   });
   it('says model use sends the data involved to Anthropic', () => {
     expect(accessText(['read'], 'integration', ['model'])).toContain(
-      'When this extension uses a model, it sends the workspace data involved to Anthropic',
+      'all current and future extensions to send workspace data to Anthropic',
     );
     expect(accessText(['read'], 'integration')).not.toContain('Anthropic');
   });

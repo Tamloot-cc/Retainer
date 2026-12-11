@@ -36,6 +36,8 @@ export async function setupGmailEvidence(db: TestDatabase) {
       },
       null,
       'never',
+      new Set(),
+      true,
     ).plan;
   }
   const plan = await planFor('conversation');

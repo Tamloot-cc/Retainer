@@ -142,14 +142,13 @@ async function setup(modelKey = true) {
     registrationId: manifest.universalId,
     version: manifest.version,
     settings: { shareMeetings: true, createPeople: 'everyone' },
+    bindings: {},
+    aiConsent: true,
   };
   const access = await app.request('/v1/extensions/preview', { key: keys.admin, body: input });
   expect(access.status, JSON.stringify(access.body)).toBe(200);
   expect(access.body.grants.uses).toEqual(['model']);
-  expect(access.body.notices).toEqual([
-    'To suggest where your meetings, tasks, and contacts should go, Tamloot sends Anthropic your workspace structure, any existing mappings, and the names or titles of up to three recently updated records per possible destination. Tamloot uses Anthropic only for these suggestions.',
-    'You’ll review the suggestions before applying any changes to your workspace.',
-  ]);
+  expect(access.body.notices.join(' ')).toContain('Anthropic');
   const configuring = await app.request('/v1/extensions', {
     key: keys.admin,
     body: { ...input, planDigest: access.body.planDigest },
@@ -159,6 +158,11 @@ async function setup(modelKey = true) {
   const id = configuring.body.id as string;
   const queue = new ExtensionQueue(app.sql, catalog.runtime);
 
+  const [pending] =
+    await db.owner`select id from extension_jobs where installation_id=${id} and trigger_kind='install'`;
+  const install = await queue.claim(workspace.id, pending?.id, randomUUID());
+  if (!install) throw new Error('setup missing');
+  await queue.complete(install, { status: 'succeeded' });
   /** Runs the queued `configure` job through the bundle, the API and the model proxy. */
   async function configure() {
     const [queued] = await db.owner<{ id: string }[]>`
@@ -194,12 +198,7 @@ async function setup(modelKey = true) {
     await queue.complete(job, result);
     return result;
   }
-  /** Step two's preview: the review form, before the admin changes anything. */
-  const review = () =>
-    app.request('/v1/extensions/preview', {
-      key: keys.admin,
-      body: { ...input, installationId: id, turnOn: true },
-    });
+  const review = () => app.request(`/v1/extensions/${id}`, { key: keys.admin });
   return { app, keys, id, configure, review };
 }
 
@@ -258,7 +257,7 @@ describe('Tamloot configure through the real API, Postgres and model proxy', () 
 
     const preview = await h.review();
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    expect(preview.body.bindings).toMatchObject({
+    expect(saved.body.bindings).toMatchObject({
       meeting: { action: 'existing', objects: ['call'] },
       task: {
         action: 'existing',
@@ -275,10 +274,13 @@ describe('Tamloot configure through the real API, Postgres and model proxy', () 
       },
       person: { action: 'existing', objects: ['contact'] },
     });
-    // No new objects: everything goes to the workspace's own.
-    expect(
-      preview.body.operations.filter((op: { op: string }) => op.op === 'create_object'),
-    ).toEqual([]);
+    expect(preview.body.bindingChoices.meeting).toBeUndefined();
+    expect(preview.body.waiting).toContainEqual(
+      expect.objectContaining({
+        key: 'meeting',
+        suggestion: expect.objectContaining({ action: 'existing', objects: ['call'] }),
+      }),
+    );
   });
 
   it('drops each suggestion the review would reject, so the default applies there', async () => {
@@ -363,6 +365,6 @@ describe('Tamloot configure through the real API, Postgres and model proxy', () 
     const preview = await h.review();
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     // Without the model, no name matches "meeting", so the default creates one.
-    expect(preview.body.bindings.meeting).toMatchObject({ action: 'create' });
+    expect(preview.body.waiting).toContainEqual(expect.objectContaining({ key: 'meeting' }));
   });
 });

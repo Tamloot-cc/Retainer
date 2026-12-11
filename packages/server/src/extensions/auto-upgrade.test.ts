@@ -2,11 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { defineExtension, type ExtensionManifest } from '@retainer/extension';
 import { describe, expect, it } from 'vitest';
 import {
+  autoUpgradeDue,
   availableUpgrade,
-  contractHash,
-  holdReason,
   type UpgradeCandidate,
-  upgradeEligibility,
+  upgradeSettings,
   upgradeTargets,
 } from './auto-upgrade.js';
 
@@ -43,15 +42,6 @@ const manifest = (overrides: Partial<ExtensionManifest> = {}) =>
     functions: [fn],
     ...overrides,
   });
-const base = {
-  previous: manifest(),
-  next: manifest({ version: '1.0.1' }),
-  schemaOperations: 0,
-  viewActions: ['retain'],
-  storedPlan: { outputs: {} },
-  plannedPlan: { outputs: {} },
-};
-
 describe('upgradeTargets', () => {
   const release = (version: string) => ({ manifest: manifest({ version }), digest: version });
   it('picks the newest release of each registration', () => {
@@ -70,165 +60,71 @@ describe('upgradeTargets', () => {
   });
 });
 
-describe('holdReason', () => {
-  it('holds a release that adds model use: more access for an admin to approve (model calls spec 3.1)', () => {
-    expect(
-      holdReason({
-        ...base,
-        next: manifest({ version: '1.0.1', functions: [{ ...fn, uses: ['model'] }] }),
-      }),
-    ).toBe('release_changes');
-  });
-  it('lets a version-only change through', () => {
-    expect(holdReason(base)).toBeNull();
-  });
-  it('lets a code-only change through', () => {
-    const next = manifest({
-      version: '1.0.1',
-      packageDigest: 'c'.repeat(64),
-      functions: [{ ...fn, handlerDigest: 'd'.repeat(64) }],
+const target = { registrationId: id, version: '1.1.0', digest: 'new' };
+const row: UpgradeCandidate = {
+  registration_id: id,
+  version: '1.0.0',
+  state: 'active',
+  release_digest: 'old',
+  upgrade_held_digest: null,
+};
+
+it('reports only a stopped target and retries a newer digest', () => {
+  for (const reason of ['downgraded', 'input_required', 'upgrade_conflict']) {
+    const held = { ...row, upgrade_held_digest: target.digest, upgrade_held_reason: reason };
+    expect(availableUpgrade(held, [target])).toEqual({
+      version: target.version,
+      digest: target.digest,
+      reason,
     });
-    expect(holdReason({ ...base, next })).toBeNull();
+    expect(autoUpgradeDue(held, target)).toBe(false);
+    expect(autoUpgradeDue(held, { ...target, digest: 'newer' })).toBe(true);
+  }
+  expect(availableUpgrade(row, [target])).toBeUndefined();
+});
+
+it('recovers only installations disabled by upgrade setup', () => {
+  expect(autoUpgradeDue({ ...row, state: 'disabled' }, target)).toBe(false);
+  expect(autoUpgradeDue({ ...row, state: 'disabled', upgrade_setup_failed: true }, target)).toBe(
+    true,
+  );
+});
+
+it('drops removed settings, uses defaults, and requests replacements for invalid retained settings', () => {
+  const setting = {
+    type: 'string' as const,
+    required: true,
+    secret: false,
+    reconnect: false,
+    label: 'Region',
+    default: 'us',
+  };
+  const release = manifest({ settings: { region: setting, market: setting } });
+  expect(upgradeSettings(release, { region: false, retired: true }, [])).toEqual({
+    settings: { market: 'us' },
+    missing: ['region'],
   });
-  it('holds any change to the release contract', () => {
-    const changed: Partial<ExtensionManifest>[] = [
-      { scopes: ['read', 'write'] },
-      { requestedActor: 'integration' },
-      { createPeople: 'everyone' },
-      {
-        settings: {
-          region: {
-            type: 'string',
-            label: 'Region',
-            required: false,
-            secret: false,
-            reconnect: false,
-          },
-        },
+});
+
+it('requests a replacement when the stored contact policy exceeds the new ceiling', () => {
+  const release = manifest({
+    createPeople: 'contacted_first',
+    settings: {
+      createPeople: {
+        type: 'string',
+        required: true,
+        secret: false,
+        reconnect: false,
+        label: 'Create people',
       },
-      { functions: [fn, { ...fn, universalId: randomUUID(), name: 'other' }] },
-    ];
-    for (const overrides of changed)
-      expect(holdReason({ ...base, next: manifest({ version: '1.0.1', ...overrides }) })).toBe(
-        'release_changes',
-      );
+    },
   });
-  it('holds work the plan finds even when the contract is the same', () => {
-    expect(holdReason({ ...base, previous: undefined })).toBe('previous_release_unavailable');
-    expect(holdReason({ ...base, schemaOperations: 1 })).toBe('schema_changes');
-    expect(holdReason({ ...base, viewActions: ['retain', 'create'] })).toBe('view_changes');
-    expect(holdReason({ ...base, viewActions: ['update'] })).toBe('view_changes');
-    expect(holdReason({ ...base, plannedPlan: { outputs: { a: { target: 'x' } } } })).toBe(
-      'binding_changes',
-    );
+  expect(upgradeSettings(release, { createPeople: 'everyone' }, [])).toEqual({
+    settings: {},
+    missing: ['createPeople'],
   });
-  it('keeps a view the workspace edited or deleted without holding', () => {
-    expect(
-      holdReason({ ...base, viewActions: ['keep_workspace', 'deleted_workspace'] }),
-    ).toBeNull();
-  });
-});
-
-describe('availableUpgrade', () => {
-  const installed = manifest();
-  const target = { registrationId: id, version: '1.0.1', digest: 'next' };
-  const offer = { version: target.version, digest: target.digest };
-  const approval = { ...offer, mode: 'needs_approval' };
-  const row = (overrides: Partial<UpgradeCandidate> = {}): UpgradeCandidate => ({
-    registration_id: id,
-    version: '1.0.0',
-    state: 'active',
-    release_digest: 'installed',
-    upgrade_held_digest: null,
-    upgrade_held_reason: null,
-    ...overrides,
-  });
-  const report = (
-    overrides: Partial<UpgradeCandidate> = {},
-    next = manifest({ version: '1.0.1' }),
-    previous: ExtensionManifest | null = installed,
-  ) =>
-    availableUpgrade({
-      row: row(overrides),
-      targets: [target],
-      previousContract: () => (previous ? contractHash(previous) : undefined),
-      nextContract: () => contractHash(next),
-    });
-
-  it('reports a code-only release as automatic', () => {
-    expect(report()).toEqual({ ...offer, mode: 'automatic' });
-  });
-  it('reports a release with a different contract as needing approval', () => {
-    expect(report({}, manifest({ version: '1.0.1', scopes: ['read', 'write'] }))).toEqual({
-      ...approval,
-      reason: 'release_changes',
-    });
-  });
-  it('reports a held release with its stored reason, even when the contract is the same', () => {
-    expect(report({ upgrade_held_digest: 'next', upgrade_held_reason: 'downgraded' })).toEqual({
-      ...approval,
-      reason: 'downgraded',
-    });
-    // A hold from before reasons were stored has none.
-    expect(report({ upgrade_held_digest: 'next' })).toEqual(approval);
-  });
-  it('does not keep a hold for an older target', () => {
-    expect(report({ upgrade_held_digest: 'older', upgrade_held_reason: 'downgraded' })?.mode).toBe(
-      'automatic',
-    );
-  });
-  it('needs approval when the installation is not running or its release is gone', () => {
-    expect(report({ state: 'disabled' })).toEqual({ ...approval, reason: 'not_active' });
-    expect(report({ state: 'setup_failed' })).toEqual({ ...approval, reason: 'not_active' });
-    expect(report({}, undefined, null)).toEqual({
-      ...approval,
-      reason: 'previous_release_unavailable',
-    });
-  });
-  it('reports nothing without a newer target that can run', () => {
-    expect(
-      availableUpgrade({
-        row: row(),
-        targets: [],
-        previousContract: () => undefined,
-        nextContract: () => '',
-      }),
-    ).toBeUndefined();
-    expect(report({ release_digest: 'next' })).toBeUndefined();
-    expect(report({ version: '1.0.1' })).toBeUndefined();
-    // Only forward: 1.0.10 is newer than 1.0.1, numerically.
-    expect(report({ version: '1.0.10' })).toBeUndefined();
-  });
-  it('reports nothing while being set up, changing state or uninstalled', () => {
-    for (const state of [
-      'configuring',
-      'installing',
-      'upgrading',
-      'uninstalling',
-      'uninstalled',
-    ] as const)
-      expect(report({ state })).toBeUndefined();
-  });
-  it('compares no contracts for an installation with nothing to upgrade to', () => {
-    const untouched = () => {
-      throw new Error('resolved a release for a row with no target');
-    };
-    expect(
-      availableUpgrade({
-        row: row({ version: '1.0.1' }),
-        targets: [target],
-        previousContract: untouched,
-        nextContract: untouched,
-      }),
-    ).toBeUndefined();
-  });
-});
-
-describe('upgradeEligibility', () => {
-  it('lets the pass try only an active installation', () => {
-    expect(upgradeEligibility('active')).toBe('due');
-    expect(upgradeEligibility('disabled')).toBe('not_active');
-    expect(upgradeEligibility('setup_failed')).toBe('not_active');
-    expect(upgradeEligibility('upgrading')).toBe('none');
+  expect(upgradeSettings(release, { createPeople: 'never' }, [])).toEqual({
+    settings: { createPeople: 'never' },
+    missing: [],
   });
 });

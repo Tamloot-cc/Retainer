@@ -295,19 +295,9 @@ prefix helps distinguish proposed object names when a name is already in use.
 
 ## 7. Installation and schema lifecycle
 
-An admin reviews the whole binding plan, including any schema changes it
-needs. Approval validates the same plan under the exclusive schema lock.
-While the installation remains installed, the schema engine uses that
-validator to protect its destinations. Names and labels can change. Only a
-reviewed re-plan changes the destinations and increments the binding revision.
-A re-plan fences old runs, re-verifies setup and preserves imported evidence
-and unfinished jobs for unchanged triggers. Uninstall releases the plan.
-
-An admin with a human actor reviews schema additions, views, workspace-wide data
-access, requested actor class, source sharing, provider permissions and settings.
-In key mode, an existing user/admin key can perform this role. Agent/admin keys
-can preview; they cannot approve an installation or increase a grant. This is
-an extension lifecycle rule, not a change to general additive schema behavior.
+A human workspace admin installs an extension with workspace-wide data access.
+Its bindings describe the destinations used by its code. Explicitly stamped
+writes check the revision and stable target IDs. AI uses workspace-wide consent.
 
 1. Preview validates the pinned manifest, proposed bindings and existing schema under the
    schema lock. Return a plan digest tied to schema version, installation
@@ -325,23 +315,16 @@ an extension lifecycle rule, not a change to general additive schema behavior.
    subscription key, discover/reuse prior subscriptions after timeouts, and record
    cleanup work. Never assume retry means the provider did nothing.
 
-Releases declaring `configure` first use the access-only approval and
-`configuring` state in [extensions-configure.md](extensions-configure.md). No new
-schema, binding plan, write grant or triggers are applied until an explicit turn-on.
-Configure runs can read CRM with approved read access and declared secrets, but
-cannot mutate runtime state or enqueue children. The same read-only run can
-prepare a reviewed upgrade using release-pinned access approval; ordinary runs
-keep the active release and grant.
+After activation, configure can read CRM data on the installed release and suggest
+destinations. Its suggestions require an admin decision. The installation states
+are `installing`, `active`, `setup_failed`, `disabled`, `upgrading`,
+`uninstalling` and `uninstalled`.
 
-States: `configuring`, `installing`, `active`, `setup_failed`, `disabled`, `upgrading`,
-`uninstalling`, `uninstalled`. Connection health (`ok`, `needs_reconnect`,
-`degraded`) is separate; transient failures do not repeatedly reinstall schema.
-
-Automatic upgrades require an unchanged contract and keep the approved plan.
-A reviewed upgrade can change the plan. Replacing a destination releases the
-old contribution and preserves history. A view on another object gets a new
-view identity. A reinstall proposes still-valid destinations and can replace
-a deleted owned object or field with a new identity.
+Upgrades adopt the release's scopes, actor, uses and contributions automatically.
+Fields on objects this installation created are added automatically. Destinations
+elsewhere wait for an admin to map, create or dismiss them. A dismissed mapping
+stays dismissed. A missing input or structural conflict holds the release.
+An explicit downgrade holds the current target digest.
 
 Presentation is an override layer, as in Twenty
 (`WORKSPACE_LOCAL_STATE_PROPERTIES` and its overridable properties). Each
@@ -377,13 +360,10 @@ secrets.
 Installations carry two counters. `generation` fences runs, jobs, leases,
 source and webhook bindings: every install, upgrade, reconnect, settings change,
 enable and disable advances it. `grant_generation` is what standalone keys and
-installation OAuth grants bind to. It advances only on disable, uninstall, a
-grant change (actor or scopes, increase or decrease, the execution model, or
-the pinned `oauthClientId`, including a release that drops it), reconnect and
-source account replacement or disconnect. Repeating a disable keeps it. A plain upgrade or an
-ordinary settings change therefore keeps standalone credentials valid, as Twenty
-keeps app tokens across upgrades. Existing credentials were migrated by setting
-`grant_generation` to the installation's `generation`.
+installation OAuth grants bind to. It advances on disable, uninstall, reconnect, account replacement,
+a change of execution model or OAuth client, or an upgrade whose previous release
+is unavailable. Credentials retain the intersection of their issued scopes and the
+live grant. A standalone app reconnects or gets a new key to use a wider scope.
 
 Upgrade disables new triggers, increments generation, fences old runs, and waits
 for admitted database writes to finish before applying the new release. Validate
@@ -476,14 +456,6 @@ namespace is retained and the provider verifier must attest that same account.
 Explicit `replaceSourceAccount: true` retires the old source binding and callback
 addresses before setup. Previously imported evidence remains. The management UI
 separates ordinary settings, reconnect review and account replacement.
-
-An upgrade that increases scopes or changes an agent grant to integration is
-rejected without `grantChange: true`. That flag requests a separate review plan;
-it never grants access on preview. The plan includes previous/new grants and binds
-them, the current generation and settings revision in its digest. The UI labels
-approval of increased access explicitly. Human commit replaces actor/scopes and
-fences previous credentials atomically. An immutable integration actor ceiling
-permits agent or integration grants; an agent ceiling can never permit integration.
 
 ## 8. Authorization, actors and secret handling
 
@@ -1466,15 +1438,7 @@ A server patch inside the range needs no new release. For a move to a new server
 line, first review/test a bridge extension release whose range covers both,
 publish/install it while the old server is running, and verify all referenced
 installations (including disabled and live cleanup) support the new server before
-rolling it out. When an existing artifact works on the new server, a reviewed
-entry in the server package's `extensionServerCompatibility` maps its immutable
-manifest digest to the exact server versions it was tested on. The entry lets
-existing installations keep their approved release, settings and bindings. It
-does not offer the retained release for a new install or upgrade. Deployment
-preflight and the runtime catalog use the same packaged records; the executable
-and manifest identities are checked as before. A genuinely incompatible adapter
-needs an explicit migration or removal plan. Availability quarantine never
-authorizes incompatible execution.
+rolling it out. Rebuild releases for the new server line and deploy their new manifests and executables together.
 Packaged catalog and executable files may also pin expected SHA-256 hashes;
 missing or mismatched release configuration fails before runtime initialization.
 

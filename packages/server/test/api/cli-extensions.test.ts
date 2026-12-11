@@ -222,6 +222,32 @@ it('holds a CLI login to its own routes and to elevation on extensions', async (
   });
 });
 
+it('enables an extension on a one-click approval without a standing elevation', async () => {
+  const t = await fixture();
+  const { id } = t.installation;
+  await db.owner`update extension_installations set state = 'disabled' where id = ${id}`;
+  const click = await t.cli('extension', 'enable', id);
+  expect(click.code).toBe(6);
+  expect(
+    (
+      await app.account(`/account/cli/approvals/${click.data.id}/decide`, {
+        cookie: t.person.cookie,
+        method: 'POST',
+        body: { allow: true },
+      })
+    ).ok,
+  ).toBe(true);
+  // The click approved this one action; the login was never elevated.
+  expect(await t.cli('extension', 'enable', id, '--approval', click.data.id)).toMatchObject({
+    code: 0,
+    data: { result: { id } },
+  });
+  expect(await t.cli('extension', 'disable', id)).toMatchObject({
+    code: 4,
+    data: { error: 'elevation_required' },
+  });
+});
+
 it('turns a recorder login away from extensions as the API does', async () => {
   const t = await fixture();
   const recorder = await connect(app.accounts, {

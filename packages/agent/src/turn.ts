@@ -508,6 +508,11 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
       ]);
       if (settled === null && !stopCause) stop({ kind: 'report_failed' });
     }
+    if (claim.task?.extension) {
+      const state = await api.turn(sessionId, credential.reveal());
+      if (!state.current || state.status !== 'running')
+        stop({ kind: 'cancelled', code: state.code ?? 'stale' });
+    }
     if (abort.signal.aborted) throw new Error('turn stopped');
     return {
       modelSettings: {
@@ -522,7 +527,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
       .turn(sessionId, credential.reveal())
       .then((state) => {
         if (state.status !== 'running' || !state.current) {
-          stop({ kind: 'cancelled', code: state.current ? state.status : 'stale' });
+          stop({ kind: 'cancelled', code: state.code ?? (state.current ? state.status : 'stale') });
         }
       })
       .catch((error) => {

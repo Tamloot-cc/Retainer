@@ -7,6 +7,7 @@ import {
   type ManagedSourceTask,
   retryLaterResult,
 } from '@retainer/extension';
+import { AiConsentRequired } from '@retainer/extension/model';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
 import { type SourceScan, sourceScanSchema } from '@retainer/shared';
 import { z } from 'zod';
@@ -328,7 +329,7 @@ async function importSession(
       participants,
     },
   });
-  if (result.stale || !syncTasks) return;
+  if ('skipped' in result || result.stale || !syncTasks) return;
   await tasks(
     sdk,
     id,
@@ -476,6 +477,11 @@ async function outcome(
   try {
     return finish(await run());
   } catch (error) {
+    if (
+      error instanceof AiConsentRequired ||
+      (error instanceof RetainerApiError && error.code === 'ai_consent_required')
+    )
+      return { status: 'failed', code: 'ai_consent_required' };
     if (error instanceof TokenRefused)
       return finish({ status: 'failed', code: refreshFailure(error.answer) });
     if (error instanceof TamlootError)

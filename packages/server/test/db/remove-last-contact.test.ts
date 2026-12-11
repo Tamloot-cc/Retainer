@@ -34,8 +34,10 @@ it('uninstalls Last Contact installations and leaves other extensions alone', as
   const workspace = await createWorkspace(db.owner, { name: 'Last Contact', template: 'starter' });
   const removed = await install(workspace.id, LAST_CONTACT_REGISTRATION_ID);
   const kept = await install(workspace.id, randomUUID());
-  for (const statement of migration.split('--> statement-breakpoint'))
-    await db.owner.unsafe(statement);
+  await db.owner.begin(async (tx) => {
+    await tx`create temp table extension_access_approvals (installation_id uuid) on commit drop`;
+    for (const statement of migration.split('--> statement-breakpoint')) await tx.unsafe(statement);
+  });
   const state = async (id: string) => {
     const [row] = await db.owner<{ state: string; bindings: unknown }[]>`
       select state,bindings from extension_installations where id=${id}`;

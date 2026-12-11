@@ -20,11 +20,6 @@ import type { WorkspaceSettings } from '../db/schema.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import {
-  checkBindingWrite,
-  checkStandaloneBindingWrite,
-  type StoredBindingPlan,
-} from '../extension-runtime/bindings.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
@@ -256,61 +251,31 @@ async function citeSource(tx: Tx, context: WriteContext, source?: string): Promi
   return { sourceRecordId: cited.id, observedAt: cited.occurredAt };
 }
 
-export async function requireStandaloneBinding(
+/** An explicitly stamped request refers to the schema the extension last read. */
+export async function checkWriteStamp(
   tx: Tx,
   context: WriteContext,
   object: CompiledObject,
   fields: string[],
   stamp?: BindingWriteStamp,
-  constraints?: { lookups?: readonly string[]; create?: boolean },
 ) {
-  if (!context.installation) return;
-  const [row] = await tx<{ bindings: StoredBindingPlan | null; bindings_revision: number }[]>`
-    select bindings,bindings_revision from extension_installations where id = ${context.installation.installationId}`;
+  const installation = context.installation ?? context.run;
+  if (!stamp || !installation) return;
+  const [row] = await tx<{ bindings_revision: number }[]>`
+    select bindings_revision from extension_installations where id = ${installation.installationId}`;
   if (
-    !row?.bindings ||
-    !checkStandaloneBindingWrite(
-      row.bindings,
-      row.bindings_revision,
-      object.state,
-      fields,
-      stamp,
-      constraints,
-    )
+    row?.bindings_revision !== stamp.bindings_revision ||
+    object.id !== stamp.objectId ||
+    fields.some((name) => {
+      const field = object.activeFields.find((entry) => entry.name === name);
+      return !field || field.id !== stamp.fieldIds[name];
+    })
   )
     throw new AppError(
       409,
       'binding_unavailable',
-      row?.bindings
-        ? constraints?.create
-          ? 'The approved bindings do not allow this record to be created. Check the current bindings.'
-          : 'The approved binding or field name changed. Read the current bindings and retry.'
-        : 'This app has no approved write destination. Change its setup first.',
+      'The binding changed. Read the current bindings and retry.',
     );
-}
-
-/** Public CRM inserts by an installation need an approved creation destination. */
-export async function requireRecordCreationBinding(
-  tx: Tx,
-  context: WriteContext,
-  object: CompiledObject,
-  fields: string[],
-  stamp?: BindingWriteStamp,
-) {
-  if (context.installation) {
-    await requireStandaloneBinding(tx, context, object, fields, stamp, { create: true });
-  } else if (context.run) {
-    const [row] = await tx<{ bindings: StoredBindingPlan | null }[]>`
-      select bindings from extension_installations where id = ${context.run.installationId}`;
-    const plan = row?.bindings;
-    if (!plan || !checkBindingWrite(plan, object.state, fields, { create: true })) {
-      throw new AppError(
-        409,
-        'binding_unavailable',
-        'The approved bindings do not allow this record to be created.',
-      );
-    }
-  }
 }
 
 export { bindingWriteStampSchema };
@@ -350,7 +315,7 @@ export async function createRecord(
     }
     const object = ordinaryObject ?? requireObject(context.schema, objectName);
     if (context.installation) refuseEventCreation(object);
-    await requireRecordCreationBinding(tx, context, object, Object.keys(values), options.bindings);
+    await checkWriteStamp(tx, context, object, Object.keys(values), options.bindings);
     const cited = await citeSource(tx, context, source);
     const writes = prepareValues(object, values, 'create');
     const record = await insertRecord(tx, context, object);
@@ -459,13 +424,12 @@ export async function upsertRecord(
     try {
       return await withWrite(sql, caller, async (tx, context) => {
         const object = requireObject(context.schema, objectName);
-        await requireStandaloneBinding(
+        await checkWriteStamp(
           tx,
           context,
           object,
-          Object.keys(input.values),
+          [...Object.keys(input.values), ...Object.keys(input.match ?? {})],
           input.bindings,
-          { lookups: Object.keys(input.match ?? {}) },
         );
         const cited = await citeSource(tx, context, input.source);
         let targetId: string | null = null;
@@ -516,13 +480,6 @@ export async function upsertRecord(
         const values = match
           ? valuesWithMatch(match.field, match.value, match.lookup, input.values)
           : input.values;
-        await requireRecordCreationBinding(
-          tx,
-          context,
-          object,
-          Object.keys(values),
-          input.bindings,
-        );
         const writes = prepareValues(object, values, 'create');
         creatingWith = match?.field;
         const record = await insertRecord(tx, context, object);
@@ -560,7 +517,7 @@ export async function patchRecord(
     const cited = await citeSource(tx, context, input.source);
     const record = await lockRecord(tx, caller.workspaceId, id);
     const object = objectOf(context.schema, record);
-    await requireStandaloneBinding(tx, context, object, Object.keys(input.values), input.bindings);
+    await checkWriteStamp(tx, context, object, Object.keys(input.values), input.bindings);
     const writes = prepareValues(object, input.values, 'update');
     const fields = await writeFields(tx, context, object, record, writes, {
       ...cited,
@@ -699,9 +656,9 @@ export async function deleteRecordInTransaction(
   bindings?: BindingWriteStamp,
   reviewed?: ReviewedDeletion,
 ): Promise<DeleteRecordResult> {
-  if (context.installation) {
+  if (bindings && (context.installation || context.run)) {
     const record = await lockRecord(tx, context.workspaceId, id);
-    await requireStandaloneBinding(tx, context, objectOf(context.schema, record), [], bindings);
+    await checkWriteStamp(tx, context, objectOf(context.schema, record), [], bindings);
   }
   const deletedRecordIds = await softDeleteRecord(tx, context, id, reviewed);
   const events = await eventsAmong(tx, context.schema, deletedRecordIds);
@@ -833,9 +790,9 @@ export async function mergeRecord(
           if (claim.kind === 'replay') return claim.result as MergeResult;
           claimId = claim.id;
         }
-        if (context.installation) {
+        if (input.bindings && (context.installation || context.run)) {
           const target = await getRecord(tx, caller.workspaceId, context.schema, id);
-          await requireStandaloneBinding(
+          await checkWriteStamp(
             tx,
             context,
             requireObject(context.schema, target.object),
@@ -843,7 +800,7 @@ export async function mergeRecord(
             input.bindings,
           );
           const source = await getRecord(tx, caller.workspaceId, context.schema, input.recordId);
-          await requireStandaloneBinding(
+          await checkWriteStamp(
             tx,
             context,
             requireObject(context.schema, source.object),

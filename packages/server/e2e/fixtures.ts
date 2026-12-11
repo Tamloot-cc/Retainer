@@ -24,6 +24,7 @@ import { SecretBroker, SecretCipher } from '../src/extension-runtime/secrets.js'
 import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
+import { Extensions } from '../src/extensions/service.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
 import { Jobs } from '../src/jobs/service.js';
 import { VERSION } from '../src/version.js';
@@ -872,12 +873,22 @@ export const test = base.extend<
     }
     async function previousConfiguration(sharingOnly = false) {
       const manifest = sharingOnly ? browserSharingPrevious : browserConfigurePrevious;
-      return install({
+      const id = await install({
         registrationId: manifest.universalId,
         version: manifest.version,
         settings: sharingOnly ? { shareLookups: true } : {},
         bindings: { company: { action: 'existing', objects: ['company'] } },
       });
+      if (!catalog) throw new Error('fixture catalog missing');
+      const service = new Extensions(
+        sql,
+        catalog,
+        undefined,
+        new Set(catalog.list().map((r) => r.digest)),
+      );
+      const outcome = await service.autoUpgrade(workspace.id, id);
+      if (outcome === 'upgraded') await finishConfigure(true);
+      return id;
     }
     function installOAuthMember() {
       const manifest = browserOAuthManifest;
@@ -925,6 +936,8 @@ export const test = base.extend<
             action: 'existing',
             objects: ['company'],
             fields: {
+              domain: { action: 'existing', field: 'domain' },
+              name: { action: 'existing', field: 'name' },
               employee_count: { action: 'create' },
               headquarters: { action: 'create' },
             },

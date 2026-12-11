@@ -55,38 +55,60 @@ function defaultChoice(state: SchemaState, declaration: ExtensionBinding): Choic
         ),
     );
   if (object) return { action: 'existing', objects: [object.nameSingular] };
-  return declaration.required && declaration.create ? { action: 'create' } : { action: 'skip' };
+  return (declaration.required || declaration.owned) && declaration.create
+    ? { action: 'create' }
+    : { action: 'skip' };
 }
 
-function fromPrior(state: SchemaState, declaration: ExtensionBinding, prior: StoredBindingPlan) {
+function fromPrior(
+  state: SchemaState,
+  declaration: ExtensionBinding,
+  prior: StoredBindingPlan,
+  reinstall = false,
+) {
   const destination = prior.destinations[declaration.key];
-  if (destination === null && !declaration.required) return { action: 'skip' } as const;
+  if (destination === null) return { action: 'skip' } as const;
   const objects = destination?.objects.flatMap((id) => {
     const object = state.objects.find(
       (entry) => entry.universalId === id && visibleObject(entry, declaration),
     );
     return object ? [object] : [];
   });
-  if (!destination || !objects?.length || objects.length !== destination.objects.length) return;
-  const priorDeclaration = prior.declarations.find((entry) => entry.key === declaration.key);
+  if (!destination) return;
+  if (reinstall && objects?.length !== destination.objects.length) return;
+  if (!objects?.length || objects.length !== destination.objects.length)
+    throw bindingError([
+      {
+        binding: declaration.key,
+        message: `The destination of ${declaration.label} is no longer eligible.`,
+      },
+    ]);
   const fields = Object.fromEntries(
     declaration.fields.flatMap<[string, FieldChoice]>((rule) => {
       const choice = destination.fields[rule.key];
-      if (!choice)
-        return priorDeclaration?.fields.some((field) => field.key === rule.key) && !rule.required
-          ? [[rule.key, { action: 'skip' as const }]]
-          : [];
+      if (!choice) return choice === null ? [[rule.key, { action: 'skip' as const }]] : [];
       const field = objects[0]?.fields.find(
         (entry) => entry.universalId === choice.id && eligibleField(entry, rule),
       );
       if (
         !field ||
+        // Only stored mappings must still resolve: values a newer release
+        // adds have none yet, and the planner maps them below.
         (rule.values ?? []).some(
           (value) =>
+            value in choice.values &&
             !field.settings.options?.some((option) => option.value === choice.values[value]),
         )
-      )
-        return [];
+      ) {
+        if (reinstall) return [];
+        throw bindingError([
+          {
+            binding: declaration.key,
+            field: rule.key,
+            message: `The destination of ${rule.label} is no longer eligible.`,
+          },
+        ]);
+      }
       return [
         [rule.key, { action: 'existing' as const, field: field.name, values: choice.values }],
       ];
@@ -103,10 +125,11 @@ function fromPrior(state: SchemaState, declaration: ExtensionBinding, prior: Sto
 export function bindingChoicesFromPlan(
   state: SchemaState,
   plan: StoredBindingPlan,
+  omitMissing = false,
 ): ExtensionBindingChoices {
   return Object.fromEntries(
     plan.declarations.flatMap((declaration) => {
-      const choice = fromPrior(state, declaration, plan);
+      const choice = fromPrior(state, declaration, plan, omitMissing);
       return choice ? [[declaration.key, choice]] : [];
     }),
   );
@@ -144,6 +167,9 @@ export function resolveBindingPlan(
   choices: ExtensionBindingChoices | undefined,
   prior: StoredBindingPlan | null | undefined,
   createPeople: StoredBindingPlan['createPeople'],
+  createdObjects: ReadonlySet<string> = new Set(),
+  previewDefaults = false,
+  reinstall = false,
 ) {
   const declarations = manifest.bindings ?? [];
   const plan: StoredBindingPlan = {
@@ -156,7 +182,11 @@ export function resolveBindingPlan(
   const inserts: SchemaOperation[] = [];
   const edits: SchemaOperation[] = [];
   const relations: SchemaOperation[] = [];
-  const contributions: { kind: 'object' | 'field'; id: string; definition: unknown }[] = [];
+  const contributions: {
+    kind: 'object' | 'created_object' | 'field';
+    id: string;
+    definition: unknown;
+  }[] = [];
   const issues: BindingIssue[] = [];
   const notices: string[] = [];
   const usedIds = new Set(
@@ -191,7 +221,8 @@ export function resolveBindingPlan(
 
   for (const declaration of declarations) {
     const key = declaration.key;
-    const previous = prior && fromPrior(state, declaration, prior);
+    const previous = prior && fromPrior(state, declaration, prior, reinstall);
+    if (!choices?.[key] && !previous && !declaration.owned && !previewDefaults) continue;
     const choice = structuredClone(
       mergeBindingChoices(
         previous && { [key]: previous },
@@ -200,7 +231,8 @@ export function resolveBindingPlan(
     );
     review[key] = choice;
     if (choice.action === 'skip') {
-      plan.destinations[key] = null;
+      if (previous?.action === 'skip' || choices?.[key]?.action === 'skip')
+        plan.destinations[key] = null;
       continue;
     }
     if (choice.action === 'existing') {
@@ -271,6 +303,7 @@ export function resolveBindingPlan(
       labelPlural,
     };
     plan.destinations[key] = { objects: [id], fields: {} };
+    contributions.push({ kind: 'created_object', id, definition: {} });
     if (declaration.owned) contributions.push({ kind: 'object', id, definition: operation.object });
   }
 
@@ -278,8 +311,7 @@ export function resolveBindingPlan(
     const key = declaration.key;
     const destination = plan.destinations[key];
     const choice = review[key];
-    if (!destination || destination.objects.length !== 1 || !choice || choice.action === 'skip')
-      continue;
+    if (destination?.objects.length !== 1 || !choice || choice.action === 'skip') continue;
     const [objectId] = destination.objects;
     if (!objectId) continue;
     const object = state.objects.find((entry) => entry.universalId === objectId);
@@ -306,7 +338,7 @@ export function resolveBindingPlan(
     }
     const creation = created.get(key);
     const creating = createsRecords(declaration, createPeople);
-    const supplied = new Set<string>();
+
     const resolvedChoices: NonNullable<typeof choice.fields> = {};
     for (const fieldKey of Object.keys(choice.fields ?? {})) {
       if (!declaration.fields.some((field) => field.key === fieldKey))
@@ -317,11 +349,32 @@ export function resolveBindingPlan(
         });
     }
     for (const rule of declaration.fields) {
-      const fieldChoice =
-        choice.fields?.[rule.key] ??
-        (rule.target && !plan.destinations[rule.target] && !rule.required
-          ? { action: 'skip' }
-          : defaultField(declaration, rule, object));
+      const selected = choice.fields?.[rule.key];
+      if (selected?.action === 'skip') {
+        resolvedChoices[rule.key] = selected;
+        destination.fields[rule.key] = null;
+        continue;
+      }
+      if (!selected && !creation && !createdObjects.has(objectId) && !previewDefaults) continue;
+      if (rule.target && !plan.destinations[rule.target]) {
+        if (
+          selected?.action === 'existing' &&
+          !object?.fields.some(
+            (field) =>
+              field.name === selected.field &&
+              eligibleField(field, rule) &&
+              field.settings.relationCardinality === 'many_to_one',
+          )
+        ) {
+          issues.push({
+            binding: key,
+            field: rule.key,
+            message: `Choose an eligible field for ${rule.label}.`,
+          });
+        }
+        continue;
+      }
+      const fieldChoice = selected ?? defaultField(declaration, rule, object);
       resolvedChoices[rule.key] = fieldChoice;
       if (fieldChoice.action === 'skip') continue;
       const suggestion =
@@ -378,7 +431,6 @@ export function resolveBindingPlan(
         values[value] = typeof selected === 'string' ? selected : (selected?.value ?? value);
       }
       destination.fields[rule.key] = { id: fieldId, values };
-      if (rule.required && !rule.lookup) supplied.add(fieldId);
       if (target) {
         const previous = priorDeclaration?.fields.find((field) => field.key === rule.key)?.create;
         if (
@@ -424,23 +476,6 @@ export function resolveBindingPlan(
         } else edits.push({ op: 'create_field', object: objectId, field: definition });
         if (rule.owned || declaration.owned)
           contributions.push({ kind: 'field', id: fieldId, definition });
-      }
-    }
-    if (object && creating) {
-      for (const field of object.fields) {
-        if (
-          field.status === 'active' &&
-          !field.isNullable &&
-          !field.coreRole &&
-          !field.settings.isInverse &&
-          !supplied.has(field.universalId)
-        )
-          edits.push({
-            op: 'update_field',
-            object: objectId,
-            field: field.universalId,
-            isNullable: true,
-          });
       }
     }
     choice.fields = resolvedChoices;

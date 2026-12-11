@@ -1,4 +1,3 @@
-import { hasOptionalSetupModel } from '@retainer/extension';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -46,6 +45,7 @@ import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
+import { BindingDecisions } from './decisions.js';
 import {
   accessText,
   canReconnect,
@@ -63,8 +63,10 @@ import {
   runtimeMissing,
   stateLabel,
   status,
+  useExtensionAi,
   useExtensions,
   useRefreshExtensions,
+  usesExtensionAi,
 } from './model.js';
 import { RunHistory } from './run-history.js';
 import { SettingFields } from './setting-fields.js';
@@ -123,6 +125,8 @@ function InstalledExtension({
 }) {
   const upgrade = installation.availableUpgrade;
   const { session } = useWorkspace();
+  const usesAi = usesExtensionAi(installation);
+  const ai = useExtensionAi(usesAi);
   const accountState = useAccount();
   const navigate = useNavigate();
   const { search, setSearch } = useView();
@@ -208,17 +212,7 @@ function InstalledExtension({
       {...(manifest ? { description: manifest.description } : {})}
       actions={
         <>
-          {admin && installation.state === 'configuring' ? (
-            <Button variant="primary" asChild>
-              <Link
-                to="/extensions/new/$registration"
-                params={{ registration: installation.registrationId }}
-              >
-                Continue setup
-              </Link>
-            </Button>
-          ) : null}
-          {admin && upgrade?.mode === 'needs_approval' ? (
+          {admin && (upgrade?.reason === 'input_required' || upgrade?.reason === 'downgraded') ? (
             <Button size="small" variant="primary" asChild>
               <Link to="/extensions/$id/upgrade" params={{ id: installation.id }}>
                 Upgrade to {upgrade.version}
@@ -270,17 +264,28 @@ function InstalledExtension({
         <Badge tone={tone}>{label}</Badge>
         <Muted>Version {installation.version}</Muted>
       </Row>
+      {usesAi && ai.data && ai.data.enabled !== true ? (
+        <Notice>Extension AI is off in workspace settings.</Notice>
+      ) : null}
+      {release?.manifest.execution === 'standalone' && installation.state === 'active' ? (
+        <Muted>
+          To use additional scopes, issue a new installation key or reconnect the app with OAuth.
+        </Muted>
+      ) : null}
       {action.error ? <Notice error>{action.error.message}</Notice> : null}
-      {upgrade?.mode === 'needs_approval' ? (
+      {upgrade ? (
         <Notice announce={false}>
-          Version {upgrade.version} is available. {holdText(upgrade.reason)} Review what it changes
-          before you upgrade.
+          Version {upgrade.version} is waiting. {holdText(upgrade.reason)}{' '}
+          {upgrade.inputKeys?.join(', ')}
         </Notice>
-      ) : upgrade ? (
+      ) : null}
+      {installation.waiting?.length ? (
         <Notice announce={false}>
-          Upgrading to version {upgrade.version}. It changes only the extension's code, so it
-          applies on its own within a minute or so.
+          Waiting for destinations: {installation.waiting.map((item) => item.label).join(', ')}.
         </Notice>
+      ) : null}
+      {release && admin && installation.state === 'active' && installation.waiting?.length ? (
+        <BindingDecisions installation={installation} release={release} waitingOnly />
       ) : null}
       {runtimeMissing(installation) ? (
         <Notice>
@@ -571,9 +576,7 @@ function MappingSummary({
       </ReviewCardBody>
       {admin ? (
         <ReviewCardFooter>
-          {canSuggest(release, installation) &&
-          (!hasOptionalSetupModel(release.manifest) ||
-            installation.grantedUses.includes('model')) ? (
+          {canSuggest(release, installation) ? (
             <Button disabled={suggest.isPending} onClick={() => suggest.mutate()}>
               {suggest.isPending ? 'Requesting suggestions…' : 'Get suggestions'}
             </Button>

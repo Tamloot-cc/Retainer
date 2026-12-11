@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { bindingStamp, extensionFixture, testCompanyBinding } from '../helpers/extensions.js';
@@ -236,7 +237,10 @@ it('rejects an extension upgrade that would take ownership of the workspace cont
       contacts: {
         action: 'existing',
         objects: ['person'],
-        fields: { addresses: { action: 'existing', field: 'emails' } },
+        fields: {
+          addresses: { action: 'existing', field: 'emails' },
+          importState: { action: 'create' },
+        },
       },
     },
   };
@@ -353,8 +357,8 @@ it('creates a prefixed owned object, guards the plan, and fences standalone writ
           field: { name: 'timezone', label: 'Time zone', type: 'text', isNullable: false },
         },
       ])
-    ).body.error.details.issues[0].message,
-  ).toContain('Dispatch');
+    ).status,
+  ).toBe(409);
   const renamed = await h.change([
     { op: 'rename_field', object: object.name, field: 'status', name: 'state' },
   ]);
@@ -422,7 +426,7 @@ it('serializes approval against deleting a prepared destination', async () => {
   }
 });
 
-it('prefills a validated agent proposal for a human admin without changing the schema', async () => {
+it('shows an agent proposal separately and installs the displayed defaults', async () => {
   const h = await setup();
   const input = { ...installation, bindings: { person: { action: 'skip' } } };
   const agent = await h.app.mcpClient(h.keys.agent);
@@ -445,7 +449,7 @@ it('prefills a validated agent proposal for a human admin without changing the s
     expect.arrayContaining([expect.objectContaining({ nameSingular: 'ticket' })]),
   );
   const review = await h.preview();
-  expect(review.body.bindings.person).toEqual({ action: 'skip' });
+  expect(review.body.bindings.person).toMatchObject({ action: 'existing', objects: ['person'] });
   expect((await h.commit(review.body.planDigest)).status).toBe(201);
 });
 
@@ -514,7 +518,13 @@ it('names duplicate records before asking the admin to approve a unique match fi
       registrationId: contacts.universalId,
       version: contacts.version,
       settings: {},
-      bindings: { contacts: { action: 'existing', objects: ['customer'] } },
+      bindings: {
+        contacts: {
+          action: 'existing',
+          objects: ['customer'],
+          fields: { addresses: { action: 'existing', field: 'addresses' } },
+        },
+      },
     },
   });
   expect(review.status, JSON.stringify(review.body)).toBe(422);
@@ -621,17 +631,14 @@ it('replays a committed standalone create after its binding revision changes', a
     });
   const original = await create('first-create');
   expect(original.status).toBe(201);
-  const input = {
-    ...installation,
-    installationId: installed.body.id,
-    bindings: { person: { action: 'existing', objects: ['person'] } },
-  };
-  const planned = await h.app.request('/v1/extensions/preview', { key: h.key, body: input });
-  expect(planned.status, JSON.stringify(planned.body)).toBe(200);
-  const rebinding = await h.app.request(`${base}/upgrade`, {
+  const rebinding = await h.app.request(`${base}/bindings`, {
     key: h.key,
-    headers: { 'Idempotency-Key': 'replan' },
-    body: { ...input, planDigest: planned.body.planDigest },
+    method: 'POST',
+    body: {
+      releaseDigest: installed.body.releaseDigest,
+      revision: installed.body.bindingsRevision,
+      changes: [{ binding: 'person', action: 'skip' }],
+    },
   });
   expect(rebinding.status, JSON.stringify(rebinding.body)).toBe(200);
   const next = await h.app.request(`${base}/bindings`, { key });
@@ -641,7 +648,14 @@ it('replays a committed standalone create after its binding revision changes', a
 });
 
 it('accepts sending the reviewed creation default when the stored setting was omitted', async () => {
-  const h = await setup();
+  const h = await setup(
+    new ExtensionCatalog([
+      {
+        manifest: extensionFixture({ ...contacts, execution: 'standalone' }),
+        actorCeiling: 'integration',
+      },
+    ]),
+  );
   const input = {
     registrationId: contacts.universalId,
     version: contacts.version,
@@ -674,6 +688,22 @@ it('accepts sending the reviewed creation default when the stored setting was om
   expect((await save('never', saved.body.settingsRevision)).body.error.code).toBe(
     'binding_plan_required',
   );
+  const detail = await h.app.request(`/v1/extensions/${installed.body.id}`, { key: h.key });
+  const changePolicy = (createPeople: string) =>
+    h.app.request(`/v1/extensions/${installed.body.id}/bindings`, {
+      key: h.key,
+      body: {
+        releaseDigest: detail.body.releaseDigest,
+        revision: detail.body.bindingsRevision,
+        changes: [],
+        createPeople,
+      },
+    });
+  const changed = await changePolicy('never');
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  expect(changed.body.settings.createPeople).toBe('never');
+  expect(changed.body.bindingsRevision).toBeGreaterThan(detail.body.bindingsRevision);
+  expect((await changePolicy('everyone')).status).toBe(409);
 });
 
 it('allows standalone updates and matched upserts through an update-only binding', async () => {
@@ -701,8 +731,7 @@ it('allows standalone updates and matched upserts through an update-only binding
     key,
     body: { bindings, values: { name: 'New company', externalKey: 'new' } },
   });
-  expect(denied.status).toBe(409);
-  expect(denied.body.error.code).toBe('binding_unavailable');
+  expect(denied.status, JSON.stringify(denied.body)).toBe(201);
 
   const original = await h.app.request('/v1/objects/company/records', {
     key: h.key,
@@ -723,8 +752,7 @@ it('allows standalone updates and matched upserts through an update-only binding
       body: { bindings, match: { externalKey }, values: { name: 'Upserted' }, ifMissing: 'create' },
     });
   const missing = await upsert('missing');
-  expect(missing.status).toBe(409);
-  expect(missing.body.error.code).toBe('binding_unavailable');
+  expect(missing.body.created).toBe(true);
   const matched = await upsert('existing');
   expect(matched.status).toBe(200);
   expect(matched.body).toMatchObject({
@@ -749,15 +777,8 @@ it('releases owned objects and fields when the reviewed upgrade drops the bindin
   const removeStatus = () => h.change([{ op: 'delete_field', object: 'ticket', field: 'status' }]);
   expect((await removeStatus()).status).toBe(422);
 
-  const input = { ...installation, installationId: installed.body.id, version: noBindings.version };
-  const plan = await h.preview(input);
-  expect(plan.status, JSON.stringify(plan.body)).toBe(200);
-  const adopted = await h.app.request(`${base}/upgrade`, {
-    key: h.key,
-    headers: { 'Idempotency-Key': 'drop-bindings' },
-    body: { ...input, planDigest: plan.body.planDigest },
-  });
-  expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+  const extensions = new Extensions(h.app.sql, catalog);
+  expect(await extensions.autoUpgrade(h.workspace.id, installed.body.id)).toBe('upgraded');
   expect((await h.app.request(base, { key: h.key })).body.contributions).toEqual([]);
   const [after] =
     await db.owner`select bindings,bindings_revision from extension_installations where id=${installed.body.id}`;
@@ -771,4 +792,328 @@ it('releases owned objects and fields when the reviewed upgrade drops the bindin
     expect.arrayContaining([expect.objectContaining({ name: 'status', readOnly: false })]),
   );
   expect((await h.change([{ op: 'delete_object', object: 'ticket' }])).status).toBe(200);
+});
+
+it('keeps a dismissed field dismissed across an upgrade on its own created object', async () => {
+  const next = extensionFixture({ ...manifest, version: '2.0.0' });
+  const releases = new ExtensionCatalog(
+    [manifest, next].map((item) => ({ manifest: item, actorCeiling: 'integration' })),
+  );
+  const h = await setup(releases);
+  const plan = await h.preview();
+  const installed = await h.commit(plan.body.planDigest);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const dismissed = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'ticket', field: 'status', action: 'skip' }],
+    },
+  });
+  expect(dismissed.status, JSON.stringify(dismissed.body)).toBe(200);
+  expect(
+    await new Extensions(h.app.sql, releases).autoUpgrade(h.workspace.id, installed.body.id),
+  ).toBe('upgraded');
+  const updated = (await h.app.request(path, { key: h.key })).body;
+  expect(updated.bindingChoices.ticket.fields.status).toEqual({ action: 'skip' });
+  expect(updated.waiting).not.toContainEqual(
+    expect.objectContaining({ binding: 'ticket', key: 'status' }),
+  );
+});
+
+it('serializes destination approval against an upgrade and preserves dismissed keys across releases', async () => {
+  const next = extensionFixture({ ...updateOnly, version: '2.0.0' });
+  const releases = new ExtensionCatalog(
+    [updateOnly, next].map((manifest) => ({ manifest, actorCeiling: 'integration' })),
+  );
+  const h = await setup(releases);
+  const input = {
+    registrationId: updateOnly.universalId,
+    version: updateOnly.version,
+    settings: {},
+    bindings: { company: { action: 'existing', objects: ['company'] } },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const base = `/v1/extensions/${installed.body.id}`;
+  const read = async () => (await h.app.request(base, { key: h.key })).body;
+  const initial = await read();
+  expect(initial.waiting).toContainEqual(
+    expect.objectContaining({ kind: 'field', binding: 'company', key: 'name' }),
+  );
+  const approve = (detail: typeof initial, changes: unknown[]) =>
+    h.app.request(`${base}/bindings`, {
+      key: h.key,
+      body: { releaseDigest: detail.releaseDigest, revision: detail.bindingsRevision, changes },
+    });
+  const external = { binding: 'company', field: 'externalKey', action: 'create' };
+  const [one, two] = await Promise.all([
+    approve(initial, [external]),
+    approve(initial, [external]),
+  ]);
+  expect([one.status, two.status].sort()).toEqual([200, 409]);
+  const mapped = await read();
+  expect(mapped.bindingChoices.company.fields.externalKey.field).toBe('externalKey');
+  const dismiss = { binding: 'company', field: 'externalKey', action: 'skip' };
+  const service = new Extensions(h.app.sql, releases);
+  const [decision, upgrade] = await Promise.all([
+    approve(mapped, [dismiss]),
+    service.autoUpgrade(h.workspace.id, installed.body.id),
+  ]);
+  expect(upgrade).toBe('upgraded');
+  if (decision.status === 409) expect((await approve(await read(), [dismiss])).status).toBe(200);
+  else expect(decision.status).toBe(200);
+  const later = extensionFixture({ ...next, version: '3.0.0' });
+  const newest = new ExtensionCatalog(
+    [next, later].map((manifest) => ({ manifest, actorCeiling: 'integration' })),
+  );
+  expect(
+    await new Extensions(h.app.sql, newest).autoUpgrade(h.workspace.id, installed.body.id),
+  ).toBe('upgraded');
+  const final = await read();
+  expect(final.version).toBe('3.0.0');
+  expect(final.bindingChoices.company.fields.externalKey).toEqual({ action: 'skip' });
+  expect(final.waiting.map((item: { key: string }) => item.key)).toContain('name');
+  expect(final.waiting.map((item: { key: string }) => item.key)).not.toContain('externalKey');
+  expect((await approve(initial, [external])).status).toBe(409);
+});
+
+it('uses the displayed field ID when a waiting target is renamed and its name reused', async () => {
+  const h = await setup();
+  const input = {
+    registrationId: updateOnly.universalId,
+    version: updateOnly.version,
+    settings: {},
+    bindings: { company: { action: 'existing', objects: ['company'] } },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  const base = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(base, { key: h.key })).body;
+  const company = detail.bindingTargets.find((obj: { name: string }) => obj.name === 'company');
+  const chosen = company.fields.find((f: { name: string }) => f.name === 'name');
+  expect(
+    (await h.change([{ op: 'rename_field', object: 'company', field: 'name', name: 'legalName' }]))
+      .status,
+  ).toBe(200);
+  expect(
+    (
+      await h.change([
+        {
+          op: 'create_field',
+          object: 'company',
+          field: { name: 'name', label: 'Other name', type: 'text' },
+        },
+      ])
+    ).status,
+  ).toBe(200);
+  const applied = await h.app.request(`${base}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'company', field: 'name', action: 'existing', id: chosen.id }],
+    },
+  });
+  expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+  expect(
+    (await h.app.request(base, { key: h.key })).body.bindingChoices.company.fields.name.field,
+  ).toBe('legalName');
+});
+
+it('resolves select values against the newly selected field', async () => {
+  const target = extensionFixture({
+    ...updateOnly,
+    bindings: [
+      {
+        key: 'company',
+        label: 'Companies',
+        description: 'Company status',
+        class: 'entity',
+        access: 'write',
+        required: true,
+        fields: [
+          {
+            key: 'status',
+            label: 'Status',
+            description: 'Status',
+            types: ['select'],
+            required: true,
+            values: ['open', 'done'],
+          },
+        ],
+      },
+    ],
+  });
+  const h = await setup(new ExtensionCatalog([{ manifest: target, actorCeiling: 'integration' }]));
+  for (const [name, options] of [
+    ['priorStatus', ['todo', 'completed']],
+    ['newStatus', ['open', 'done']],
+  ] as const) {
+    const schema = await h.change([
+      {
+        op: 'create_field',
+        object: 'company',
+        field: {
+          name,
+          label: name,
+          type: 'select',
+          settings: { options: options.map((value) => ({ value, label: value })) },
+        },
+      },
+    ]);
+    expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+  }
+  const input = {
+    registrationId: target.universalId,
+    version: target.version,
+    settings: {},
+    bindings: {
+      company: {
+        action: 'existing',
+        objects: ['company'],
+        fields: {
+          status: {
+            action: 'existing',
+            field: 'priorStatus',
+            values: { open: 'todo', done: 'completed' },
+          },
+        },
+      },
+    },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const company = detail.bindingTargets.find((obj: { name: string }) => obj.name === 'company');
+  const prior = company.fields.find((f: { name: string }) => f.name === 'priorStatus');
+  const unchanged = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'company', field: 'status', action: 'existing', id: prior.id }],
+    },
+  });
+  expect(unchanged.status, JSON.stringify(unchanged.body)).toBe(200);
+  expect(unchanged.body.bindingsRevision).toBe(detail.bindingsRevision);
+  expect(
+    (await h.app.request(path, { key: h.key })).body.bindingChoices.company.fields.status.values,
+  ).toEqual({ open: 'todo', done: 'completed' });
+  const field = company.fields.find((f: { name: string }) => f.name === 'newStatus');
+  const updated = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'company', field: 'status', action: 'existing', id: field.id }],
+    },
+  });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  expect(
+    (await h.app.request(path, { key: h.key })).body.bindingChoices.company.fields.status,
+  ).toMatchObject({ field: 'newStatus', values: { open: 'open', done: 'done' } });
+});
+
+it('keeps a mapped select destination when a release adds a value', async () => {
+  const statusBinding = (values: string[]) => ({
+    key: 'company',
+    label: 'Companies',
+    description: 'Company status',
+    class: 'entity' as const,
+    access: 'write' as const,
+    required: true,
+    fields: [
+      {
+        key: 'status',
+        label: 'Status',
+        description: 'Status',
+        types: ['select' as const],
+        required: true,
+        values,
+      },
+    ],
+  });
+  const first = extensionFixture({ ...updateOnly, bindings: [statusBinding(['open', 'done'])] });
+  const next = extensionFixture({
+    ...first,
+    version: '1.1.0',
+    bindings: [statusBinding(['open', 'done', 'archived'])],
+  });
+  const releases = new ExtensionCatalog(
+    [first, next].map((manifest) => ({ manifest, actorCeiling: 'integration' as const })),
+  );
+  const h = await setup(releases);
+  const schema = await h.change([
+    {
+      op: 'create_field',
+      object: 'company',
+      field: {
+        name: 'stage',
+        label: 'Stage',
+        type: 'select',
+        settings: {
+          options: ['todo', 'completed', 'archived'].map((value) => ({ value, label: value })),
+        },
+      },
+    },
+  ]);
+  expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+  const input = {
+    registrationId: first.universalId,
+    version: first.version,
+    settings: {},
+    bindings: {
+      company: {
+        action: 'existing',
+        objects: ['company'],
+        fields: {
+          status: {
+            action: 'existing',
+            field: 'stage',
+            values: { open: 'todo', done: 'completed' },
+          },
+        },
+      },
+    },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  expect(
+    await new Extensions(h.app.sql, releases).autoUpgrade(h.workspace.id, installed.body.id),
+  ).toBe('upgraded');
+  const after = (await h.app.request(`/v1/extensions/${installed.body.id}`, { key: h.key })).body;
+  expect(after.version).toBe('1.1.0');
+  expect(after.bindingChoices.company.fields.status).toMatchObject({
+    field: 'stage',
+    values: { open: 'todo', done: 'completed', archived: 'archived' },
+  });
+});
+
+it('requires the target binding before approving a waiting relation', async () => {
+  const h = await setup();
+  const input = { ...installation, bindings: {} };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const refused = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'ticket', field: 'person', action: 'create' }],
+    },
+  });
+  expect(refused.status).toBe(409);
+  expect(refused.body.error.message).toMatch(/target binding/i);
+  expect((await h.app.request(path, { key: h.key })).body.bindingsRevision).toBe(
+    detail.bindingsRevision,
+  );
 });

@@ -3,6 +3,18 @@ import { isoDateTimeSchema } from '@retainer/shared';
 import { AppError } from '../errors.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 
+import type { CompiledObject } from '../schema/compiled.js';
+
+export function missingEventFields(object: CompiledObject, fields: Record<string, unknown>) {
+  return object.activeFields.some(
+    (field) =>
+      !field.isNullable &&
+      !field.coreRole &&
+      !field.settings.isInverse &&
+      fields[field.name] == null,
+  );
+}
+
 type ManifestSource = NonNullable<ExtensionManifest['source']>;
 export type SourcePolicy = Omit<ManifestSource, 'tasks'> & {
   tasks?: {
@@ -33,8 +45,6 @@ export function resolveSourcePolicy(
   const title = keys?.title;
   const status = keys?.status;
   const { open, done } = status?.values ?? {};
-  if (destination && (!objectId || !title || !status || !open || !done))
-    throw new AppError(409, 'binding_unavailable', 'The approved task binding is unavailable.');
   const personDeclaration = plan.declarations.find((entry) => entry.key === source.people);
   const matchFieldId =
     personDeclaration?.match &&
@@ -48,7 +58,7 @@ export function resolveSourcePolicy(
             objectId,
             titleFieldId: title.id,
             statusFieldId: status.id,
-            personFieldId: keys?.person?.id,
+            personFieldId: matchFieldId ? keys?.person?.id : undefined,
             matchFieldId: matchFieldId || undefined,
             statuses: { open, done },
           }

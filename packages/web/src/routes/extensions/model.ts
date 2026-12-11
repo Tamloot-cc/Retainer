@@ -3,6 +3,7 @@ import {
   MODEL_USE_NOTICE,
   newestReleases,
   POLICY_OPTION_LABELS,
+  usesAi,
 } from '@retainer/extension';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -11,6 +12,20 @@ import type { Tone } from '../../ui/index.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
 export type Installation = Awaited<ReturnType<typeof api.extensions>>['installations'][number];
+
+export const usesExtensionAi = (installation: Installation) => usesAi(installation.grantedUses);
+
+/** The cache key of the workspace's extension AI consent. */
+export const extensionAiKey = (workspaceId: string) => [workspaceId, 'extension-ai'];
+
+export function useExtensionAi(enabled: boolean) {
+  const { session } = useWorkspace();
+  return useQuery({
+    queryKey: extensionAiKey(session.workspace.id),
+    queryFn: ({ signal }) => api.extensionAiConsent(signal),
+    enabled,
+  });
+}
 
 export const queryKey = ['extensions'];
 /**
@@ -55,11 +70,7 @@ export function useExtensions() {
     // Fast while one is changing state; while the server will upgrade one on
     // its own, about twice per pass (once a minute), so the card settles.
     refetchInterval: (q) =>
-      q.state.data?.installations.some((i) => BUSY.includes(i.state))
-        ? 3000
-        : q.state.data?.installations.some((i) => i.availableUpgrade?.mode === 'automatic')
-          ? 30_000
-          : false,
+      q.state.data?.installations.some((i) => BUSY.includes(i.state)) ? 3000 : 30_000,
   });
   const error = catalog.error ?? installations.error;
   const data = useMemo(
@@ -115,15 +126,9 @@ export const upgradeRelease = (releases: Release[], installation: Installation) 
   );
 
 const HOLD_TEXT: Record<string, string> = {
-  release_changes: 'It asks for different access, settings or data than the installed version.',
-  schema_changes: 'It would change fields in this workspace.',
-  view_changes: 'It would change the views it added.',
-  binding_changes: 'It would change where it writes data.',
-  downgraded:
-    'An admin moved this extension back to an earlier version, so newer ones wait for review.',
-  not_active: 'The extension is not running, so it does not upgrade on its own.',
-  previous_release_unavailable:
-    'This server no longer has the installed version to compare it with.',
+  input_required: 'Supply the required settings to finish this update.',
+  upgrade_conflict: 'The release conflicts with the workspace schema.',
+  downgraded: 'An admin chose an earlier release.',
 };
 /** Plain words for why an upgrade waits for an admin; other reasons are error codes. */
 export const holdText = (reason: string | undefined) =>
@@ -136,8 +141,6 @@ export const runtimeMissing = (installation: Installation) =>
 
 /** The one status people see first: the state, or what needs them. */
 export function status(installation: Installation): { label: string; tone: Tone } {
-  if (installation.state === 'configuring')
-    return { label: 'Waiting for your review', tone: 'pending' };
   if (installation.state === 'setup_failed') return { label: 'Setup failed', tone: 'error' };
   if (installation.state === 'active' && (installation.lastError || runtimeMissing(installation)))
     return { label: 'Needs attention', tone: 'error' };
@@ -189,15 +192,14 @@ export const initialSettings = (
   ),
 });
 
-/** Whether a workspace-level reconnect can change anything for this release. */
 /** Whether the release can suggest settings and a mapping for this installation now. */
 export const canSuggest = (release: Release, installation: Installation | undefined) =>
   installation?.state === 'active' &&
   release.manifest.functions.some((fn) => fn.trigger.kind === 'configure');
 
+/** Whether a workspace-level reconnect can change anything for this release. */
 export const canReconnect = (release: Release, installation: Installation) =>
   release.manifest.connection === 'workspace' &&
-  installation.state !== 'configuring' &&
   !isGone(installation) &&
   (!!release.manifest.source ||
     Object.values(release.manifest.settings).some((setting) => setting.reconnect));

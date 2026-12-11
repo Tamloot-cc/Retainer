@@ -431,9 +431,24 @@ describe('Tamloot bundle through real API and Postgres with provider HTTP fixtur
     expect(contact.fields).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'emailAddresses', isUnique: true }),
-        expect.objectContaining({ name: 'client', isNullable: true }),
+        expect.objectContaining({ name: 'client', isNullable: false }),
       ]),
     );
+    const customer = await h.app.request('/v1/objects/client/records', {
+      key: h.keys.admin,
+      body: { values: { name: 'Customer' } },
+    });
+    const existing = await h.app.request('/v1/objects/contact/records', {
+      key: h.keys.admin,
+      body: {
+        values: {
+          name: 'Participant',
+          emailAddresses: 'participant@tamloot.test',
+          client: customer.body.id,
+        },
+      },
+    });
+    expect(existing.status, JSON.stringify(existing.body)).toBe(201);
     await h.connect();
     const results = await h.drain();
     expect(results.every((result) => result.status === 'succeeded')).toBe(true);
@@ -450,6 +465,7 @@ describe('Tamloot bundle through real API and Postgres with provider HTTP fixtur
           expect.objectContaining({ selects: { state: 'completed' } }),
         ]),
       },
+      { object: 'client', items: [{ id: customer.body.id }] },
     ]);
     const meetings = await h.app.request('/v1/events/query', {
       key: h.keys.admin,
@@ -544,30 +560,17 @@ describe('Tamloot bundle through real API and Postgres with provider HTTP fixtur
       },
     });
     expect(changed.status, JSON.stringify(changed.body)).toBe(200);
-    const input = {
-      installationId: h.id,
-      registrationId: TAMLOOT.registration,
-      version: '1.0.0',
-      settings: { shareMeetings: true, createPeople: 'everyone' },
-      bindings: {
-        task: {
-          action: 'existing',
-          objects: ['task'],
-          fields: {
-            status: { action: 'existing', field: 'stage', values: { open: 'todo', done: 'done' } },
-          },
-        },
+    const detail = (await h.app.request(h.base, { key: h.keys.admin })).body;
+    const stage = detail.bindingTargets
+      .find((o: { name: string }) => o.name === 'task')
+      .fields.find((f: { name: string }) => f.name === 'stage');
+    const adopted = await h.app.request(`${h.base}/bindings`, {
+      key: h.keys.admin,
+      body: {
+        releaseDigest: detail.releaseDigest,
+        revision: detail.bindingsRevision,
+        changes: [{ binding: 'task', field: 'status', action: 'existing', id: stage.id }],
       },
-    };
-    const reviewed = await h.app.request('/v1/extensions/preview', {
-      key: h.keys.admin,
-      body: input,
-    });
-    expect(reviewed.status, JSON.stringify(reviewed.body)).toBe(200);
-    const adopted = await h.app.request(`${h.base}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: reviewed.body.planDigest },
     });
     expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
     expect(await tasks()).toEqual(original.map((task) => ({ ...task, state: 'detached' })));
@@ -651,8 +654,9 @@ describe('Tamloot connect checkpoint recovery', () => {
 
 describe('Tamloot backfill ownership before polling', () => {
   it('publishes the backfill before activating a connection so polling resumes a delayed first page', async () => {
-    const h = await fixture(),
-      cid = await h.connect();
+    const h = await fixture();
+    await h.drain();
+    const cid = await h.connect();
     expect(await h.runNext()).toEqual({
       functionId: TAMLOOT.connect,
       result: { status: 'succeeded' },
@@ -735,17 +739,11 @@ describe('Tamloot supported contact creation policies', () => {
       body: input,
     });
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    const adopted = await h.app.request(`${h.base}/upgrade`, {
-      key: h.keys.admin,
-      headers: { 'Idempotency-Key': randomUUID() },
-      body: { ...input, planDigest: preview.body.planDigest },
-    });
-    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
-    expect(await shape()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: 'emailAddresses', isUnique: true }),
-        expect.objectContaining({ name: 'client', isNullable: true }),
-      ]),
+    expect(preview.body.operations).not.toContainEqual(
+      expect.objectContaining({ op: 'update_field', isNullable: true }),
+    );
+    expect(await shape()).toContainEqual(
+      expect.objectContaining({ name: 'client', isNullable: false }),
     );
   }, 60000);
 

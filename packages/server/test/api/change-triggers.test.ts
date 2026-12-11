@@ -37,6 +37,7 @@ async function setup(
   standalone = 0,
   watches?: () => Watch[],
   additionalBindings: NonNullable<ExtensionManifest['bindings']> = [],
+  leaveUnmapped = false,
 ) {
   const initial = startTestApp(db),
     { workspace, keys } = await initial.setupWorkspace(
@@ -137,7 +138,12 @@ async function setup(
     queue = new ExtensionQueue(app.sql, resolve),
     ids: string[] = [];
   for (const manifest of manifests) {
-    const input = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
+    const input = {
+      registrationId: manifest.universalId,
+      version: manifest.version,
+      settings: {},
+      ...(leaveUnmapped ? { bindings: {} } : {}),
+    };
     const plan = await app.request('/v1/extensions/preview', { key: keys.admin, body: input });
     const installed = await app.request('/v1/extensions', {
       key: keys.admin,
@@ -266,6 +272,18 @@ async function setup(
   };
 }
 describe('transactional change dispatch with real Postgres', () => {
+  it('does not dispatch changes to a required binding that is waiting', async () => {
+    const h = await setup(1, 0, undefined, [], true);
+    const id = h.ids[0]!;
+    const detail = await h.app.request(`/v1/extensions/${id}`, { key: h.keys.admin });
+    expect(detail.body.waiting).toContainEqual(
+      expect.objectContaining({ binding: 'person', kind: 'binding' }),
+    );
+    await h.person('Waiting for mapping');
+    expect(await h.queue.dispatchChanges(h.workspace.id, id)).toEqual({ queued: 0, blocked: 0 });
+    expect(await h.changeJobs(id)).toHaveLength(0);
+  });
+
   it('translates changed fields through the trigger binding when another binding targets the same object', async () => {
     const h = await setup(1, 0, undefined, [
       {

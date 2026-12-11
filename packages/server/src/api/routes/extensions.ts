@@ -9,15 +9,24 @@ import {
   dismissNoticeSchema,
 } from '../../extensions/connections.js';
 import {
+  bindingUpdateSchema,
   commitInputSchema,
   type Extensions,
   installInputSchema,
   runStatusFilterSchema,
+  upgradeInputSchema,
 } from '../../extensions/service.js';
 import { idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 
 export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMode = true) {
+  app.get('/workspace/extension-ai', requireScope('read'), async (c) =>
+    c.json(await extensions.aiConsent(c.get('caller'))),
+  );
+  app.put('/workspace/extension-ai', requireScope('admin'), async (c) => {
+    const { enabled } = await readBody(c, z.strictObject({ enabled: z.boolean() }));
+    return c.json(await extensions.aiConsent(c.get('caller'), enabled));
+  });
   app.get('/extensions/:id/bindings', async (c) => {
     const caller = c.get('caller');
     // Standalone writes need the revision and stable IDs in their own plan.
@@ -40,20 +49,6 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
   app.delete('/extensions/:id', requireScope('admin'), async (c) =>
     c.json(await extensions.transition(c.get('caller'), idParam(c), 'uninstalled')),
   );
-  for (const action of ['turn-on', 'access'] as const)
-    app.post(`/extensions/:id/${action}`, requireScope('admin'), async (c) => {
-      const id = idParam(c),
-        input = await readBody(c, commitInputSchema);
-      if (input.installationId !== id || (action === 'turn-on' ? !input.turnOn : !input.accessOnly))
-        throw new AppError(
-          400,
-          'invalid_request',
-          'review the matching plan for this installation',
-        );
-      return c.json(
-        await extensions.install(c.get('caller'), input, c.req.header('Idempotency-Key') ?? ''),
-      );
-    });
   app.get('/extensions/:id/connections', requireScope('read'), async (c) =>
     c.json(await extensions.connections.list(c.get('caller'), idParam(c))),
   );
@@ -268,25 +263,37 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
     c.json(
       await extensions.install(
         c.get('caller'),
-        await readBody(c, commitInputSchema),
+        await readBody(
+          c,
+          commitInputSchema.omit({
+            installationId: true,
+            reconnect: true,
+            replaceSourceAccount: true,
+          }),
+        ),
         c.req.header('Idempotency-Key') ?? '',
       ),
       201,
     ),
   );
   app.post('/extensions/:id/upgrade', requireScope('admin'), async (c) => {
-    const id = idParam(c);
-    const input = await readBody(c, commitInputSchema);
-    if (input.installationId && input.installationId !== id)
-      throw new AppError(404, 'not_found', 'extension installation not found');
     return c.json(
-      await extensions.install(
+      await extensions.applyUpgrade(
         c.get('caller'),
-        { ...input, installationId: id },
-        c.req.header('Idempotency-Key') ?? '',
+        idParam(c),
+        await readBody(c, upgradeInputSchema),
       ),
     );
   });
+  app.post('/extensions/:id/bindings', requireScope('admin'), async (c) =>
+    c.json(
+      await extensions.changeBindings(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, bindingUpdateSchema),
+      ),
+    ),
+  );
   app.post('/extensions/:id/reconnect', requireScope('admin'), async (c) => {
     const id = idParam(c),
       input = await readBody(c, commitInputSchema);

@@ -707,7 +707,7 @@ role.
 passkeys or deletes the person's account, the browser's decide endpoint,
 `POST /v1/records/:id/merge`,
 routine version approval, the extension commit routes (`POST /v1/extensions`,
-`…/:id/upgrade`, `…/:id/configure`, `…/:id/access`, `…/:id/turn-on`,
+`…/:id/upgrade`, `…/:id/configure`, `…/:id/bindings`,
 `…/:id/enable`), routine `archive`, event moves, and every `/v1`
 write not in the decision table.
 

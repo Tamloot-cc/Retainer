@@ -2,7 +2,6 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ExtensionInstallation } from '@retainer/extension';
 import { pinnedMcpAddress } from '@retainer/shared';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -97,26 +96,15 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     });
     expect(created.status).toBe(201);
     const workspace = (await created.json()) as { id: string };
-    const web = (path: string, body: unknown) =>
-      app.api.request(`${ORIGIN}${path}`, {
-        method: 'POST',
-        headers: {
-          cookie: person.cookie,
-          origin: ORIGIN,
-          'x-retainer-client': 'web',
-          'x-retainer-workspace': workspace.id,
-          'content-type': 'application/json',
-          'idempotency-key': 'before-cli',
-        },
-        body: JSON.stringify(body),
-      });
-    const input = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
-    const preview = await web('/v1/extensions/preview', input);
-    expect(preview.status).toBe(200);
-    const { planDigest } = (await preview.json()) as { planDigest: string };
-    const installed = await web('/v1/extensions', { ...input, planDigest });
-    expect(installed.status, await installed.clone().text()).toBe(201);
-    const installation = (await installed.json()) as ExtensionInstallation;
+    const release = new ExtensionCatalog([{ manifest, actorCeiling: 'integration' }]).get(
+      manifest.universalId,
+      manifest.version,
+    );
+    const [installation] = await db.owner<{ id: string; generation: number }[]>`
+      insert into extension_installations (workspace_id,registration_id,version,release_digest,state,granted_actor,granted_scopes,created_by)
+      values (${workspace.id},${manifest.universalId},${manifest.version},${release.digest},'active','integration','["read","write"]',${db.owner.json({ type: 'user', id: person.userId })})
+      returning id,generation`;
+    if (!installation) throw new Error('legacy installation missing');
     const legacyKey = await createApiKey(db.owner, {
       workspace: workspace.id,
       name: 'Legacy key',

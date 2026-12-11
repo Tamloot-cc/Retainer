@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
   type BindingWriteStamp,
+  bindingChoicesSchema,
   defineExtension,
   type ExtensionBinding,
   type ExtensionBindingPlan,
   type ExtensionManifest,
+  mergeBindingChoices,
 } from '@retainer/extension';
 import { VERSION } from '../../src/version.js';
 
@@ -143,23 +145,22 @@ export async function installReviewed(
   key: string,
   input: { bindings?: unknown; [field: string]: unknown },
 ) {
-  const { bindings: _bindings, ...access } = input;
-  const accessPreview = await app.request('/v1/extensions/preview', { key, body: access });
-  if (accessPreview.status !== 200) throw new Error(JSON.stringify(accessPreview.body));
-  const configuring = await app.request('/v1/extensions', {
-    key,
-    body: { ...access, planDigest: accessPreview.body.planDigest },
-    headers: { 'Idempotency-Key': randomUUID() },
-  });
-  if (configuring.status !== 201) throw new Error(JSON.stringify(configuring.body));
-  const final = { ...input, installationId: configuring.body.id, turnOn: true };
-  const preview = await app.request('/v1/extensions/preview', { key, body: final });
+  const { bindings, ...defaults } = input;
+  const preview = await app.request('/v1/extensions/preview', { key, body: defaults });
   if (preview.status !== 200) throw new Error(JSON.stringify(preview.body));
-  const installed = await app.request(`/v1/extensions/${configuring.body.id}/turn-on`, {
+  const selected = {
+    ...input,
+    bindings: mergeBindingChoices(
+      preview.body.bindings,
+      bindings === undefined ? undefined : bindingChoicesSchema.parse(bindings),
+    ),
+  };
+  const reviewed = await app.request('/v1/extensions/preview', { key, body: selected });
+  const installed = await app.request('/v1/extensions', {
     key,
-    body: { ...final, planDigest: preview.body.planDigest },
+    body: { ...selected, planDigest: reviewed.body.planDigest },
     headers: { 'Idempotency-Key': randomUUID() },
   });
-  if (installed.status !== 200) throw new Error(JSON.stringify(installed.body));
+  if (installed.status !== 201) throw new Error(JSON.stringify(installed.body));
   return installed.body as { id: string; [field: string]: unknown };
 }

@@ -184,6 +184,7 @@ export async function failInstallation(
   }
   if (job.trigger_kind === 'install') {
     await tx`update extension_installations set state=${installation.setup_kind === 'upgrade' ? 'disabled' : 'setup_failed'},
+      upgrade_setup_failed=${installation.setup_kind === 'upgrade' && !['source_verification_required', 'webhook_binding_required'].includes(code)},
       connection_health=${health},last_error=${code},updated_at=now()
       where id=${installation.id} and generation=${job.generation} and release_digest=${job.release_digest} and state in ('installing','upgrading')`;
   } else {

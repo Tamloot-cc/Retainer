@@ -36,13 +36,16 @@ export function agentClient(
       );
       const json = (await response.json().catch(() => ({}))) as {
         taskId?: string;
-        code?: string;
+        error?: { code?: string };
       };
       if (response.status !== 201 || typeof json.taskId !== 'string')
-        throw Object.assign(new Error(`agent task refused: ${json.code ?? response.status}`), {
-          status: response.status,
-          code: json.code ?? 'agent_task_failed',
-        });
+        throw Object.assign(
+          new Error(`agent task refused: ${json.error?.code ?? response.status}`),
+          {
+            status: response.status,
+            code: json.error?.code ?? 'agent_task_failed',
+          },
+        );
       return { taskId: json.taskId };
     },
   };

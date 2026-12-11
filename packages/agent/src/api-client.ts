@@ -41,7 +41,12 @@ export type Claim = {
   limits: TurnLimits;
   /** A task's claim (spec §9.3): its first message, answer schema and repair state. */
   channel?: { kind: 'whatsapp'; text: string };
-  task?: { firstMessage: string; outputSchema: AgentOutputSchema; repaired: boolean };
+  task?: {
+    extension?: boolean;
+    firstMessage: string;
+    outputSchema: AgentOutputSchema;
+    repaired: boolean;
+  };
 };
 
 export type StepReport = {
@@ -68,6 +73,7 @@ export type ToolPending = { pending: true };
 export const MAX_REQUEST_MS = 25_000;
 
 export type TurnState = {
+  code?: string;
   status: 'running' | 'cancelled' | 'timed_out' | 'closed';
   current: boolean;
 };

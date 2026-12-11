@@ -18,7 +18,15 @@ import {
 import { QueryError } from '../state.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { navigation } from './connect-return.js';
-import { installedRelease, sharingNote, status, useExtensions } from './model.js';
+import { BindingDecisions } from './decisions.js';
+import {
+  installedRelease,
+  sharingNote,
+  status,
+  useExtensionAi,
+  useExtensions,
+  usesExtensionAi,
+} from './model.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own
@@ -27,6 +35,7 @@ import { installedRelease, sharingNote, status, useExtensions } from './model.js
 export function ExtensionsPage() {
   const { session } = useWorkspace();
   const { data, error, retry } = useExtensions();
+  const ai = useExtensionAi(data?.installed.some(usesExtensionAi) ?? false);
   const admin = canMutate(session, 'admin');
   const returningFromWhatsApp =
     new URLSearchParams(window.location.search).get('whatsapp') === 'refresh';
@@ -78,11 +87,14 @@ export function ExtensionsPage() {
               const upgrade = installation.availableUpgrade;
               const { label, tone } = status(installation);
               return (
-                <li key={installation.id} className="min-w-0">
+                <li
+                  key={installation.id}
+                  className="flex min-w-0 flex-col rounded-lg border border-border bg-card"
+                >
                   <Link
                     to="/extensions/$id"
                     params={{ id: installation.id }}
-                    className="group flex h-full flex-col gap-3 rounded-lg border border-border bg-card p-4 hover:border-accent/40 focus-visible:outline-2 focus-visible:outline-ring"
+                    className="group flex flex-1 flex-col gap-3 rounded-lg p-4 hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <CatalogIdentity
                       registration={installation.registrationId}
@@ -102,13 +114,33 @@ export function ExtensionsPage() {
                     />
                     <Row>
                       <Badge tone={tone}>{label}</Badge>
-                      {upgrade?.mode === 'needs_approval' ? (
-                        <Badge>Update available</Badge>
-                      ) : upgrade ? (
-                        <Badge tone="pending">Upgrading to {upgrade.version}…</Badge>
+                      {usesExtensionAi(installation) && ai.data && ai.data.enabled !== true ? (
+                        <Badge>AI is off</Badge>
+                      ) : null}
+                      {upgrade ? (
+                        <Badge>
+                          {upgrade.reason === 'input_required' ? 'Needs input' : 'Update paused'}
+                        </Badge>
+                      ) : null}
+                      {installation.versionChangedAt &&
+                      Date.now() - Date.parse(installation.versionChangedAt) < 86_400_000 ? (
+                        <Badge>Updated to {installation.version}</Badge>
+                      ) : null}
+                      {installation.waiting?.length ? (
+                        <Badge>
+                          {installation.waiting.map((item) => item.label).join(', ')} waiting
+                        </Badge>
                       ) : null}
                     </Row>
                   </Link>
+                  {admin &&
+                  release &&
+                  installation.state === 'active' &&
+                  installation.waiting?.length ? (
+                    <div className="border-t border-border p-4">
+                      <BindingDecisions installation={installation} release={release} waitingOnly />
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

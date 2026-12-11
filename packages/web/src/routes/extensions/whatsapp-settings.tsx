@@ -31,7 +31,6 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [reviewing, setReviewing] = useState(false);
   const state = settings.data?.connection?.state;
 
   async function act(action: () => Promise<unknown>) {
@@ -83,7 +82,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   if (review && settings.isPending) return <Loading>Loading WhatsApp setup…</Loading>;
   if (!settings.data?.available && !settings.data?.connection)
     return review ? <Notice>WhatsApp setup is currently unavailable.</Notice> : null;
-  if (reviewing && state === 'verified') return review;
+  if (review && state === 'verified') return review;
   const connection = settings.data.connection;
   const ready = !connection || state === 'expired';
   const labels = {
@@ -156,11 +155,6 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
         {admin && connection && !ready ? (
           <>
             <Row>
-              {state === 'verified' && review ? (
-                <Button type="button" onClick={() => setReviewing(true)} disabled={busy}>
-                  Review extension access
-                </Button>
-              ) : null}
               {state === 'setup' || state === 'attention' ? (
                 <Button
                   type="button"

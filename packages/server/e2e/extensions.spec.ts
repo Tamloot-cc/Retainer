@@ -9,17 +9,11 @@ test('reviews and approves an installation, changes settings, inspects runs and 
   await signIn(page, r.url, r.keys.user);
   await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-fixture', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Set up browser-fixture' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Install browser-fixture' })).toBeVisible();
   await expect(page.getByLabel('Generated signing secret')).toHaveCount(0);
   await page.getByLabel('Enabled (required)').check();
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Review installation' }).click();
-  const access = page.getByRole('region', { name: 'Access' });
-  await expect(access.getByText('CRM data', { exact: true })).toBeVisible();
-  await expect(access.getByText('Read', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Runtime activation is unavailable/)).toBeVisible();
   expect((await r.request('/extensions', undefined, r.keys.user)).installations).toHaveLength(0);
-  await page.getByRole('button', { name: 'Install browser-fixture' }).click();
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page).toHaveURL(/\/extensions\/[0-9a-f-]{36}$/);
   const installed = (await r.request('/extensions', undefined, r.keys.user)).installations[0];
   expect(page.url()).toMatch(new RegExp(`/extensions/${installed.id}$`));
@@ -41,14 +35,7 @@ test('reviews and approves an installation, changes settings, inspects runs and 
   await confirm.getByRole('button', { name: 'Uninstall', exact: true }).click();
   await expect(page).toHaveURL(/\/extensions$/);
   await page.getByRole('link', { name: 'Set up browser-fixture', exact: true }).click();
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Review installation' }).click();
-  // The retained field is reused: the plan names it by its label.
-  const companies = page.getByRole('listitem', { name: 'Companies' });
-  await companies.getByText('Field mappings', { exact: true }).click();
-  await expect(companies).toContainText('Fixture status to Fixture status');
-  await expect(page.getByText('List and field changes', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Install browser-fixture' }).click();
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/extensions/${installed.id}$`));
   const schema = await r.request('/schema');
   expect(
@@ -68,21 +55,17 @@ test('reviews a reconnect before changing account settings or revoking the curre
   await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-fixture', exact: true }).click();
   await page.getByLabel('Provider account').fill('original-account');
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Review installation' }).click();
-  await page.getByRole('button', { name: 'Install browser-fixture' }).click();
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page).toHaveURL(/\/extensions\/[0-9a-f-]{36}$/);
   const initial = (await r.request('/extensions', undefined, r.keys.user)).installations[0];
   await page.getByRole('button', { name: 'Extension actions' }).click();
   await page.getByRole('menuitem', { name: 'Reconnect' }).click();
   await expect(page.getByRole('heading', { name: 'Reconnect browser-fixture' })).toBeVisible();
   await page.getByLabel('Provider account').fill('reconnected-account');
-  await page.getByRole('button', { name: 'Review reconnect' }).click();
-  await expect(page.getByText(/Reconnect stops current runs/)).toBeVisible();
   expect((await r.request(`/extensions/${initial.id}`, undefined, r.keys.user)).generation).toBe(
     initial.generation,
   );
-  await page.getByRole('button', { name: 'Approve reconnect' }).click();
+  await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/extensions/${initial.id}$`));
   const reconnected = await r.request(`/extensions/${initial.id}`, undefined, r.keys.user);
   expect(reconnected.settings.account).toBe('reconnected-account');

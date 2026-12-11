@@ -1,5 +1,4 @@
 import {
-  agentUseNotice,
   bindingChoicesSchema,
   compareVersions,
   disconnectHook,
@@ -10,26 +9,32 @@ import {
   type ExtensionManifest,
   type ExtensionPreview,
   type ExtensionRecordButtonRun,
-  functionSecrets,
-  hasOptionalSetupModel,
   MODEL_USE_NOTICE,
-  mergeBindingChoices,
   newestReleases,
   releaseUses,
   runsHostedCode,
   SIDEBAR_INSTALLATION_PARAM,
+  usesAi,
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
-import type { Actor, ExtensionRunFieldStatus, ExtensionRunInspection } from '@retainer/shared';
+import {
+  type Actor,
+  type ExtensionRunFieldStatus,
+  type ExtensionRunInspection,
+  HIDDEN_TYPE_IDS,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { extensionAiConsent } from '../db/extension-ai.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
+  afterCommit,
   inWorkspace,
+  inWorkspaceTransaction,
   jsonValue,
   lockExtension as lockInstallation,
   lockMemberShared,
@@ -50,6 +55,8 @@ import {
   presentBindingPlan,
   recordButtonsFor,
   type StoredBindingPlan,
+  waitingDestinations,
+  waitingOutputs,
 } from '../extension-runtime/bindings.js';
 import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/credentials.js';
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
@@ -63,7 +70,7 @@ import { withRead } from '../records/service.js';
 import { lockRecordsForUpdate } from '../records/write.js';
 import { getSchema, objectNamed } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
-import { SchemaValidationError } from '../schema/types.js';
+import { type SchemaState, SchemaValidationError } from '../schema/types.js';
 import { deriveUuid } from '../schema-engine/apply.js';
 import { planSchemaChange, runSchemaChange, SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist.js';
@@ -79,11 +86,9 @@ import {
 import {
   autoUpgradeDue,
   availableUpgrade,
-  contractHash,
-  holdReason,
   pendingTarget,
-  releaseContract,
   type UpgradeTarget,
+  upgradeSettings,
   upgradeTargets,
 } from './auto-upgrade.js';
 import { bindingChoicesFromPlan, resolveBindingPlan } from './bindings.js';
@@ -95,20 +100,40 @@ import { getSuggestions } from './suggestions.js';
 import { installationMonthUsage } from './usage.js';
 
 export const installInputSchema = z.strictObject({
-  manualSetup: z.boolean().optional(),
-  accessOnly: z.boolean().optional(),
-  turnOn: z.boolean().optional(),
   installationId: z.uuid().optional(),
-  retainBindings: z.boolean().optional(),
   reconnect: z.boolean().optional(),
   replaceSourceAccount: z.boolean().optional(),
-  grantChange: z.boolean().optional(),
+  aiConsent: z.boolean().optional(),
   secretRefs: z.record(z.string(), z.uuid()).optional(),
   registrationId: z.uuid(),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   settings: z.record(z.string(), z.union([z.string(), z.boolean(), z.number().finite()])),
   bindings: bindingChoicesSchema.optional(),
 });
+export const upgradeInputSchema = z.strictObject({
+  releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  rollback: z.literal(true).optional(),
+  settings: installInputSchema.shape.settings.optional(),
+  secretRefs: installInputSchema.shape.secretRefs,
+});
+export const bindingUpdateSchema = z
+  .strictObject({
+    releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    revision: z.number().int().nonnegative(),
+    createPeople: z.enum(['never', 'contacted_first', 'everyone']).optional(),
+    changes: z.array(
+      z.strictObject({
+        binding: z.string(),
+        field: z.string().optional(),
+        action: z.enum(['skip', 'existing', 'create']),
+        id: z.uuid().optional(),
+      }),
+    ),
+  })
+  .refine(
+    (input) => input.changes.length > 0 || input.createPeople !== undefined,
+    'Choose a destination or contact creation policy.',
+  );
 export const commitInputSchema = installInputSchema.extend({
   planDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
@@ -133,12 +158,8 @@ function requireRecordButtonWriter(caller: Caller) {
     throw forbidden('record buttons require a person with workspace write access');
 }
 const conflict = (code: string, message: string) => new AppError(409, code, message);
-/** Configure runs only for an installation being set up or turned on. */
-const configurable = (state: string) => state === 'configuring' || state === 'active';
-const sameScopes = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((scope) => b.includes(scope));
-
 type Row = {
+  suggestions_bindings?: ExtensionBindingChoices;
   suggestions_status?: ExtensionInstallation['suggestionsStatus'];
   id: string;
   registration_id: string;
@@ -159,6 +180,9 @@ type Row = {
   created_by: ExtensionInstallation['createdBy'];
   bindings: StoredBindingPlan | null;
   bindings_revision: number;
+  upgrade_setup_failed: boolean;
+  version_changed_at: Date | null;
+  upgrade_input_keys: string[] | null;
   upgrade_held_digest: string | null;
   upgrade_held_reason: string | null;
 };
@@ -180,13 +204,28 @@ async function cleanupPending(tx: Tx, installationId: string) {
 
 /**
  * Holds an installation's upgrade to `digest` for an admin, and why, or
- * clears the hold (null). The digest and its reason are always written together.
+ * clears the hold (null). The digest and its reason are always written together,
+ * with the settings an `input_required` hold asks for.
  */
-async function setHold(tx: Tx, row: Row, digest: string | null, reason: string | null) {
+async function setHold(
+  tx: Tx,
+  row: Row,
+  digest: string | null,
+  reason: string | null,
+  inputKeys: string[] | null = null,
+) {
   await tx`update extension_installations set upgrade_held_digest = ${digest},
-    upgrade_held_reason = ${reason} where id = ${row.id}`;
+    upgrade_input_keys = ${inputKeys}, upgrade_held_reason = ${reason} where id = ${row.id}`;
   row.upgrade_held_digest = digest;
   row.upgrade_held_reason = reason;
+}
+
+/** The installation's settings carried to `manifest`, and those an admin must still give. */
+async function storedUpgradeSettings(tx: Tx, row: Row, manifest: ExtensionManifest) {
+  const [stored] = await tx<
+    { names: string[] }[]
+  >`select retainer_extension_secret_names(${row.id}::uuid) as names`;
+  return upgradeSettings(manifest, row.settings, stored?.names ?? []);
 }
 
 /** `activation` is undefined when this process does not know the deployed executables. */
@@ -198,6 +237,9 @@ function present(
 ): ExtensionInstallation {
   const resolution = runtime ? releaseAvailability(runtime, r, activation) : undefined;
   return {
+    bindingsRevision: r.bindings_revision,
+    waiting: waitingDestinations(r.bindings, r.suggestions_bindings),
+    ...(r.version_changed_at ? { versionChangedAt: r.version_changed_at.toISOString() } : {}),
     ...(upgrade ? { availableUpgrade: upgrade } : {}),
     ...(resolution
       ? {
@@ -245,6 +287,19 @@ async function runConnectionScope(tx: Tx, caller: Caller, installationId: string
       ? tx`and connection_id in(select id from extension_connections where installation_id=${installationId} and owner_id=${ownerId(caller)})`
       : tx``,
   };
+}
+
+function installationRows(tx: Tx) {
+  return tx`select i.*, current_suggestions.bindings as suggestions_bindings,
+      current_suggestions.status as suggestions_status,retainer_extension_secret_names(i.id) as secret_names
+    from extension_installations i
+    left join lateral (
+      select case when j.status='succeeded' then s.bindings end as bindings,
+        case j.status when 'succeeded' then 'ready' when 'queued' then 'queued'
+          when 'running' then 'running' else 'failed' end as status
+      from extension_suggestions s join extension_jobs j on j.id=s.job_id
+      where s.installation_id=i.id and s.release_digest=i.release_digest and j.generation=i.generation
+    ) current_suggestions on true`;
 }
 
 const dispositionPriority = { cleared: 0, populated: 0, pending_review: 1, applied: 2 } as const;
@@ -325,7 +380,20 @@ export class Extensions {
       throw new AppError(422, 'invalid_secret', 'setting is not a declared human-provided secret');
     if (!this.secrets)
       throw new AppError(503, 'connection_required', 'secret broker is not configured');
-    return this.secrets.stage(caller, input);
+    return this.secrets.stage(caller, { ...input, releaseDigest: release.digest });
+  }
+
+  async aiConsent(caller: Caller, enabled?: boolean) {
+    if (enabled !== undefined) human(caller);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, caller.workspaceId);
+      await admitCaller(tx, caller, enabled !== undefined);
+      if (enabled !== undefined) {
+        await recheckElevation(tx, caller.cli, 'admin');
+        await tx`select retainer_set_extension_ai_consent(${enabled},${tx.json(caller.actor)},false)`;
+      }
+      return { enabled: await extensionAiConsent(tx, caller.workspaceId) };
+    });
   }
 
   async offered(caller: Caller) {
@@ -359,8 +427,7 @@ export class Extensions {
       }
       const rows = await tx<
         Row[]
-      >`select i.*,(select case j.status when 'succeeded' then 'ready' when 'queued' then 'queued' when 'running' then 'running' else 'failed' end from extension_suggestions s join extension_jobs j on j.id=s.job_id where s.installation_id=i.id and s.release_digest=i.release_digest and j.generation=i.generation) as suggestions_status,retainer_extension_secret_names(i.id) as secret_names
-            from extension_installations i ${caller.run || caller.installation ? tx`where i.id = ${caller.run?.installationId ?? caller.installation?.installationId ?? null}` : tx``} order by i.created_at, i.id`;
+      >`${installationRows(tx)} ${caller.run || caller.installation ? tx`where i.id = ${caller.run?.installationId ?? caller.installation?.installationId ?? null}` : tx``} order by i.created_at, i.id`;
       const installations = [];
       for (const row of rows)
         installations.push({
@@ -382,18 +449,8 @@ export class Extensions {
         await lockSchemaShared(tx, caller.workspaceId);
         await admitCaller(tx, caller, false, 'runtime');
       }
-      const [row] = await tx<
-        Row[]
-      >`select i.*,(select case j.status when 'succeeded' then 'ready' when 'queued' then 'queued' when 'running' then 'running' else 'failed' end from extension_suggestions s join extension_jobs j on j.id=s.job_id where s.installation_id=i.id and s.release_digest=i.release_digest and j.generation=i.generation) as suggestions_status from extension_installations i where i.id = ${id}`;
+      const [row] = await tx<Row[]>`${installationRows(tx)} where i.id = ${id}`;
       if (!row) throw notFound('extension installation');
-      if (caller.run && caller.run.releaseDigest !== row.release_digest) {
-        const [approval] = await tx<
-          { settings: Row['settings'] }[]
-        >`select settings from extension_access_approvals
-          where installation_id=${id} and release_digest=${caller.run.releaseDigest}
-          and generation=${row.generation} and settings_revision=${row.settings_revision}`;
-        if (approval) row.settings = approval.settings;
-      }
       if (caller.run?.connectionId) {
         const [connection] =
           await tx`select settings from extension_connections where id=${caller.run.connectionId} and installation_id=${id}`;
@@ -405,21 +462,41 @@ export class Extensions {
       }
       const contributions = await tx<{ kind: string; universalId: string; elementId: string }[]>`
         select kind, universal_id as "universalId", element_id as "elementId"
-        from extension_contributions where installation_id = ${id} order by kind, universal_id`;
-      const [presence] = await tx<
-        { names: string[] }[]
-      >`select ${caller.run?.connectionId ? tx`retainer_connection_secret_names(${id}::uuid,${caller.run.connectionId}::uuid)` : tx`retainer_extension_secret_names(${id}::uuid)`} as names`;
+        from extension_contributions where installation_id = ${id} and kind<>'created_object' order by kind, universal_id`;
+      const names = caller.run?.connectionId
+        ? (
+            await tx<
+              { names: string[] }[]
+            >`select retainer_connection_secret_names(${id}::uuid,${caller.run.connectionId}::uuid) as names`
+          )[0]?.names
+        : row.secret_names;
+      const schema = row.bindings ? await loadSchemaState(tx, caller.workspaceId) : undefined;
       return {
         ...present(row, this.catalog.runtime, this.deployed, this.availableUpgrade(row)),
         ...(await this.memberView(tx, caller, row)),
-        secrets: Object.fromEntries((presence?.names ?? []).map((name) => [name, true])),
+        secrets: Object.fromEntries((names ?? []).map((name) => [name, true])),
         contributions,
-        ...(row.bindings
+        ...(schema && canApproveDestructive(caller.actor, caller.scopes)
           ? {
-              bindingChoices: bindingChoicesFromPlan(
-                await loadSchemaState(tx, caller.workspaceId),
-                row.bindings,
-              ),
+              bindingTargets: schema.objects
+                .filter(
+                  (object) =>
+                    object.status === 'active' &&
+                    object.id &&
+                    !HIDDEN_TYPE_IDS.has(object.universalId),
+                )
+                .map((object) => ({
+                  id: object.id!,
+                  name: object.nameSingular,
+                  fields: object.fields
+                    .filter((field) => field.status === 'active' && field.id)
+                    .map((field) => ({ id: field.id!, name: field.name })),
+                })),
+            }
+          : {}),
+        ...(row.bindings && schema
+          ? {
+              bindingChoices: bindingChoicesFromPlan(schema, row.bindings, true),
             }
           : {}),
       };
@@ -669,10 +746,16 @@ export class Extensions {
     );
   }
 
-  private async plan(tx: Tx, caller: Caller, input: ExtensionInstallInput) {
+  private async plan(
+    tx: Tx,
+    caller: Caller,
+    input: ExtensionInstallInput,
+    previewDefaults = input.bindings === undefined,
+    /** The workspace schema when the caller already read it in this transaction. */
+    schema?: SchemaState,
+  ) {
     const release = this.catalog.get(input.registrationId, input.version);
     const manifest = release.manifest;
-    const optionalModel = hasOptionalSetupModel(manifest);
     if (Buffer.byteLength(JSON.stringify(input.settings)) > 65536)
       throw new AppError(413, 'quota_exceeded', 'settings exceed 64 KiB');
     for (const [key, value] of Object.entries(input.settings)) {
@@ -680,6 +763,7 @@ export class Extensions {
       if (
         !definition ||
         definition.level === 'connection' ||
+        definition.generated ||
         definition.secret ||
         typeof value !== definition.type ||
         (definition.options && !definition.options.includes(String(value))) ||
@@ -693,7 +777,7 @@ export class Extensions {
         );
     }
     for (const [key, definition] of Object.entries(manifest.settings)) {
-      if (definition.secret || definition.level === 'connection') continue;
+      if (definition.secret || definition.generated || definition.level === 'connection') continue;
       if (definition.required && !Object.hasOwn(input.settings, key))
         throw new AppError(422, 'invalid_settings', 'required setting missing', { key });
     }
@@ -706,14 +790,14 @@ export class Extensions {
     >`select * from extension_installations where registration_id = ${input.registrationId}`;
     const whatsappSignup =
       input.registrationId === WHATSAPP.registration &&
-      (!existing || ['uninstalled', 'configuring'].includes(existing.state))
+      (!existing || existing.state === 'uninstalled')
         ? (
             await tx<{ id: string }[]>`select id from whatsapp_connections where state='verified'
           and created_by->>'id'=${caller.actor.id} and expires_at>clock_timestamp()`
           )[0]?.id
         : undefined;
     if (input.registrationId === WHATSAPP.registration) {
-      if ((!existing || ['uninstalled', 'configuring'].includes(existing.state)) && !whatsappSignup)
+      if ((!existing || existing.state === 'uninstalled') && !whatsappSignup)
         throw conflict(
           'connection_required',
           'Verify your WhatsApp signup before reviewing the installation.',
@@ -726,46 +810,16 @@ export class Extensions {
     }
     if (input.installationId && (!existing || existing.id !== input.installationId))
       throw notFound('extension installation');
+    // The catalog keeps older releases only so installations already on them
+    // keep running: nothing new is installed or rolled back to from one.
     if (
-      this.catalog.isRetainedOnly(release.digest) &&
+      (this.catalog.isRetainedOnly(release.digest) || this.catalog.isUndescribed(release.digest)) &&
       (existing?.release_digest !== release.digest || existing.state === 'uninstalled')
     )
       throw conflict(
         'release_retired',
-        'this release is supported only for existing installations',
+        'this release is supported only for existing installations; install the newest release',
       );
-    // A release from before binding descriptions were required keeps running
-    // where it is installed, but nothing new is planned from it.
-    const retired = () =>
-      conflict(
-        'release_retired',
-        'this release predates required binding descriptions; install the newest release',
-      );
-    const undescribed = this.catalog.isUndescribed(release.digest);
-    if (
-      undescribed &&
-      (existing?.release_digest !== release.digest ||
-        ['configuring', 'uninstalled'].includes(existing.state))
-    )
-      throw retired();
-    if (
-      existing?.state === 'configuring' &&
-      (!input.turnOn ||
-        existing.version !== input.version ||
-        existing.release_digest !== release.digest)
-    )
-      throw conflict(
-        'installation_disabled',
-        'review turn-on for the approved release, or cancel and start again',
-      );
-    if (
-      input.turnOn &&
-      (existing?.state !== 'configuring' ||
-        !input.installationId ||
-        input.accessOnly ||
-        input.reconnect)
-    )
-      throw conflict('installation_disabled', 'turn-on requires a configuring installation');
     if (input.reconnect && (!input.installationId || existing?.version !== input.version))
       throw conflict(
         'connection_required',
@@ -780,12 +834,6 @@ export class Extensions {
       throw conflict('upgrade_conflict', 'reinstall before upgrading');
     if (!input.installationId && existing && existing.state !== 'uninstalled')
       throw conflict('upgrade_conflict', 'installation exists; use a validated upgrade');
-    if (input.manualSetup && (!optionalModel || input.accessOnly || input.installationId))
-      throw new AppError(
-        400,
-        'invalid_request',
-        'manual setup is available on a fresh Tamloot install',
-      );
     // Reinstall may target any compatible catalog release: the additive plan below
     // reuses the retained schema bindings, so an installed release that is gone
     // never strands it.
@@ -799,61 +847,27 @@ export class Extensions {
       : undefined;
     if (
       existing &&
-      existing.state !== 'configuring' &&
       !input.reconnect &&
       Object.entries(manifest.settings).some(
         ([key, def]) =>
           def.reconnect &&
           (!installedSettings || Object.hasOwn(installedSettings, key)) &&
+          !(
+            existing.version !== input.version &&
+            existing.settings[key] === undefined &&
+            def.default !== undefined &&
+            input.settings[key] === def.default
+          ) &&
+          !(
+            existing.upgrade_held_digest === release.digest &&
+            existing.upgrade_input_keys?.includes(key)
+          ) &&
           hash(existing.settings[key]) !== hash(input.settings[key]),
       )
     )
       throw conflict('connection_required', 'account settings require explicit reconnect');
-    const [approval] = existing
-      ? await tx<
-          { secret_refs: Record<string, string> }[]
-        >`select secret_refs from extension_access_approvals
-      where installation_id=${existing.id} and release_digest=${release.digest} and generation=${existing.generation}
-      and settings_revision=${existing.settings_revision}`
-      : [];
-    const configure = manifest.functions.find((fn) => fn.trigger.kind === 'configure');
-    const accessOnly =
-      input.accessOnly === true || (!input.installationId && !input.manualSetup && !!configure);
-    if (
-      input.retainBindings &&
-      (!input.installationId || input.turnOn || accessOnly || input.reconnect || input.bindings)
-    )
-      throw new AppError(400, 'invalid_request', 'retaining destinations requires an upgrade');
-    if (input.retainBindings && existing) {
-      if (approval)
-        throw conflict('setup_review_required', 'continue the upgrade review already in progress');
-      const retainedSettings = Object.fromEntries(
-        Object.entries(existing.settings).filter(([key]) => Object.hasOwn(manifest.settings, key)),
-      );
-      if (hash(input.settings) !== hash(retainedSettings))
-        throw conflict('setup_review_required', 'review the changed extension settings');
-    }
-    // A regular upgrade or settings edit carries the admin's model choice forward.
-    const withholdModel =
-      optionalModel &&
-      (input.manualSetup ||
-        (input.installationId &&
-          !accessOnly &&
-          !approval &&
-          !existing?.granted_uses.includes('model')));
-    const uses = releaseUses(manifest).filter((use) => use !== 'model' || !withholdModel);
-    // The agent's grant in plain words, with the model notice (agent spec §9.4).
-    const agentNotice = uses.includes('agent')
-      ? agentUseNotice([...new Set(manifest.functions.flatMap((fn) => fn.agent?.tools ?? []))])
-      : undefined;
-    const modelNotice = agentNotice
-      ? agentNotice
-      : uses.includes('model')
-        ? optionalModel
-          ? 'To suggest where your meetings, tasks, and contacts should go, Tamloot sends Anthropic your workspace structure, any existing mappings, and the names or titles of up to three recently updated records per possible destination. Tamloot uses Anthropic only for these suggestions.'
-          : MODEL_USE_NOTICE
-        : undefined;
-    const refs = { ...(input.accessOnly ? {} : approval?.secret_refs), ...input.secretRefs };
+    const uses = releaseUses(manifest);
+    const refs = input.secretRefs ?? {};
     const pending = await pendingSecrets(tx, Object.values(refs));
     if (pending.length !== Object.keys(refs).length)
       throw conflict(
@@ -888,6 +902,7 @@ export class Extensions {
         definition.generated ||
         !staged ||
         staged.name !== name ||
+        staged.release_digest !== release.digest ||
         staged.registration_id !== input.registrationId ||
         staged.draft_installation_id !== draftId
       )
@@ -897,7 +912,7 @@ export class Extensions {
         );
       if (
         existing &&
-        !['configuring', 'uninstalled'].includes(existing.state) &&
+        existing.state !== 'uninstalled' &&
         !input.reconnect &&
         !(input.installationId && newSecrets.has(name))
       )
@@ -906,88 +921,14 @@ export class Extensions {
     for (const [name, definition] of Object.entries(manifest.settings))
       if (
         definition.secret &&
+        !definition.generated &&
         definition.level !== 'connection' &&
         definition.required &&
         !Object.hasOwn(refs, name) &&
         !stored?.names.includes(name)
       )
         throw conflict('connection_required', `required secret ${name} is missing`);
-    const current = await loadSchemaState(tx, caller.workspaceId);
-    if (
-      existing &&
-      !input.manualSetup &&
-      ((manifest.requestedActor === 'integration' && existing.granted_actor === 'agent') ||
-        manifest.scopes.some((scope) => !existing.granted_scopes.includes(scope)) ||
-        uses.some((use) => !existing.granted_uses.includes(use))) &&
-      !input.grantChange &&
-      !input.turnOn &&
-      !input.accessOnly &&
-      !approval
-    )
-      throw conflict(
-        'grant_required',
-        'this release requires a separately approved grant increase',
-      );
-    if (accessOnly) {
-      if (!configure || input.reconnect)
-        throw new AppError(
-          400,
-          'invalid_request',
-          'review access separately from schema and credential changes',
-        );
-      // Configure runs only for an active installation. A disabled one (turned
-      // off, or after a failed upgrade) upgrades through the full review.
-      if (existing && existing.state !== 'uninstalled' && !configurable(existing.state))
-        throw conflict(
-          'installation_disabled',
-          'suggestions need an active installation; review the upgrade without them',
-        );
-      const preview: ExtensionPreview = {
-        planDigest: hash({
-          operation: 'access',
-          workspace: caller.workspaceId,
-          release: release.digest,
-          schema: workspace.schema_version,
-          generation: existing?.generation ?? 0,
-          settingsRevision: existing?.settings_revision ?? 0,
-          settings: input.settings,
-          refs,
-          draftId,
-          uses,
-        }),
-        schemaVersion: workspace.schema_version,
-        generation: existing?.generation ?? 0,
-        releaseDigest: release.digest,
-        operations: [],
-        views: [],
-        grants: { actor: manifest.requestedActor, scopes: ['read'], uses },
-        // Shown before configure runs, so model use is known before any call.
-        notices: [
-          ...(optionalModel
-            ? []
-            : [
-                functionSecrets(manifest, configure).length
-                  ? 'Approving lets this extension read workspace records and use its declared secrets to prepare setup suggestions.'
-                  : 'Approving lets this extension read workspace records to prepare setup suggestions.',
-              ]),
-          ...(modelNotice ? [modelNotice] : []),
-          'You’ll review the suggestions before applying any changes to your workspace.',
-        ],
-        warnings: [],
-      };
-      return {
-        preview,
-        release,
-        operations: [],
-        existing,
-        draftId,
-        bound: undefined,
-        replan: false,
-        views: [],
-        accessOnly,
-        refs,
-      };
-    }
+    const current = schema ?? (await loadSchemaState(tx, caller.workspaceId));
     const owned = existing
       ? await tx<
           {
@@ -998,54 +939,29 @@ export class Extensions {
           }[]
         >`select kind, universal_id, element_id, definition from extension_contributions where installation_id = ${existing.id}`
       : [];
-    const fresh = !existing || ['configuring', 'uninstalled'].includes(existing.state);
+    const fresh = !existing || existing.state === 'uninstalled';
     const hasBindings = !!manifest.bindings?.length;
-    if (input.bindings && !hasBindings)
+    if (Object.keys(input.bindings ?? {}).length && !hasBindings)
       throw new AppError(422, 'bindings_invalid', 'This release has no bindings to review.');
     const people = creationPolicy(manifest, input.settings.createPeople);
-    const installedRelease = existing
-      ? this.catalog.find(existing.registration_id, existing.version)?.manifest
-      : undefined;
-    const replan = hasBindings
-      ? !existing?.bindings ||
-        fresh ||
-        !!input.bindings ||
-        existing.bindings.createPeople !== people ||
-        hash(existing.bindings.declarations) !== hash(manifest.bindings) ||
-        (caller.actor.type !== 'system' &&
-          !!installedRelease &&
-          hash(releaseContract(installedRelease)) !== hash(releaseContract(manifest)))
-      : !!existing?.bindings?.declarations.length;
-    const [proposal] =
-      hasBindings && replan && !input.retainBindings
-        ? await tx<{ choices: ExtensionBindingChoices }[]>`
-      select choices from extension_binding_proposals where release_digest = ${release.digest}`
-        : [];
-    const [configured] =
-      existing && hasBindings && replan && !input.manualSetup && !input.retainBindings
-        ? await tx<{ bindings: ExtensionBindingChoices | null }[]>`
-      select s.bindings from extension_suggestions s join extension_jobs j on j.id = s.job_id
-      where s.installation_id = ${existing.id} and s.release_digest = ${release.digest}
-        and j.generation = ${existing.generation} and j.status = 'succeeded'`
-        : [];
-    const choices = mergeBindingChoices(proposal?.choices, configured?.bindings, input.bindings);
     const bound = hasBindings
-      ? resolveBindingPlan(current, manifest, choices, existing?.bindings, people)
+      ? resolveBindingPlan(
+          current,
+          manifest,
+          input.bindings,
+          existing?.bindings,
+          people,
+          new Set(
+            owned
+              .filter((entry) => entry.kind === 'created_object')
+              .map((entry) => entry.universal_id),
+          ),
+          previewDefaults && fresh,
+          existing?.state === 'uninstalled',
+        )
       : undefined;
+    const replan = hash(existing?.bindings ?? null) !== hash(bound?.plan ?? null);
     const operations = bound?.operations ?? [];
-    if (
-      input.retainBindings &&
-      (operations.length > 0 ||
-        hash(existing?.bindings?.declarations ?? []) !== hash(manifest.bindings ?? []) ||
-        hash(existing?.bindings?.destinations ?? {}) !== hash(bound?.plan.destinations ?? {}) ||
-        (!!existing?.bindings && existing.bindings.createPeople !== people))
-    )
-      throw conflict('setup_review_required', 'review the changes to the approved destinations');
-    if (
-      undescribed &&
-      operations.some((op) => op.op === 'create_object' || op.op === 'create_field')
-    )
-      throw retired();
     const bindingNotices = bound?.notices ?? [];
     const planned = planSchemaChange(current, operations, 'workspace');
     const installationOwned = bound?.plan.declarations.flatMap((binding) =>
@@ -1182,15 +1098,13 @@ export class Extensions {
         secretRefs: refs,
         draftId,
         ...(whatsappSignup ? { whatsappSignup } : {}),
-        operation: input.turnOn ? 'turn-on' : input.installationId ? 'upgrade' : 'install',
+        operation: input.installationId ? 'upgrade' : 'install',
         // The resolved targets by universal ID, so a rename or retype after
         // preview changes the digest.
         bindings: bound?.plan,
         runtimeReady: this.ready(manifest, release.digest),
         reconnect: input.reconnect === true,
-        ...(input.retainBindings ? { retainBindings: true } : {}),
         replaceSourceAccount: input.replaceSourceAccount === true,
-        grantChange: input.grantChange === true,
         // Whether a contributed view was edited decides how it is applied.
         views: [...viewActions],
         currentGrants: existing
@@ -1216,26 +1130,10 @@ export class Extensions {
         scopes: manifest.scopes,
         uses,
       },
-      // A configuring installation's access approval granted only read for
-      // suggestions; turning it on is the first full grant, not a change.
-      ...(existing && input.grantChange && existing.state !== 'configuring'
-        ? {
-            previousGrants: {
-              actor: existing.granted_actor,
-              scopes: existing.granted_scopes,
-              uses: existing.granted_uses,
-            },
-          }
-        : {}),
       ...(bound ? { bindings: bound.review } : {}),
       notices: [
-        // Shown where model use is newly granted, before any call: a
-        // release without configure grants it here, in its single approval.
-        // An access approval for this release (configure) already said it.
-        ...(modelNotice &&
-        !approval &&
-        (!existing || existing.state === 'uninstalled' || !existing.granted_uses.includes('model'))
-          ? [modelNotice]
+        ...(fresh && usesAi(uses) && (await extensionAiConsent(tx, caller.workspaceId)) === null
+          ? [MODEL_USE_NOTICE]
           : []),
         ...(manifest.calendar
           ? [
@@ -1252,7 +1150,7 @@ export class Extensions {
       warnings: [
         ...bindingNotices,
         ...viewNotices,
-        ...(replan && existing?.bindings && !input.retainBindings
+        ...(replan && existing?.bindings
           ? [
               'Imported history stays in its original objects.',
               ...(typeof manifest.source?.tasks === 'string' &&
@@ -1287,7 +1185,6 @@ export class Extensions {
       bound,
       replan,
       views,
-      accessOnly,
       refs,
     };
   }
@@ -1394,8 +1291,10 @@ export class Extensions {
     plan: Plan,
     key: string,
     requestHash: string,
+    newOutputs?: string[],
   ) {
-    if (plan.accessOnly) return this.commitAccess(tx, caller, input, plan, key, requestHash);
+    if (!input.installationId && input.aiConsent !== undefined && usesAi(plan.preview.grants.uses))
+      await tx`select retainer_set_extension_ai_consent(${input.aiConsent},${tx.json(caller.actor)},true)`;
     if (input.reconnect && plan.operations.length)
       throw conflict(
         'schema_binding_conflict',
@@ -1475,10 +1374,22 @@ export class Extensions {
         return retainedViews.has(universalId) ? [] : [universalId];
       });
       if (!adopted)
-        await tx`delete from extension_contributions where installation_id = ${plan.existing.id}`;
+        await tx`delete from extension_contributions where installation_id = ${plan.existing.id} and kind <> 'created_object'`;
       else if (releasedViews.length)
         await tx`delete from extension_contributions where installation_id = ${plan.existing.id}
           and kind = 'view' and universal_id = any(${releasedViews}::uuid[])`;
+    }
+    if (
+      newOutputs?.length === 0 &&
+      plan.bound &&
+      plan.existing &&
+      plan.bound.plan.createPeople === plan.existing.bindings?.createPeople
+    ) {
+      const [updated] = await tx<
+        Row[]
+      >`update extension_installations set bindings=${tx.json(jsonValue(plan.bound.plan))},bindings_revision=bindings_revision+1,updated_at=now() where id=${plan.existing.id} returning *`;
+      if (!updated) throw notFound('extension installation');
+      return present(updated);
     }
     const result = await runSchemaChange(tx, {
       workspaceId: caller.workspaceId,
@@ -1562,8 +1473,7 @@ export class Extensions {
     // A standalone app with functions follows the hosted readiness rule: it
     // stays disabled where its functions cannot run (spec 8).
     const ready = this.ready(manifest, plan.release.digest);
-    const setupKind =
-      input.installationId && !input.reconnect && !input.turnOn ? 'upgrade' : 'install';
+    const setupKind = input.installationId && !input.reconnect ? 'upgrade' : 'install';
     const state = !ready
       ? 'disabled'
       : standalone
@@ -1571,11 +1481,8 @@ export class Extensions {
         : setupKind === 'upgrade'
           ? 'upgrading'
           : 'installing';
-    // Standalone credentials survive a release change unless what they were
-    // granted changes: the actor, the scopes, the execution model, the pinned
-    // OAuth client (a release may drop it; the catalog only forbids switching)
-    // or the account. The installed release is pinned, so this is the only
-    // path by which its client can change.
+    // Keys and OAuth grants follow the release's live scopes and actor. Changing
+    // the credential holder or losing its pinned release requires a fresh grant.
     const previous = plan.existing
       ? resolveRelease(this.catalog.runtime, plan.existing)
       : undefined;
@@ -1583,8 +1490,6 @@ export class Extensions {
       !!plan.existing &&
       (input.reconnect === true ||
         input.replaceSourceAccount === true ||
-        plan.existing.granted_actor !== manifest.requestedActor ||
-        !sameScopes(plan.existing.granted_scopes, manifest.scopes) ||
         !previous?.available ||
         previous.manifest.execution !== manifest.execution ||
         previous.manifest.oauthClientId !== manifest.oauthClientId ||
@@ -1597,6 +1502,11 @@ export class Extensions {
         ${plan.bound ? tx.json(jsonValue(plan.bound.plan)) : null}, 1)
       on conflict (workspace_id, registration_id) do update set state = excluded.state,setup_kind=excluded.setup_kind,
         last_error=null,connection_health='needs_reconnect',activated_at=null,cleanup_deadline=null,
+        upgrade_setup_failed=false,
+        upgrade_held_digest=case when extension_installations.release_digest=excluded.release_digest then extension_installations.upgrade_held_digest end,
+        upgrade_held_reason=case when extension_installations.release_digest=excluded.release_digest then extension_installations.upgrade_held_reason end,
+        upgrade_input_keys=case when extension_installations.release_digest=excluded.release_digest then extension_installations.upgrade_input_keys end,
+        version_changed_at=case when excluded.state='active' and extension_installations.version<>excluded.version then now() else extension_installations.version_changed_at end,
         version = excluded.version, release_digest = excluded.release_digest,granted_scopes=excluded.granted_scopes,granted_uses=excluded.granted_uses,granted_actor=excluded.granted_actor,
         generation = extension_installations.generation + 1, settings = excluded.settings,
         grant_generation = extension_installations.grant_generation + ${regrant ? 1 : 0},
@@ -1609,9 +1519,13 @@ export class Extensions {
     if (manifest.universalId === WHATSAPP.registration) {
       if (!ready) throw conflict('connection_required', 'The WhatsApp runtime is unavailable.');
       const schema = await getSchema(tx, caller.workspaceId);
-      whatsappBindings(schema, plan.bound?.plan ?? null);
+      if (
+        plan.bound?.plan.destinations.conversation?.fields.medium &&
+        plan.bound.plan.destinations.person?.fields.phones
+      )
+        whatsappBindings(schema, plan.bound.plan);
       await lockWhatsApp(tx, caller.workspaceId);
-      if (!plan.existing || ['uninstalled', 'configuring'].includes(plan.existing.state)) {
+      if (!plan.existing || plan.existing.state === 'uninstalled') {
         const [claimed] = await tx<{ id: string; business: string }[]>`update whatsapp_connections
           set installation_id=${row.id},state='binding',extension_generation=${row.generation}
           where state='verified' and expires_at>clock_timestamp() and created_by->>'id'=${caller.actor.id}
@@ -1667,7 +1581,7 @@ export class Extensions {
       saveContribution(tx, caller.workspaceId, row.id, kind, universalId, elementId, definition);
     for (const contribution of plan.bound?.contributions ?? []) {
       const element =
-        contribution.kind === 'object'
+        contribution.kind !== 'field'
           ? schema.objects.find((object) => object.universalId === contribution.id)
           : schema.objects
               .flatMap((object) => object.fields)
@@ -1735,9 +1649,7 @@ export class Extensions {
     // Setup learns which release it replaces; a first install or a reinstall after
     // uninstall starts fresh (null).
     const previousVersion =
-      plan.existing && !['configuring', 'uninstalled'].includes(plan.existing.state)
-        ? plan.existing.version
-        : null;
+      plan.existing && plan.existing.state !== 'uninstalled' ? plan.existing.version : null;
     if (ready && !standalone)
       await this.queue().enqueueLifecycle(
         tx,
@@ -1745,10 +1657,10 @@ export class Extensions {
         row.id,
         'install',
         previousVersion,
+        newOutputs,
       );
     await tx`delete from extension_binding_proposals where release_digest = ${plan.release.digest}`;
     await tx`delete from extension_suggestions where installation_id=${row.id}`;
-    await tx`delete from extension_access_approvals where installation_id=${row.id}`;
     const response = present(row);
     await tx`insert into extension_receipts (workspace_id, key, request_hash, installation_id, generation, response)
       values (${caller.workspaceId}, ${key}, ${requestHash}, ${row.id}, ${row.generation}, ${tx.json(jsonValue(response))})`;
@@ -1770,39 +1682,8 @@ export class Extensions {
    * from the same targets and rules as the automatic pass, without a plan.
    */
   private availableUpgrade(row: Row) {
-    return availableUpgrade({
-      row,
-      targets: this.upgradeTargets(),
-      previousContract: () =>
-        this.contract(row.release_digest, () => {
-          const installed = resolveRelease(this.catalog.runtime, row);
-          return installed.available ? installed.manifest : undefined;
-        }),
-      nextContract: (target) => {
-        // Targets come from this catalog, so their release is always there.
-        const contract = this.contract(
-          target.digest,
-          () => this.catalog.get(target.registrationId, target.version).manifest,
-        );
-        if (contract === undefined) throw new Error(`upgrade target ${target.digest} is missing`);
-        return contract;
-      },
-    });
+    return availableUpgrade(row, this.upgradeTargets());
   }
-  /**
-   * A release's `contractHash` by digest, or undefined when this process cannot
-   * resolve it. The catalog is fixed for the process, so each digest is
-   * resolved and hashed once.
-   */
-  private contract(digest: string, manifest: () => ExtensionManifest | undefined) {
-    if (!this.contracts.has(digest)) {
-      const resolved = manifest();
-      this.contracts.set(digest, resolved && contractHash(resolved));
-    }
-    return this.contracts.get(digest);
-  }
-  private readonly contracts = new Map<string, string | undefined>();
-
   /**
    * One automatic-upgrade pass (auto-upgrade.ts): every active installation
    * behind its target either upgrades as the system actor or is held for an
@@ -1854,7 +1735,13 @@ export class Extensions {
     };
     type Candidate = Pick<
       Row,
-      'id' | 'registration_id' | 'version' | 'state' | 'release_digest' | 'upgrade_held_digest'
+      | 'id'
+      | 'registration_id'
+      | 'version'
+      | 'state'
+      | 'release_digest'
+      | 'upgrade_held_digest'
+      | 'upgrade_setup_failed'
     >;
     // Whether there is anything to do, checked again under the locks. The
     // same rules decide what a read reports (availableUpgrade).
@@ -1867,7 +1754,7 @@ export class Extensions {
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       // Before the exclusive schema lock, which blocks the workspace's writes.
       const [candidate] = await tx<Candidate[]>`select id, registration_id, version,
-        state, release_digest, upgrade_held_digest from extension_installations where id = ${installationId}`;
+        state, release_digest, upgrade_held_digest, upgrade_setup_failed from extension_installations where id = ${installationId}`;
       if (!candidate || !(await due(tx, candidate))) return 'skipped';
       await lockSchemaExclusive(tx, workspaceId);
       await lockInstallation(tx, workspaceId, candidate.registration_id);
@@ -1877,152 +1764,83 @@ export class Extensions {
       >`select * from extension_installations where id = ${installationId}`;
       const target = await due(tx, current);
       if (!current || !target) return 'skipped';
-      const name = this.catalog.get(target.registrationId, target.version).manifest.name;
-      const hold = async (reason: string) => {
-        await setHold(tx, current, target.digest, reason);
-        log.info(
-          `Extension ${name} ${current.version} -> ${target.version} in workspace ${workspaceId}: held for an admin (${reason}).`,
-        );
-        return 'held' as const;
-      };
-      const input: ExtensionInstallInput = {
-        registrationId: target.registrationId,
-        version: target.version,
-        installationId: current.id,
-        settings: current.settings,
-      };
-      let plan: Plan;
-      try {
-        plan = await this.plan(tx, caller, input);
-      } catch (error) {
-        // A plan an admin could not approve unchanged either (more access, a
-        // missing secret, a binding conflict) is held with its code.
-        if (error instanceof AppError) return hold(error.code);
-        throw error;
-      }
-      const previous = resolveRelease(this.catalog.runtime, current);
-      const reason = holdReason({
-        previous: previous?.available ? previous.manifest : undefined,
-        next: plan.release.manifest,
-        schemaOperations: plan.operations.length,
-        viewActions: plan.preview.views.map((view) => view.action),
-        storedPlan: current.bindings,
-        plannedPlan: plan.bound?.plan,
-      });
-      if (reason) return hold(reason);
-      // Unique per generation: an installation moved back by a person and
-      // forward again later gets a new receipt.
-      const key = `auto-upgrade:${current.id}:${current.generation}:${target.digest}`;
-      await this.commitPlan(tx, caller, input, plan, key, hash({ input, actor: caller.actor }));
-      log.info(
-        `Extension ${name} upgraded from ${current.version} to ${target.version} in workspace ${workspaceId}.`,
-      );
-      return 'upgraded';
+      return this.upgradeUnderLock(tx, caller, current, target);
     });
   }
-
-  private async commitAccess(
+  private async upgradeUnderLock(
     tx: Tx,
     caller: Caller,
-    input: ExtensionInstallInput,
-    plan: Plan,
-    key: string,
-    requestHash: string,
-  ) {
-    const manifest = plan.release.manifest;
-    let row = plan.existing;
-    if (row?.state === 'active') {
-      await this.clearConfigure(tx, row.id, plan.release.digest);
-      await tx`insert into extension_access_approvals(workspace_id,installation_id,release_digest,generation,settings_revision,scopes,uses,actor,secret_refs,settings,approved_by)
-        values(${caller.workspaceId},${row.id},${plan.release.digest},${row.generation},${row.settings_revision},${tx.json(manifest.scopes)},
-          ${tx.json(plan.preview.grants.uses)},${manifest.requestedActor},${tx.json(plan.refs)},${tx.json(input.settings)},${tx.json(caller.actor)})
-        on conflict(workspace_id,installation_id,release_digest) do update set generation=excluded.generation,
-          settings_revision=excluded.settings_revision,scopes=excluded.scopes,uses=excluded.uses,actor=excluded.actor,secret_refs=excluded.secret_refs,
-          settings=excluded.settings,approved_by=excluded.approved_by,approved_at=now()`;
-      if (
-        row.release_digest === plan.release.digest &&
-        hasOptionalSetupModel(manifest) &&
-        !row.granted_uses.includes('model')
-      ) {
-        const [approved] = await tx<Row[]>`update extension_installations
-          set granted_uses=${tx.json(plan.preview.grants.uses)},updated_at=now()
-          where id=${row.id} returning *`;
-        if (!approved) throw notFound('extension installation');
-        row = approved;
-      }
-    } else {
-      if (row) await cancelRuns(tx, row.id);
-      const [created] = await tx<
-        Row[]
-      >`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,granted_actor,granted_scopes,granted_uses,settings,created_by,state,bindings_revision)
-        values(${plan.draftId ?? tx`uuidv7()`},${caller.workspaceId},${manifest.universalId},${manifest.version},${plan.release.digest},
-          ${manifest.requestedActor},${tx.json(['read'])},${tx.json(plan.preview.grants.uses)},${tx.json(input.settings)},${tx.json(caller.actor)},'configuring',1)
-        on conflict(workspace_id,registration_id) do update set version=excluded.version,release_digest=excluded.release_digest,
-          granted_actor=excluded.granted_actor,granted_scopes=excluded.granted_scopes,granted_uses=excluded.granted_uses,settings=excluded.settings,state='configuring',
-          created_by=excluded.created_by,generation=extension_installations.generation+1,settings_revision=extension_installations.settings_revision+1,
-          bindings_revision=greatest(1,extension_installations.bindings_revision),
-          last_error=null,activated_at=null,cleanup_deadline=null,created_at=now(),updated_at=now() returning *`;
-      if (!created) throw new Error('installation insert returned no row');
-      row = created;
-      for (const [name, reference] of Object.entries(plan.refs)) {
-        const [adopted] =
-          await tx`select retainer_adopt_extension_secret(${reference}::uuid,${row.id}::uuid,${manifest.universalId}::uuid,${name}) as ok`;
-        if (!adopted?.ok) throw conflict('connection_required', 'pending secret expired');
-      }
+    current: Row,
+    target: UpgradeTarget,
+  ): Promise<'held' | 'upgraded'> {
+    const manifest = this.catalog.get(target.registrationId, target.version).manifest;
+    const name = manifest.name;
+    const { settings, missing } = await storedUpgradeSettings(tx, current, manifest);
+    if (missing.length) {
+      await setHold(tx, current, target.digest, 'input_required', missing);
+      return 'held';
     }
-    await this.configureInTransaction(tx, caller, row, plan.release.manifest.version);
-    const response = present(row);
-    await tx`insert into extension_receipts(workspace_id,key,request_hash,installation_id,generation,response)
-      values(${caller.workspaceId},${key},${requestHash},${row.id},${row.generation},${tx.json(jsonValue(response))})`;
-    return response;
+    const input: ExtensionInstallInput = {
+      registrationId: target.registrationId,
+      version: target.version,
+      installationId: current.id,
+      settings,
+    };
+    try {
+      const committed: (() => void)[] = [];
+      await tx.savepoint((savepoint) =>
+        inWorkspaceTransaction(
+          savepoint,
+          caller.workspaceId,
+          async (scoped) => {
+            const plan = await this.plan(scoped, caller, input);
+            const key = `auto-upgrade:${current.id}:${current.generation}:${target.digest}`;
+            await this.commitPlan(
+              scoped,
+              caller,
+              input,
+              plan,
+              key,
+              hash({ input, actor: caller.actor }),
+            );
+          },
+          undefined,
+          committed,
+        ),
+      );
+      for (const callback of committed) afterCommit(tx, callback);
+    } catch (error) {
+      if (
+        !(
+          error instanceof SchemaValidationError ||
+          error instanceof SchemaCheckError ||
+          (error instanceof AppError &&
+            [
+              'bindings_invalid',
+              'schema_binding_conflict',
+              'workspace_setup_required',
+              'upgrade_conflict',
+            ].includes(error.code))
+        )
+      )
+        throw error;
+      await setHold(tx, current, target.digest, 'upgrade_conflict');
+      return 'held';
+    }
+    log.info(
+      `Extension ${name} upgraded from ${current.version} to ${target.version} in workspace ${caller.workspaceId}.`,
+    );
+    return 'upgraded';
   }
 
   private async configureInTransaction(tx: Tx, caller: Caller, row: Row, version: string) {
     const target = this.catalog.get(row.registration_id, version);
-    if (!configurable(row.state))
-      throw conflict('installation_disabled', 'configure requires active or configuring');
-    if (row.state === 'configuring' && target.digest !== row.release_digest)
-      throw conflict('grant_required', 'cancel and approve access to the new release first');
-    if (target.digest === row.release_digest) {
-      if (hasOptionalSetupModel(target.manifest) && !row.granted_uses.includes('model'))
-        throw conflict('grant_required', 'approve AI suggestions before requesting them');
-    } else {
-      const [approval] =
-        await tx`select 1 from extension_access_approvals where installation_id=${row.id}
-        and release_digest=${target.digest} and generation=${row.generation} and settings_revision=${row.settings_revision}`;
-      if (!approval) {
-        const previous = this.catalog.get(row.registration_id, row.version).manifest;
-        const increased =
-          target.manifest.requestedActor !== row.granted_actor ||
-          target.manifest.scopes.some((s) => !row.granted_scopes.includes(s)) ||
-          releaseUses(target.manifest).some((use) => !row.granted_uses.includes(use)) ||
-          target.manifest.functions
-            .filter((f) => f.trigger.kind === 'configure')
-            .some((f) =>
-              functionSecrets(target.manifest, f).some((s) => !previous.settings[s]?.secret),
-            );
-        if (increased)
-          throw conflict('grant_required', 'approve target release access before configure');
-        await tx`insert into extension_access_approvals(workspace_id,installation_id,release_digest,generation,settings_revision,scopes,uses,actor,settings,approved_by)
-          values(${caller.workspaceId},${row.id},${target.digest},${row.generation},${row.settings_revision},${tx.json(target.manifest.scopes)},
-            ${tx.json(releaseUses(target.manifest))},${target.manifest.requestedActor},${tx.json(row.settings)},${tx.json(caller.actor)})
-          on conflict do nothing`;
-      }
-    }
+    if (row.state !== 'active' || row.release_digest !== target.digest)
+      throw conflict('installation_disabled', 'Suggestions require the active installed release.');
     return this.queue().enqueueConfigure(tx, caller.workspaceId, row.id, target.digest, {
-      reason:
-        row.state === 'configuring'
-          ? 'install'
-          : target.digest !== row.release_digest
-            ? 'upgrade'
-            : 'requested',
-      previousVersion: target.digest !== row.release_digest ? row.version : null,
-      newOutputs:
-        target.manifest.bindings?.flatMap((binding) =>
-          binding.fields
-            .filter((field) => !row.bindings?.destinations[binding.key]?.fields[field.key])
-            .map((field) => field.key),
-        ) ?? [],
+      reason: 'requested',
+      previousVersion: null,
+      newOutputs: waitingOutputs(row.bindings),
     });
   }
 
@@ -2037,7 +1855,6 @@ export class Extensions {
     await tx`update extension_jobs set status='cancelled',code='configure_cancelled',lease_owner=null,lease_until=null,run_until=null,fence=fence+1
       where installation_id=${id} and release_digest=${digest} and trigger_kind='configure' and status in ('queued','running')`;
     await tx`delete from extension_suggestions where installation_id=${id} and release_digest=${digest}`;
-    await tx`delete from extension_access_approvals where installation_id=${id} and release_digest=${digest}`;
   }
 
   async cancelConfigure(caller: Caller, id: string, version?: string) {
@@ -2065,6 +1882,160 @@ export class Extensions {
       const [row] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!row) throw notFound('extension installation');
       return this.configureInTransaction(tx, caller, row, version ?? row.version);
+    });
+  }
+
+  /**
+   * Locks the schema and the installation and re-reads it. With `elevation`
+   * false the caller authorizes the action itself (a one-click CLI approval
+   * redeemed with `redeemCliAction`), so no standing elevation is needed.
+   */
+  private async lockedInstallation(tx: Tx, caller: Caller, id: string, elevation = true) {
+    await lockSchemaExclusive(tx, caller.workspaceId);
+    await admitStaff(tx, caller);
+    if (elevation) await recheckElevation(tx, caller.cli, 'admin');
+    const [candidate] = await tx<
+      { registration_id: string }[]
+    >`select registration_id from extension_installations where id=${id}`;
+    if (!candidate) throw notFound('extension installation');
+    await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
+    const [row] = await tx<Row[]>`select * from extension_installations where id=${id}`;
+    if (!row) throw notFound('extension installation');
+    return row;
+  }
+
+  async applyUpgrade(caller: Caller, id: string, request: z.infer<typeof upgradeInputSchema>) {
+    human(caller);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const row = await this.lockedInstallation(tx, caller, id);
+      const release = this.catalog
+        .list()
+        .find(
+          (entry) =>
+            entry.digest === request.releaseDigest &&
+            entry.manifest.universalId === row.registration_id,
+        );
+      const held = this.availableUpgrade(row);
+      if (
+        !release ||
+        (!request.rollback && held?.digest !== release.digest) ||
+        (request.rollback && compareVersions(release.manifest.version, row.version) >= 0)
+      )
+        throw conflict('stale_plan', 'The upgrade changed. Refresh the installation.');
+      const { settings } = await storedUpgradeSettings(tx, row, release.manifest);
+      if (
+        !request.rollback &&
+        Object.keys(request.settings ?? {}).some((key) => !held?.inputKeys?.includes(key))
+      )
+        throw new AppError(
+          422,
+          'invalid_settings',
+          'Only the settings requested by this upgrade may be supplied.',
+        );
+      const input = {
+        registrationId: row.registration_id,
+        installationId: id,
+        version: release.manifest.version,
+        settings: { ...settings, ...request.settings },
+        secretRefs: request.secretRefs,
+      };
+      const plan = await this.plan(tx, caller, input);
+      return this.commitPlan(
+        tx,
+        caller,
+        input,
+        plan,
+        `upgrade:${id}:${row.generation}:${release.digest}`,
+        hash(input),
+      );
+    });
+  }
+
+  async changeBindings(caller: Caller, id: string, request: z.infer<typeof bindingUpdateSchema>) {
+    human(caller);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const row = await this.lockedInstallation(tx, caller, id);
+      if (
+        row.release_digest !== request.releaseDigest ||
+        row.bindings_revision !== request.revision ||
+        row.state !== 'active' ||
+        !row.bindings
+      )
+        throw conflict('stale_plan', 'The destinations changed. Refresh this installation.');
+      const state = await loadSchemaState(tx, caller.workspaceId);
+      const choices = bindingChoicesFromPlan(state, row.bindings);
+      const outputs: string[] = [];
+      for (const pick of request.changes) {
+        const declaration = row.bindings.declarations.find((entry) => entry.key === pick.binding);
+        if (
+          !declaration ||
+          (pick.field && !declaration.fields.some((entry) => entry.key === pick.field))
+        )
+          throw conflict('stale_plan', 'This destination no longer exists.');
+        if (pick.action !== 'skip')
+          outputs.push([pick.binding, pick.field].filter(Boolean).join('.'));
+        if (!pick.field) {
+          if (pick.action === 'existing') {
+            const object = state.objects.find(
+              (entry) =>
+                entry.id === pick.id &&
+                entry.status === 'active' &&
+                entry.class === declaration.class,
+            );
+            if (!object) throw conflict('stale_plan', 'The selected object changed.');
+            choices[pick.binding] = { action: 'existing', objects: [object.nameSingular] };
+          } else choices[pick.binding] = { action: pick.action };
+        } else {
+          const choice = choices[pick.binding];
+          if (!choice || choice.action === 'skip')
+            throw conflict('stale_plan', 'Choose the binding object first.');
+          choice.fields ??= {};
+          if (pick.action === 'existing') {
+            const object =
+              choice.action === 'existing'
+                ? state.objects.find((entry) => entry.nameSingular === choice.objects[0])
+                : undefined;
+            const field = object?.fields.find(
+              (entry) => entry.id === pick.id && entry.status === 'active',
+            );
+            if (!field) throw conflict('stale_plan', 'The selected field changed.');
+            choice.fields[pick.field] = { action: 'existing', field: field.name };
+          } else choice.fields[pick.field] = { action: pick.action };
+        }
+      }
+      const input = {
+        installationId: id,
+        registrationId: row.registration_id,
+        version: row.version,
+        settings:
+          request.createPeople === undefined
+            ? row.settings
+            : { ...row.settings, createPeople: request.createPeople },
+        bindings: choices,
+      };
+      const plan = await this.plan(tx, caller, input, false, state).catch((error: unknown) => {
+        if (error instanceof AppError && error.code === 'bindings_invalid')
+          throw conflict('stale_plan', error.message);
+        throw error;
+      });
+      for (const pick of request.changes) {
+        if (
+          pick.field &&
+          pick.action !== 'skip' &&
+          !plan.bound?.plan.destinations[pick.binding]?.fields[pick.field]
+        )
+          throw conflict('stale_plan', 'Approve the target binding before mapping this relation.');
+      }
+      if (!plan.replan) return present(row);
+      return this.commitPlan(
+        tx,
+        caller,
+        input,
+        plan,
+        `bindings:${id}:${row.bindings_revision}`,
+        hash(request),
+        outputs,
+      );
     });
   }
 
@@ -2231,8 +2202,6 @@ export class Extensions {
       if (!current) throw notFound('extension installation');
       // Uninstalling has already retired secrets and webhooks; a settings change
       // must not cancel its cleanup or turn it back into a disabled installation.
-      if (current.state === 'configuring')
-        throw conflict('installation_disabled', 'finish setup before changing settings');
       if (current.state === 'uninstalling')
         throw conflict('installation_disabled', 'uninstall is in progress; reinstall afterward');
       if (current.state === 'uninstalled')
@@ -2328,13 +2297,8 @@ export class Extensions {
   async enable(caller: Caller, id: string) {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitStaff(tx, caller);
-      const [candidate] = await tx<Row[]>`select * from extension_installations where id=${id}`;
-      if (!candidate) throw notFound('extension installation');
-      await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
-      const [current] = await tx<Row[]>`select * from extension_installations where id=${id}`;
-      if (!current) throw notFound('extension installation');
+      // Authorized by the redeemed approval below, as on main: no elevation.
+      const current = await this.lockedInstallation(tx, caller, id, false);
       const enabled = ['active', 'installing', 'upgrading'].includes(current.state);
       await redeemCliAction(
         tx,
@@ -2351,8 +2315,26 @@ export class Extensions {
         },
       );
       if (enabled) return present(current);
-      if (['configuring', 'uninstalled', 'uninstalling'].includes(current.state))
+      if (['uninstalled', 'uninstalling'].includes(current.state))
         throw conflict('installation_disabled', 'finish setup or reinstall before enabling');
+      const target = pendingTarget(current, this.upgradeTargets());
+      if (
+        target &&
+        !(
+          current.upgrade_held_reason === 'downgraded' &&
+          current.upgrade_held_digest === target.digest
+        ) &&
+        (await this.upgradeUnderLock(tx, caller, current, target)) === 'upgraded'
+      ) {
+        const [updated] = await tx<Row[]>`select * from extension_installations where id=${id}`;
+        if (!updated) throw notFound('extension installation');
+        return present(
+          updated,
+          this.catalog.runtime,
+          this.deployed,
+          this.availableUpgrade(updated),
+        );
+      }
       const manifest = this.catalog.get(current.registration_id, current.version).manifest;
       const standalone = manifest.execution === 'standalone';
       if (!this.ready(manifest, current.release_digest))
@@ -2383,7 +2365,7 @@ export class Extensions {
       }
       if (!standalone)
         await this.queue().enqueueLifecycle(tx, caller.workspaceId, id, 'install', current.version);
-      return present(row);
+      return present(row, this.catalog.runtime, this.deployed, this.availableUpgrade(row));
     });
   }
 
@@ -2451,10 +2433,7 @@ export class Extensions {
         await disconnectWhatsApp(tx, caller.workspaceId, id);
       const resolution =
         state === 'uninstalled' ? resolveRelease(this.catalog.runtime, current) : undefined;
-      if (current.state === 'configuring' && state !== 'uninstalled')
-        throw conflict('installation_disabled', 'cancel or finish setup');
       const nextState =
-        current.state !== 'configuring' &&
         resolution?.available &&
         resolution.manifest.execution === 'hosted' &&
         this.activation.has(current.release_digest)
@@ -2468,7 +2447,7 @@ export class Extensions {
       // (hosted setup failures) have no standalone credentials to revoke.
       const [row] = await tx<
         Row[]
-      >`update extension_installations set state = ${nextState},last_error=null,
+      >`update extension_installations set state = ${nextState},last_error=null,upgrade_setup_failed=false,
         cleanup_deadline=case when ${nextState}='uninstalling' then clock_timestamp()+interval '24 hours' else null end,
         generation = generation + case when state = ${nextState} and last_error is null then 0 else 1 end,
         grant_generation = grant_generation + case when state = ${nextState} then 0 else 1 end, updated_at = now()
@@ -2485,11 +2464,6 @@ export class Extensions {
         await disconnectResourceCalendars(tx, caller.workspaceId, id);
       } else {
         await clearInstallationReview(tx, id);
-      }
-      if (current.state === 'configuring') {
-        await tx`delete from extension_kv where installation_id=${id}`;
-        await tx`delete from extension_jobs where installation_id=${id}`;
-        await tx`select retainer_finish_extension_cleanup(${id}::uuid)`;
       }
       if (nextState === 'uninstalling')
         await this.queue().enqueueLifecycle(tx, caller.workspaceId, id, 'uninstall');

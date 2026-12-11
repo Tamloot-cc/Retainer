@@ -7,6 +7,7 @@ import {
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
+import { extensionAiConsent } from '../db/extension-ai.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { presentBindingPlan, type StoredBindingPlan } from '../extension-runtime/bindings.js';
@@ -158,7 +159,13 @@ export class ExtensionExecutor {
       // Only a run whose function declares `model` and whose grant includes it.
       const [runToken, modelToken] = await Promise.all([
         this.options.tokens.issue(this.options.sql, job, job.registrationId, job.scopes),
-        job.uses.includes('model') ? this.options.tokens.issueModel(job) : undefined,
+        job.uses.includes('model')
+          ? inWorkspace(this.options.sql, job.workspaceId, async (tx) =>
+              (await extensionAiConsent(tx, job.workspaceId))
+                ? this.options.tokens.issueModel(job)
+                : undefined,
+            )
+          : undefined,
       ]);
       const model = modelToken
         ? { origin: this.options.modelOrigin ?? apiOrigin + MODEL_PROXY_PATH, token: modelToken }
@@ -207,7 +214,11 @@ export class ExtensionExecutor {
           apiOrigin,
           runToken,
           deadline: job.deadline.toISOString(),
-          ...(model ? { model } : {}),
+          ...(model
+            ? { model }
+            : job.uses.includes('model')
+              ? { modelError: 'ai_consent_required' }
+              : {}),
           ...(agentResult ? { agentResult } : {}),
         }),
       );

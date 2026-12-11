@@ -175,7 +175,12 @@ export async function installModelRelease(
     { name: `Model ${randomUUID()}` },
     { admin: { actor: { type: 'user', id: 'admin' }, scopes: ['admin'] } },
   );
-  const body = { registrationId: release.universalId, version: release.version, settings: {} };
+  const body = {
+    registrationId: release.universalId,
+    version: release.version,
+    settings: {},
+    aiConsent: true,
+  };
   const preview = await t.request('/v1/extensions/preview', { key: keys.admin, body });
   expect(preview.status).toBe(200);
   const installed = await t.request('/v1/extensions', {

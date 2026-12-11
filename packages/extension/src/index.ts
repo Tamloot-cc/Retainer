@@ -46,32 +46,9 @@ export const EXTENSION_USES = [
   'calendar_all',
 ] as const;
 export type ExtensionUse = (typeof EXTENSION_USES)[number];
-/**
- * What approving `model` means, in plain words, wherever access is shown
- * (model calls spec 3.1). One sentence for every release: the grant is model
- * use, not a particular extent of it.
- */
+/** The workspace-wide notice for releases that use models or agents. */
 export const MODEL_USE_NOTICE =
-  'When this extension uses a model, it sends the workspace data involved to Anthropic for processing.';
-/**
- * What approving `agent` means (agent spec §9.4): the agent's tool groups in
- * plain words, then the model notice, since what it reads goes to Anthropic.
- */
-export function agentUseNotice(tools: readonly string[]): string {
-  const can = [
-    tools.includes('retainer.read') ? 'read this workspace' : undefined,
-    tools.includes('retainer.write') ? 'write to it' : undefined,
-    tools.includes('web.search') ? 'search the web' : undefined,
-    tools.some((tool) => tool.startsWith('tools.'))
-      ? "call this workspace's read tools"
-      : undefined,
-  ].filter(Boolean);
-  const list =
-    can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can.at(-1)}` : (can[0] ?? 'work');
-  return `Uses an agent that can ${list}.${
-    tools.includes('web.search') ? ' Workspace data it reads can appear in its searches.' : ''
-  } ${MODEL_USE_NOTICE}`;
-}
+  'Allow all current and future extensions to send workspace data to Anthropic for AI processing.';
 export const TAMLOOT_REGISTRATION_ID = '54326882-cc28-4983-a5fe-cf0298520b68';
 /**
  * The installation setting that chooses what happens when the source deletes
@@ -742,11 +719,9 @@ export function releaseUses(
   if (manifest.calendar) uses.push(`calendar_${manifest.calendar.qualify}`);
   return uses;
 }
-/** Tamloot can install with manual mappings when only its configure hook needs a model. */
-export function hasOptionalSetupModel(manifest: ExtensionManifest): boolean {
-  if (manifest.universalId !== TAMLOOT_REGISTRATION_ID || !manifest.bindings?.length) return false;
-  const modelFunctions = manifest.functions.filter((fn) => functionUses(fn).includes('model'));
-  return modelFunctions.length > 0 && modelFunctions.every((fn) => fn.trigger.kind === 'configure');
+/** Whether these uses send workspace data to a model, which needs the workspace's AI consent. */
+export function usesAi(uses: readonly string[]): boolean {
+  return uses.includes('model') || uses.includes('agent');
 }
 /** Whether a release supports this server: inside its range, or in its exact list. */
 export function supportsServer(
@@ -1136,22 +1111,13 @@ export function defineTool(value: unknown) {
 export const defineView = (value: unknown) => viewSchema.parse(value);
 
 export type ExtensionInstallInput = {
-  /** Install directly with manually chosen destinations, without running configure. */
-  manualSetup?: boolean;
-  /** Access-only preview/approval for a target release. */
-  accessOnly?: boolean;
-  /** Explicit final approval of a configuring installation. */
-  turnOn?: boolean;
+  aiConsent?: boolean;
   /** Set for an upgrade preview and commit. */
   installationId?: string;
-  /** Upgrade only if the approved destinations can be carried forward as-is. */
-  retainBindings?: boolean;
   /** Explicitly review a new credential/account connection on the current release. */
   reconnect?: boolean;
   /** Retire the old source binding and callback addresses; retained evidence keeps its namespace. */
   replaceSourceAccount?: boolean;
-  /** Request a separate approval plan for increased access; never grants access on preview. */
-  grantChange?: boolean;
   secretRefs?: Record<string, string>;
   registrationId: string;
   version: string;
@@ -1176,11 +1142,6 @@ export type ExtensionPreview = {
   }[];
   /** `uses` lists the release's platform capabilities; `model` sends workspace data to Anthropic. */
   grants: { actor: 'integration' | 'agent'; scopes: ('read' | 'write')[]; uses: ExtensionUse[] };
-  previousGrants?: {
-    actor: 'integration' | 'agent';
-    scopes: ('read' | 'write')[];
-    uses: ExtensionUse[];
-  };
   bindings?: ExtensionBindingChoices;
   /** Plain facts about the access being approved, such as when it uses a model. */
   notices: string[];
@@ -1209,7 +1170,6 @@ export type ExtensionInstallation = {
   version: string;
   releaseDigest: string;
   state:
-    | 'configuring'
     | 'installing'
     | 'active'
     | 'setup_failed'
@@ -1249,37 +1209,22 @@ export type ExtensionInstallation = {
    * the installation is being set up, changing state or uninstalled).
    */
   availableUpgrade?: ExtensionAvailableUpgrade;
+  versionChangedAt?: string;
+  waiting?: {
+    kind: 'binding' | 'field';
+    binding: string;
+    key: string;
+    label: string;
+    suggestion?: ExtensionBindingChoices[string] | z.infer<typeof bindingFieldChoice>;
+  }[];
+  bindingsRevision?: number;
 };
-/**
- * Why an upgrade waits for an admin. `release_changes`: the new release asks
- * for something different (access, settings, schema, views, bindings,
- * triggers or source). `schema_changes`, `view_changes`, `binding_changes`:
- * the release is the same but applying it would change this workspace.
- * `downgraded`: an admin moved back to an older release. `not_active`: the
- * installation is off, so nothing upgrades it on its own.
- * `previous_release_unavailable`: the installed release is gone from this
- * server, so nothing can be compared. Any other value is the code of an
- * error that stopped the upgrade (for example more access than allowed).
- */
-export type ExtensionUpgradeHoldReason =
-  | 'release_changes'
-  | 'schema_changes'
-  | 'view_changes'
-  | 'binding_changes'
-  | 'downgraded'
-  | 'not_active'
-  | 'previous_release_unavailable'
-  | (string & {});
+export type ExtensionUpgradeHoldReason = 'input_required' | 'upgrade_conflict' | 'downgraded';
 export type ExtensionAvailableUpgrade = {
   version: string;
   digest: string;
-  /**
-   * `automatic`: the background pass applies it within about a minute.
-   * `needs_approval`: an admin reviews and applies it.
-   */
-  mode: 'automatic' | 'needs_approval';
-  /** Why it needs approval, when known. Only with `needs_approval`. */
-  reason?: ExtensionUpgradeHoldReason;
+  reason: ExtensionUpgradeHoldReason;
+  inputKeys?: string[];
 };
 export type ExtensionConnectionMethod = 'oauth' | 'key';
 /** A standalone app's sidebar link, for a member of a workspace where it is active (spec 8). */
@@ -1391,7 +1336,6 @@ export type SourceTaskSchema = {
 /** Suggestions never become approved settings or field bindings without human review. */
 export type ExtensionSuggestions = {
   /** Valid target-release approval; only non-secret settings and staged secret names. */
-  access?: { settings: Record<string, string | number | boolean>; secrets: string[] };
   status: 'queued' | 'running' | 'ready' | 'failed';
   code?: string;
   bindings?: ExtensionBindingChoices;

@@ -176,8 +176,7 @@ describe('Connect with Tamloot through the real API, Postgres and bundle', () =>
     const h = await setup();
     const cid = await h.connect('dana');
     const runs = await h.drain();
-    expect(runs[0]?.trigger).toBe('connect');
-    expect(runs[0]?.result.status).toBe('succeeded');
+    expect(runs.find((run) => run.trigger === 'connect')?.result.status).toBe('succeeded');
     expect(await h.connection(cid)).toMatchObject({ state: 'active', credential: 'oauth' });
     expect(fx.liveSessions('dana')).toHaveLength(1);
     expect(fx.listsRetainer('dana')).toBe(true);

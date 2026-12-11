@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { extensionAiConsent } from '../db/extension-ai.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { type AgentAccess, agentAccessSchema } from './access.js';
@@ -265,6 +266,11 @@ export async function turnState(sql: Sql, token: string, sessionId: string) {
       const [task] = await tx<
         { caller_kind: string }[]
       >`select caller_kind from agent_tasks where session_id=${sessionId}`;
+      if (
+        task?.caller_kind === 'extension' &&
+        !(await extensionAiConsent(tx, verified.turn.workspace_id))
+      )
+        return { status: 'cancelled' as const, current: false, code: 'ai_consent_required' };
       if (task?.caller_kind === 'job') {
         const parent = await readJobAgentParent(tx, sessionId);
         try {

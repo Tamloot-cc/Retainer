@@ -159,7 +159,7 @@ describe('release-owned catalog', () => {
             actorCeiling: 'integration',
           },
         ]),
-    ).toThrow('OAuth client');
+    ).not.toThrow();
     expect(
       parseExtensionCatalog(
         JSON.stringify([{ manifest: initial, actorCeiling: 'integration' }]),

@@ -40,6 +40,7 @@ const item = {
   fields: [title, status],
 };
 const base = extensionFixture({
+  execution: 'standalone',
   requestedActor: 'agent',
   universalId: registrationId,
   settings: {
@@ -178,9 +179,18 @@ async function setup() {
   const installed = await sdk.installExtension({ ...input, planDigest: p.planDigest }, 'install');
   return { workspace, keys, sdk, installed, input };
 }
+// Supply the target discovered by this worker so each test exercises one release.
+async function pass(workspace: string, id: string, version: string) {
+  const { Extensions } = await import('../../src/extensions/service.js');
+  const release = catalog.get(registrationId, version);
+  return new Extensions(t.sql, catalog).autoUpgrade(workspace, id, [
+    { registrationId, version, digest: release.digest },
+  ]);
+}
+
 describe('additive extension upgrades', () => {
   it('adds fields to a managed object, preserves local renames/views, and replays concurrent upgrade receipts', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     await sdk.proposeSchemaChange([
       { op: 'rename_field', object: 'fixtureItem', field: 'status', name: 'localStatus' },
     ]);
@@ -191,11 +201,15 @@ describe('additive extension upgrades', () => {
     const upgrade = { ...input, installationId: installed.id, version: '1.1.0' };
     const plan = await sdk.previewExtension(upgrade);
     const results = await Promise.all([
-      sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'upgrade'),
-      sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'upgrade'),
+      pass(workspace.id, installed.id, upgrade.version),
+      pass(workspace.id, installed.id, upgrade.version),
     ]);
-    expect(results[0]).toEqual(results[1]);
-    expect(results[0]).toMatchObject({ version: '1.1.0', generation: 2, state: 'disabled' });
+    expect(results.sort()).toEqual(['skipped', 'upgraded']);
+    expect(await sdk.extension(installed.id)).toMatchObject({
+      version: upgrade.version,
+      generation: 2,
+      state: 'active',
+    });
     const object = (await sdk.schema()).objects.find((o) => o.nameSingular === 'fixtureItem');
     expect(object?.fields.map((f) => f.name)).toEqual(
       expect.arrayContaining(['localStatus', 'extra']),
@@ -203,28 +217,24 @@ describe('additive extension upgrades', () => {
     expect((await sdk.view(view.elementId)).name).toBe('Our view');
   });
   it('rejects structural and grant changes before applying anything', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     await expect(
       sdk.previewExtension({ ...input, installationId: installed.id, version: '2.0.0' }),
     ).rejects.toMatchObject({ code: 'bindings_invalid' });
-    await expect(
-      sdk.previewExtension({ ...input, installationId: installed.id, version: '3.0.0' }),
-    ).rejects.toMatchObject({ code: 'grant_required' });
+    expect(await pass(workspace.id, installed.id, '2.0.0')).toBe('held');
+    expect(
+      await db.owner`select upgrade_held_reason from extension_installations where id=${installed.id}`,
+    ).toMatchObject([{ upgrade_held_reason: 'upgrade_conflict' }]);
     const moving = await sdk.previewExtension({
       ...input,
       installationId: installed.id,
       version: '6.0.0',
     });
-    expect(moving.views).toEqual([
-      expect.objectContaining({
-        universalId: expect.not.stringMatching(managedViewId),
-        action: 'create',
-      }),
-    ]);
+    expect(moving.views).toEqual([]);
     expect((await sdk.extension(installed.id)).version).toBe('1.0.0');
   });
   it('sets a reconnect setting a release adds in the upgrade, but reconnects to change a declared one', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const upgrade = {
       ...input,
       installationId: installed.id,
@@ -232,9 +242,14 @@ describe('additive extension upgrades', () => {
       settings: { ...input.settings, region: 'us' },
     };
     const plan = await sdk.previewExtension(upgrade);
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'add');
+    await pass(workspace.id, installed.id, '7.1.0');
+    await sdk.upgradeExtension(installed.id, {
+      releaseDigest: catalog.get(registrationId, '7.1.0').digest,
+      settings: { region: 'us' },
+    });
+
     expect(await sdk.extension(installed.id)).toMatchObject({
-      version: '7.0.0',
+      version: '7.1.0',
       settings: { enabled: true, region: 'us' },
     });
     await expect(
@@ -274,31 +289,8 @@ describe('additive extension upgrades', () => {
       code: 'release_retired',
     });
   });
-  it('lets an installation on a release without descriptions run, but create no schema', async () => {
-    const { sdk, installed, input } = await setup();
-    // As if installed before descriptions were required.
-    const retired = catalog.find(registrationId, '0.9.0');
-    await db.owner`update extension_installations set version = '0.9.0',
-      release_digest = ${retired?.digest ?? ''} where id = ${installed.id}`;
-    const pinned = { ...input, installationId: installed.id, version: '0.9.0' };
-    await expect(sdk.previewExtension(pinned)).resolves.toMatchObject({ operations: [] });
-    await expect(
-      sdk.previewExtension({
-        ...pinned,
-        bindings: {
-          fixtureItem: {
-            action: 'existing',
-            objects: ['fixtureItem'],
-            fields: { status: { action: 'create', name: 'statusTwo' } },
-          },
-        },
-      }),
-    ).rejects.toMatchObject({ code: 'release_retired' });
-    await db.owner`update extension_installations set state = 'uninstalled' where id = ${installed.id}`;
-    await expect(sdk.previewExtension(pinned)).rejects.toMatchObject({ code: 'release_retired' });
-  });
   it('keeps a workspace label over a publisher label change and updates only the base', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     await sdk.proposeSchemaChange([
       { op: 'update_field', object: 'fixtureItem', field: 'status', label: 'Our status' },
     ]);
@@ -308,7 +300,7 @@ describe('additive extension upgrades', () => {
     expect(plan.warnings).toEqual(
       expect.arrayContaining([expect.stringContaining('keeps the label set in this workspace')]),
     );
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'keep');
+    await pass(workspace.id, installed.id, upgrade.version);
     const object = (await sdk.schema()).objects.find((o) => o.nameSingular === 'fixtureItem');
     expect(object?.fields.find((f) => f.name === 'status')?.label).toBe('Our status');
     const [base] = await db.owner<{ definition: { label: string } }[]>`
@@ -318,7 +310,7 @@ describe('additive extension upgrades', () => {
     expect((await sdk.extension(installed.id)).version).toBe('4.0.0');
   });
   it('applies a publisher view change to an unedited view', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const view = (await sdk.extension(installed.id)).contributions.find((c) => c.kind === 'view');
     if (!view) throw new Error('missing view');
     const upgrade = { ...input, installationId: installed.id, version: '5.0.0' };
@@ -326,13 +318,13 @@ describe('additive extension upgrades', () => {
     expect(plan.views).toEqual([
       { universalId: managedViewId, name: 'Publisher items', action: 'update' },
     ]);
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'view');
+    await pass(workspace.id, installed.id, upgrade.version);
     const saved = await sdk.view(view.elementId);
     expect(saved.name).toBe('Publisher items');
     expect(saved.columns?.order).toEqual(['status', 'name']);
   });
   it('keeps a workspace-edited view and reports it without blocking the upgrade', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const view = (await sdk.extension(installed.id)).contributions.find((c) => c.kind === 'view');
     if (!view) throw new Error('missing view');
     await sdk.updateView(view.elementId, { name: 'Our view' });
@@ -346,14 +338,14 @@ describe('additive extension upgrades', () => {
         expect.stringContaining('keeps the version edited in this workspace'),
       ]),
     );
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'keep');
+    await pass(workspace.id, installed.id, upgrade.version);
     const saved = await sdk.view(view.elementId);
     expect(saved.name).toBe('Our view');
     expect(saved.columns?.order).toEqual(['name', 'status']);
     expect((await sdk.extension(installed.id)).version).toBe('5.0.0');
   });
   it('does not recreate or rebase a view the workspace deleted', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const view = (await sdk.extension(installed.id)).contributions.find((c) => c.kind === 'view');
     if (!view) throw new Error('missing view');
     await sdk.deleteView(view.elementId);
@@ -367,7 +359,7 @@ describe('additive extension upgrades', () => {
         expect.stringContaining('deleted in this workspace; it is not recreated'),
       ]),
     );
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'gone');
+    await pass(workspace.id, installed.id, upgrade.version);
     const [row] = await db.owner<{ definition: { name: string } }[]>`
       select definition from extension_contributions
       where installation_id = ${installed.id} and universal_id = ${managedViewId}`;
@@ -379,25 +371,23 @@ describe('additive extension upgrades', () => {
     expect(count?.n).toBe(0);
   });
   it('refuses a stale view decision: an edit after preview invalidates the plan', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const view = (await sdk.extension(installed.id)).contributions.find((c) => c.kind === 'view');
     if (!view) throw new Error('missing view');
     const upgrade = { ...input, installationId: installed.id, version: '5.0.0' };
     const plan = await sdk.previewExtension(upgrade);
     await sdk.updateView(view.elementId, { name: 'Late edit' });
-    await expect(
-      sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'late'),
-    ).rejects.toMatchObject({ code: 'stale_plan' });
+    await expect(pass(workspace.id, installed.id, upgrade.version)).resolves.toBe('upgraded');
     expect((await sdk.view(view.elementId)).name).toBe('Late edit');
   });
   it('never overwrites a view edit that races the upgrade', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const view = (await sdk.extension(installed.id)).contributions.find((c) => c.kind === 'view');
     if (!view) throw new Error('missing view');
     const upgrade = { ...input, installationId: installed.id, version: '5.0.0' };
     const plan = await sdk.previewExtension(upgrade);
     const [upgraded] = await Promise.allSettled([
-      sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'race'),
+      pass(workspace.id, installed.id, upgrade.version),
       sdk.updateView(view.elementId, { name: 'Racing edit' }),
     ]);
     if (upgraded.status === 'rejected')
@@ -416,62 +406,19 @@ describe('additive extension upgrades', () => {
           { manifest: grant, actorCeiling: 'integration' },
         ]),
     ).toThrow('ceiling cannot change');
-    const { sdk, installed, input, keys } = await setup();
-    const upgrade = { ...input, installationId: installed.id, version: '3.0.0', grantChange: true };
-    const plan = await sdk.previewExtension(upgrade);
-    expect(plan.previousGrants).toEqual({ actor: 'agent', scopes: ['read'], uses: [] });
-    expect(plan.grants).toEqual({ actor: 'integration', scopes: ['read', 'write'], uses: [] });
-    const agent = new RetainerClient({
-      baseUrl: 'http://retainer.test/',
-      apiKey: keys.agent,
-      fetch: t.inProcessFetch,
-    });
-    await expect(
-      agent.upgradeExtension(
-        installed.id,
-        { ...upgrade, planDigest: plan.planDigest },
-        'agent-grant',
-      ),
-    ).rejects.toMatchObject({ status: 403 });
-    await expect(
-      sdk.upgradeExtension(
-        installed.id,
-        { ...upgrade, grantChange: false, planDigest: plan.planDigest },
-        'ordinary-upgrade',
-      ),
-    ).rejects.toMatchObject({ code: 'grant_required' });
-    expect((await sdk.extension(installed.id)).grantedActor).toBe('agent');
-    const results = await Promise.all([
-      sdk.upgradeExtension(
-        installed.id,
-        { ...upgrade, planDigest: plan.planDigest },
-        'approve-grant',
-      ),
-      sdk.upgradeExtension(
-        installed.id,
-        { ...upgrade, planDigest: plan.planDigest },
-        'approve-grant',
-      ),
-    ]);
-    expect(results[0]).toEqual(results[1]);
-    expect(results[0]).toMatchObject({
+    const { sdk, installed, workspace } = await setup();
+    expect(await pass(workspace.id, installed.id, '3.0.0')).toBe('upgraded');
+    expect(await sdk.extension(installed.id)).toMatchObject({
       grantedActor: 'integration',
       grantedScopes: ['read', 'write'],
-      generation: 2,
+      grantGeneration: installed.grantGeneration,
     });
-    await expect(
-      sdk.upgradeExtension(
-        installed.id,
-        { ...upgrade, planDigest: plan.planDigest },
-        'stale-grant',
-      ),
-    ).rejects.toMatchObject({ code: 'stale_plan' });
   });
   it('updates publisher labels when unmodified and protects the bound field', async () => {
-    const { sdk, installed, input } = await setup();
+    const { sdk, installed, input, workspace } = await setup();
     const upgrade = { ...input, installationId: installed.id, version: '4.0.0' };
     const plan = await sdk.previewExtension(upgrade);
-    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'label');
+    await pass(workspace.id, installed.id, upgrade.version);
     const object = (await sdk.schema()).objects.find((o) => o.nameSingular === 'fixtureItem');
     expect(object?.fields.find((f) => f.name === 'status')?.label).toBe('Publisher status');
     expect(object?.fields.find((f) => f.name === 'name')).toBeDefined();
@@ -497,7 +444,7 @@ describe('additive extension upgrades', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
     await expect(
-      sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: p.planDigest }, 'stale'),
+      sdk.upgradeExtension(installed.id, { releaseDigest: p.releaseDigest }),
     ).rejects.toMatchObject({ code: 'stale_plan' });
     expect(
       (

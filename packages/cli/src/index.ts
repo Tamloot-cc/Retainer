@@ -862,22 +862,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ),
       });
     }
-    case 'extension configure': {
-      const extension = await api.extension(first());
-      return waiting({
-        url:
-          extension.state === 'configuring'
-            ? await screenLink(
-                'extension install',
-                extension.registrationId,
-                ctx.workspacePage(
-                  workspace,
-                  `extensions/new/${encodeURIComponent(extension.registrationId)}`,
-                ),
-              )
-            : await screenLink(command, first(), extensionPath('/bindings')),
-      });
-    }
+    case 'extension configure':
+      return waiting({ url: await screenLink(command, first(), extensionPath('/bindings')) });
     case 'extension upgrade':
       return waiting({ url: await screenLink(command, first(), extensionPath('/upgrade')) });
     case 'jobs':

@@ -767,7 +767,12 @@ describe('agent tasks from an extension', () => {
       { admin: { actor: { type: 'user', id: 'admin', name: 'Ada' }, scopes: ['admin'] } },
     );
     workspaces.push(workspace.id);
-    const input = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
+    const input = {
+      registrationId: manifest.universalId,
+      version: manifest.version,
+      settings: {},
+      aiConsent: true,
+    };
     const plan = await app.request('/v1/extensions/preview', { key: keys.admin, body: input });
     const installed = await app.request('/v1/extensions', {
       key: keys.admin,
@@ -828,6 +833,42 @@ describe('agent tasks from an extension', () => {
     tools: ['retainer.read' as const],
     output: OUTPUT,
   };
+
+  it('checks workspace AI before staging, claiming and continuing extension tasks', async () => {
+    const e = await extensionSetup();
+    const setAi = async (enabled: boolean) => {
+      const saved = await e.app.request('/v1/workspace/extension-ai', {
+        key: e.keys.admin,
+        method: 'PUT',
+        body: { enabled },
+      });
+      expect(saved.status).toBe(200);
+    };
+    const first = await e.start();
+    await setAi(false);
+    await expect(first.client.start(request)).rejects.toMatchObject({
+      code: 'ai_consent_required',
+    });
+    await setAi(true);
+    const queued = await first.client.start(request);
+    await e.queue.complete(first.job, { status: 'succeeded', wait: queued.taskId });
+    await setAi(false);
+    expect((await claimJob(e, queued.taskId)).status).toBe(403);
+    const [stopped] =
+      await db.owner`select state, code from agent_tasks where session_id=${queued.taskId}`;
+    expect(stopped).toMatchObject({ state: 'failed', code: 'ai_consent_required' });
+    await setAi(true);
+    const next = await e.start();
+    const running = await next.client.start(request);
+    await e.queue.complete(next.job, { status: 'succeeded', wait: running.taskId });
+    const claimed = await claimJob(e, running.taskId);
+    expect(claimed.status).toBe(200);
+    await setAi(false);
+    const state = await e.app.request(`${runtimeBase(running.taskId)}/turn`, {
+      key: claimed.body.turnToken,
+    });
+    expect(state.body).toMatchObject({ current: false, code: 'ai_consent_required' });
+  });
 
   it('stages a task until the invocation waits, then resumes it once with the answer', async () => {
     const e = await extensionSetup();

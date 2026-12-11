@@ -10,6 +10,7 @@ import { consentInstallation } from '../../src/accounts/extensions.js';
 import { CONTROL_ROLE, RUNTIME_ROLE } from '../../src/config.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { createFileServer, LocalFileStorage } from '../../src/file-storage/local.js';
 import { setOrganizationMember, setWorkspaceMember } from '../../src/workspaces/organizations.js';
 import {
@@ -97,7 +98,12 @@ beforeAll(async () => {
   // one that stops declaring the pinned OAuth client.
   const { oauthClientId: _client, ...unpinned } = manifest;
   const upgraded = extensionFixture({ ...manifest, version: '1.1.0' }),
-    widened = extensionFixture({ ...manifest, version: '1.2.0', requestedActor: 'agent' }),
+    widened = extensionFixture({
+      ...manifest,
+      version: '1.2.0',
+      requestedActor: 'agent',
+      scopes: ['read'],
+    }),
     clientless = extensionFixture({ ...unpinned, version: '1.3.0' });
   catalog = new ExtensionCatalog(
     [manifest, upgraded, widened, clientless].map((m) => ({
@@ -199,7 +205,19 @@ async function setup() {
       client_id: clientId,
       resource,
     });
+  const upgrade = async (version: string) => {
+    const registrationId = manifest.universalId;
+    const { digest } = catalog.get(registrationId, version);
+    const service = new Extensions(db.connect({ role: RUNTIME_ROLE }), catalog);
+    expect(
+      await service.autoUpgrade(workspace.id, installation.id, [
+        { registrationId, version, digest },
+      ]),
+    ).toBe('upgraded');
+    return json<ExtensionInstallation>(await v1(`/v1/extensions/${installation.id}`));
+  };
   return {
+    upgrade,
     admin,
     other,
     workspace,
@@ -262,10 +280,9 @@ describe('standalone workspace OAuth with real consent, PKCE, JWT and RLS', () =
       fields: { transcripts: [intent.id] },
       about: [first.record.id],
     };
-    await expect(sdk.logEvent(event)).rejects.toMatchObject({ code: 'binding_unavailable' });
+    const logged = await sdk.logEvent(event);
     const stamped = { ...event, bindings: await h.stamp(tokens.access_token, 'conversation') };
-    const logged = await sdk.logEvent(stamped),
-      loggedAgain = await sdk.logEvent(stamped);
+    const loggedAgain = await sdk.logEvent(stamped);
     expect(loggedAgain.id).toBe(logged.id);
     expect(loggedAgain.created).toBe(false);
     await expect(
@@ -278,17 +295,16 @@ describe('standalone workspace OAuth with real consent, PKCE, JWT and RLS', () =
     const [assertion] =
       await db.owner`select actor from field_assertions where record_id=${logged.id} limit 1`;
     expect(assertion?.actor).toMatchObject({ type: 'integration', id: h.installation.id });
-    await expect(sdk.addEventLinks(logged.id, { about: [first.record.id] })).rejects.toMatchObject({
-      code: 'binding_unavailable',
-    });
+    await expect(sdk.addEventLinks(logged.id, { about: [first.record.id] })).resolves.toMatchObject(
+      { id: logged.id },
+    );
     await expect(
       sdk.addEventLinks(logged.id, {
         about: [first.record.id],
         bindings: stamped.bindings,
       }),
     ).resolves.toMatchObject({ id: logged.id });
-    await expect(sdk.deleteEvent(logged.id)).rejects.toMatchObject({ code: 'binding_unavailable' });
-    await expect(sdk.deleteEvent(logged.id, stamped.bindings)).resolves.toMatchObject({
+    await expect(sdk.deleteEvent(logged.id)).resolves.toMatchObject({
       deleted: true,
     });
   });
@@ -465,11 +481,9 @@ describe('standalone workspace OAuth with real consent, PKCE, JWT and RLS', () =
     expect((await h.v1(`/v1/extensions/${h.installation.id}/enable`, 'POST')).status).toBe(200);
     expect((await h.request(tokens.access_token)).status).toBe(401);
     expect((await h.approve(await h.begin())).status).toBe(409);
-    const current = await json<ExtensionInstallation>(
-      await h.v1(`/v1/extensions/${h.installation.id}`),
-    );
-    // Consent reviews the current grant, which disable replaced.
-    h.installation.generation = current.grantGeneration;
+  });
+  it('explicitly replaces an existing read-only grant', async () => {
+    const h = await setup();
     const fresh = await h.connect('read offline_access');
     expect((await h.request(fresh.access_token)).status).toBe(200);
     expect(
@@ -624,23 +638,7 @@ describe('standalone workspace OAuth with real consent, PKCE, JWT and RLS', () =
   it('keeps an app grant across a plain upgrade and a settings change, and revokes it on a grant change', async () => {
     const h = await setup(),
       tokens = await h.connect();
-    const commit = async (input: Record<string, unknown>) => {
-      const preview = await json<{ planDigest: string }>(
-        await h.v1('/v1/extensions/preview', 'POST', input),
-      );
-      return json<ExtensionInstallation>(
-        await h.v1(`/v1/extensions/${h.installation.id}/upgrade`, 'POST', {
-          ...input,
-          planDigest: preview.planDigest,
-        }),
-      );
-    };
-    const upgrade = {
-      installationId: h.installation.id,
-      registrationId: manifest.universalId,
-      settings: {},
-    };
-    const upgraded = await commit({ ...upgrade, version: '1.1.0' });
+    const upgraded = await h.upgrade('1.1.0');
     expect(upgraded).toMatchObject({ state: 'active', version: '1.1.0', grantGeneration: 1 });
     expect(upgraded.generation).toBeGreaterThan(h.installation.generation);
     expect((await h.request(tokens.access_token)).status).toBe(200);
@@ -662,36 +660,27 @@ describe('standalone workspace OAuth with real consent, PKCE, JWT and RLS', () =
         })
       ).status,
     ).toBe(201);
-    const widened = await commit({ ...upgrade, version: '1.2.0' });
-    expect(widened.grantGeneration).toBe(2);
-    expect((await h.request(refreshed.access_token)).status).toBe(401);
-    expect((await h.refresh(refreshed)).status).toBeGreaterThanOrEqual(400);
-    // A new connection reviews the new grant.
-    h.installation.generation = widened.grantGeneration;
-    const fresh = await h.connect();
-    expect(decodeJwt(fresh.access_token)).toMatchObject({ grant_generation: 2 });
-    expect(
-      (await json<{ actor: unknown }>(await h.request(fresh.access_token))).actor,
-    ).toMatchObject({ type: 'agent', id: h.installation.id });
+    const narrowed = await h.upgrade('1.2.0');
+    expect(narrowed.grantGeneration).toBe(1);
+    const renewed = await json<Tokens>(await h.refresh(refreshed));
+    for (const access of [refreshed.access_token, renewed.access_token]) {
+      expect(await json(await h.request(access))).toMatchObject({
+        actor: { type: 'agent', id: h.installation.id },
+        scopes: ['read'],
+      });
+      expect(
+        (
+          await h.request(access, '/v1/objects/company/records', 'POST', {
+            values: { name: 'Denied' },
+          })
+        ).status,
+      ).toBe(403);
+    }
   });
   it('revokes app grants when an upgrade drops the pinned OAuth client', async () => {
     const h = await setup(),
       tokens = await h.connect();
-    const input = {
-      installationId: h.installation.id,
-      registrationId: manifest.universalId,
-      version: '1.3.0',
-      settings: {},
-    };
-    const preview = await json<{ planDigest: string }>(
-      await h.v1('/v1/extensions/preview', 'POST', input),
-    );
-    const upgraded = await json<ExtensionInstallation>(
-      await h.v1(`/v1/extensions/${h.installation.id}/upgrade`, 'POST', {
-        ...input,
-        planDigest: preview.planDigest,
-      }),
-    );
+    const upgraded = await h.upgrade('1.3.0');
     expect(upgraded).toMatchObject({ state: 'active', version: '1.3.0', grantGeneration: 2 });
     expect((await h.request(tokens.access_token)).status).toBe(401);
     expect((await h.refresh(tokens)).status).toBeGreaterThanOrEqual(400);
