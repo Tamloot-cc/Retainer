@@ -29,7 +29,8 @@ const jobAccountBinding = z.strictObject({
   connectionId: z.uuid().nullable(),
   ownerId: z.uuid().nullable(),
   generation: z.int().positive().nullable(),
-  releaseDigest: z.string().min(1),
+  /** Bindings no longer pin a release: jobs use the installed one (decided 2026-12-10). */
+  releaseDigest: z.string().min(1).optional(),
 });
 
 export const jobGrantCeiling = z.strictObject({

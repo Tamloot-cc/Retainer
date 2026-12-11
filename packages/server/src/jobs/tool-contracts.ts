@@ -52,40 +52,27 @@ export function jobToolBinding(
     connectionId: connection?.id ?? null,
     ownerId: connection ? (userId ?? null) : null,
     generation: connection?.generation ?? null,
-    releaseDigest: tool.releaseDigest,
   };
 }
+
+const accountKeys = ['installationId', 'connectionId', 'ownerId', 'generation'] as const;
 
 /**
- * The parts of a binding that pin an account: its installation, connection,
- * owner and connection generation. The release digest and provider name stay
- * out: upgrades apply on their own and jobs use the installed release.
+ * The provider of the first account that no longer matches, or null when all
+ * match. An account is its installation, connection, owner and connection
+ * generation; the provider name and any stored release stay out.
  */
-function accountIdentity(binding: JobAccountBinding) {
-  return {
-    installationId: binding.installationId,
-    registrationId: binding.registrationId,
-    connectionId: binding.connectionId,
-    ownerId: binding.ownerId,
-    generation: binding.generation,
-  };
-}
-
-/** The first account whose binding no longer matches, by registration, or null when all match. */
 export function changedJobAccount(
   reviewed: JobAccountBinding[],
   current: JobAccountBinding[],
-): { registrationId: string; provider: string } | null {
+): string | null {
   const byRegistration = new Map(current.map((binding) => [binding.registrationId, binding]));
   for (const binding of reviewed) {
     const now = byRegistration.get(binding.registrationId);
-    if (!now || requestHash(accountIdentity(now)) !== requestHash(accountIdentity(binding)))
-      return {
-        registrationId: binding.registrationId,
-        provider: now?.provider ?? binding.provider,
-      };
+    if (!now || accountKeys.some((key) => now[key] !== binding[key]))
+      return now?.provider ?? binding.provider;
     byRegistration.delete(binding.registrationId);
   }
   const [extra] = byRegistration.values();
-  return extra ? { registrationId: extra.registrationId, provider: extra.provider } : null;
+  return extra?.provider ?? null;
 }

@@ -49,7 +49,7 @@ export function createJobsApi(
     if (!version) throw new AppError(404, 'not_found', 'job plan version not found');
     return version;
   }
-  function accountLabels(caller: Caller, accounts: JobAccountBinding[], visible = true) {
+  function accountLabels(caller: Caller, accounts: JobAccountBinding[], visible: boolean) {
     return inWorkspace(
       sql,
       caller.workspaceId,

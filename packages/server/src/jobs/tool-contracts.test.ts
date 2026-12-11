@@ -22,7 +22,7 @@ describe('changedJobAccount', () => {
   });
 
   it('names an account that was reconnected, replaced or dropped', () => {
-    const changed = { registrationId: binding.registrationId, provider: 'google-calendar' };
+    const changed = 'google-calendar';
     expect(changedJobAccount([binding], [{ ...binding, generation: 2 }])).toEqual(changed);
     expect(
       changedJobAccount(

@@ -876,11 +876,10 @@ async function sandboxTool(f: Fixture, jobId: string) {
     connectionId: randomUUID(),
     ownerId: f.userId,
     generation: 1,
-    releaseDigest: 'test-release',
   };
   const { owner, workspaceId, caller, version } = f;
   await owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
-    granted_actor,granted_scopes,created_by) values(${binding.installationId},${workspaceId},${binding.registrationId},'1.0.0',${binding.releaseDigest},'active','ok',
+    granted_actor,granted_scopes,created_by) values(${binding.installationId},${workspaceId},${binding.registrationId},'1.0.0','test-release','active','ok',
     'agent','["read","write"]',${owner.json(caller.actor)})`;
   await owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,settings)
     values(${binding.connectionId},${workspaceId},${binding.installationId},${owner.json(caller.actor)},${f.userId},'active','{"gmailCompose":true}')`;

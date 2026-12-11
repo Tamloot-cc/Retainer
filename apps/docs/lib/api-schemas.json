@@ -3918,8 +3918,7 @@
                       "registrationId",
                       "connectionId",
                       "ownerId",
-                      "generation",
-                      "releaseDigest"
+                      "generation"
                     ],
                     "additionalProperties": false
                   }
@@ -4573,8 +4572,7 @@
                           "registrationId",
                           "connectionId",
                           "ownerId",
-                          "generation",
-                          "releaseDigest"
+                          "generation"
                         ],
                         "additionalProperties": false
                       }

@@ -76,7 +76,6 @@ import {
 } from '../job-runtime/state.js';
 import {
   type ActionRetry,
-  bindingSchema,
   ceilingSchema,
   type DeliveryReceipt,
   intentStepsSchema,
@@ -136,9 +135,7 @@ const sourceSchema = z.strictObject({
   inputSchema,
   // Retainer fills in the named member's accounts (`accountBindings`); any given are replaced.
   grantCeiling: ceilingSchema.extend({
-    triggerMember: z
-      .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20).optional() })
-      .optional(),
+    triggerMember: jobPlanVersionInput.shape.grantCeiling.shape.triggerMember,
   }),
   limits: limitsSchema,
   intentSteps: intentStepsSchema,
@@ -408,6 +405,14 @@ export class Jobs {
       throw fieldError('the plan grants an unavailable record type');
     if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
       throw fieldError('a one-off version cannot run from a trigger');
+    if (
+      version.recordAction &&
+      (plan.kind !== 'shared' ||
+        !schema.visibleObjectIds.includes(version.recordAction.objectTypeId))
+    )
+      throw fieldError('record actions require a shared plan and a visible record type');
+    const stop = version.rules?.stopWhen;
+    if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
     // The named member's accounts come from their connections now, not from the payload.
     const { triggerMember: named, ...grant } = version.grantCeiling;
     const grantCeiling: JobGrantCeiling = named
@@ -420,19 +425,11 @@ export class Jobs {
               caller.workspaceId,
               grant.tools,
               named.userId,
-              false,
+              { lock: false },
             ),
           },
         }
       : grant;
-    if (
-      version.recordAction &&
-      (plan.kind !== 'shared' ||
-        !schema.visibleObjectIds.includes(version.recordAction.objectTypeId))
-    )
-      throw fieldError('record actions require a shared plan and a visible record type');
-    const stop = version.rules?.stopWhen;
-    if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
     const rules = version.rules && Object.keys(version.rules).length ? version.rules : null;
     const [saved] = await tx<
       JobVersion[]
@@ -920,12 +917,14 @@ export class Jobs {
     workspaceId: string,
     tools: JobGrantCeiling['tools'],
     userId: string,
-    lock = true,
-    unconnected = (extension: string) =>
-      conflict(
-        'job_authority_lost',
-        `the member who runs this plan must connect their ${extension} account first`,
-      ),
+    {
+      lock = true,
+      unconnected = (extension: string) =>
+        conflict(
+          'job_authority_lost',
+          `the member who runs this plan must connect their ${extension} account first`,
+        ),
+    }: { lock?: boolean; unconnected?: (extension: string) => AppError } = {},
   ): Promise<JobAccountBinding[]> {
     if (!tools.length) return [];
     if (!this.options.catalog)
@@ -984,12 +983,11 @@ export class Jobs {
           caller.workspaceId,
           version.grant_ceiling.tools,
           userId,
-          true,
-          accountChanged,
+          { unconnected: accountChanged },
         );
         // Releases upgrade on their own and jobs use the installed one, so only the account counts.
         const changed = changedJobAccount(named.accounts, accounts);
-        if (changed) throw accountChanged(changed.provider);
+        if (changed) throw accountChanged(changed);
       }
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const review = await findJobDraft(tx, caller.workspaceId, { versionId });
