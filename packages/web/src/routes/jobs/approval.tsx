@@ -1,5 +1,6 @@
-import type { JobLimits, PreparedJob, PreparedJobBatch } from '@retainer/shared';
+import type { JobLimits, JobPlanVersion, PreparedJob, PreparedJobBatch } from '@retainer/shared';
 import type { ReactNode } from 'react';
+import { api } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { limitsText } from './plain.js';
@@ -45,6 +46,28 @@ export function preparedDetails(prepared: Omit<PreparedJob, 'focus'>) {
     limits: prepared.limits,
   };
 }
+
+/** Whether the reviewer can still grant this version's account consent themselves. */
+export const canGrantConsent = (
+  grant: JobPlanVersion['consent'],
+): grant is NonNullable<JobPlanVersion['consent']> & { canGrant: true; granted: false } =>
+  !!grant?.canGrant && !grant.granted;
+
+/** Grants the reviewer's own account consent when it is still missing, then approves. */
+export async function approveWithConsent<T>(
+  planId: string,
+  version: Pick<JobPlanVersion, 'id' | 'consent'>,
+  approve: () => Promise<T>,
+) {
+  const grant = version.consent;
+  if (canGrantConsent(grant))
+    await api.consentJobPlanVersion(planId, version.id, grant.bindingDigest);
+  return approve();
+}
+
+/** The approve button's label, naming the consent it also grants. */
+export const approveLabel = (withConsent: boolean) =>
+  withConsent ? 'Allow account access and approve' : 'Approve version';
 
 /** The accounts that the Access list does not already name as a sender. */
 function otherAccounts(accounts: readonly string[] = [], access: readonly string[]) {

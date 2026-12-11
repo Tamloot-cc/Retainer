@@ -8,7 +8,7 @@ import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js'
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { jobsKey } from './model.js';
-import { JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
+import { endedTotal, JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
 
 /** Plans that need a person come first: paused ones, then the rest in their order. */
 const attentionFirst = (plans: JobPlan[]) =>
@@ -137,7 +137,7 @@ export function JobsPage() {
   );
 }
 
-/** How many jobs of a plan the list shows before "See all". */
+/** How many Stuck jobs of a plan the list shows before "See all". */
 const shownJobs = 5;
 
 /** A plan with its live jobs counted by state, and its Stuck jobs. */
@@ -156,10 +156,8 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
     queryFn: ({ signal }) =>
       api.jobs({ signal, planId: plan.id, state: 'stuck', limit: shownJobs }),
   });
-  const rows = stuckJobs.data?.items ?? [];
-  const total = stats.data
-    ? liveTotal(stats.data) + stats.data.ended.reduce((sum, { count }) => sum + count, 0)
-    : 0;
+  const stuck = stuckJobs.data?.items ?? [];
+  const total = stats.data ? liveTotal(stats.data) + endedTotal(stats.data) : 0;
   const title = plan.name ?? 'Untitled plan';
   return (
     <section aria-label={title}>
@@ -193,14 +191,14 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
           aria-hidden
         />
       </Link>
-      {rows.length ? (
+      {stuck.length ? (
         <div className="mx-4 mb-3 rounded-lg border border-warning/40 px-3">
           <EntryList label={`Jobs of ${title}`}>
-            {rows.map((job) => (
+            {stuck.map((job) => (
               <JobRow key={job.id} job={job} />
             ))}
           </EntryList>
-          {total > rows.length ? (
+          {total > stuck.length ? (
             <Link
               to="/jobs/plans/$planId"
               params={{ planId: plan.id }}

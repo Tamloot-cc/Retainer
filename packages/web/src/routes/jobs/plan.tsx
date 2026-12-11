@@ -24,14 +24,14 @@ import {
 } from '../../ui/index.js';
 import { newChat } from '../agent/first-message.js';
 import { byCursor, QueryError } from '../state.js';
-import { JobApproval } from './approval.js';
+import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
 import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey, notAllowed, useJobWords } from './model.js';
 import { count, countOf, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
 import { JobPreview } from './preview.js';
-import { JobRow, jobStateLabel, LiveCounts, liveTotal } from './state.js';
+import { endedTotal, JobRow, jobStateLabel, LiveCounts, liveTotal } from './state.js';
 import { JobTriggers } from './triggers.js';
 
 export function JobPlanPage() {
@@ -79,15 +79,12 @@ export function JobPlanPage() {
   return (
     <Page
       breadcrumbs={
-        overview ? (
-          <JobsBreadcrumbs current={title} />
-        ) : (
-          <JobsBreadcrumbs
-            planId={planId}
-            planName={plan?.name ?? 'Plan'}
-            current={bulkReview ? 'Review jobs' : version ? `Version ${version.number}` : 'Version'}
-          />
-        )
+        <JobsBreadcrumbs
+          {...(overview ? {} : { planId, planName: plan?.name })}
+          current={
+            overview || bulkReview ? title : version ? `Version ${version.number}` : 'Version'
+          }
+        />
       }
       title={title}
       {...(!bulkReview && description ? { description } : {})}
@@ -287,7 +284,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
   return (
     <section className="space-y-3" aria-label="Jobs">
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Jobs</h2>{' '}
+        <h2 className="font-semibold">Jobs</h2>
         <div className="w-fit">
           <SelectMenu
             label="Show"
@@ -313,7 +310,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
           {stats.data.ended.length ? (
             <details className="text-sm text-muted-foreground">
               <summary className="cursor-pointer">
-                {stats.data.ended.reduce((sum, item) => sum + item.count, 0)} ended · View outcomes
+                {endedTotal(stats.data)} ended · View outcomes
               </summary>
               <EndedSummary stats={stats.data} />
             </details>
@@ -476,11 +473,10 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
   const queryKey = jobsKey(session.workspace.id);
   const { objects } = useJobWords();
   const approve = useMutation({
-    mutationFn: async () => {
-      if (grant?.canGrant && !grant.granted)
-        await api.consentJobPlanVersion(plan.id, version.id, grant.bindingDigest);
-      return api.approveJobPlanVersion(plan.id, version.id, plan.activeVersionId);
-    },
+    mutationFn: () =>
+      approveWithConsent(plan.id, version, () =>
+        api.approveJobPlanVersion(plan.id, version.id, plan.activeVersionId),
+      ),
     onSettled: () => client.invalidateQueries({ queryKey }),
   });
   const consent = useMutation({
@@ -490,8 +486,8 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
   const valid = version.validation.status === 'valid';
   const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
   const active = plan.activeVersionId === version.id;
-
   const grant = version.consent;
+  const withConsent = canGrantConsent(grant);
   const canApprove = ready && plan.kind === 'shared' && canMutate(session, 'admin');
   const error = approve.error ?? consent.error;
   const noun = sendNoun(version.grantCeiling);
@@ -511,10 +507,8 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
             {problem}
           </Notice>
         ))}
-
       <JobApproval
         embedded
-        reviewing={ready}
         details={{
           title: `Version ${version.number}`,
           name: version.name,
@@ -533,7 +527,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
         status={status}
         actions={
           <>
-            {ready && !canApprove && grant?.canGrant && !grant.granted ? (
+            {ready && !canApprove && withConsent ? (
               <Button
                 disabled={consent.isPending || consent.isSuccess}
                 onClick={() => consent.mutate(grant.bindingDigest)}
@@ -551,9 +545,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 }
                 onClick={() => approve.mutate()}
               >
-                {grant?.canGrant && !grant.granted
-                  ? 'Allow account access and approve'
-                  : 'Approve version'}
+                {approveLabel(withConsent)}
               </Button>
             ) : null}
             <JobVersionControls

@@ -4,7 +4,13 @@ import { Link, useParams } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
-import { JobApproval, preparedDetails } from './approval.js';
+import {
+  approveLabel,
+  approveWithConsent,
+  canGrantConsent,
+  JobApproval,
+  preparedDetails,
+} from './approval.js';
 import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
 import { rulesText, sendNoun, triggerText } from './plain.js';
@@ -88,11 +94,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     onSettled: refresh,
   });
   const approve = useMutation({
-    mutationFn: async () => {
-      if (grant?.canGrant && !grant.granted)
-        await api.consentJobPlanVersion(draft.planId, version.id, grant.bindingDigest);
-      return api.approveJobDraft(draftId);
-    },
+    mutationFn: () => approveWithConsent(draft.planId, version, () => api.approveJobDraft(draftId)),
     onSettled: refresh,
   });
   const consent = useMutation({
@@ -106,32 +108,30 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   ];
   const { objects } = useJobWords();
   const pending = draft.state === 'pending';
-  const when = sources.map(({ source, mode, keyMode }) => ({
-    text: triggerText(source, objects, mode, keyMode),
-    note: pending ? (
-      <TriggerMatches planId={draft.planId} source={source} objects={objects} predict={false} />
-    ) : undefined,
-  }));
+  const when = pending
+    ? sources.map(({ source, mode, keyMode }) => ({
+        text: triggerText(source, objects, mode, keyMode),
+        note: (
+          <TriggerMatches planId={draft.planId} source={source} objects={objects} predict={false} />
+        ),
+      }))
+    : [];
   const noun = sendNoun(version.grantCeiling);
   const canConsent =
-    draft.state === 'pending' &&
-    !draft.stale &&
-    draft.validation.status === 'valid' &&
-    grant?.canGrant &&
-    !grant.granted;
+    pending && !draft.stale && draft.validation.status === 'valid' && canGrantConsent(grant);
   const currentProof = draft.canStart && !jobId ? prepared.data : undefined;
   const error =
     confirm.error ?? approve.error ?? consent.error ?? (draft.canStart ? prepared.error : null);
   return (
     <div className="min-w-0 space-y-3">
       <JobApproval
-        reviewing={draft.state === 'pending'}
+        reviewing={pending}
         details={{
           title: draft.kind === 'one_off' ? 'One-off job' : 'Shared job plan',
           name: version.name,
           description: version.description,
           goal: version.goal,
-          when: pending ? when : [],
+          when,
           completion: version.completionCriteria,
           source: version.source,
           member:
@@ -203,7 +203,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 }
                 onClick={() => approve.mutate()}
               >
-                {canConsent ? 'Allow account access and approve' : 'Approve version'}
+                {approveLabel(canConsent)}
               </Button>
             ) : null}
           </>

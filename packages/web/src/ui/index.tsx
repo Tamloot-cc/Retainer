@@ -982,7 +982,7 @@ export { Property, PropertyEditor, PropertyList, Section } from './property.js';
 export { SectionNav } from './section-nav.js';
 export { Sheet } from './sheet.js';
 export { objectIcon, Shell } from './shell.js';
-export { GroupCard, ItemCard, ItemCards, StepActions, StepFlow, StepHeader } from './steps.js';
+export { ItemCard, ItemCards, StepActions, StepFlow, StepHeader } from './steps.js';
 export function SignInFrame({
   subtitle = 'Sign in with your personal API key.',
   children,

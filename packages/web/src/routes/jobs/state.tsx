@@ -33,6 +33,10 @@ export const jobStateLabel = (state: JobState) => states[state][0];
 export const liveTotal = (stats: JobPlanStats) =>
   Object.values(stats.live).reduce((sum, value) => sum + value, 0);
 
+/** How many of a plan's jobs have ended, whatever the outcome. */
+export const endedTotal = (stats: JobPlanStats) =>
+  stats.ended.reduce((sum, { count }) => sum + count, 0);
+
 export function JobStateBadge({ state }: { state: JobState }) {
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;
