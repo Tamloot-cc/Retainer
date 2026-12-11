@@ -328,12 +328,18 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
   expect((await t.request(path)).status).toBe(200);
 });
 
-it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
-  const t = await fixture();
+async function approvedRoutine(
+  t: Awaited<ReturnType<typeof fixture>>,
+  kind: 'manual' | 'enrollment',
+) {
   const headers = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
   const source = {
     manifest: {
-      when: { kind: 'manual', object: 'company' },
+      when: {
+        kind,
+        object: 'company',
+        ...(kind === 'enrollment' ? { events: ['conversation'] } : {}),
+      },
       uses: { tools: [], model: false },
     },
     code: 'export async function main() {}',
@@ -378,7 +384,12 @@ it('binds a prepared run to the account reviewer and fences explicit CLI executi
     headers,
   );
   const { id } = (await created.json()) as { id: string };
-  const recordIds = [id];
+  return { headers, routineId, versionId, id, recordIds: [id] };
+}
+
+it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
+  const t = await fixture();
+  const { headers, routineId, versionId, id, recordIds } = await approvedRoutine(t, 'manual');
   const prepared = await t.request('/v1/routine-actions', 'POST', {
     kind: 'run',
     routineId,
@@ -968,4 +979,334 @@ it('rolls back remote approvals without mail and expires emailed requests after 
     expect.stringContaining(body.reason),
     expect.stringContaining('Clean up'),
   ]);
+});
+
+async function unattendedFixture() {
+  const t = await fixture();
+  const start = await t.request('/account/cli/approvals', 'POST', {
+    workspaceId: t.workspace.id,
+    unattended: true,
+    reason: 'Review overnight',
+  });
+  expect(start.status, await start.clone().text()).toBe(201);
+  const { id } = (await start.json()) as { id: string };
+  const path = `/account/cli/approvals/${id}`;
+  const approval = await t.request(path);
+  expect(await approval.json()).toMatchObject({
+    mode: 'unattended',
+    action: { arguments: { minutes: 120, reason: 'Review overnight', unattended: true } },
+  });
+  const refused = await t.request(path + '/decide', 'POST', { allow: true }, t.userHeaders);
+  expect(await refused.json()).toMatchObject({ error: { code: 'passkey_required' } });
+  // The browser suite approves with a real WebAuthn assertion. Start these domain tests at that committed state.
+  await db.owner.begin(async (tx) => {
+    await tx`update cli_approvals set status='approved',decided_at=now(),decided_by=${t.person.userId},expires_at=now()+interval '2 hours' where id=${id}`;
+    await tx`insert into cli_windows(approval_id,recipient,origin) values(${id},${t.email},${ORIGIN})`;
+  });
+  return { ...t, window: id, path };
+}
+
+it.each([
+  ['manual', 'run', 'Started routine runs'],
+  ['enrollment', 'enrollments', 'Started enrollments'],
+] as const)(
+  'records one urgent notice for concurrent %s starts with the same key',
+  async (kind, route, notice) => {
+    const t = await unattendedFixture();
+    const { routineId, versionId, recordIds } = await approvedRoutine(t, kind);
+    const url = `/v1/routines/${routineId}/${route}`;
+    const headers = { ...t.cliHeaders, 'idempotency-key': randomUUID() };
+    const body = {
+      recordIds,
+      expectedVersionId: versionId,
+      ...(kind === 'enrollment' ? { input: {} } : {}),
+    };
+    const start = () => t.request(url, 'POST', body, headers);
+    const [first, replay] = await Promise.all([start(), start()]);
+    expect(first.status, await first.clone().text()).toBe(202);
+    expect(replay.status, await replay.clone().text()).toBe(202);
+    expect(await replay.json()).toEqual(await first.json());
+    expect(await db.owner`select kind,urgent from cli_notices where window_id=${t.window}`).toEqual(
+      [{ kind: notice, urgent: true }],
+    );
+    await db.owner`update cli_approvals set expires_at=now() where id=${t.window}`;
+    expect(await (await start()).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  },
+);
+
+it('requires a workspace, a reason and configured email for unattended elevation', async () => {
+  const t = await fixture();
+  for (const fields of [
+    { organizationId: t.workspace.organizationId, reason: 'Review' },
+    { workspaceId: t.workspace.id },
+    { workspaceId: t.workspace.id, minutes: 721, reason: 'Review' },
+  ]) {
+    const r = await t.request(
+      '/account/cli/approvals',
+      'POST',
+      { ...fields, unattended: true },
+      { authorization: t.cliHeaders.authorization },
+    );
+    expect(r.ok).toBe(false);
+  }
+  const r = await startAccountsApp(db).accounts.request(ORIGIN + '/account/cli/approvals', {
+    method: 'POST',
+    headers: { ...t.cliHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ workspaceId: t.workspace.id, unattended: true, reason: 'No mail' }),
+  });
+  expect(await r.json()).toMatchObject({ error: { code: 'email_not_configured' } });
+});
+
+it('requires separate approval for durable credentials, ownership, service consent and organization changes', async () => {
+  const t = await unattendedFixture();
+  const id = randomUUID();
+  const org = `/account/organizations/${t.workspace.organizationId}`;
+  const otherEmail = `second-${randomUUID()}@example.test`;
+  const other = await app.signIn({ email: otherEmail });
+  await setOrganizationMember(db.owner, {
+    organization: t.workspace.organizationId,
+    email: otherEmail,
+    role: 'member',
+  });
+  const target = org + '/members/' + other.userId;
+  const orgHeaders = { authorization: t.cliHeaders.authorization };
+  expect(
+    await (await t.request(target, 'PATCH', { role: 'owner' }, orgHeaders)).json(),
+  ).toMatchObject({ error: { code: 'confirmation_required' } });
+  await setOrganizationMember(db.owner, {
+    organization: t.workspace.organizationId,
+    email: otherEmail,
+    role: 'owner',
+  });
+  expect(await (await t.request(target, 'DELETE', undefined, orgHeaders)).json()).toMatchObject({
+    error: { code: 'confirmation_required' },
+  });
+
+  for (const [path, body] of [
+    [`/account/workspaces/${t.workspace.id}/keys`, { name: 'New key', access: 'read' }],
+    [org + '/invitations', { email: 'owner@example.test', role: 'owner', workspaces: [] }],
+  ] as const)
+    expect(
+      await (
+        await t.request(path, 'POST', body, { authorization: t.cliHeaders.authorization })
+      ).json(),
+    ).toMatchObject({ error: { code: 'confirmation_required' } });
+  expect(
+    await (
+      await t.request('/account/cli/approvals', 'POST', {
+        workspaceId: t.workspace.id,
+        unattended: true,
+        reason: 'Another window',
+      })
+    ).json(),
+  ).toMatchObject({ url: expect.any(String) });
+  for (const [method, path] of [
+    ['POST', '/account/oauth/consent'],
+    ['POST', '/account/passkeys/change-options'],
+    ['DELETE', org],
+    ['POST', `/v1/job-plans/${id}/versions/${id}/consent`],
+    ['POST', `/v1/job-plans/${id}/versions/${id}/withdraw`],
+    ['POST', `/v1/extensions/${id}/connections`],
+  ] as const)
+    expect((await t.request(path, method, {})).status, path).toBe(403);
+  expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
+});
+
+it('records the committed outcome when an unattended schema approval becomes stale', async () => {
+  const t = await unattendedFixture();
+  const key = await createApiKey(db.owner, {
+    workspace: t.workspace.id,
+    name: 'Schema proposer',
+    actor: { type: 'agent', id: 'test' },
+    scopes: ['schema:write'],
+  });
+  async function propose(name: string) {
+    const proposed = await t.request(
+      '/v1/schema/changes',
+      'POST',
+      {
+        operations: [{ op: 'rename_field', object: 'company', field: 'name', name }],
+      },
+      { authorization: `Bearer ${key.key}` },
+    );
+    expect(proposed.status, await proposed.clone().text()).toBe(202);
+    return ((await proposed.json()) as { change: { id: string } }).change.id;
+  }
+  const first = await propose('registeredName');
+  const stale = await propose('legalName');
+  const decide = (id: string) => t.request(`/v1/schema/changes/${id}/approve`, 'POST');
+  expect((await decide(first)).status).toBe(200);
+  const failed = await decide(stale);
+  expect(failed.status).toBe(409);
+  expect(await failed.json()).toMatchObject({ status: 'failed', change: { id: stale } });
+  expect(
+    await db.owner`select kind,detail from cli_notices where window_id=${t.window} order by id`,
+  ).toEqual([
+    { kind: 'Approved schema changes', detail: expect.stringContaining(first) },
+    { kind: 'Failed schema changes', detail: expect.stringContaining(stale) },
+  ]);
+});
+
+it('queues urgent, digest and end-of-window mail once, with the actions that committed', async () => {
+  const t = await unattendedFixture();
+  const [routine] = await db.owner<
+    { id: string }[]
+  >`insert into routines(workspace_id,name,description,created_by) values(${t.workspace.id},'Sample','Test','{"type":"system","id":"test"}') returning id`;
+  if (!routine) throw new Error('Missing routine');
+  const failed = await t.request(`/v1/routines/${routine.id}/resume`, 'POST', {});
+  expect(failed.ok).toBe(false);
+  expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
+  const renamed = await t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', {
+    name: 'Overnight review',
+  });
+  expect(renamed.ok, await renamed.clone().text()).toBe(true);
+  const archive = await t.request(`/v1/routines/${routine.id}/archive`, 'POST', {});
+  expect(archive.ok, await archive.clone().text()).toBe(true);
+  expect((await t.request(`/v1/routines/${routine.id}/archive`, 'POST', {})).ok).toBe(true);
+  expect(
+    await db.owner`select state_changed_by->>'via' as via from routines where id=${routine.id}`,
+  ).toEqual([{ via: 'Retainer CLI, unattended' }]);
+  const sent: { subject: string; recipient: string; body: string }[] = [];
+  const worker = () =>
+    deliverMail(
+      db.connect({ role: 'retainer_control' }),
+      async (mail) => {
+        if (mail.recipient === t.email) sent.push(mail);
+      },
+      Date.now() + 2000,
+    );
+  await Promise.all([worker(), worker()]);
+  expect(sent).toMatchObject([
+    {
+      subject: expect.stringContaining('Archived routine'),
+      body: expect.stringContaining("can't be undone"),
+    },
+  ]);
+  await db.owner`update cli_windows set next_digest_at=now()-interval '1 second' where approval_id=${t.window}`;
+  await Promise.all([worker(), worker()]);
+  expect(sent[1]).toMatchObject({
+    subject: expect.stringContaining('Unattended activity'),
+    body: expect.stringContaining('workspace rename'),
+  });
+  expect((await t.request(t.path + '/end', 'POST')).status).toBe(204);
+  await Promise.all([worker(), worker()]);
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.body).toContain('Renamed workspace: 1');
+  expect(sent[2]?.body).toContain('Archived routine: 1');
+});
+
+it('rejects an unattended action after its window ends while waiting for the routine lock', async () => {
+  const t = await unattendedFixture();
+  const [routine] = await db.owner<
+    { id: string }[]
+  >`insert into routines(workspace_id,name,description,created_by) values(${t.workspace.id},'Lock test','Test','{"type":"system","id":"test"}') returning id`;
+  if (!routine) throw new Error('missing routine');
+  const held = await db.owner.reserve();
+  let attempt: Promise<Response> | undefined;
+  try {
+    await held`begin`;
+    await held`select id from routines where id=${routine.id} for update`;
+    attempt = Promise.resolve(t.request(`/v1/routines/${routine.id}/archive`, 'POST', {}));
+    await expect
+      .poll(async () => {
+        const [row] = await db.owner<
+          { waiting: boolean }[]
+        >`select exists(select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%from routines%for%update%') as waiting`;
+        return row?.waiting;
+      })
+      .toBe(true);
+    expect((await t.request(t.path + '/end', 'POST')).status).toBe(204);
+  } finally {
+    await held`rollback`;
+    held.release();
+  }
+  expect(await (await attempt)?.json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
+});
+
+it.each(['account', 'record'] as const)(
+  'fences an unattended %s change behind its domain lock',
+  async (area) => {
+    const t = await unattendedFixture();
+    const company = await t.request('/v1/objects/company/records', 'POST', {
+      values: { name: 'Before' },
+    });
+    expect(company.status).toBe(201);
+    const { id, record } = (await company.json()) as {
+      id: string;
+      record: { createdBy: { type: string } };
+    };
+    expect(record.createdBy.type).toBe('agent');
+    const before = await db.owner`select id from cli_notices where window_id=${t.window}`;
+    const held = await holdLock(db, (tx) =>
+      area === 'account'
+        ? tx`select id from workspaces where id=${t.workspace.id} for no key update`
+        : tx`select id from records where id=${id} for update`,
+    );
+    const pending = Promise.resolve(
+      area === 'account'
+        ? t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', { name: 'Too late' })
+        : t.request(`/v1/records/${id}`, 'PATCH', { values: { name: 'Too late' } }),
+    );
+    try {
+      await lockWaiters(db, 1);
+      expect((await t.request(t.path + '/end', 'POST')).status).toBe(204);
+    } finally {
+      await held.release();
+    }
+    expect(await (await pending).json()).toMatchObject({ error: { code: 'elevation_required' } });
+    expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toEqual(before);
+    expect(
+      await db.owner`select id from workspaces where id=${t.workspace.id} and name='Too late'`,
+    ).toHaveLength(0);
+    expect(await db.owner`select id from records where id=${id} and label='Too late'`).toHaveLength(
+      0,
+    );
+  },
+);
+
+it('groups dismissed duplicates and sends a final summary on expiry, retrying failed delivery', async () => {
+  const t = await unattendedFixture();
+  const ids: string[] = [];
+  for (const name of ['Acme North', 'Acme South', 'Acme West']) {
+    const r = await t.request('/v1/objects/company/records', 'POST', { values: { name } });
+    expect(r.status, await r.clone().text()).toBe(201);
+    ids.push(((await r.json()) as { id: string }).id);
+  }
+  ids.sort();
+  for (const id of ids.slice(1)) {
+    const [suggestion] = await db.owner<
+      { id: string }[]
+    >`insert into merge_suggestions(workspace_id,record_a_id,record_b_id,reason,status)
+      values(${t.workspace.id},${ids[0] ?? ''},${id},'test','pending') returning id`;
+    if (!suggestion) throw new Error('missing suggestion');
+    const r = await t.request(`/v1/review/merges/${suggestion.id}/dismiss`, 'POST', {});
+    expect(r.ok, await r.clone().text()).toBe(true);
+  }
+  await db.owner`update cli_approvals set expires_at=now()-interval '1 second' where id=${t.window}`;
+  const control = db.connect({ role: 'retainer_control' });
+  await expect(
+    deliverMail(
+      control,
+      async () => {
+        throw new Error('SMTP offline');
+      },
+      Date.now() + 1500,
+    ),
+  ).rejects.toThrow('SMTP offline');
+  await db.owner`update cli_mail set due_at=now() where recipient=${t.email} and sent_at is null`;
+  const messages: string[] = [];
+  await deliverMail(
+    control,
+    async (mail) => {
+      if (mail.recipient === t.email) messages.push(mail.body);
+    },
+    Date.now() + 1500,
+  );
+  expect(messages).toHaveLength(2);
+  for (const body of messages) {
+    expect(body).toContain('Dismissed duplicate suggestions: 2');
+    expect(body).toContain('Created records: 3');
+    expect(body).toContain("This can't be undone");
+  }
 });

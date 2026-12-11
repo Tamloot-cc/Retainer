@@ -995,7 +995,7 @@ export class AgentSessions {
       await admitAgentTurn(tx, binding);
       if (access.kind === 'cli') {
         try {
-          await recheckElevation(tx, binding.cli, 'editor');
+          await recheckElevation(tx, binding.cli, 'editor', false);
         } catch (error) {
           if (error instanceof AppError) return toolError(error.code, error.message);
           throw error;
@@ -1053,6 +1053,15 @@ export class AgentSessions {
           ...(await toolCause(tx, binding)),
           expiresAt: until,
           callerUserId: connectionId ? (caller.person?.id ?? null) : null,
+          beforeInsert:
+            memberSend && binding.cli?.windowId
+              ? () =>
+                  recheckElevation(tx, binding.cli, 'editor', {
+                    kind: 'Workspace agent sends',
+                    detail: `Queued ${tool.name} through the workspace agent.`,
+                    urgent: true,
+                  })
+              : undefined,
         });
         return { jobId };
       } catch (error) {

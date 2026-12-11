@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ensureCliClient } from '../src/accounts/cli-logins.js';
 import { createApiKey } from '../src/auth/keys.js';
-import { formatMail } from '../src/worker/mail.js';
+import { deliverMail, formatMail } from '../src/worker/mail.js';
 import { expect, test } from './accounts-fixtures.js';
 
 const invocation = promisify(execFile);
@@ -178,6 +178,21 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     await page.getByRole('button', { name: 'History' }).click();
     await expect(page.getByText('Dana Cohen, through Retainer CLI')).toBeVisible();
     await run(['elevate', '--end', ...sequence]);
+    const unattended = await run<{ id: string; url: string }>(
+      [
+        'elevate',
+        ...sequence,
+        '--dangerously-skip-permissions',
+        '--remote',
+        '--reason',
+        'Handle tonight’s review',
+      ],
+      6,
+    );
+    await page.goto(unattended.url);
+    await expect(page.getByText('Act without asking in CLI Sales')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeDisabled();
+    await expect(run(['whoami', ...sequence])).resolves.toMatchObject({ mode: 'present' });
     await run(['logout']);
   } finally {
     await rm(config, { recursive: true, force: true });
@@ -228,12 +243,15 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   );
   const approvals = await accounts.owner<{ id: string }[]>`insert into cli_approvals
     (login_id, kind, workspace_id, action, action_hash, expires_at)
-    values (${login.id}, 'elevation', ${workspace.id}, '{"operation":"elevate","arguments":{"minutes":30}}', 'one', now()+interval '10 minutes'),
+    values (${login.id}, 'elevation', ${workspace.id}, '{"operation":"elevate","arguments":{"minutes":120,"unattended":true,"reason":"Review the overnight queue"}}', 'one', now()+interval '10 minutes'),
       (${login.id}, 'elevation', ${workspace.id}, '{"operation":"elevate","arguments":{"minutes":30}}', 'two', now()+interval '10 minutes')
     returning id`;
   const [first, second] = approvals;
   if (!first || !second) throw new Error('missing approval fixtures');
 
+  await page.goto(`${accounts.url}/app/cli/approve/${first.id}`);
+  await expect(page.getByText(/Add a passkey in/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeDisabled();
   await page.goto(`${accounts.url}/app/account`);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByText(/added/)).toHaveCount(1);
@@ -276,10 +294,56 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   expect(await withoutProof.json()).toMatchObject({ error: { code: 'passkey_required' } });
   const sessions = (await accounts.owner`select id from sessions`).length;
   await page.goto(`${accounts.url}/app/cli/approve/${first.id}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('Act without asking in CLI passkeys')).toBeVisible();
+  if (process.env.RETAINER_CLI_SCREENSHOTS) {
+    await page.screenshot({
+      path: join(process.env.RETAINER_CLI_SCREENSHOTS, 'unattended-phone.png'),
+    });
+    await page.setViewportSize({ width: 1200, height: 820 });
+    await page.screenshot({ path: join(process.env.RETAINER_CLI_SCREENSHOTS, 'unattended.png') });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.screenshot({
+      path: join(process.env.RETAINER_CLI_SCREENSHOTS, 'unattended-dark.png'),
+    });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   const captured = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/decide'));
   await page.getByRole('button', { name: 'Allow with passkey' }).click();
   const payload = (await captured).postDataJSON() as object;
   await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
+  expect(
+    await accounts.owner`select approval_id from cli_windows where approval_id=${first.id}`,
+  ).toHaveLength(1);
+  await accounts.owner`insert into cli_notices(window_id,kind,detail,undo,urgent)
+    values(${first.id},'Archived job plan','Archived the finished example plan.','This can''t be undone.',true)`;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'History' })).toBeVisible();
+  await expect(page.getByText('Archived the finished example plan.')).toBeVisible();
+  if (process.env.RETAINER_CLI_SCREENSHOTS) {
+    await page
+      .locator('#history')
+      .screenshot({ path: join(process.env.RETAINER_CLI_SCREENSHOTS, 'unattended-history.png') });
+    const email = await context.newPage();
+    try {
+      const output = process.env.RETAINER_CLI_SCREENSHOTS;
+      await deliverMail(
+        accounts.owner,
+        async (message) => {
+          await email.setContent(formatMail(message).html);
+          await email.screenshot({
+            path: join(output, 'unattended-email.png'),
+            clip: { x: 0, y: 0, width: 650, height: 260 },
+          });
+        },
+        Date.now() + 3000,
+      );
+    } finally {
+      await email.close();
+    }
+  }
   expect((await decide(second.id, payload)).ok()).toBe(false);
   expect((await decide(first.id, payload)).ok()).toBe(false);
   expect(await accounts.owner`select id from sessions`).toHaveLength(sessions);

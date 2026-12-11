@@ -108,6 +108,13 @@ function validateArguments(command: string, args: string[], options: Options) {
   const optional = command === 'mcp-address' || command === 'agent chat';
   if (args.length > expected || (args.length !== expected && !optional))
     throw new Usage(`Check the arguments for retainer ${command} with retainer --help.`);
+  if (options['dangerously-skip-permissions']) {
+    if (command !== 'elevate' || options.end || options.org)
+      throw new Usage(
+        'Use --dangerously-skip-permissions only when requesting workspace elevation.',
+      );
+    required(options.reason, '--reason');
+  }
   if (command === 'role' && !!options.org === !!options.workspace?.length)
     throw new Usage('Choose either --org or --workspace for a role change.');
   if (command === 'duplicates merge') required(options.keep, '--keep');
@@ -116,7 +123,7 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (
     options.remote &&
     !options.execute &&
-    ['build prepare', 'routine run', 'enrollment start', 'job bulk-prepare'].includes(command)
+    ['build prepare', 'routine run', 'enrollment start'].includes(command)
   )
     required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
@@ -170,6 +177,7 @@ function parse(argv: string[]) {
       workspace: { type: 'string', multiple: true },
       minutes: { type: 'string' },
       reason: { type: 'string' },
+      'dangerously-skip-permissions': { type: 'boolean' },
       remote: { type: 'boolean', default: process.env.RETAINER_REMOTE === '1' },
       end: { type: 'boolean' },
       template: { type: 'string' },
@@ -222,6 +230,9 @@ async function jsonInput(path: string): Promise<unknown> {
 
 const unauthorized = (error: unknown): error is RetainerApiError =>
   error instanceof RetainerApiError && error.status === 401;
+
+const unattendedIn = (account: CliAccount, workspaceId: string) =>
+  !!account.elevations?.some((e) => e.workspaceId === workspaceId && e.mode === 'unattended');
 
 class CommandContext {
   private identity?: Promise<CliAccount>;
@@ -514,6 +525,12 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ...account,
         server,
         workspace: workspace ?? null,
+        mode:
+          workspace && unattendedIn(account, workspace.id)
+            ? 'unattended'
+            : options.remote
+              ? 'remote'
+              : 'present',
         elevations: (account.elevations ?? []).map((value) => ({
           ...value,
           secondsLeft: Math.max(0, Math.floor((Date.parse(value.expiresAt) - Date.now()) / 1000)),
@@ -544,11 +561,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         await Promise.all(approvals.map((e) => api.endElevation(e.id)));
         return done({ ...target, ended: approvals.map((e) => e.id) });
       }
+      const unattended = options['dangerously-skip-permissions'];
+      const maximum = unattended ? 720 : 60;
       const minutes = options.minutes === undefined ? undefined : Number(options.minutes);
-      if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > 60))
-        throw new Usage('--minutes must be an integer from 1 to 60.');
+      if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > maximum))
+        throw new Usage(`--minutes must be an integer from 1 to ${maximum}.`);
       return waiting(
         await api.startElevation({
+          ...(unattended ? { unattended } : {}),
           ...target,
           ...(minutes ? { minutes } : {}),
           ...(options.reason ? { reason: options.reason } : {}),
@@ -634,6 +654,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     ['workspace delete', 'mcp-address', 'use'].includes(command) ? args[0] : undefined,
   );
   const api = await ctx.client(workspace);
+  const unattended = unattendedIn(await ctx.account(), workspace.id);
   const wrap = (value: unknown) => done({ workspace, result: value });
   const readInput = async <Input>(fallback?: Input): Promise<Input> => {
     if (!options.file && fallback !== undefined) return fallback;
@@ -811,11 +832,11 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'extension show':
       return wrap(await api.extension(first()));
     case 'extension enable':
-      return options.approval
+      return options.approval || unattended
         ? wrap(await api.enableExtension(first()))
         : waiting(await api.requestAction('enable extension', first()));
     case 'routine archive':
-      return options.approval
+      return options.approval || unattended
         ? wrap(await api.setRoutineState(first(), 'archive'))
         : waiting(await api.requestAction('archive routine', first()));
     case 'extension disable':
@@ -881,7 +902,9 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job record-actions':
       return wrap(await api.jobRecordActions(first()));
     case 'job bulk-prepare': {
+      if (options.remote && !unattended) required(options.reason, '--reason');
       const review = await api.stageJobBulkReview(first(), await readInput());
+      if (unattended) return wrap(await api.startUnattendedBulkReview(first(), review.reviewId));
       return waiting({
         ...review,
         url: await screenLink(command, first(), new URL(review.path, server).toString(), {
@@ -924,6 +947,15 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.jobPreview(first(), jobVersion(), required(args[2], '<preview>')));
     case 'job-plan approve':
     case 'job-plan withdraw':
+      if (command === 'job-plan approve' && unattended) {
+        const plan = await api.jobPlan(first()).catch((error) => {
+          if (error instanceof RetainerApiError && error.status === 404) return undefined;
+          throw error;
+        });
+        return wrap(
+          await api.approveJobPlanVersion(first(), jobVersion(), plan?.activeVersionId ?? null),
+        );
+      }
       return waiting({
         url: await screenLink(
           command,
@@ -968,7 +1000,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job-plan held':
       return wrap(await api.releaseHeldJobs(first(), await readInput()));
     case 'job-plan archive':
-      return options.approval
+      return options.approval || unattended
         ? wrap(await api.archiveJobPlan(first()))
         : waiting(await api.requestAction('archive job plan', first()));
     case 'routines':

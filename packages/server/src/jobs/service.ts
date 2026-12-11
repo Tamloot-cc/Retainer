@@ -133,6 +133,28 @@ const sourceSchema = z.strictObject({
   recordAction: jobRecordActionConfig.optional(),
   rules: jobPlanRules.optional(),
 });
+function jobNotice(version: JobVersion, records: string[] = []) {
+  const sends = version.grant_ceiling.tools
+    .filter((tool) => tool.effectClass === 'send')
+    .map((tool) => tool.operation);
+  const detail = [
+    `${version.name}, version ${version.number} (${version.id}). ${version.goal}`,
+    sends.length
+      ? `Permitted sends: ${sends.join(', ')}. Up to ${version.limits.maxSends} per job. Recipients are selected by the plan at run time.`
+      : 'This version has no permission to send.',
+    records.length
+      ? `Starting on ${records.length} records: ${records.join(', ')}.`
+      : 'This approval starts no records. Future triggers may start jobs.',
+  ].join('\n');
+  return {
+    kind: records.length ? 'Started jobs' : 'Approved job plan version',
+    workspacePath: `jobs/plans/${version.plan_id}`,
+    detail,
+    urgent: true,
+    undo: `To pause: retainer job-plan pause ${version.plan_id} --expected-version ${version.id}`,
+  };
+}
+
 export type NewJobVersion = z.input<typeof sourceSchema>;
 export type JobTriggerSpec =
   | TriggerSource
@@ -958,7 +980,12 @@ export class Jobs {
       | { planId: string; versionId: string; expectedActiveVersionId: string | null },
   ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await this.human(tx, caller, 'admin');
+      const cli = caller.cli;
+      if (cli) {
+        if (!cli.windowId || !('versionId' in target))
+          throw forbidden('Opening the plan review is required.');
+        await this.controlMember(tx, caller, 'admin');
+      } else await this.human(tx, caller, 'admin');
       const { workspaceId } = caller;
       await lockJobConfiguration(tx, workspaceId, true);
       const review =
@@ -980,6 +1007,7 @@ export class Jobs {
             target.expectedActiveVersionId === review.base_version_id ||
             target.expectedActiveVersionId === version.id);
         if (!canReplay) throw staleVersion();
+        await recheckCliDataWrite(tx, workspaceId, cli, 'admin', false);
         return version;
       }
       if (review && review.base_version_id !== plan.active_version_id) throw staleEditBase();
@@ -1008,6 +1036,7 @@ export class Jobs {
           'job_consent_required',
           'enabled start triggers require a named consenting member',
         );
+      await recheckCliDataWrite(tx, workspaceId, cli, 'admin', jobNotice(version));
       await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
         where workspace_id=${caller.workspaceId} and id=${versionId}`;
       await tx`update job_plans set active_version_id=${versionId},
@@ -1033,8 +1062,21 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
-      await recheckCliDataWrite(tx, caller.workspaceId, cli, 'admin');
-      await setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
+      const status = paused ? 'paused' : 'active';
+      const [verb, undo] = paused ? ['Paused', 'resume'] : ['Resumed', 'pause'];
+      await recheckCliDataWrite(
+        tx,
+        caller.workspaceId,
+        cli,
+        'admin',
+        plan.status !== status && {
+          kind: `${verb} job plans`,
+          workspacePath: `jobs/plans/${planId}`,
+          detail: `${verb} plan ${planId}`,
+          undo: `retainer job-plan ${undo} ${planId} --expected-version ${expectedVersionId}`,
+        },
+      );
+      await setPlanPause(tx, caller.workspaceId, plan, status);
     });
   }
 
@@ -1043,7 +1085,11 @@ export class Jobs {
       const { workspaceId } = caller;
       const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, input.expectedVersionId);
-      await recheckCliDataWrite(tx, workspaceId, cli, 'admin');
+      await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
+        kind: 'Decided held work',
+        urgent: true,
+        detail: `${input.action} held jobs in plan ${planId}`,
+      });
       if (plan.status !== 'paused') throw conflict('job_plan_not_paused', 'pause the plan first');
       const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspaceId}
         and j.plan_id=${planId} and j.state in ('running','waiting','needs_you','stuck')
@@ -1074,7 +1120,7 @@ export class Jobs {
       const hash = requestHash(input);
       const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
       if (saved) {
-        await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin');
+        await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin', false);
         return saved;
       }
       const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
@@ -1088,8 +1134,16 @@ export class Jobs {
       await lockAuthority(tx, workspaceId, authority);
       await lockJobConfiguration(tx, workspaceId);
       await lockPlanRouting(tx, workspaceId, planId);
-      await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin');
       const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
+      await recheckCliDataWrite(
+        tx,
+        workspaceId,
+        identity.cli,
+        'admin',
+        replay
+          ? false
+          : { kind: 'Started scheduled jobs', detail: `Started plan ${planId}`, urgent: true },
+      );
       if (replay) return replay;
       const plan = await this.plan(tx, caller, planId, true);
       requireSharedVersion(plan, version.id, ['active']);
@@ -1143,6 +1197,11 @@ export class Jobs {
           'archive job plan',
           planId,
           plan.kind === 'shared' ? 'admin' : 'editor',
+          plan.status !== 'archived' && {
+            kind: 'Archived job plan',
+            detail: `archive job plan: ${planId}`,
+            urgent: true,
+          },
         );
       }
       if (!versionId || plan.active_version_id === versionId) {
@@ -1390,7 +1449,10 @@ export class Jobs {
           surface,
           !!draft && jobDraftState(draft) === 'pending',
         );
-      await recheckCliDataWrite(tx, workspaceId, access.cli);
+      await recheckCliDataWrite(tx, workspaceId, access.cli, 'editor', {
+        kind: 'Previewed job plans',
+        detail: `Queued a preview for plan ${planId}, version ${versionId}`,
+      });
       const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
         from job_previews where workspace_id=${workspaceId} and plan_id=${planId}
         and requester_id=${access.userId} and status in ('queued','running')`;
@@ -1630,9 +1692,17 @@ export class Jobs {
     });
   }
 
-  async confirmBulkStartReview(caller: Caller, planId: string, id: string, approvalProof: string) {
+  async confirmBulkStartReview(caller: Caller, planId: string, id: string, approvalProof?: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
+      const cli = caller.cli;
+      if (cli && (!cli.windowId || approvalProof !== undefined))
+        throw forbidden('Open the browser review to start these jobs.');
+      const identity = cli
+        ? {
+            ...(await this.controlMember(tx, caller, 'write')),
+            credential: requestHash(['cli', cli.loginId]),
+          }
+        : await this.human(tx, caller, 'write');
       const review = await loadBulkReview(
         tx,
         caller.workspaceId,
@@ -1641,9 +1711,17 @@ export class Jobs {
         id,
         true,
       );
-      if (review.receipt) return review.receipt;
+      if (review.receipt) {
+        await recheckCliDataWrite(tx, caller.workspaceId, cli, 'editor', false);
+        return review.receipt;
+      }
       if (review.status === 'expired')
         throw new AppError(410, 'job_review_expired', 'prepare the record action again');
+      if (cli) {
+        const prepared = await this.prepareRecordBatch(tx, caller, planId, review.input, identity);
+        approvalProof = prepared.approvalProof;
+      }
+      if (!approvalProof) throw forbidden('The record review requires approval.');
       const result = await this.startRecordBatch(
         tx,
         caller,
@@ -1731,6 +1809,16 @@ export class Jobs {
         recordId: existing.focus_record_id,
       });
     const version = prepared.version;
+    await recheckCliDataWrite(
+      tx,
+      workspaceId,
+      caller.cli,
+      'editor',
+      jobNotice(
+        version,
+        prepared.records.map((record) => record.label ?? record.id),
+      ),
+    );
     for (const recordId of batch.recordIds)
       if (await jobRules.stopMatches(tx, workspaceId, version.rules, recordId))
         throw stopRuleConflict(recordId);
@@ -1939,7 +2027,10 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity);
-      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
+        kind: 'Added job notes',
+        detail: `Added a note to job ${jobId}`,
+      });
       const receipt = await routeJobDelivery(tx, caller.workspaceId, {
         planId: job.plan_id,
         sourceKind: 'note',
@@ -2039,7 +2130,11 @@ export class Jobs {
           await lockExtension(tx, workspaceId, registration, true);
       }
       await this.adminPlan(tx, caller, planId, expectedVersionId);
-      await recheckCliDataWrite(tx, workspaceId, cli, 'admin');
+      await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
+        kind: control === 'stop' ? 'Stopped plan jobs' : 'Retried plan jobs',
+        urgent: true,
+        detail: `${control} jobs in plan ${planId}`,
+      });
       const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
         and plan_id=${planId} and state=any(${states}::text[]) order by id for update`;
       let affectedJobs = 0;
@@ -2232,7 +2327,13 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity);
-      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
+      await recheckCliDataWrite(
+        tx,
+        caller.workspaceId,
+        identity.cli,
+        'editor',
+        job.state === 'stopped' ? false : { kind: 'Stopped jobs', detail: `Stopped job ${jobId}` },
+      );
       if (job.state === 'stopped') return job;
       if (!isLiveJob(job.state)) throw terminalConflict();
       await closeJob(tx, job, 'stopped', 'person_stopped');
@@ -2244,7 +2345,11 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity, true);
-      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
+        kind: 'Retried jobs',
+        urgent: true,
+        detail: `Retried job ${jobId}`,
+      });
       if (job.state !== 'stuck') throw conflict('job_not_stuck', 'only Stuck jobs can be retried');
       const run = await openRun(tx, job);
       if (

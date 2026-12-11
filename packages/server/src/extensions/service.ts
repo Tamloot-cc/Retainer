@@ -2335,8 +2335,22 @@ export class Extensions {
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
       const [current] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!current) throw notFound('extension installation');
-      await redeemCliAction(tx, caller.cli, 'enable extension', id, 'admin');
-      if (['active', 'installing', 'upgrading'].includes(current.state)) return present(current);
+      const enabled = ['active', 'installing', 'upgrading'].includes(current.state);
+      await redeemCliAction(
+        tx,
+        caller.cli,
+        'enable extension',
+        id,
+        'admin',
+        !enabled && {
+          kind: 'Enabled extension',
+          detail: `enable extension: ${id}`,
+          urgent: true,
+          undo: `retainer extension disable ${id}`,
+          workspacePath: `extensions/${id}`,
+        },
+      );
+      if (enabled) return present(current);
       if (['configuring', 'uninstalled', 'uninstalling'].includes(current.state))
         throw conflict('installation_disabled', 'finish setup or reinstall before enabling');
       const manifest = this.catalog.get(current.registration_id, current.version).manifest;
@@ -2363,6 +2377,10 @@ export class Extensions {
       >`update extension_installations set state=${standalone ? 'active' : 'installing'},setup_kind='install',generation=generation+1,
         connection_health=${standalone ? 'ok' : 'needs_reconnect'},last_error=null,activated_at=case when ${standalone} then clock_timestamp() else null end,updated_at=now() where id=${id} returning *`;
       if (!row) throw notFound('extension installation');
+      if (caller.cli) {
+        row.state_changed_by = caller.actor;
+        await tx`update extension_installations set state_changed_by=${tx.json(jsonValue(caller.actor))} where id=${id}`;
+      }
       if (!standalone)
         await this.queue().enqueueLifecycle(tx, caller.workspaceId, id, 'install', current.version);
       return present(row);
@@ -2405,7 +2423,13 @@ export class Extensions {
       // since the routing lookup. Disable must never reverse an uninstall.
       const [current] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!current) throw notFound('extension installation');
-      await recheckElevation(tx, caller.cli, 'admin');
+      await recheckElevation(tx, caller.cli, 'admin', {
+        kind: state === 'disabled' ? 'Disabled extensions' : 'Removed extensions',
+        detail: `${state}: extension ${id}`,
+        ...(state === 'disabled'
+          ? { undo: `retainer extension enable ${id}`, workspacePath: `extensions/${id}` }
+          : { urgent: true }),
+      });
       if (session) {
         const [access] = await tx<
           { role: string }[]

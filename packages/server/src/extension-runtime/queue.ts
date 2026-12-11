@@ -349,6 +349,7 @@ export class ExtensionQueue {
       | 'recordButton' = 'job',
     setupChild = false,
     depth = cause.length,
+    beforeInsert?: () => Promise<void>,
   ) {
     if (
       !runnable(installation, kind) &&
@@ -412,6 +413,7 @@ export class ExtensionQueue {
       throw new AppError(429, 'quota_exceeded', 'installation job queue is full', {
         retryAfterSeconds: 60,
       });
+    await beforeInsert?.();
     const [job] = await tx<{ id: string }[]>`insert into extension_jobs
       (workspace_id,installation_id,connection_id,connection_generation,generation,release_digest,function_id,input,input_hash,dedupe_key,cause,cause_depth,trigger_kind,source_item_id)
       values (${installation.workspace_id},${installation.id},${installation.connection_id ?? null},${installation.connection_generation ?? null},${installation.generation},${installation.release_digest},
@@ -628,6 +630,7 @@ export class ExtensionQueue {
       cause: string[];
       depth: number;
       expiresAt: Date;
+      beforeInsert?: () => Promise<void>;
       callerRunId?: string | null;
       callerUserId?: string | null;
     },
@@ -642,6 +645,7 @@ export class ExtensionQueue {
       'tool',
       false,
       call.depth,
+      call.beforeInsert,
     );
     await tx`update extension_jobs set caller_run_id=${call.callerRunId ?? null},caller_user_id=${call.callerUserId ?? null},
       expires_at=least(expires_at,${call.expiresAt}) where id=${id} and status='queued' and attempt=0`;

@@ -46,7 +46,13 @@ import {
   recordCliLogin,
   revokeCliLogin,
 } from './cli-logins.js';
-import { queueCliRequest, remoteScreen, screenExpiry, screenPath } from './cli-mail.js';
+import {
+  queueCliRequest,
+  remoteScreen,
+  requireMail,
+  screenExpiry,
+  screenPath,
+} from './cli-mail.js';
 import * as connections from './connections.js';
 import {
   AGENT_OAUTH_SCOPES,
@@ -308,10 +314,19 @@ export function createAccountsApp(deps: AccountsDeps) {
         'wrong_workspace',
         'The workspace header does not match the route target.',
       );
+    // Bind a workspace mutation to the grant available when the request entered.
+    const target = workspace ?? routeWorkspace;
+    const [window] =
+      target && isUuid(target) && c.req.method !== 'GET'
+        ? await sql<
+            { id: string | null }[]
+          >`select retainer_cli_window(${identity.userId},${identity.loginId},${target}) as id`
+        : [];
     c.set('person', {
       ...person,
       cli: {
         ...identity,
+        ...(window?.id ? { windowId: window.id } : {}),
         origin: deps.publicOrigin,
         ...(c.req.header('x-retainer-remote') === '1'
           ? {
@@ -436,11 +451,24 @@ export function createAccountsApp(deps: AccountsDeps) {
       z.strictObject({
         workspaceId: z.uuid().optional(),
         organizationId: z.uuid().optional(),
-        minutes: z.number().int().min(1).max(60).default(30),
+        minutes: z.number().int().min(1).max(720).optional(),
+        unattended: z.boolean().optional(),
         reason: z.string().trim().max(1000).optional(),
       }),
     );
     const { workspaceId, organizationId } = body;
+    const minutes = body.minutes ?? (body.unattended ? 120 : 30);
+    if (!body.unattended && minutes > 60)
+      throw new AppError(400, 'invalid_request', 'Standard elevation lasts at most 60 minutes.');
+    if (body.unattended) {
+      requireMail(deps.mailEnabled);
+      if (!workspaceId || organizationId || !body.reason)
+        throw new AppError(
+          400,
+          'invalid_request',
+          'Unattended work requires one workspace and a reason.',
+        );
+    }
     if ((!workspaceId && !organizationId) || (workspaceId && organizationId))
       throw new AppError(400, 'invalid_request', 'Choose one workspace or organization.');
     if (person.cli.workspace && person.cli.workspace !== workspaceId)
@@ -459,10 +487,11 @@ export function createAccountsApp(deps: AccountsDeps) {
             tx,
             identity,
             { workspaceId },
-            body.minutes,
+            minutes,
             body.reason,
             deps.publicOrigin,
             identity.remote,
+            body.unattended,
           );
         }
         if (!organizationId) throw notFound('organization');
@@ -472,7 +501,7 @@ export function createAccountsApp(deps: AccountsDeps) {
           tx,
           identity,
           { organizationId },
-          body.minutes,
+          minutes,
           body.reason,
           deps.publicOrigin,
           identity.remote,
@@ -501,7 +530,15 @@ export function createAccountsApp(deps: AccountsDeps) {
       }),
     );
     return c.json(
-      await decideApproval(sql, session, idParam(c), allow, deps.publicOrigin, assertion),
+      await decideApproval(
+        sql,
+        session,
+        idParam(c),
+        allow,
+        deps.publicOrigin,
+        assertion,
+        deps.mailEnabled,
+      ),
     );
   });
   account.post('/cli/approvals/:id/end', async (c) => {

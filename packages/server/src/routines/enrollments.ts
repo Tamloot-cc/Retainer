@@ -289,7 +289,7 @@ export class Enrollments {
                 }),
               );
         if (claim?.kind === 'replay') {
-          await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+          await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'editor', false);
           return claim.result as { enrollments: string[] };
         }
         const started = await this.startInTransaction(
