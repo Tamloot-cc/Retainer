@@ -983,7 +983,7 @@ export class AgentSessions {
     });
   }
 
-  /** An extension `read` tool, run as its own job through Retainer (§8.1), and waited for. */
+  /** An extension `read` or member-send tool, run as its own job through Retainer (§8.1), and waited for. */
   private async extensionTool(
     caller: Caller,
     access: AgentAccess,
@@ -999,14 +999,6 @@ export class AgentSessions {
     const started = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await admitStaff(tx, caller);
       await admitAgentTurn(tx, binding);
-      if (access.kind === 'cli') {
-        try {
-          await recheckElevation(tx, binding.cli, 'editor', false);
-        } catch (error) {
-          if (error instanceof AppError) return toolError(error.code, error.message);
-          throw error;
-        }
-      }
       const tool = (await installedTools(tx, catalog)).find(
         (entry) => entry.registrationId === ref.registrationId && entry.name === ref.tool,
       );
@@ -1022,6 +1014,16 @@ export class AgentSessions {
           'tool_not_available',
           'this tool requires a signed-in member with write access',
         );
+      // A CLI chat sends only while its login is elevated (§6.7); a `read` tool
+      // runs without one, like the agent's own reads.
+      if (memberSend && access.kind === 'cli') {
+        try {
+          await recheckElevation(tx, binding.cli, 'editor', false);
+        } catch (error) {
+          if (error instanceof AppError) return toolError(error.code, error.message);
+          throw error;
+        }
+      }
       let dedupeKey = `agent:${binding.turnId}:${call.toolCallId}`;
       if (memberSend) {
         // A resampled step repeats the same call; its key must not change (spec §8.1).

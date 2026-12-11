@@ -1010,16 +1010,21 @@ chat screen.
 
 The CLI login only reads (`cli.md` §3: records stay with MCP), so a chat
 from the CLI is **read-only by default**: the agent can search, read
-records, read `me` and search the web, but can't write records, log events,
-remember facts or call extension tools. After `retainer elevate` in that
-workspace it may also write, within the person's role, while the window
-lasts (30 minutes by default; decided 2026-11-25). The rules:
+records, read `me`, search the web and call the workspace's `read`
+extension tools, but can't write records, log events, remember facts or
+send through an extension (Gmail, Google Calendar). After `retainer elevate`
+in that workspace it may also write and send, within the person's role,
+while the window lasts (30 minutes by default; decided 2026-11-25). A `read`
+extension tool needs no elevation even though it sends the chat's inputs to
+the extension and its provider, and may cost money: installing the extension
+is the workspace's consent to that, as it is in the web chat (decided
+2026-12-11, #377). The rules:
 
 - **Access follows the credential that mints the turn**, never where the
   chat was created. A stream token minted from the CLI login carries the
   login ID and its elevation; one minted from the web app carries the
   person's session.
-- **Checked at each write.** A Retainer write or an extension call from a
+- **Checked at each write.** A Retainer write or an extension send from a
   CLI-minted turn runs only while that login's elevation in that workspace
   is open. It is re-checked in the write's own transaction, under its locks,
   as decisions re-check theirs (`recheckElevation`, `cli.md` §5.1), so a
