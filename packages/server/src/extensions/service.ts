@@ -1885,10 +1885,15 @@ export class Extensions {
     });
   }
 
-  private async lockedInstallation(tx: Tx, caller: Caller, id: string) {
+  /**
+   * Locks the schema and the installation and re-reads it. With `elevation`
+   * false the caller authorizes the action itself (a one-click CLI approval
+   * redeemed with `redeemCliAction`), so no standing elevation is needed.
+   */
+  private async lockedInstallation(tx: Tx, caller: Caller, id: string, elevation = true) {
     await lockSchemaExclusive(tx, caller.workspaceId);
     await admitStaff(tx, caller);
-    await recheckElevation(tx, caller.cli, 'admin');
+    if (elevation) await recheckElevation(tx, caller.cli, 'admin');
     const [candidate] = await tx<
       { registration_id: string }[]
     >`select registration_id from extension_installations where id=${id}`;
@@ -2292,7 +2297,8 @@ export class Extensions {
   async enable(caller: Caller, id: string) {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const current = await this.lockedInstallation(tx, caller, id);
+      // Authorized by the redeemed approval below, as on main: no elevation.
+      const current = await this.lockedInstallation(tx, caller, id, false);
       const enabled = ['active', 'installing', 'upgrading'].includes(current.state);
       await redeemCliAction(
         tx,
