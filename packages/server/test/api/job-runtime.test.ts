@@ -10,9 +10,11 @@ import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
 import { executeTreg } from '@retainer/runner/treg';
 import { tregManifest } from '@retainer/runner/treg-contract';
 import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   type InputSchema,
   JOB_RUNTIME_PREFIX,
   JOB_SDK_VERSION,
+  type JobAccountBinding,
   type JobEffectRequest,
   type JobInvocation,
   jobReportSchema,
@@ -64,26 +66,34 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-async function member() {
-  const workspaceId = randomUUID();
-  const organizationId = randomUUID();
+/** An admin of a new workspace, or a member with `role` of an existing one. */
+async function member(join?: { workspaceId: string; role: 'editor' }) {
+  const workspaceId = join?.workspaceId ?? randomUUID();
+  const role = join?.role ?? 'admin';
   const userId = randomUUID();
   const sessionToken = randomUUID();
-  await db.owner`insert into organizations(id,name) values(${organizationId},'Jobs runtime')`;
-  await db.owner`insert into workspaces(id,organization_id,slug,name)
-    values(${workspaceId},${organizationId},${workspaceId},'Jobs runtime')`;
+  const [existing] = join
+    ? await db.owner<{ organization_id: string }[]>`
+      select organization_id from workspaces where id=${workspaceId}`
+    : [];
+  const organizationId = existing?.organization_id ?? randomUUID();
+  if (!join) {
+    await db.owner`insert into organizations(id,name) values(${organizationId},'Jobs runtime')`;
+    await db.owner`insert into workspaces(id,organization_id,slug,name)
+      values(${workspaceId},${organizationId},${workspaceId},'Jobs runtime')`;
+  }
   await db.owner`insert into users(id,name,email) values(${userId},'Operator',${`${userId}@example.test`})`;
   await db.owner`insert into organization_members(organization_id,user_id,role)
     values(${organizationId},${userId},'member')`;
   await db.owner`insert into workspace_members(organization_id,workspace_id,user_id,role)
-    values(${organizationId},${workspaceId},${userId},'admin')`;
+    values(${organizationId},${workspaceId},${userId},${role})`;
   await db.owner`insert into sessions(token,user_id,expires_at)
     values(${sessionToken},${userId},now()+interval '1 hour')`;
   return {
     workspaceId,
     userId,
     actor: { type: 'user', id: userId },
-    scopes: ['read', 'write', 'admin'],
+    scopes: role === 'admin' ? ['read', 'write', 'admin'] : ['read', 'write'],
     person: { id: userId, name: 'Operator', check: { kind: 'session', token: sessionToken } },
   } satisfies Caller;
 }
@@ -1010,8 +1020,12 @@ async function parityToolJob(
   const input = { expectedVersionId: version.id, input: {} };
   const approval = await api.prepare(owner, plan.id, input);
   if (calendar) {
-    expect(approval.accounts).toEqual([{ provider: manifest.universalId, label: calendarEmail }]);
-    expect(approval.permissions).toContain(toolName);
+    expect(approval.accounts).toEqual([{ provider: manifest.name, label: calendarEmail }]);
+    expect(approval.permissions).toContain(
+      calendarOperation === 'cancel'
+        ? 'Cancel Google Calendar events'
+        : 'Create Google Calendar events',
+    );
   }
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof: approval.approvalProof }, 'start'))
@@ -1081,11 +1095,10 @@ it('requires a fresh Calendar approval after a generation or account change', as
 
   const secondConnection = randomUUID(),
     secondAccount = randomUUID();
-  const provider = required(refreshed.accounts[0]).provider;
   const identity = requestHash(['replacement-calendar-account']);
   await db.owner`update extension_connections set state='disconnected' where id=${connectionId}`;
   await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
-    values(${secondAccount},${workspaceId},${provider},'google-calendar',${identity},${identity})`;
+    values(${secondAccount},${workspaceId},${GOOGLE_CALENDAR_REGISTRATION_ID},'google-calendar',${identity},${identity})`;
   await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
     values(${secondConnection},${workspaceId},${installationId},${db.owner.json(owner.actor)},${owner.userId},'active','ok',${secondAccount})`;
   await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,installation_id,
@@ -1093,7 +1106,7 @@ it('requires a fresh Calendar approval after a generation or account change', as
     values(${workspaceId},'member',${owner.userId},'replacement@example.test','Replacement',${installationId},
       ${secondConnection},${secondAccount},300,'syncing')`;
   expect((await api.prepare(owner, plan.id, startInput)).accounts).toEqual([
-    { provider, label: 'replacement@example.test' },
+    { provider: 'google-calendar', label: 'replacement@example.test' },
   ]);
   await expect(
     api.start(
@@ -1528,19 +1541,9 @@ it('lets a record transaction lock the Job before a competing tool takes both fe
 });
 
 it('lets the named member consent to an installed tool using its advertised binding', async () => {
-  const { api, owner, sql, catalog } = await parityToolJob('read');
-  const { tools } = await jobCapabilities(sql, owner, {
-    catalog: catalog.runtime,
-    model: false,
-    agent: false,
-  });
-  const {
-    account,
-    label: _label,
-    inputSchema: _input,
-    outputSchema: _output,
-    ...tool
-  } = required(tools.find(({ operation }) => operation === 'workspace_lookup'));
+  const fixture = await parityToolJob('read');
+  const { api, owner } = fixture;
+  const { account, tool } = await advertisedTool(fixture, 'workspace_lookup');
   expect(account).toMatchObject({ connectionId: null, ownerId: null, generation: null });
   const plan = await api.createPlan(owner, 'shared');
   const version = await api.createVersion(owner, plan.id, {
@@ -1553,7 +1556,7 @@ it('lets the named member consent to an installed tool using its advertised bind
       records: [],
       model: false,
       tools: [tool],
-      triggerMember: { userId: owner.userId, accounts: [required(account)] },
+      triggerMember: { userId: owner.userId, accounts: [account] },
     },
     intentSteps: { lookup: { scope: 'job', operation: tool.operation } },
     limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
@@ -1561,6 +1564,122 @@ it('lets the named member consent to an installed tool using its advertised bind
   await expect(
     api.consent(owner, plan.id, version.id, version.approvalDigest),
   ).resolves.toMatchObject({ consent: { granted: true } });
+});
+
+/** The owner's tool as Jobs advertises it: its account, and the rest as a grant. */
+async function advertisedTool(
+  { sql, owner, catalog }: Awaited<ReturnType<typeof parityToolJob>>,
+  name: string,
+) {
+  const { tools } = await jobCapabilities(sql, owner, {
+    catalog: catalog.runtime,
+    model: false,
+    agent: false,
+  });
+  const {
+    account,
+    label: _label,
+    inputSchema: _input,
+    outputSchema: _output,
+    ...tool
+  } = required(tools.find(({ operation }) => operation === name));
+  return { account: required(account), tool };
+}
+
+/** A shared Calendar version that names `userId`, with whatever accounts the author sent. */
+const calendarVersion = (
+  tool: Awaited<ReturnType<typeof advertisedTool>>['tool'],
+  userId: string,
+  accounts?: JobAccountBinding[],
+) => ({
+  name: 'Book the follow-up',
+  goal: 'Book the follow-up',
+  completionCriteria: 'The visit is booked',
+  source: 'export async function main() {}',
+  inputSchema,
+  grantCeiling: {
+    records: [],
+    model: false,
+    tools: [tool],
+    triggerMember: { userId, accounts },
+  },
+  intentSteps: { book: { scope: 'job' as const, operation: tool.operation } },
+  limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+});
+
+/** A shared Calendar plan that names its owner, with whatever accounts the author sent. */
+async function namedCalendarPlan(accounts?: JobAccountBinding[]) {
+  const fixture = await parityToolJob('send');
+  const { api, owner } = fixture;
+  const { account, tool } = await advertisedTool(fixture, 'google_calendar_create_event');
+  const plan = await api.createPlan(owner, 'shared');
+  const version = await api.createVersion(
+    owner,
+    plan.id,
+    calendarVersion(tool, owner.userId, accounts),
+  );
+  return { ...fixture, account, plan, version };
+}
+
+it('shows another member’s account address on a draft only to an admin or that member', async () => {
+  const fixture = await parityToolJob('send');
+  const { api, owner } = fixture;
+  const { tool } = await advertisedTool(fixture, 'google_calendar_create_event');
+  const editor = await member({ workspaceId: owner.workspaceId, role: 'editor' });
+  const reference = await api.proposeDraft(editor, 'rest', {
+    kind: 'shared',
+    version: calendarVersion(tool, owner.userId),
+  });
+  const draftId = required('draftId' in reference ? reference.draftId : null);
+  expect((await api.reviewDraft(editor, draftId)).accounts).toEqual(['Google Calendar']);
+  expect((await api.reviewDraft(owner, draftId)).accounts).toEqual(['calendar-owner@example.test']);
+});
+
+it('fills in the named member’s accounts and names the provider', async () => {
+  const { account, version, installationId, connectionId, owner } = await namedCalendarPlan();
+  expect(account.provider).toBe('google-calendar');
+  // Jobs use the installed release, so a binding never pins one (#384).
+  expect(account).not.toHaveProperty('releaseDigest');
+  expect(version.grantCeiling.triggerMember?.accounts).toEqual([account]);
+  expect(account).toMatchObject({ installationId, connectionId, ownerId: owner.userId });
+  // Accounts an author copies by hand are replaced with the member's own.
+  const copied = await namedCalendarPlan([{ ...account, generation: 99, releaseDigest: 'old' }]);
+  expect(copied.version.grantCeiling.triggerMember?.accounts).toEqual([copied.account]);
+});
+
+it('lets the named member consent after an upgrade, not after a reconnect', async () => {
+  const { api, owner, plan, version } = await namedCalendarPlan();
+  // As if the extension upgraded between preparing the plan and consenting.
+  await db.owner`update job_plan_versions set grant_ceiling=jsonb_set(grant_ceiling,
+    '{triggerMember,accounts,0,releaseDigest}','"an-older-release"') where id=${version.id}`;
+  const upgraded = required(
+    (await api.plan(owner, plan.id)).versions.find(({ id }) => id === version.id),
+  );
+  await expect(
+    api.consent(owner, plan.id, version.id, upgraded.approvalDigest),
+  ).resolves.toMatchObject({ consent: { granted: true } });
+  await api.withdrawConsent(owner, plan.id, version.id);
+
+  const second = await namedCalendarPlan();
+  await db.owner`update extension_connections set generation=generation+1 where id=${second.connectionId}`;
+  await expect(
+    second.api.consent(
+      second.owner,
+      second.plan.id,
+      second.version.id,
+      second.version.approvalDigest,
+    ),
+  ).rejects.toMatchObject({
+    code: 'job_account_changed',
+    message: expect.stringContaining('your google-calendar account changed'),
+  });
+
+  // A disconnected account is a changed account too, not a request to connect.
+  const third = await namedCalendarPlan();
+  await db.owner`update extension_connections set state='disconnected' where id=${third.connectionId}`;
+  await expect(
+    third.api.consent(third.owner, third.plan.id, third.version.id, third.version.approvalDigest),
+  ).rejects.toMatchObject({ code: 'job_account_changed' });
 });
 
 it('keeps Gmail draft creation outside Jobs discovery and the approved SDK', async () => {

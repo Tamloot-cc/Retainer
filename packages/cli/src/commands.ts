@@ -24,6 +24,12 @@ export const commandGroups = [
         'elevate --workspace sales --reason "review duplicate deals"',
       ],
       ['workspaces', '', 'Person · read', 'workspaces'],
+      [
+        'guide',
+        '[<name>]',
+        'Workspace · read the guides Retainer gives agents, such as jobs; without a name, lists them',
+        'guide jobs',
+      ],
       ['use', '<workspace>', 'Workspace · saves default on this machine', 'use sales'],
     ],
   },
@@ -309,7 +315,7 @@ export const commandGroups = [
       [
         'job-plan prepare',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation · validates a draft and returns a browser review link',
+        'Workspace · elevation · validates a draft and returns a browser review link · the plan format and a full example: retainer guide jobs',
         'job-plan prepare --file plan.json --idempotency-key draft-1',
       ],
       [

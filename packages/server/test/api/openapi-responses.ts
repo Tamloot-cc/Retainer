@@ -29,6 +29,7 @@ import {
   type JobPreviewReport,
   jobDraftInput,
   jobDraftReference,
+  jobGrantCeiling,
   jobPlanKind,
   jobPlanVersionInput,
   jobPrepareInput,
@@ -736,6 +737,7 @@ const jobDraftStatus = response<JobDraftStatus>()(
   }),
 );
 const jobVersion = jobPlanVersionInput.extend({
+  grantCeiling: jobGrantCeiling,
   id,
   planId: id,
   number: z.int(),

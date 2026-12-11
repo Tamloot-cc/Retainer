@@ -46,12 +46,33 @@ export function jobToolBinding(
   userId?: string,
 ): JobAccountBinding {
   return {
-    provider: tool.registrationId === gmailRegistrationId ? 'gmail' : tool.registrationId,
+    provider: tool.registrationId === gmailRegistrationId ? 'gmail' : tool.extension,
     installationId: tool.installationId,
     registrationId: tool.registrationId,
     connectionId: connection?.id ?? null,
     ownerId: connection ? (userId ?? null) : null,
     generation: connection?.generation ?? null,
-    releaseDigest: tool.releaseDigest,
   };
+}
+
+const accountKeys = ['installationId', 'connectionId', 'ownerId', 'generation'] as const;
+
+/**
+ * The provider of the first account that no longer matches, or null when all
+ * match. An account is its installation, connection, owner and connection
+ * generation; the provider name and any stored release stay out.
+ */
+export function changedJobAccount(
+  reviewed: JobAccountBinding[],
+  current: JobAccountBinding[],
+): string | null {
+  const byRegistration = new Map(current.map((binding) => [binding.registrationId, binding]));
+  for (const binding of reviewed) {
+    const now = byRegistration.get(binding.registrationId);
+    if (!now || accountKeys.some((key) => now[key] !== binding[key]))
+      return now?.provider ?? binding.provider;
+    byRegistration.delete(binding.registrationId);
+  }
+  const [extra] = byRegistration.values();
+  return extra?.provider ?? null;
 }

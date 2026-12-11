@@ -49,11 +49,11 @@ export function createJobsApi(
     if (!version) throw new AppError(404, 'not_found', 'job plan version not found');
     return version;
   }
-  function accountLabels(caller: Caller, accounts: JobAccountBinding[]) {
+  function accountLabels(caller: Caller, accounts: JobAccountBinding[], visible: boolean) {
     return inWorkspace(
       sql,
       caller.workspaceId,
-      (tx) => jobAccountLabels(tx, caller.workspaceId, accounts),
+      (tx) => jobAccountLabels(tx, caller.workspaceId, accounts, visible),
       caller.userId,
     );
   }
@@ -92,7 +92,12 @@ export function createJobsApi(
       );
       const workspaceId = caller.workspaceId;
       const [accounts, presentation] = await Promise.all([
-        accountLabels(caller, review.accounts),
+        // Another member's addresses show only to an admin, as on the plan page.
+        accountLabels(
+          caller,
+          review.accounts,
+          currentRole === 'admin' || review.member.id === caller.userId,
+        ),
         inWorkspace(sql, workspaceId, async (tx) => ({
           schema: await getSchema(tx, workspaceId),
           triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),

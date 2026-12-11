@@ -29,7 +29,8 @@ const jobAccountBinding = z.strictObject({
   connectionId: z.uuid().nullable(),
   ownerId: z.uuid().nullable(),
   generation: z.int().positive().nullable(),
-  releaseDigest: z.string().min(1),
+  /** Bindings no longer pin a release: jobs use the installed one (decided 2026-12-10). */
+  releaseDigest: z.string().min(1).optional(),
 });
 
 export const jobGrantCeiling = z.strictObject({
@@ -65,6 +66,23 @@ export const jobGrantCeiling = z.strictObject({
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(jobAccountBinding).max(20) })
     .optional(),
+});
+
+/** A version's grant as an author writes it: Retainer fills in the named member's accounts. */
+const jobGrantCeilingInput = jobGrantCeiling.extend({
+  triggerMember: z
+    .strictObject({
+      userId: z.uuid(),
+      accounts: z
+        .array(jobAccountBinding)
+        .max(20)
+        .optional()
+        .describe(
+          "Filled in by Retainer from the member's connected accounts when the plan is prepared, and replaced if given. Omit it.",
+        ),
+    })
+    .optional()
+    .describe('The member a shared plan acts for when a trigger starts a job. Give only userId.'),
 });
 
 export const jobRecordActionConfig = z.strictObject({
@@ -114,7 +132,7 @@ export const jobPlanVersionInput = z.strictObject({
     .min(1)
     .max(64 * 1024),
   inputSchema: jsonObject,
-  grantCeiling: jobGrantCeiling,
+  grantCeiling: jobGrantCeilingInput,
   limits: jobLimits,
   recordAction: jobRecordActionConfig.optional(),
   rules: jobPlanRules.optional(),
@@ -387,7 +405,11 @@ export type JobPlan = {
   createdAt: string;
 };
 
-export type JobPlanVersion = Omit<JobPlanVersionInput, 'source' | 'description'> & {
+export type JobPlanVersion = Omit<
+  JobPlanVersionInput,
+  'source' | 'description' | 'grantCeiling'
+> & {
+  grantCeiling: JobGrantCeiling;
   id: string;
   planId: string;
   number: number;

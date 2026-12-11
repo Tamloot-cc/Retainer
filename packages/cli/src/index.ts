@@ -105,7 +105,7 @@ function validateArguments(command: string, args: string[], options: Options) {
         : twoArguments.has(command)
           ? 2
           : 1;
-  const optional = command === 'mcp-address' || command === 'agent chat';
+  const optional = command === 'mcp-address' || command === 'agent chat' || command === 'guide';
   if (args.length > expected || (args.length !== expected && !optional))
     throw new Usage(`Check the arguments for retainer ${command} with retainer --help.`);
   if (options['dangerously-skip-permissions']) {
@@ -270,8 +270,10 @@ class CommandContext {
     }
   }
   explicitWorkspace() {
-    if ((this.options.workspace?.length ?? 0) > 1) throw new Usage('Give one --workspace.');
-    return this.options.workspace?.[0];
+    // The global flag and a command's own flag may both name the same workspace.
+    const named = [...new Set(this.options.workspace ?? [])];
+    if (named.length > 1) throw new Usage('Give one --workspace.');
+    return named[0];
   }
   async workspace(selector?: string): Promise<CliWorkspace> {
     const flag = this.explicitWorkspace();
@@ -680,6 +682,15 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   switch (command) {
     case 'schema':
       return wrap(await api.schema());
+    case 'guide': {
+      const { guides } = await api.agentBriefing();
+      if (!args[0])
+        return done({ guides: guides.map(({ name, description }) => ({ name, description })) });
+      const guide = guides.find(({ name }) => name === args[0]);
+      if (!guide)
+        throw new Usage(`There is no guide "${args[0]}". Run retainer guide to list them.`);
+      return done(guide);
+    }
     case 'search':
       return wrap(await api.search({ query: first() }));
     case 'records query':

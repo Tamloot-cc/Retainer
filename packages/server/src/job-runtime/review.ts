@@ -1,3 +1,5 @@
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import type { JobGrantCeiling, PlanKind } from './types.js';
@@ -18,6 +20,30 @@ const recordPermission = new Map([
   ['records.remember', 'Remember facts about'],
 ]);
 
+const toolPermission = new Map([
+  [`${gmailRegistrationId}:gmail_send_email`, 'Send Gmail messages'],
+  [
+    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_create_event`,
+    'Create Google Calendar events',
+  ],
+  [
+    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_update_event`,
+    'Update Google Calendar events',
+  ],
+  [
+    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_cancel_event`,
+    'Cancel Google Calendar events',
+  ],
+]);
+
+/**
+ * First-party tools have a label, matched by registration so another
+ * extension's tool of the same name never borrows it. Any other tool keeps its
+ * exact operation name for review.
+ */
+const toolPermissionLabel = (registrationId: string, operation: string) =>
+  toolPermission.get(`${registrationId}:${operation}`) ?? operation;
+
 /**
  * The permissions in plain words. With `sendsFrom`, each send also names its
  * account: the
@@ -36,7 +62,7 @@ export function jobAccess(
         return `${recordPermission.get(operation) ?? operation} ${object?.state.labelPlural ?? objectTypeId}`;
       }),
       ...grant.tools.map(({ operation, effectClass, registrationId, connection }) => {
-        const label = operation === 'gmail_send_email' ? 'Send Gmail messages' : operation;
+        const label = toolPermissionLabel(registrationId, operation);
         if (!sendsFrom || effectClass !== 'send') return label;
         const account =
           sendsFrom.accounts.find((entry) => entry.registrationId === registrationId)?.label ??

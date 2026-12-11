@@ -6,6 +6,7 @@ import {
   type JobPreviewEvidence,
   type JobPreviewReport,
   type JobPreviewSample,
+  jobReadRequestSchema,
 } from '@retainer/shared';
 import { isOAuthActorFor } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -60,6 +61,7 @@ export function jobPreviewAccess(
 }
 
 function present(row: ReportRow): JobPreviewReport {
+  const note = previewStopNote(row.evidence);
   return {
     id: row.id,
     planId: row.plan_id,
@@ -71,7 +73,7 @@ function present(row: ReportRow): JobPreviewReport {
     permissions: row.permissions,
     status: row.status,
     evidence: row.evidence,
-    problems: row.problems,
+    problems: note ? [...row.problems, note] : row.problems,
   };
 }
 
@@ -122,6 +124,28 @@ type PreviewOutcome = { evidence: JobPreviewEvidence; problems?: string[] };
 export const previewFailure = (code: string): PreviewOutcome => ({
   evidence: { status: 'failed', code, operations: [] },
 });
+
+const stopReasons = new Map<string, string>([
+  ['agent.turn', 'Dry runs do not call the agent'],
+  ['model.generate', 'Dry runs do not call a model'],
+  ...jobReadRequestSchema.shape.operation.options.map(
+    (operation) => [operation, 'Dry runs read only the sample record'] as const,
+  ),
+]);
+
+/**
+ * Why a dry run stopped early, in words, or null. A dry run reads only the
+ * sample record and performs nothing, so it stops at the first step that
+ * needs a live result, and the steps after it do not run.
+ */
+export function previewStopNote(evidence: JobPreviewEvidence | null) {
+  if (evidence?.status !== 'incomplete' || evidence.code !== 'requires_live_result') return null;
+  const stop = evidence.operations.findLast(
+    ({ disposition }) => disposition === 'requires_live_result',
+  )?.operation;
+  const reason = (stop && stopReasons.get(stop)) ?? 'Dry runs do not send, write or call tools';
+  return `The dry run stopped at ${stop ?? 'a step that needs a live result'}. ${reason}, so the steps after it did not run.`;
+}
 
 async function finish(
   tx: Tx,

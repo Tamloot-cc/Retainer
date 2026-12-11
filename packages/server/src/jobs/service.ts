@@ -83,6 +83,7 @@ import {
   type JobAction,
   type JobAnswer,
   type JobAuthority,
+  type JobGrantCeiling,
   type JobValidation,
   type JobVersion,
   type JobView,
@@ -117,7 +118,12 @@ import {
   lockJobFocus,
   sweepQuery,
 } from './sources.js';
-import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
+import {
+  changedJobAccount,
+  jobToolBinding,
+  jobToolReady,
+  matchesJobTool,
+} from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
   name: jobPlanVersionInput.shape.name,
@@ -127,7 +133,10 @@ const sourceSchema = z.strictObject({
   source: z.string().min(1),
   sdkVersion: z.string().min(1).max(100).default(String(JOB_SDK_VERSION)),
   inputSchema,
-  grantCeiling: ceilingSchema,
+  // Retainer fills in the named member's accounts (`accountBindings`); any given are replaced.
+  grantCeiling: ceilingSchema.extend({
+    triggerMember: jobPlanVersionInput.shape.grantCeiling.shape.triggerMember,
+  }),
   limits: limitsSchema,
   intentSteps: intentStepsSchema,
   recordAction: jobRecordActionConfig.optional(),
@@ -404,6 +413,23 @@ export class Jobs {
       throw fieldError('record actions require a shared plan and a visible record type');
     const stop = version.rules?.stopWhen;
     if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
+    // The named member's accounts come from their connections now, not from the payload.
+    const { triggerMember: named, ...grant } = version.grantCeiling;
+    const grantCeiling: JobGrantCeiling = named
+      ? {
+          ...grant,
+          triggerMember: {
+            userId: named.userId,
+            accounts: await this.accountBindings(
+              tx,
+              caller.workspaceId,
+              grant.tools,
+              named.userId,
+              { lock: false },
+            ),
+          },
+        }
+      : grant;
     const rules = version.rules && Object.keys(version.rules).length ? version.rules : null;
     const [saved] = await tx<
       JobVersion[]
@@ -411,7 +437,7 @@ export class Jobs {
         source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,record_action,rules,created_by)
         values(${caller.workspaceId},${plan.id},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${plan.id}),
         ${version.name},${version.description ?? null},${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
-        ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},
+        ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(grantCeiling))},${tx.json(jsonValue(version.limits))},
         ${version.recordAction ? tx.json(version.recordAction) : null},${rules ? tx.json(jsonValue(rules)) : null},${tx.json(jsonValue(caller.actor))}) returning *`;
     if (!saved) throw new Error('job plan version insert returned no row');
     return saved;
@@ -881,22 +907,33 @@ export class Jobs {
       );
   }
 
+  /**
+   * The member's account for each granted tool. Preparing a version reads
+   * them without extension locks, since it already holds the job
+   * configuration lock and consent checks them again under the locks.
+   */
   private async accountBindings(
     tx: Tx,
     workspaceId: string,
-    version: JobVersion,
+    tools: JobGrantCeiling['tools'],
     userId: string,
+    {
+      lock = true,
+      unconnected = (extension: string) =>
+        conflict(
+          'job_authority_lost',
+          `the member who runs this plan must connect their ${extension} account first`,
+        ),
+    }: { lock?: boolean; unconnected?: (extension: string) => AppError } = {},
   ): Promise<JobAccountBinding[]> {
-    if (!version.grant_ceiling.tools.length) return [];
+    if (!tools.length) return [];
     if (!this.options.catalog)
       throw conflict('job_tools_unavailable', 'the jobs extension catalog is unavailable');
-    const registrations = [
-      ...new Set(version.grant_ceiling.tools.map((tool) => tool.registrationId)),
-    ].sort();
-    for (const id of registrations) await lockExtension(tx, workspaceId, id, true);
+    const registrations = [...new Set(tools.map((tool) => tool.registrationId))].sort();
+    if (lock) for (const id of registrations) await lockExtension(tx, workspaceId, id, true);
     const installed = await installedTools(tx, this.options.catalog);
     const accounts = new Map<string, JobAccountBinding>();
-    for (const grant of version.grant_ceiling.tools) {
+    for (const grant of tools) {
       const tool = installed.find((item) => jobToolReady(item) && matchesJobTool(item, grant));
       if (!tool)
         throw conflict(
@@ -909,8 +946,7 @@ export class Jobs {
         select id,generation from extension_connections where workspace_id=${workspaceId} and installation_id=${tool.installationId}
           and owner_id=${userId} and state='active'`
           : [];
-      if (tool.connection === 'member' && !connection)
-        throw conflict('job_authority_lost', 'connect the reviewed tool account first');
+      if (tool.connection === 'member' && !connection) throw unconnected(tool.extension);
       const binding = jobToolBinding(tool, connection, userId);
       if (!(await checkJobAccount(tx, workspaceId, binding, tool.effect)))
         throw conflict('job_authority_lost', 'an approved tool account cannot be used');
@@ -936,12 +972,22 @@ export class Jobs {
       if (!named || named.userId !== userId)
         throw forbidden('the named member must decide consent');
       if (!withdraw) {
-        const accounts = await this.accountBindings(tx, caller.workspaceId, version, userId);
-        if (
-          requestHash(accounts) !== requestHash(named.accounts) ||
-          digest !== jobReviewDigest(version)
-        )
-          throw staleVersion();
+        if (digest !== jobReviewDigest(version)) throw staleVersion();
+        const accountChanged = (provider: string) =>
+          conflict(
+            'job_account_changed',
+            `your ${provider} account changed after this plan was prepared (it was reconnected, disconnected or replaced). Connect it if needed, then prepare the plan again.`,
+          );
+        const accounts = await this.accountBindings(
+          tx,
+          caller.workspaceId,
+          version.grant_ceiling.tools,
+          userId,
+          { unconnected: accountChanged },
+        );
+        // Releases upgrade on their own and jobs use the installed one, so only the account counts.
+        const changed = changedJobAccount(named.accounts, accounts);
+        if (changed) throw accountChanged(changed);
       }
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const review = await findJobDraft(tx, caller.workspaceId, { versionId });
@@ -1529,7 +1575,12 @@ export class Jobs {
     const version = await this.version(tx, caller.workspaceId, plan.id, input.expectedVersionId);
     this.requireValidated(version);
     const normalizedInput = normalizedStartInput(version, input.input);
-    const accounts = await this.accountBindings(tx, caller.workspaceId, version, identity.userId);
+    const accounts = await this.accountBindings(
+      tx,
+      caller.workspaceId,
+      version.grant_ceiling.tools,
+      identity.userId,
+    );
     await lockJobConfiguration(tx, caller.workspaceId);
     const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job focus');
@@ -1616,7 +1667,12 @@ export class Jobs {
     const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
     this.requireValidated(version);
     const normalized = normalizedStartInput(version, input.input);
-    const accounts = await this.accountBindings(tx, workspaceId, version, identity.userId);
+    const accounts = await this.accountBindings(
+      tx,
+      workspaceId,
+      version.grant_ceiling.tools,
+      identity.userId,
+    );
     await lockJobConfiguration(tx, workspaceId);
     const plan = await this.plan(tx, caller, planId);
     requireSharedVersion(plan, version.id, ['active']);

@@ -195,6 +195,11 @@ version.
   and effect, not by release: jobs use the release the workspace has
   installed now, so an extension upgrade reaches approved jobs without new
   approval. The admin who upgrades owns that change (decided 2026-12-10).
+  The same holds for consent: it checks the member's account (installation,
+  connection and its generation), not the release, so an upgrade between
+  preparing a plan and consenting does not block consent. The author names
+  only the member (`triggerMember: { userId }`); Retainer fills in that
+  member's connected accounts when it prepares the version.
   The plan's live jobs move to a newly approved version at their next run,
   and the approval says how many will (§10).
 - **A version can declare rules.** `stopWhen` is a filter on the focus

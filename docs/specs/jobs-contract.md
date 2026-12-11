@@ -59,7 +59,14 @@ and days are positive and sends may be zero. `expires_at` is Start time
 plus `maxDays` elapsed days. Optional `runSeconds` defaults to 120 and is
 bounded by 600 seconds. A grant ceiling lists operation/object pairs, model
 permission, and allowed tool contracts. Its optional `triggerMember` lists
-the user ID and exact account bindings for automatic starts. `intent_steps`
+the user ID and exact account bindings for automatic starts. The author
+gives only the user ID: preparing the version fills in that member's
+connected accounts, replacing any the payload carried. Consent compares the
+accounts by installation, connection, owner and generation, not by release
+or provider name, so an extension upgrade does not block it; a changed
+account refuses consent with `409 job_account_changed`. Account bindings
+no longer record the release, so the approval proofs of a one-off Start and
+a record action survive an upgrade too. `intent_steps`
 is a map from step name to the allowed operation and scope. The grant's
 record operations are `records.get`, `records.query`, `records.upsert`,
 `records.patch` and `records.remember`. Optional `rules` holds `stopWhen`, a
