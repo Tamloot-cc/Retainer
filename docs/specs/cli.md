@@ -85,6 +85,8 @@ login --no-launch-browser`, device-code flows).
 The [workspace capabilities contract](workspace-capabilities.md) extends the
 original CLI scope in §§3, 5.2, 6.4, and 9.1. See the
 [command reference](../cli/commands.mdx) for the workspace data commands.
+[CLI upgrade](cli-upgrade.md) (proposed) adds remote approval by email and an
+unattended `--dangerously-skip-permissions` mode.
 
 ## 3. Who can do what
 
