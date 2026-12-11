@@ -9,7 +9,8 @@ import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type Account, account as accountApi, signOutOfAccount } from '../api/account.js';
 import { BrandMark } from '../ui/brand.js';
-import { Button, Checkbox, Muted, Notice, Radio, Stack } from '../ui/index.js';
+import { Button, Checkbox, Notice, Radio, Stack } from '../ui/index.js';
+import { ApprovalActions, ApprovalCard } from './approval-card.js';
 import { allWorkspaces } from './context.js';
 import { APP_SCOPE_WORDS, capital, withoutSignInError } from './format.js';
 import { NeedWorkspace } from './onboarding.js';
@@ -327,9 +328,9 @@ function PersonConsent({ account }: { account: Account }) {
           </div>
         </Stack>
       ) : (
-        <Stack>
+        <ApprovalCard>
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">Which workspace?</legend>
+            <legend className="mb-2 text-sm font-medium">Workspace</legend>
             {reachable.map(({ workspace, organization }) => (
               <Radio
                 key={workspace.id}
@@ -359,9 +360,9 @@ function PersonConsent({ account }: { account: Account }) {
             ))}
           </fieldset>
           {choice ? (
-            <div className="text-sm">
+            <div className="rounded-lg bg-muted/50 p-3 text-sm">
               <p className="font-medium">{name} will be able to:</p>
-              <ul className="mt-1 list-disc pl-5">
+              <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-muted-foreground">
                 {recorder ? (
                   <>
                     <li>Read your recordings and transcripts</li>
@@ -384,27 +385,27 @@ function PersonConsent({ account }: { account: Account }) {
               description="Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
             />
           ) : null}
-          <Muted small>
-            Its changes show as "{name} for {account.user.name || account.user.email}". It can never
-            do more than you can in this workspace, and it never manages people or keys. You can
-            disconnect it at any time in Your account.
-          </Muted>
-          {returnsTo ? (
-            <Muted small>
-              Allowing sends you back to <strong>{returnsTo}</strong>. Only allow it if that is the
-              app you meant to connect.
-            </Muted>
-          ) : null}
+          <p className="text-sm text-muted-foreground">
+            Access is limited to your role and excludes managing people or keys. Disconnect in{' '}
+            <a className="underline" href="/app/account">
+              Your account
+            </a>
+            .
+            <span className="block mt-1">
+              Its changes show as “{name} for {account.user.name || account.user.email}”.
+            </span>
+          </p>
+          <ReturnAddress host={returnsTo} />
           {error ? <Notice error>{error}</Notice> : null}
-          <div className="flex gap-2">
+          <ApprovalActions>
             <Button variant="primary" disabled={!picked || busy} onClick={() => void answer(true)}>
               Allow
             </Button>
             <Button disabled={busy} onClick={() => void answer(false)}>
               Cancel
             </Button>
-          </div>
-        </Stack>
+          </ApprovalActions>
+        </ApprovalCard>
       )}
     </AccountFrame>
   );
@@ -473,16 +474,12 @@ function InstallationConsent({ account }: { account: Account }) {
     }
   }
   return (
-    <AccountFrame
-      title={`Connect ${name} to this workspace`}
-      account={account}
-      description="Approve access for an installed workspace app."
-    >
-      <Stack>
+    <AccountFrame title={`Connect ${name} to this workspace`} account={account}>
+      <ApprovalCard>
         {!reachable.length ? (
           <Notice>Only a workspace admin can connect this app.</Notice>
         ) : (
-          <label className="text-sm">
+          <label className="block text-sm font-medium">
             Workspace
             <select
               value={workspace}
@@ -510,7 +507,7 @@ function InstallationConsent({ account }: { account: Account }) {
           </Notice>
         ) : null}
         {installations.length > 1 ? (
-          <label className="text-sm">
+          <label className="block text-sm font-medium">
             Installation
             <select
               value={choice?.id ?? ''}
@@ -527,11 +524,11 @@ function InstallationConsent({ account }: { account: Account }) {
           </label>
         ) : null}
         {choice ? (
-          <div className="text-sm">
+          <div className="rounded-lg bg-muted/50 p-3 text-sm">
             <p className="font-medium">
               {choice.name} will act as an {choice.actor} and may:
             </p>
-            <ul className="mt-1 list-disc pl-5">
+            <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-muted-foreground">
               {asked.map((s) => (
                 <li key={s}>
                   {s === 'read'
@@ -544,20 +541,15 @@ function InstallationConsent({ account }: { account: Account }) {
             </ul>
           </div>
         ) : null}
-        <Muted small>
+        <p className="text-sm text-muted-foreground">
           This access belongs to the workspace and continues if you leave. It cannot read your
           personal memory. A workspace admin can disconnect it in Extensions.
-        </Muted>
-        {returnsTo ? (
-          <Muted small>
-            Allowing sends you back to <strong>{returnsTo}</strong>. Only allow it if that is the
-            app you meant to connect.
-          </Muted>
-        ) : null}
+        </p>
+        <ReturnAddress host={returnsTo} />
         {client.error || options.error || error ? (
           <Notice error>{error || ((client.error ?? options.error) as Error).message}</Notice>
         ) : null}
-        <div className="flex gap-2">
+        <ApprovalActions>
           <Button
             variant="primary"
             disabled={!canAllow || !client.data || busy}
@@ -568,8 +560,20 @@ function InstallationConsent({ account }: { account: Account }) {
           <Button disabled={busy} onClick={() => void answer(false)}>
             Cancel
           </Button>
-        </div>
-      </Stack>
+        </ApprovalActions>
+      </ApprovalCard>
     </AccountFrame>
   );
+}
+
+function ReturnAddress({ host }: { host?: string | null }) {
+  return host ? (
+    <p>
+      Allowing sends you back to{' '}
+      <strong>
+        <bdi>{host}</bdi>
+      </strong>
+      . Only continue if you recognize this address.
+    </p>
+  ) : null;
 }
