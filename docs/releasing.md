@@ -39,7 +39,21 @@ it). Every workspace package not marked `private` is published.
 1. Set `version` in each `packages/*/package.json`. The server and the bridge
    read their version from there at runtime.
 2. Add a `## <version>` section to `CHANGELOG.md`.
-3. Check locally, then merge to `main`:
+3. Refresh the treg extension's catalog snapshot, which reads only treg's
+   public catalog:
+
+   ```sh
+   node scripts/snapshot-treg-catalog.mjs > /tmp/treg-plans.jsonl
+   ```
+
+   It rewrites `packages/runner/src/treg-catalog.json` and prints each
+   route's provider plan. Check the plans against the fixed route settings in
+   `packages/runner/src/treg-routes.ts` (`docs/specs/extensions-treg.md` §5):
+   a ceiling that now skips most providers, or a new provider an exclusion
+   should cover. Change the settings in the release if needed, and commit
+   the refreshed snapshot with the release changes. A route treg dropped or
+   changed fails the script; fix the route list first.
+4. Check locally, then merge to `main`:
 
    ```sh
    release_tag="v$(node -p 'require("./packages/cli/package.json").version')"
@@ -48,11 +62,11 @@ it). Every workspace package not marked `private` is published.
    docker build -f docker/Dockerfile .
    ```
 
-4. Optionally run the **Release** workflow by hand from the Actions tab. A
+5. Optionally run the **Release** workflow by hand from the Actions tab. A
    manual run is always a dry run: it runs CI, packs the npm packages and
    builds the multi-architecture image without publishing anything. Only a
    tag push publishes.
-5. From the merged release commit on `main`, check the version again and push
+6. From the merged release commit on `main`, check the version again and push
    its tag:
 
    ```sh
