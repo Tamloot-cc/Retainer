@@ -504,53 +504,46 @@ describe('merge suggestions (4.2)', () => {
     ]);
   });
 
-  it('compares labels only on objects with an identity field', async () => {
+  it('never suggests alike labels about different records', async () => {
     const ws = await newWorkspace();
-    // Every patient gets the same checklist: the titles describe the work, not who it is.
-    for (let i = 0; i < 3; i += 1) {
-      await createRecord(app, caller(ws), 'task', { title: 'X-rays at the imaging institute' });
-      await createRecord(app, caller(ws), 'deal', { name: 'Annual renewal' });
+    const patients = [];
+    for (const name of ['Noa Berger', 'Itai Mizrahi', 'Shira Peretz']) {
+      patients.push(await createRecord(app, caller(ws), 'person', { name, emails: email() }));
     }
-    const a = await createRecord(app, caller(ws), 'person', {
-      name: 'Noa Berger',
-      emails: email(),
+    const [noa, itai, shira] = patients.map((p) => p.id) as [string, string, string];
+    // Every patient gets the same checklist: one title, three different tasks.
+    const xray = 'X-rays at the imaging institute';
+    const first = await createRecord(app, caller(ws), 'task', { title: xray, person: noa });
+    await createRecord(app, caller(ws), 'task', { title: xray, person: itai });
+    await createRecord(app, caller(ws), 'task', { title: xray, person: shira });
+    // The same task for the same patient, or with nothing to tell them apart, is a duplicate.
+    const again = await createRecord(app, caller(ws), 'task', { title: xray, person: noa });
+    const orchid = await createRecord(app, caller(ws), 'task', {
+      title: "Schedule Orchid's presentation to Team8",
     });
-    const b = await createRecord(app, caller(ws), 'person', {
-      name: 'Noa Bergerr',
-      emails: email(),
+    const orchid2 = await createRecord(app, caller(ws), 'task', {
+      title: "Schedule Orchid's presentation to Team8 (AI team)",
+    });
+    const acme = await createRecord(app, caller(ws), 'company', { name: 'Granite Works' });
+    const wiz = await createRecord(app, caller(ws), 'company', { name: 'Pelican Labs' });
+    const renewal = await createRecord(app, caller(ws), 'deal', {
+      name: 'Annual renewal',
+      company: acme.id,
+    });
+    await createRecord(app, caller(ws), 'deal', { name: 'Annual renewal', company: wiz.id });
+    const renewal2 = await createRecord(app, caller(ws), 'deal', {
+      name: 'Annual renewal',
+      company: acme.id,
     });
 
-    expect((await consolidateWorkspace(app, ws))?.mergeSuggestions).toBe(1);
-    expect(await suggestions(ws)).toEqual([
-      {
-        a: pair(a.id, b.id)[0],
-        b: pair(a.id, b.id)[1],
-        reason: 'similar names',
-        status: 'pending',
-      },
-    ]);
-
-    // A link field makes a task something with an identity of its own.
-    await inWorkspace(app, ws, (tx) =>
-      runSchemaChange(tx, {
-        workspaceId: ws,
-        actor: USER,
-        scopes: ['schema:write', 'admin'],
-        operations: [
-          {
-            op: 'create_field',
-            object: 'task',
-            field: { name: 'ticket', label: 'Ticket', type: 'links' },
-          },
-        ],
-      }),
+    expect((await consolidateWorkspace(app, ws))?.mergeSuggestions).toBe(3);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toEqual(
+      expect.arrayContaining([
+        pair(first.id, again.id),
+        pair(orchid.id, orchid2.id),
+        pair(renewal.id, renewal2.id),
+      ]),
     );
-    const x = await createRecord(app, caller(ws), 'task', { title: 'Migrate the billing service' });
-    const y = await createRecord(app, caller(ws), 'task', {
-      title: 'Migrate the billing services',
-    });
-    await consolidateWorkspace(app, ws);
-    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(x.id, y.id));
   });
 
   it('does not suggest a dismissed pair again, and compares only changed records later', async () => {

@@ -1,4 +1,4 @@
-import type { FieldType, LinksValue } from '@retainer/shared';
+import type { LinksValue } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx, tryLockConsolidator } from '../db/tx.js';
@@ -15,18 +15,17 @@ import { duplicateUrlKey } from '../records/derive.js';
  *   contradictions are left alone.
  * - Duplicate records are suggested, never merged: two live records of one
  *   object that share an email, phone or full URL identity, or whose labels
- *   are trigram-similar (only on objects with an identity field: name, email,
- *   phone or link). A person decides (`POST /v1/records/:id/merge` or
- *   dismiss). A decided pair is never suggested again. Events are never
- *   suggested: each is something that happened, logged from its own source.
+ *   are trigram-similar and that point at no different records through the
+ *   same single relation (two patients' "X-rays" tasks are not one task).
+ *   A person decides (`POST /v1/records/:id/merge` or dismiss). A decided
+ *   pair is never suggested again. Events are never suggested: each is
+ *   something that happened, logged from its own source.
  */
 
 /** Labels at least this trigram-similar suggest a duplicate (pg_trgm `similarity`). */
 export const NAME_SIMILARITY = 0.6;
 /** Shorter labels are too generic to compare. */
 const MIN_LABEL_LENGTH = 3;
-/** Field types that identify a record; only objects with one compare labels. */
-const IDENTITY_FIELD_TYPES: readonly FieldType[] = ['full_name', 'emails', 'phones', 'links'];
 /** At most this many new suggestions per kind and run, so one run cannot flood review. */
 export const MAX_NEW_SUGGESTIONS = 500;
 /**
@@ -182,10 +181,6 @@ async function suggestMerges(
   const changed = () => (since === null ? tx`true` : tx`a.updated_at > ${since}`);
   const entity = tx`a.object_type_id in (
     select id from object_types where workspace_id = ${workspaceId} and class = 'entity')`;
-  const named = tx`${entity} and exists (
-    select 1 from fields f
-    where f.object_type_id = a.object_type_id and f.status = 'active'
-      and f.type = any(${IDENTITY_FIELD_TYPES}::text[]))`;
   const isNew = (a: Fragment, b: Fragment) => tx`not exists (
     select 1 from merge_suggestions m
     where m.workspace_id = ${workspaceId} and m.record_a_id = ${a} and m.record_b_id = ${b})`;
@@ -267,8 +262,16 @@ async function suggestMerges(
       join records b on b.workspace_id = a.workspace_id and b.object_type_id = a.object_type_id
         and b.id <> a.id and b.deleted_at is null and b.label % a.label
         and length(btrim(b.label)) >= ${MIN_LABEL_LENGTH}
+        -- Alike labels about different records are different records.
+        and not exists (
+          select 1 from record_links la
+          join record_links lb on lb.workspace_id = la.workspace_id and lb.field_id = la.field_id
+            and lb.source_record_id = b.id and lb.target_record_id <> la.target_record_id
+            and not lb.is_collection
+          where la.workspace_id = ${workspaceId} and la.source_record_id = a.id
+            and not la.is_collection)
       where a.workspace_id = ${workspaceId} and a.deleted_at is null and ${changed()}
-        and ${named}
+        and ${entity}
         and length(btrim(a.label)) >= ${MIN_LABEL_LENGTH}
         and ${isNew(tx`least(a.id, b.id)`, tx`greatest(a.id, b.id)`)}
       order by 1, 2
