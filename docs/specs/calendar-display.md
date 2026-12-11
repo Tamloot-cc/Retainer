@@ -467,3 +467,83 @@ Two PRs, web only, each shipped on its own:
    recorded in a "Built" section here.
 2. **Interaction** (§7 and §9): the meeting card and its bottom sheet on
    phones, drag-select, the date picker and free time in Agenda.
+
+## 15. Built
+
+### PR 1: Display
+
+What PR 1 built (§3 to §6 and §8), and the colour decisions §6.2 left open.
+They were made from light and Dark Base screenshots of Week, Day and Month
+with the member's calendar and two teammates, a two-day timed event (the
+CityKids case), a long flight, overlapping meetings, Busy blocks and each
+RSVP state (`packages/server/e2e/calendar-display.spec.ts` takes them; set
+`CALENDAR_SCREENSHOTS` to keep them).
+
+**Colour decisions (§6.2)**
+
+1. **Which colours calendars take: all eight, in the order blue, coral,
+   teal, violet, amber, olive, forest, sage** (`CALENDAR_COLORS` in
+   `ui/colors.ts`). The first five sit far apart in hue; the four greens come
+   last. Teammates' colours varied between screenshot runs (their IDs are
+   random). One run gave two teammates forest and sage, which were hard to
+   tell apart side by side, so calendars now start on the first five (see
+   2) and reach the greens only when those are taken. Blue and violet were
+   the closest remaining pair, still easy to tell apart in both themes.
+2. **How colours are assigned: the spec's suggested rule, with the hash
+   limited to four colours** (`calendarColors` in `calendar-model.ts`). The
+   member's own calendar has a fixed colour (one of them, if the member has
+   several); every other calendar starts from a hash of its ID over coral,
+   teal, violet and amber, and moves to the next free colour in order when
+   one with a lower ID took it. The colour
+   doesn't depend on the order calendars arrive or teammates are added, and
+   up to eight calendars never share one. A newly added teammate can move
+   another calendar's colour only when the two collide and the new one has
+   the lower ID; that is the price of having no stored colours.
+3. **The member's own calendar is blue.** It is calm, no object uses it, and
+   it is far from both the accent pink and success green. In a dense week it
+   reads as "mine" without competing with the today circle or the
+   current-time line.
+4. **Fill strength in Dark Base: the existing `--category-*-bg` tokens.**
+   Compared on the same week with `color-mix(in srgb, var(--category-fg) 18%,
+   var(--background))`, the mix turned every fill nearly grey on black:
+   olive, amber and sage cards lost their hue and calendars got harder to
+   tell apart. A full week of the existing blue was not heavy, and the tokens
+   already pass contrast, so no new token was needed.
+5. **What separates two touching cards: today's 2 px start stripe in the
+   colour, plus a 1 px gap.** One look for timed cards, all-day bars and
+   Month bars. CalendarKit's 30% outline also kept touching cards apart in
+   both themes, but with an outline on every card a no-response meeting
+   (§8, drawn as an outline) differed from an accepted one only by its fill.
+   With the stripe, accepted cards have no outline and no-response cards do,
+   so the two read apart at a glance. Tentative cards add a 30% outline so
+   their stripes have an edge.
+6. **Today's column tint is removed.** The today circle in the header, the
+   pink weekday and the current-time line mark today; a tint only muddied
+   the calendar fills over it.
+7. **Light mode on white: passes.** The pale fills stand off the white
+   canvas and the hour lines, helped by the start stripe; Busy hatching stays
+   lighter than any fill. The 30% outline variant also held up on white.
+
+`palette.test.ts` checks every calendar colour in both themes: text on its
+fill, on the hover fill (10% of the colour mixed in), and on the background
+and surface (no response, tentative and Month rows); and the accent at least
+30° of hue away from every calendar colour and at 3:1 on every fill.
+
+**Other choices made while building**
+
+- **Month rows.** A Month day holds four rows: its week's bar lanes (up to
+  three), then timed meetings. When everything doesn't fit, it shows three
+  rows and "N more", counting hidden bars and timed rows together. A week
+  with three lanes therefore lists its timed meetings in "N more".
+- **Card text by size** is measured on the rendered card (a
+  `ResizeObserver`), so it holds at any root font size. "Title · 9:00" shows
+  the start time; a tall card shows the full range under the title.
+- **Week overlap columns** come from the measured column width (75 px each,
+  2 to 3); Day view fits 4. A card is drawn at least 28 minutes tall, and
+  overlap is worked out on the drawn size, so short cards never cover each
+  other.
+- **Busy bands** keep their full accessible name; the "Busy" label shows
+  only when no meeting covers the band's first 30 minutes, as §5.4 says. A Busy bar
+  in the all-day row and a Busy row in Month are neutral hatching too.
+- **A long timed item's start time** shows only on the segment where it
+  starts, not on its continuation into the next week.

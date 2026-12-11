@@ -5,18 +5,18 @@ import { CalendarPlus, Check, CircleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { CalendarDay, CalendarHeader, MonthGrid, MoreEntries } from '../../ui/calendar.js';
-import { categoryColor } from '../../ui/colors.js';
+import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Notice, Page } from '../../ui/index.js';
 import { RecordSheet } from '../records/record-view.js';
 import { QueryError } from '../state.js';
 import { Agenda } from './agenda.js';
-import { MeetingCard, TimedGrid } from './calendar-grid.js';
+import { TimedGrid } from './calendar-grid.js';
 import {
   browserZone,
   type Calendar,
   type CalendarPeriod,
+  calendarColors,
   calendarDays,
   calendarItems,
   calendarQuery,
@@ -28,6 +28,7 @@ import {
   utcDate,
   visibleDates,
 } from './calendar-model.js';
+import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
 
 const connectText = 'Connect Google Calendar to see your meetings here';
@@ -123,6 +124,11 @@ export function CalendarsPage() {
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const items = useMemo(() => calendarItems(calendars, member), [calendars, member]);
+  const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
+  const showDay = (date: string) => {
+    setSelected(date);
+    setPeriod('day');
+  };
   const days = useMemo(() => calendarDays(dates, zone, items), [dates, zone, items]);
   const others = team.data?.members.filter((item) => item.userId !== member) ?? [];
   const addable = others.filter((item) => !teammates.includes(item.userId));
@@ -204,7 +210,7 @@ export function CalendarsPage() {
                 onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
                 aria-label={`Remove ${name} calendar`}
               >
-                {teammateCalendar ? <ColorDot color={categoryColor(teammateCalendar.id)} /> : null}
+                {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
                 {name} <X size={12} />
               </Button>
             );
@@ -263,7 +269,7 @@ export function CalendarsPage() {
           >
             {calendars.map((item) => (
               <li key={item.id} className="flex items-center gap-1.5">
-                <ColorDot color={categoryColor(item.id)} />
+                <ColorDot color={colors.get(item.id)} />
                 <strong className="font-medium text-foreground">{item.name}</strong>
                 {item.freshness === 'fresh' ? (
                   <Check size={12} aria-hidden />
@@ -315,57 +321,20 @@ export function CalendarsPage() {
             today={today}
             open={setEntry}
             complete={availability.length > 0 && !unknown.length}
-            showDay={(date) => {
-              setSelected(date);
-              setPeriod('day');
-            }}
+            colors={colors}
+            showDay={showDay}
           />
         ) : null}
         {calendar.data && period === 'month' ? (
-          <MonthGrid
+          <MonthView
             label={heading}
-            weekdays={days.slice(0, 7).map(({ date }) => dateLabel(date, { weekday: 'short' }))}
-          >
-            {days.map(({ date, items }) => {
-              const visible = items.length > 3 ? items.slice(0, 2) : items;
-              const rest = items.slice(visible.length);
-              const label = dateLabel(date, { dateStyle: 'full' });
-              return (
-                <CalendarDay
-                  key={date}
-                  id={date}
-                  label={label}
-                  day={Number(date.slice(-2))}
-                  outside={date.slice(0, 7) !== selected.slice(0, 7)}
-                  today={date === today}
-                  locked
-                  more={
-                    rest.length ? (
-                      <MoreEntries
-                        title={label}
-                        count={rest.length}
-                        hiddenRecordIds={rest.flatMap(({ id }) => (id ? [id] : []))}
-                      >
-                        {items.map((item) => (
-                          <MeetingCard
-                            key={item.key}
-                            item={item}
-                            zone={zone}
-                            open={setEntry}
-                            inPanel
-                          />
-                        ))}
-                      </MoreEntries>
-                    ) : undefined
-                  }
-                >
-                  {visible.map((item) => (
-                    <MeetingCard key={item.key} item={item} zone={zone} open={setEntry} compact />
-                  ))}
-                </CalendarDay>
-              );
-            })}
-          </MonthGrid>
+            days={days}
+            month={selected.slice(0, 7)}
+            today={today}
+            zone={zone}
+            open={setEntry}
+            showDay={showDay}
+          />
         ) : null}
         {calendar.data && (period === 'day' || period === 'week') ? (
           <TimedGrid
@@ -378,6 +347,7 @@ export function CalendarsPage() {
             select={
               canSchedule ? (instant) => openSchedule(slotDefaults(instant, zone)) : undefined
             }
+            showDay={showDay}
             scroll={scroll}
           />
         ) : null}

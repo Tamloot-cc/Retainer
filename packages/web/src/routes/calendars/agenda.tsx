@@ -1,7 +1,7 @@
-import { categoryColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Empty } from '../../ui/index.js';
 import {
+  type CalendarColor,
   type CalendarDayData,
   dateLabel,
   meetingTimeLabel,
@@ -16,6 +16,7 @@ export function Agenda({
   open,
   showDay,
   complete,
+  colors,
 }: {
   days: CalendarDayData[];
   zone: string;
@@ -23,6 +24,8 @@ export function Agenda({
   open: (id: string) => void;
   showDay: (day: string) => void;
   complete: boolean;
+  /** Each calendar's colour, from `calendarColors`. */
+  colors: Map<string, CalendarColor>;
 }) {
   const occupied = days.filter(({ items }) => items.length);
   if (!occupied.length)
@@ -65,7 +68,7 @@ export function Agenda({
                     <>
                       {item.calendars.map(({ id: calendarId, name }) => (
                         <span key={calendarId} className="inline-flex items-center gap-1.5">
-                          {id ? <ColorDot color={categoryColor(calendarId)} /> : null}
+                          {id ? <ColorDot color={colors.get(calendarId)} /> : null}
                           {name}
                         </span>
                       ))}

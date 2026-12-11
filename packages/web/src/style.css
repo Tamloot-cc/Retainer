@@ -328,6 +328,72 @@ button:not(:disabled) {
 .category-dot {
   background: var(--category-fg);
 }
+
+/*
+ * Calendar items (docs/specs/calendar-display.md §6 and §8). A calendar's
+ * colour comes from `data-color`; the member's response changes the shape:
+ * no response is an outline, tentative is stripes. Busy is always neutral.
+ */
+.calendar-item,
+.calendar-row {
+  --calendar-fill: var(--category-bg);
+  --calendar-fill-hover: color-mix(in srgb, var(--category-fg) 10%, var(--category-bg));
+  --calendar-edge: color-mix(in srgb, var(--category-fg) 30%, transparent);
+}
+.calendar-item {
+  background: var(--calendar-fill);
+  color: var(--category-fg);
+  box-shadow: inset 2px 0 0 var(--category-fg);
+}
+.calendar-item:dir(rtl) {
+  box-shadow: inset -2px 0 0 var(--category-fg);
+}
+.calendar-item:not([data-response]):hover {
+  background: var(--calendar-fill-hover);
+}
+.calendar-item[data-response="needs_action"] {
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--category-fg);
+}
+.calendar-item[data-response="tentative"] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--calendar-fill) 0 0.3125rem,
+    var(--background) 0.3125rem 0.625rem
+  );
+  box-shadow: inset 0 0 0 1px var(--calendar-edge);
+}
+.calendar-item[data-response="needs_action"]:hover {
+  background: var(--calendar-fill);
+}
+.calendar-item[data-response="tentative"]:hover {
+  --calendar-fill: var(--calendar-fill-hover);
+}
+.calendar-dot {
+  background: var(--category-fg);
+}
+.calendar-row[data-response] .calendar-row-title {
+  color: var(--category-fg);
+}
+.calendar-row[data-response="needs_action"] .calendar-dot {
+  background: var(--background);
+  box-shadow: inset 0 0 0 1.5px var(--category-fg);
+}
+.calendar-row[data-response="tentative"] .calendar-dot {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--category-fg) 0 1.5px,
+    var(--background) 1.5px 3px
+  );
+  box-shadow: inset 0 0 0 1px var(--category-fg);
+}
+.calendar-busy {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--calendar-busy) 0 0.25rem,
+    transparent 0.25rem 0.5rem
+  );
+}
 .record-initials::before {
   content: attr(data-initials);
 }

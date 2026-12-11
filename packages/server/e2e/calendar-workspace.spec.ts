@@ -186,8 +186,14 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   const nextWeek = page.waitForResponse((response) => isNextTeamWeek(response.request()));
   await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Team handoff/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Pipeline review/ })).toBeVisible();
+  // Two teammates' busy days overlap more meetings than a Week column fits:
+  // the rest collapse into a "+N" that lists them.
+  const overflow = page.getByRole('button', { name: /^Show \d+ more meetings from / });
+  await expect(overflow).toHaveCount(1);
+  await overflow.click();
+  for (const title of [/Team handoff/, /Pipeline review/])
+    await expect(page.getByRole('button', { name: title }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByText(/Calendar needs to sync/)).toBeVisible();
   await expect(page.getByText(/Availability incomplete for Eli Calendar/)).toBeVisible();
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
@@ -233,7 +239,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await page.getByRole('button', { name: 'Remove Maya Calendar calendar' }).click();
   await page.getByRole('button', { name: 'Remove Sam Calendar calendar' }).click();
   await page.getByRole('button', { name: 'month', exact: true }).click();
-  const more = page.getByRole('button', { name: '3 more', exact: true });
+  const more = page.getByRole('button', { name: '2 more', exact: true });
   await more.click();
   await page.getByRole('button', { name: /Customer kickoff/ }).click();
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();

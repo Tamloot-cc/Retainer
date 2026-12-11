@@ -1,7 +1,15 @@
-import { type CalendarQuery, type CalendarResult, calendarDayStart } from '@retainer/shared';
+import {
+  type CalendarQuery,
+  type CalendarResponse,
+  type CalendarResult,
+  calendarDayStart,
+} from '@retainer/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api/client.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
+import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
+
+export { CALENDAR_COLORS, type CalendarColor };
 
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
 export type Calendar = CalendarResult['calendars'][number];
@@ -14,6 +22,10 @@ export type Meeting = {
   to: string;
   allDay?: boolean;
   dates?: [string, string];
+  /** The colour of its first calendar; Busy blocks have none. */
+  color?: CalendarColor;
+  /** The member's response on the calendar the meeting is coloured by; none draws as accepted. */
+  response?: Extract<CalendarResponse, 'tentative' | 'needs_action'>;
 };
 export type CalendarDayData = { date: string; start: number; end: number; items: Meeting[] };
 export type Slot = { start: string; end: string };
@@ -21,7 +33,7 @@ export type Slot = { start: string; end: string };
 export const MINUTE = 60_000;
 export const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const utcDate = (date: string) => new Date(`${date}T00:00:00Z`);
-const stepDay = (date: string, days: number) =>
+export const stepDay = (date: string, days: number) =>
   new Date(+utcDate(date) + days * 86_400_000).toISOString().slice(0, 10);
 const labelFormatters = new Map<string, Intl.DateTimeFormat>();
 export function dateLabel(date: string, options: Intl.DateTimeFormatOptions) {
@@ -124,6 +136,7 @@ export function calendarQuery(workspace: string, days: string[], zone: string, m
 export function calendarItems(calendars: Calendar[], member?: string): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
+  const colors = calendarColors(calendars, member);
   const ordered = [...calendars].sort(
     (a, b) => Number(b.owner === member) - Number(a.owner === member) || a.id.localeCompare(b.id),
   );
@@ -139,9 +152,13 @@ export function calendarItems(calendars: Calendar[], member?: string): Meeting[]
         id: entry.id,
         label: entry.title,
         calendars: [calendar],
+        color: colors.get(calendar.id),
         from: entry.startsAt,
         to: entry.endsAt,
         allDay: entry.allDay,
+        ...(entry.response === 'tentative' || entry.response === 'needs_action'
+          ? { response: entry.response }
+          : {}),
         dates: entry.allDay
           ? [
               civil(entry.startsAt, entry.timeZone ?? 'UTC'),
@@ -181,64 +198,50 @@ export function meetingsOn(day: string, start: number, end: number, items: Meeti
   });
 }
 
-/** Assign a lane across the visible dates so a multi-day item is one card. */
-export function allDaySpans(days: { items: Meeting[] }[]) {
-  const byId = new Map<string, { item: Meeting; first: number; last: number }>();
-  days.forEach(({ items }, day) => {
-    for (const item of items) {
-      if (!item.allDay) continue;
-      const span = byId.get(item.key);
-      if (span) span.last = day;
-      else byId.set(item.key, { item, first: day, last: day });
-    }
-  });
-  const spans = [...byId.values()].sort((a, b) => a.first - b.first || b.last - a.last);
-  const laneEnds: number[] = [];
-  return spans.map((span) => {
-    const free = laneEnds.findIndex((last) => last < span.first);
-    const lane = free === -1 ? laneEnds.length : free;
-    laneEnds[lane] = span.last;
-    return { ...span, lane };
-  });
+// `isDayItem` and `daySpan` are ported from CalendarKit Pro's `isDayEvent` and
+// `dayEventSpan` (src/core/allDay.ts, https://github.com/Zesor/calendarkit-pro).
+// Copyright (c) 2024 Zesor, MIT License; see packages/web/THIRD_PARTY.md.
+
+/** Timed items lasting at least this long go to the all-day row, as in Google Calendar. */
+const DAY_ITEM_MIN_MS = 24 * 60 * MINUTE;
+
+/** Whether an item belongs in the all-day row: all-day, or timed and 24 hours or more. */
+export function isDayItem(item: Meeting) {
+  return !!item.allDay || Date.parse(item.to) - Date.parse(item.from) >= DAY_ITEM_MIN_MS;
+}
+
+/**
+ * The first and last date a day item covers. All-day items keep their calendar
+ * dates; a long timed item follows the display zone and its last day is the date
+ * of `to - 1 ms`, so ending at midnight doesn't spill into the next day.
+ */
+export function daySpan(item: Meeting, zone: string): { first: string; last: string } {
+  if (item.dates) {
+    const [first, end] = item.dates;
+    return { first, last: laterDate(first, stepDay(end, -1)) };
+  }
+  const first = civil(item.from, zone);
+  const last = civil(new Date(Math.max(Date.parse(item.from), Date.parse(item.to) - 1)), zone);
+  return { first, last: laterDate(first, last) };
+}
+
+const laterDate = (a: string, b: string) => [a, b].sort()[1] as string;
+
+/** A long timed item that doesn't start at midnight shows its start before the title. */
+export function dayItemLabel(item: Meeting, zone: string) {
+  if (item.allDay || localDateTime(item.from, zone).endsWith('T00:00')) return item.label;
+  return `${meetingStart(item.from, zone)} ${item.label}`;
 }
 
 export function timedBlocks(items: Meeting[], start: number, end: number) {
   const total = (end - start) / MINUTE;
   return items
-    .filter((item) => !item.allDay)
+    .filter((item) => !isDayItem(item))
     .map((item) => {
       const top = Math.max(0, (Date.parse(item.from) - start) / MINUTE);
       const bottom = Math.min(total, (Date.parse(item.to) - start) / MINUTE);
       return { item, top, bottom };
     });
-}
-
-export function placeMeetings(blocks: ReturnType<typeof timedBlocks>, total: number) {
-  const result: (ReturnType<typeof timedBlocks>[number] & {
-    lane: number;
-    columns: number;
-  })[] = [];
-  let endOfLane: number[] = [];
-  let firstInGroup = 0;
-  let groupEnd = 0;
-  for (const block of blocks) {
-    if (!block.item.id) continue;
-    const top = Math.min(block.top, Math.max(0, total - 28));
-    const bottom = Math.min(total, Math.max(block.bottom, top + 28));
-    if (top >= groupEnd) {
-      for (const previous of result.slice(firstInGroup)) previous.columns = endOfLane.length;
-      firstInGroup = result.length;
-      endOfLane = [];
-      groupEnd = 0;
-    }
-    let lane = endOfLane.findIndex((end) => end <= top);
-    if (lane === -1) lane = endOfLane.length;
-    endOfLane[lane] = bottom;
-    groupEnd = Math.max(groupEnd, bottom);
-    result.push({ ...block, top, bottom, lane, columns: 1 });
-  }
-  for (const previous of result.slice(firstInGroup)) previous.columns = endOfLane.length;
-  return result;
 }
 
 function clockFormat(zone: string) {
@@ -272,11 +275,72 @@ export function meetingTime(from: string, to: string, zone: string) {
 }
 
 export function meetingTimeLabel(item: Meeting, zone: string) {
-  return item.allDay ? 'All day' : meetingTime(item.from, item.to, zone);
+  if (!item.allDay) return meetingTime(item.from, item.to, zone);
+  const { first, last } = daySpan(item, zone);
+  if (first === last) return 'All day';
+  // Dates are civil: format them in UTC so the display zone never moves them.
+  const range = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).formatRange(utcDate(first), utcDate(last));
+  return `All day, ${range}`;
 }
 
+export const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
+
 export function meetingTitle(item: Meeting, time: string) {
-  return calendarEntryLabel(item.label, time, item.calendars.map(({ name }) => name).join(', '));
+  const label = calendarEntryLabel(
+    item.label,
+    time,
+    item.calendars.map(({ name }) => name).join(', '),
+  );
+  return item.response ? `${label}, ${responseLabels[item.response]}` : label;
+}
+
+/** A Busy block's accessible name: its time and calendar, never its details. */
+export function busyTitle(item: Meeting, time: string) {
+  return `Busy, ${time}, from ${item.calendars.map(({ name }) => name).join(', ')}. Only the time is shared.`;
+}
+
+/** Other calendars start on one of these (coral, teal, violet, amber), never a green. */
+const FIRST_PICKS = 4;
+
+/**
+ * One colour per calendar, used everywhere it appears. The member's own
+ * calendar is blue. Every other calendar starts from a hash of its ID over the
+ * four colours after blue and, when a calendar with a lower ID (or the
+ * member's own) already took that colour, moves to the next free one in
+ * `CALENDAR_COLORS` order. Past eight calendars, colours repeat.
+ */
+export function calendarColors(calendars: Calendar[], member?: string) {
+  const colors = new Map<string, CalendarColor>();
+  const taken = new Set<CalendarColor>();
+  const own = CALENDAR_COLORS[0];
+  const ordered = [...new Set(calendars.map(({ id, owner }) => `${owner === member ? 0 : 1}${id}`))]
+    .sort()
+    .map((key) => key.slice(1));
+  const owners = new Map(calendars.map(({ id, owner }) => [id, owner]));
+  for (const id of ordered) {
+    // One own calendar is blue; any other own calendar takes a colour like a teammate's.
+    if (member && owners.get(id) === member && !taken.has(own)) {
+      colors.set(id, own);
+      taken.add(own);
+      continue;
+    }
+    const start = 1 + (identityHash(id) % FIRST_PICKS);
+    let color = CALENDAR_COLORS[start] as CalendarColor;
+    for (let step = 0; step < CALENDAR_COLORS.length; step += 1) {
+      const candidate = CALENDAR_COLORS[(start + step) % CALENDAR_COLORS.length] as CalendarColor;
+      if (!taken.has(candidate)) {
+        color = candidate;
+        break;
+      }
+    }
+    colors.set(id, color);
+    taken.add(color);
+  }
+  return colors;
 }
 
 export function slotDefaults(instant: number, zone: string): Slot {
