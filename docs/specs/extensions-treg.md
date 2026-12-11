@@ -514,6 +514,23 @@ live staging test in §10.
 
 - The treg balance top-up and automatic top-ups. They need the owner's
   card, through `treg topup`.
-- The live test in §10, once an install is approved in a test workspace.
+- Structured company searches. The live test (below) found that
+  `treg.companies.search` with `industry` and `country` misses at the $0.25
+  ceiling, with or without strict filters. Free text in `q` works. This was
+  reported to treg; until it's fixed, the `treg_find` guidance could steer the
+  agent to `q`.
+
+**Live test, 2026-12-11.** Run in the Co-Retainer workspace through
+`retainer agent chat`, with the CLI login elevated. A non-elevated CLI chat
+gets `elevation_required` on every extension tool call, because a tool run
+writes a run record; web chat doesn't need elevation. Every call used the
+`retainer` agent token and was tagged `installation=<id>` in treg's ledger.
+
+| Call | Served by | Cost |
+| --- | --- | --- |
+| `treg.companies.enrich` `{domain: stripe.com}` | getleadsio | $0.0009 |
+| `treg.people.email.find` (name + domain), verify strict | crawl4ai + bounceban check: `valid`, `domain_match: true` | $0.00495 |
+| `treg.companies.search` `{industry, country}` | none: tomba missed, quickenrich 422, prospeo 400, enrichlayer over the ceiling | $0 |
+| `treg.companies.search` `{q}`, run directly with the same headers | hunter, 5 rows | $0 |
 
 The snapshot can be refreshed with `node scripts/snapshot-treg-catalog.mjs`.
