@@ -1,11 +1,13 @@
 # treg extension: spec
 
-Status: **proposed**, 2026-12-11. Nothing here is built. Spike tests
+Status: **ready to build**, 2026-12-11. Nothing here is built; §14 is the
+delivery plan. Spike tests
 against treg's live API on 2026-12-11 are in §11.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the
 extension tools in [extensions-tools.md](extensions-tools.md), which chat and
-jobs already call. It needs no platform change.
+jobs already call. The platform's only change is passing the operator's
+treg token to this one bundle, as it passes the Exa key to enrichment (§8).
 
 ## 1. The idea
 
@@ -97,10 +99,14 @@ Not on the list:
 
 The list, with each route's settings (§5), is a constant in the extension's
 source. A route treg adds later is not used until it is added there, in a
-new release. The extension reads each listed route's catalog entry
-(`GET https://treg.to/catalog/endpoints/<id>`: name, summary, parameters and
-plan; public, no token, no charge) into its installation storage once a
-day, so `treg_find_tool` can describe the routes without a request per call.
+new release. Next to it the bundle carries a snapshot of each listed
+route's catalog entry: its name, summary and parameters, from
+`GET https://treg.to/catalog/endpoints/<id>` (public, no token, no charge).
+A script in the repo regenerates the snapshot, and prints each route's plan
+next to its settings for the review in §5, before every release that
+touches the extension. The extension stores nothing and needs no schedule.
+If treg changes a route's parameters between releases, a call with the old
+ones gets a free 422 naming what is missing (§6.2).
 
 ## 5. Per-route settings, fixed for the whole product
 
@@ -195,10 +201,10 @@ Output: `tools`, up to 8 items, each with:
   identify a subject, such as a domain with a full name, or a LinkedIn URL).
 
 The extension calls `GET https://treg.to/catalog/search?q=…&limit=25` for
-treg's ranking, keeps the listed routes, and fills each from the stored
-catalog entries (§4). When the query is empty, or the search keeps nothing,
-the tool returns the listed routes instead, those of `platform` when it is
-given.
+treg's ranking, keeps the listed routes, and fills each from the snapshot
+(§4). When the query is empty, the search keeps nothing or treg doesn't
+answer, the tool returns the listed routes from the snapshot instead, those
+of `platform` when it is given.
 
 ### 6.2 `treg_call`
 
@@ -370,7 +376,8 @@ Retainer stores no cost in v1, as with Exa today. `treg_call` returns
   `Idempotency-Key` equal to the run id across attempts; shaping (`raw` and
   `_treg.dropped` removed, nulls removed, lists cut to `maxItems` with
   `omittedItems`, truncation at 48 KiB) on the spike's recorded answers as
-  fixtures; the fallback for an empty or fruitless search; mapping of
+  fixtures; the fallback for an empty, fruitless or failed search;
+  the snapshot covering exactly the listed routes; mapping of
   treg's refusals and provider errors; `provider_not_configured`.
 - **Integration:** an installed treg extension's tools are pinned in a new
   chat session; a job plan using `treg_call` can be approved and run against
@@ -452,3 +459,29 @@ What changed in this spec because of them:
 - Sources a workspace admin can turn off.
 - Moving Company Enrichment from Exa onto treg, which serves Exa's company
   and people search among others.
+
+## 14. Delivery
+
+One Retainer PR and one `retainer-cloud` PR, then the operator's setup.
+
+**Retainer PR**
+
+- The `treg` bundle in `packages/runner/src` (`treg.ts`, `treg-contract.ts`,
+  `treg-routes.ts` with the route list and fixed settings, the generated
+  catalog snapshot), registered in `packages/runner/src/registry.ts` like
+  enrichment.
+- The snapshot script, with the plan printout for the settings review.
+- `TREG_TOKEN` passed to the `treg` bundle only: `extension-launcher.ts`
+  and `launcher/docker.ts` next to `EXA_API_KEY`, and the hosted runner's
+  environment.
+- The install notice (§8).
+- The tests in §10, with the spike's answers as fixtures.
+
+**`retainer-cloud` PR**: the secret, the Terraform variable, the bundle in
+`EXTENSION_BUNDLES` and `RUNNER_BUNDLES` (§9).
+
+**Operator, before the hosted release**: create the agent token
+(`treg org agent-new retainer`, no tool list, no cap), store it as the
+secret, top up the treg balance and turn on automatic top-ups. Then the
+live staging test in §10.
+
