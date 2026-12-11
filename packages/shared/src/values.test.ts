@@ -43,6 +43,28 @@ describe('write rules', () => {
 });
 
 describe('public field-aware validation', () => {
+  it('keeps links to opaque LinkedIn IDs that differ only by case, and dedupes other links without case', () => {
+    const id = 'ACoAASynthTestIdQwErTy01_-';
+    const other = 'ACoAASynthTestIdqWeRtY01_-';
+    expect(
+      validateFieldValue(f('links'), {
+        primary: { url: `https://www.linkedin.com/in/${id}` },
+        additional: [
+          { url: `https://www.linkedin.com/in/${other}` },
+          { url: `HTTPS://WWW.LINKEDIN.COM/in/${id}` },
+          { url: 'https://www.linkedin.com/in/Dana-Cohen' },
+          { url: 'https://www.linkedin.com/in/dana-cohen' },
+        ],
+      }),
+    ).toEqual({
+      primary: { url: `https://www.linkedin.com/in/${id}` },
+      additional: [
+        { url: `https://www.linkedin.com/in/${other}` },
+        { url: 'https://www.linkedin.com/in/Dana-Cohen' },
+      ],
+    });
+  });
+
   it('enforces field settings and nullability, not just composite shape', () => {
     expect(() => validateFieldValue({ ...f('text'), isNullable: false }, null)).toThrow(
       'cannot be null',

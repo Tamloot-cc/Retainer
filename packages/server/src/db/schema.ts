@@ -1047,7 +1047,11 @@ export const recordIdentifiers = pgTable(
     recordId: uuid('record_id').notNull(),
     fieldId: uuid('field_id').notNull(),
     kind: text('kind').$type<IdentifierKind>().notNull(),
-    /** Canonical value: lowercased email, E.164 phone, host, LinkedIn profile slug, or JSON text. */
+    /**
+     * Canonical value: lowercased email, E.164 phone, host, LinkedIn profile
+     * slug (an opaque member ID in its exact case, else a lowercase handle),
+     * or JSON text.
+     */
     value: text('value').notNull(),
     /** True when the field is unique; claims are what the unique index covers. */
     isClaim: boolean('is_claim').notNull(),
