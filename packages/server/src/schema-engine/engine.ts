@@ -351,10 +351,7 @@ export async function decideSchemaChange(
   const [row] = await tx<ChangeRow[]>`
     select * from schema_changes where id = ${changeId} and workspace_id = ${workspaceId}
     for update`;
-  await recheckElevation(tx, input.cli, 'admin', {
-    kind: input.decision === 'approve' ? 'Approved schema changes' : 'Rejected schema changes',
-    detail: `${input.decision} schema change ${changeId}`,
-  });
+  await recheckElevation(tx, input.cli, 'admin', false);
   if (!row) throw notFound('schema change');
   if (row.status !== 'proposed') {
     throw new AppError(409, 'already_decided', `this change is already ${row.status}`);
@@ -367,6 +364,7 @@ export async function decideSchemaChange(
       changeId,
       { status: 'rejected', decidedBy: actor },
       current,
+      input.cli,
     );
     return { status: 'rejected', change, schemaVersion: await schemaVersion(tx, workspaceId) };
   }
@@ -414,6 +412,7 @@ export async function decideSchemaChange(
       changeId,
       { status: 'failed', decidedBy: actor, error: error.message, issues: error.issues },
       current,
+      input.cli,
     );
     return {
       status: 'failed',
@@ -441,6 +440,7 @@ export async function decideSchemaChange(
     changeId,
     { status: 'applied', decidedBy: actor, appliedVersion: version, operations: planned.ops },
     current,
+    input.cli,
   );
   return { status: 'applied', change, schemaVersion: version };
 }
@@ -604,7 +604,7 @@ async function updateChange(
   tx: Tx,
   id: string,
   update: {
-    status: SchemaChangeStatus;
+    status: 'applied' | 'rejected' | 'failed';
     decidedBy: Actor;
     appliedVersion?: number;
     error?: string;
@@ -612,7 +612,16 @@ async function updateChange(
     issues?: SchemaIssue[];
   },
   state: SchemaState,
+  cli?: CliDecision,
 ): Promise<SchemaChangeView> {
+  if (cli?.windowId) {
+    const outcome = { applied: 'Approved', rejected: 'Rejected', failed: 'Failed' }[update.status];
+    await recheckElevation(tx, cli, 'admin', {
+      kind: `${outcome} schema changes`,
+      detail: `${outcome} schema change ${id}${update.error ? `: ${update.error}` : ''}`,
+      workspacePath: 'schema',
+    });
+  }
   const [row] = await tx<ChangeRow[]>`
     update schema_changes set status = ${update.status}, decided_by = ${tx.json(update.decidedBy)},
       decided_at = now(), applied_version = ${update.appliedVersion ?? null},

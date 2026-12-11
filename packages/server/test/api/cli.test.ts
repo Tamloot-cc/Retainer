@@ -1073,6 +1073,41 @@ it('requires separate approval for durable credentials, ownership, service conse
   expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
 });
 
+it('records the committed outcome when an unattended schema approval becomes stale', async () => {
+  const t = await unattendedFixture();
+  const key = await createApiKey(db.owner, {
+    workspace: t.workspace.id,
+    name: 'Schema proposer',
+    actor: { type: 'agent', id: 'test' },
+    scopes: ['schema:write'],
+  });
+  async function propose(name: string) {
+    const proposed = await t.request(
+      '/v1/schema/changes',
+      'POST',
+      {
+        operations: [{ op: 'rename_field', object: 'company', field: 'name', name }],
+      },
+      { authorization: `Bearer ${key.key}` },
+    );
+    expect(proposed.status, await proposed.clone().text()).toBe(202);
+    return ((await proposed.json()) as { change: { id: string } }).change.id;
+  }
+  const first = await propose('registeredName');
+  const stale = await propose('legalName');
+  const decide = (id: string) => t.request(`/v1/schema/changes/${id}/approve`, 'POST');
+  expect((await decide(first)).status).toBe(200);
+  const failed = await decide(stale);
+  expect(failed.status).toBe(409);
+  expect(await failed.json()).toMatchObject({ status: 'failed', change: { id: stale } });
+  expect(
+    await db.owner`select kind,detail from cli_notices where window_id=${t.window} order by id`,
+  ).toEqual([
+    { kind: 'Approved schema changes', detail: expect.stringContaining(first) },
+    { kind: 'Failed schema changes', detail: expect.stringContaining(stale) },
+  ]);
+});
+
 it('queues urgent, digest and end-of-window mail once, with the actions that committed', async () => {
   const t = await unattendedFixture();
   const [routine] = await db.owner<
