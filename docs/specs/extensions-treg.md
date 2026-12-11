@@ -1,6 +1,7 @@
 # treg extension: spec
 
-Status: **proposed**, 2026-12-11. Nothing here is built.
+Status: **proposed**, 2026-12-11. Nothing here is built. Spike tests
+against treg's live API on 2026-12-11 are in §10.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the
 extension tools in [extensions-tools.md](extensions-tools.md), which chat and
@@ -21,8 +22,9 @@ the extension and uses it, with no account or key of its own.
 
 For example, a member asks the chat to "find 20 dental clinics in Tel Aviv
 with a website and add them as companies". The agent calls `treg_find_tool`
-with "dental clinics Tel Aviv on Google Maps", gets `treg.google.serp.maps`
-first, calls it with `treg_call`, and upserts the results. A job that
+with "local businesses google maps", gets `treg.google.serp.maps` first,
+calls it with `{"q": "dental clinic Tel Aviv", "country": "il"}`, and upserts
+the results. A job that
 qualifies every new lead calls `treg.companies.enrich` on the lead's domain,
 then `treg.companies.jobs` to see who is hiring.
 
@@ -90,8 +92,13 @@ Finds treg tools for a job, described in plain words.
 
 Input:
 
-- `query`: string, up to 300 characters. The job, not a vendor: "find a
-  person's work email", "companies similar to a domain".
+- `query`: string, up to 300 characters. The job and the kind of source,
+  not the subject and not a vendor: "find a person's work email", "local
+  businesses google maps", "companies similar to a domain". treg's search
+  matches words in tool descriptions, so a query about the subject finds
+  nothing: "dental clinics Tel Aviv" returned no tools in the spike, "local
+  businesses google maps" returned `treg.google.serp.maps` (§10). May be
+  empty.
 - `platform`: optional string, one of the set's slugs.
 
 Output: `tools`, up to 8 items, each with:
@@ -104,10 +111,16 @@ Output: `tools`, up to 8 items, each with:
 - `params`: the accepted parameters as JSON text (query or body, each with
   its type, whether it is required and an example), from treg's catalog entry.
 
-The extension calls `GET https://treg.to/catalog/search?q=…`, keeps results
-in the set that pass the price rule, puts routed tools first and reads each
-kept result's parameters from `GET /catalog/endpoints/<id>`. Catalog reads are
-free and need no token.
+The extension calls `GET https://treg.to/catalog/search?q=…&limit=25`, keeps
+results in the set that pass the price rule and puts routed tools first.
+Search results already carry each tool's parameters (`input`), so one request
+answers the call; 8 tools came to 5–15 KB in the spike. Catalog reads are free
+and need no token.
+
+When the query is empty, or the search keeps nothing, the tool returns the
+set's routed tools instead, those of `platform` when it is given, from the
+stored platform lists. The 72 routed tools cover the common jobs, so the
+agent always gets somewhere to start.
 
 ### 4.2 `treg_call`
 
@@ -118,13 +131,16 @@ Input:
 - `id`: a tool id from `treg_find_tool`.
 - `query`: optional JSON text of an object of query parameters.
 - `body`: optional JSON text of the request body.
+- `maxItems`: optional integer, 1–50, default 10: the most items kept in
+  any list in the answer.
 
 Output:
 
 - `status`: the HTTP status.
-- `result`: the answer as JSON text, cut to 48 KiB so the run's output stays
-  under the platform's 64 KiB limit.
-- `truncated`: true when `result` was cut.
+- `result`: the answer as JSON text, shaped as below and cut to 48 KiB so
+  the run's output stays under the platform's 64 KiB limit.
+- `omittedItems`: how many list items `maxItems` removed, 0 when none.
+- `truncated`: true when `result` was cut at 48 KiB.
 - `costUsd`: what treg charged, from `X-Treg-Cost-Micro`.
 - `callId`: treg's `X-Treg-Call-Id`, for support and for reading a stored
   answer again.
@@ -143,10 +159,38 @@ request carries:
   from the input (§6).
 - `X-Treg-Route-Max-Cost: 0.25`.
 - `Idempotency-Key: <runId>`: a retried attempt of the same tool run returns
-  treg's stored answer and is not charged again.
+  treg's stored answer and is not charged again. In the spike the repeat came
+  back with the same call id, `replay: true` and $0. A call that fails frees
+  its key, so a corrected retry is a new call.
+
+**Shaping the answer.** treg's answers are often far larger than an agent
+should read: a Maps search came back at 409 KB, and a company's job openings
+at 114 KB (§10). Before returning, the extension:
+
+1. Drops `raw` from a routed answer. It repeats `output` in the provider's
+   own shape, and was about half of every routed answer in the spike.
+2. Keeps from `_treg` only what the agent acts on: `served_by`, `outcome`,
+   `tried` (provider, outcome, charge), `charged_micro`, `capped`, `advice`,
+   `domain_match`, `verification` and `ignored_filters`. `dropped`, the
+   providers a route didn't try and why, can run to dozens of lines.
+3. Removes null and empty values.
+4. Keeps the first `maxItems` items of every list and counts the rest in
+   `omittedItems`.
+5. Cuts what is left at 48 KiB and sets `truncated`.
+
+On the Maps answer, steps 1–4 with 10 places gave 16.6 KB; with 20, 33 KB. A
+direct call's answer has no `output`/`raw` split and goes through steps 3–5.
+
+treg keeps a provider's answer, readable for free at
+`GET /calls/<call id>/result` with `offset` and `limit`, but for a routed
+call only each provider's raw answer is stored, not the normalized `output`.
+v1 doesn't page through it: the agent narrows its request or lowers
+`maxItems` instead.
 
 A provider's 4xx is returned as it came, uncharged, and the agent should fix
-its request rather than try another provider. A 429 or 5xx is returned with
+its request rather than try another provider. treg's own input checks answer
+the same way and say what is missing: a Maps search sent with `query` instead
+of `q` got a free 422 `identity_incomplete` naming `{q}`. A 429 or 5xx is returned with
 `provider_error`; for a routed call treg has already tried the next provider.
 An asynchronous provider that is still running after treg's 60 seconds
 returns `pending` with its `callId`; v1 does not poll it, and the agent is
@@ -158,9 +202,12 @@ The tool descriptions carry the rules treg gives agents, briefly:
 
 - Describe the job to `treg_find_tool`, prefer a routed tool, and send what
   you know about the subject (an email, a domain, a LinkedIn URL).
-- A found email or phone is a best match, not a confirmed one. Verify an
-  address with `treg.people.email.verify` before a job sends to it, and read
-  `_treg.advice` and `_treg.domain_match` in the answer.
+- A found email or phone is a best match, not a confirmed one, whatever
+  the answer's own `verified` or `confidence` says. In the spike a made-up
+  name at stripe.com came back as `zp@stripe.com`, confidence 0.9,
+  `verified: true`; `treg.people.email.verify` then answered `catch_all`,
+  `valid: false` (§10). Verify every address before a job sends to it, treat
+  `catch_all` as unconfirmed, and read `_treg.advice` and `_treg.domain_match`.
 - Never repeat the same find: every hit is billed, repeats included.
 - Write what you learned to records as usual; treg's answer is not stored.
 
@@ -172,11 +219,17 @@ The limit is $0.25 per call, enforced twice:
    endpoint whose catalog price is above $0.25. For an endpoint priced per
    row or per target, that is the unit price; the header below bounds the
    total.
-2. **The ceiling header.** `X-Treg-Route-Max-Cost: 0.25` on every call. treg
-   refuses a call whose reservation would pass it (402 `route_max_cost`,
-   uncharged), and on a routed call it bounds the whole waterfall, misses
-   included. A provider that accepts a ceiling parameter receives what is
-   left.
+2. **The ceiling header.** `X-Treg-Route-Max-Cost: 0.25` on every call.
+   Confirmed in the spike (§10):
+   - A direct call whose price is above the ceiling is refused before the
+     provider is called: 402 `route_max_cost` with the estimate, nothing
+     charged.
+   - On a routed call the ceiling bounds the whole waterfall, misses
+     included. A provider that would push the total past it is **skipped**
+     (`outcome: skipped`, "would exceed max cost"), not called and not
+     charged, and the route goes on to the next. When none is left, the
+     answer is a 200 miss with `capped: true`. So the few providers above
+     $0.25 inside routes need no exclusion.
 
 At $0.25, 58 of the set's 1,538 priced direct endpoints are refused, every
 routed tool keeps working, and `treg.people.phone.find` keeps 20 of its 26
@@ -195,8 +248,14 @@ treg's ledger is the record. Every call carries
 `X-Treg-Meta: installation=<installationId>`. The installation belongs to one
 workspace, so the operator reads spend per workspace from
 `GET https://treg.to/orgs/{org}/usage/by-tag?key=installation&days=30` and
-joins it to `extension_installations`. treg recommends this ledger for
-billing over its call log, which can drop rows under load.
+joins it to `extension_installations`. `{org}` is the team's numeric
+`org_id` from `GET /orgs`. treg recommends this ledger for billing over its
+call log, which can drop rows under load.
+
+The spike checked it: a call tagged `installation=spike-t3` appeared under
+that value with its charge and a call count. The answer also gives
+`attributed_micro` and `unattributed_micro`, so untagged spend on the team
+shows up. A replayed call and an uncharged miss add nothing.
 
 The tag comes from the run envelope, so the agent cannot charge another
 installation. treg allows letters, digits and `. _ - :` in a tag value, which
@@ -246,26 +305,56 @@ Retainer stores no cost in v1, as with Exa today. `treg_call` returns
   over-price endpoints excluded); routed tools first; refusals before a call
   (`not_in_set`, `over_price`, `invalid_json`); the headers on every call,
   with the tag from the envelope; `Idempotency-Key` equal to the run id
-  across attempts; truncation at 48 KiB; mapping of treg's refusals and
+  across attempts; shaping (`raw` and `_treg.dropped` removed, nulls
+  removed, lists cut to `maxItems` with `omittedItems`, truncation at
+  48 KiB) on the spike's recorded answers as fixtures; the routed-tool
+  fallback for an empty or fruitless search; mapping of treg's refusals and
   provider errors; `provider_not_configured`.
 - **Integration:** an installed treg extension's tools are pinned in a new
   chat session; a job plan using `treg_call` can be approved and run against
   a fake treg server.
-- **Live, on staging:** with a real token, one routed call
-  (`treg.companies.enrich`), one direct call and one refused over-price call;
-  check the charges in treg's ledger under the installation's tag.
+- **Live, on staging:** with Retainer's agent token, one routed call
+  (`treg.companies.enrich`), one direct call and one refused over-price call
+  through the deployed extension; check the charges in treg's ledger under
+  the installation's tag.
 
-## 10. Open questions
+## 10. Spike results
 
-- **How the ceiling treats an expensive provider inside a route.** treg's
-  docs say each provider receives what is left of the ceiling, but not
-  whether one priced above it is skipped or ends the call. The staging test
-  settles it. If it ends the call, send `X-Treg-Route-Exclude` for the few
-  providers listed above $0.25 inside routes.
+Run on 2026-12-11 with the treg CLI on a development treg team, before any
+Retainer code. Eleven calls, six of them charged, $0.048 in all.
+
+| # | What | Call | Result | Charged |
+|---|---|---|---|---|
+| 1 | Routed waterfall, ceiling $0.01 | `treg.people.email.find`, made-up name at stripe.com | Two misses, then a hit from the third provider: `zp@stripe.com`, confidence 0.9, `verified: true` | $0.0045 |
+| 2 | Ceiling below the second provider, $0.002 | same, another made-up name | First provider missed; the other 19 `skipped`, "would exceed max cost"; 200 miss, `capped: true` | $0 |
+| 3 | Direct call over the ceiling, $0.01 | `hunter.people.email.find` ($0.0245) | 402 `route_max_cost`, estimate $0.0245, provider not called | $0 |
+| 4 | Wrong input | `treg.google.serp.maps` with `query` | 422 `identity_incomplete`, names the `{q}` it needs | $0 |
+| 5 | Idempotent replay, tagged | `treg.google.serp.maps`, `q` "dental clinic Tel Aviv", twice with one key | 101 places, 409 KB (`output` 204 KB, `raw` 205 KB); the repeat had the same call id, `replay: true` | $0.0014, then $0 |
+| 6 | Catalog search | 6 job queries, free | Routed tools came first for the five that matched; 8 results 5–15 KB with parameters; a subject query ("dental clinics Tel Aviv") found nothing | $0 |
+| 7 | Typical answers | `treg.companies.enrich` monday.com; `treg.web.extract` a clinic site; `treg.companies.jobs` monday.com | 2.4 KB; 19 KB; 114 KB (`output` 56 KB), served by the second provider at $0.04 | $0.0009, $0.00025, $0.04 |
+| 8 | Verify the guess from 1 | `treg.people.email.verify` `zp@stripe.com` | `valid: false`, `catch_all` | $0.00075 |
+| 9 | Ledger | `GET /orgs/{org}/usage/by-tag` | Tagged calls listed per tag value, with attributed and unattributed totals | $0 |
+
+What changed in this spec because of them:
+
+- The open question on the ceiling is closed (§5): routes skip providers
+  above it, so no provider exclusions.
+- `treg_call` shapes answers and takes `maxItems` (§4.2). A 48 KiB cut alone
+  would have returned a broken fragment of the Maps answer.
+- `treg_find_tool` reads parameters from the search results, guides queries
+  toward the job, and falls back to the routed tools (§4.1).
+- The agent's rules say a find's own `verified` flag is not proof (§4.3).
+
+## 11. Open questions
+
 - **treg's per-token tool allow-list** (`tool_access`) is documented for a
   team's own tools only. v1 doesn't rely on it; the extension enforces the set.
+- **Answers the agent wants whole.** A page extract or a long job list can be
+  cut at 48 KiB even after shaping. If agents keep hitting `truncated`, a
+  later version can page through the stored answer, or keep shaped answers
+  in the run's file storage.
 
-## 11. Later
+## 12. Later
 
 - Spend in the app: a usage table for external calls, filled from each
   call's `X-Treg-Cost-Micro` and `X-Treg-Call-Id`, next to `ai_usage`, with
