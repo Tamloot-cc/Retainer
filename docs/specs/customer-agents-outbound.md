@@ -1,16 +1,17 @@
 # Outbound calls from Jobs: spec
 
-Status: **proposed**, 2026-12-08, rewritten 2026-12-12. Nothing here is built.
+Status: **accepted** 2026-12-12 (proposed 2026-12-08, rewritten 2026-12-12).
+Nothing here is built yet.
 
 The first draft had a person press a button to have an agent phone one
 contact, and left calls started by code for later. [Jobs](jobs.md) did not
 exist yet. Now a job is how Retainer contacts people: it sends an email,
 waits, and wakes on the reply. A call becomes one more thing a job can do.
 
-It amends, if accepted:
+It amends:
 
 - `jobs.md` §5 (a call's result is a delivery), §9 (`retainer.calls`) and
-  §10 (a call is a send, one more rule), and `jobs-contract.md` §4 to §6.
+  §10 (a call is a send), and `jobs-contract.md` §4 to §6.
 - `customer-agents.md` §4.1 (a version says whether it may place calls),
   §5.1 (one more fixed rule), §5.2 and §5.3 (an outbound call's path), §7
   (the scope comes from a record), §10 (more outcomes, the participant) and
@@ -86,14 +87,13 @@ From the product owner:
   need not say it is an AI and never denies it. Recording is on by default.
   Terms for the hosted service are deferred (§12).
 
-Proposed here, and worth the owner's answer:
-
-1. **Calling hours are a required rule of a plan that calls** (§5). On
-   2026-12-08 the answer was no calling hours, when a person pressed the
-   button each time. A timer or a retry can come due at 3 in the morning.
-2. **An outbound agent can use a number another agent answers** (§4).
-3. **No Call a contact form.** A plan with a button replaces it (§2).
-4. **A call back wakes the job** (§8).
+- Answered on 2026-12-12:
+  - **No calling hours in this version.** Retainer does not enforce any. The
+    plan's code or its agent's instructions pick a sensible hour, as they do
+    for email, and the guide teaches that (§5).
+  - **An outbound agent can use a number another agent answers** (§4).
+  - **No Call a contact form.** A plan with a button replaces it (§2).
+  - **A call back wakes the job** (§8).
 
 Considered and not chosen:
 
@@ -122,8 +122,8 @@ people. Whoever picks up can hear: …, and can change: …".
   it calls.
 - **The number** is any number assigned to the workspace, whichever agent
   answers it. A call back reaches that agent.
-- **The review** says "Call people as Clinic follow-up, from +972…", beside
-  the calling hours. An admin approves it for a shared plan. A one-off job
+- **The review** says "Call people as Clinic follow-up, from +972…".
+  An admin approves it for a shared plan. A one-off job
   is approved by the person who starts it, as for sends.
 - `get_job_capabilities` lists the agents and numbers a plan can use, so
   the builder can write one.
@@ -157,15 +157,16 @@ A call is an action in the job's log with the effect `send`. So `maxSends`,
 with no new design ([jobs.md](jobs.md) §10). The card says "Up to 10 messages
 and calls".
 
-A version that grants `calls` must also declare **`callHours`**: the days and
-hours it may call, in the workspace's time zone. The builder proposes them
-and the admin approves them with the plan.
+**The time of day is the plan's to choose.** A timer or a retry can come due
+at 3 in the morning, and Retainer would place the call. So the guide tells
+the builder to check the hour before a call and to wait until the morning
+otherwise.
 
 Admission checks, in one transaction under the lock inbound calls use:
 
 | Check                                                                | If not                    |
 | -------------------------------------------------------------------- | ------------------------- |
-| The plan's rules: stop rule, send gap, calling hours                 | `stop_rule`, `send_gap`, `call_hours` |
+| The plan's rules: stop rule, send gap                                | `stop_rule`, `send_gap`   |
 | The agent is published, not paused, and may place calls              | `call_agent_unavailable`  |
 | The number is still assigned to the workspace                        | `call_number_unavailable` |
 | Nobody is already calling this person from the workspace, and the last unanswered call was over an hour ago | `call_too_soon` |
@@ -329,7 +330,7 @@ Conversations list shows the direction.
 | Where                    | Change                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------- |
 | `customer_conversations` | The record called, the goal, the job action, the detection result. `direction` exists, and `caller_number` holds the customer's number both ways |
-| Plan version             | `calls` in the grant, `callHours` in the rules. Both are in the review digest      |
+| Plan version             | `calls` in the grant, which is in the review digest                                |
 | Job action               | Kind `call`, effect `send`                                                         |
 | Job delivery             | Kind `call`                                                                        |
 
@@ -385,6 +386,7 @@ One pull request here, and a small one in `retainer-cloud` that ships first.
 
 - **Outbound WhatsApp.** Messages need templates Meta approved, and calls
   need the person's permission. It would be another channel of the same step.
+- **Calling hours** that Retainer enforces.
 - **A typed answer** from a call, for plans with no agent.
 - **Leaving a message** on voicemail.
 - **A call back by WhatsApp message** waking the job.
