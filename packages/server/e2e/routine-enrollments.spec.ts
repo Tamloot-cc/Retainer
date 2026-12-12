@@ -234,8 +234,9 @@ test('starts from the reviewed card, answers in Review, and stops from the routi
   await page.getByRole('button', { name: 'Agent questions (1)', exact: true }).click();
   await expect(page.getByText('Should we follow up again?')).toBeVisible();
   await page.getByLabel('Choose an option').selectOption('Yes');
-  await page.getByLabel('Your reply').fill('Yes, check in tomorrow');
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  const answer = page.getByLabel('Your reply');
+  await answer.fill('Yes, check in tomorrow');
+  await answer.press('ControlOrMeta+Enter');
   await expect(page.getByRole('status').getByText('Answered the question for Acme.')).toBeVisible();
   expect(await retainer.runRoutines()).toEqual({ executed: 1 });
   await page.goto(`${retainer.url}/app/routines/${routineId}#enrollments`);

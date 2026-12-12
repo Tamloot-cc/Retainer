@@ -7,7 +7,6 @@ import {
   type ComponentProps,
   type CSSProperties,
   type HTMLAttributes,
-  type InputHTMLAttributes,
   type PointerEvent,
   type ReactNode,
   type Ref,
@@ -19,6 +18,7 @@ import {
 } from 'react';
 import { BrandMark } from './brand.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
+import { composing, DISMISS_SHORTCUT } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
@@ -55,6 +55,8 @@ export function Button({
   touch = false,
   className,
   tooltip,
+  tooltipSide,
+  shortcut,
   title,
   ...props
 }: ComponentProps<'button'> & {
@@ -65,6 +67,9 @@ export function Button({
   touch?: boolean;
   /** Optional help. Icon sizes use the accessible label by default. */
   tooltip?: string;
+  tooltipSide?: 'top' | 'bottom' | 'right';
+  /** Pass null when a control temporarily has no shortcut. */
+  shortcut?: string | null;
 }) {
   const C = asChild ? Slot : 'button';
   const iconOnly = size === 'icon' || size === 'iconSmall';
@@ -81,10 +86,16 @@ export function Button({
       {...props}
     />
   );
-  return hint ? <ActionTooltip label={hint}>{control}</ActionTooltip> : control;
+  return hint || shortcut !== undefined ? (
+    <ActionTooltip label={hint} shortcut={shortcut} side={tooltipSide}>
+      {control}
+    </ActionTooltip>
+  ) : (
+    control
+  );
 }
 /** A text-like field. Checkboxes, radios and switches are `Checkbox`, `Radio` and `Switch`. */
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+export function Input(props: ComponentProps<'input'>) {
   return (
     <input
       {...props}
@@ -759,6 +770,7 @@ export function Dialog({
   layout = 'default',
   icon,
   closeDisabled,
+  onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
   children,
@@ -767,9 +779,10 @@ export function Dialog({
   onOpenChange: (v: boolean) => void;
   title: string;
   description?: string;
-  layout?: 'default' | 'compact' | 'composer';
+  layout?: 'default' | 'compact' | 'composer' | 'reference';
   icon?: ReactNode;
   closeDisabled?: boolean;
+  onEscapeKeyDown?: ComponentProps<typeof DialogPrimitive.Content>['onEscapeKeyDown'];
   onOpenAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onOpenAutoFocus'];
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
   children: ReactNode;
@@ -780,6 +793,10 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-xs" />
         <DialogPrimitive.Content
+          onEscapeKeyDown={(event) => {
+            if (composing(event) || closeDisabled || event.repeat) event.preventDefault();
+            else onEscapeKeyDown?.(event);
+          }}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
@@ -788,6 +805,7 @@ export function Dialog({
               ? 'max-h-[calc(100dvh-1.5rem)] w-[min(calc(100%-1.5rem),43rem)] overflow-hidden rounded-2xl bg-card sm:rounded-[1.25rem]'
               : 'max-h-[85vh] w-[min(94vw,42rem)] gap-4 overflow-auto rounded-lg bg-background p-5',
             layout === 'compact' && 'max-w-sm',
+            layout === 'reference' && 'max-h-[85dvh] max-w-lg gap-3 overflow-hidden rounded-xl',
           )}
         >
           <DialogPrimitive.Title
@@ -795,6 +813,7 @@ export function Dialog({
               composer
                 ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pr-16 pl-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:pl-7'
                 : 'pe-10 text-base font-semibold wrap-anywhere',
+              layout === 'reference' && 'flex shrink-0 items-center gap-2',
             )}
           >
             {icon}
@@ -810,6 +829,7 @@ export function Dialog({
               size="icon"
               variant="ghost"
               aria-label="Close"
+              shortcut={closeDisabled ? null : DISMISS_SHORTCUT}
               disabled={closeDisabled}
               touch
               className={cn('absolute end-2 top-2', composer && 'size-9 sm:end-4 sm:top-3')}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -116,8 +116,26 @@ it('keeps the draft and disables another send when the outcome is unknown', asyn
   const draft = await screen.findByRole('textbox', { name: 'Reply' });
   await user.type(draft, 'See you tomorrow');
   const button = screen.getByRole('button', { name: 'Send' });
-  await user.click(button);
+  const chord = { key: 'Enter', ctrlKey: true };
+  fireEvent.keyDown(draft, { ...chord, isComposing: true });
+  await user.keyboard('{Enter}');
+  expect((draft as HTMLTextAreaElement).value).toBe('See you tomorrow\n');
+  await user.click(screen.getByRole('button', { name: 'Record opt-in' }));
+  const evidence = screen.getByRole('textbox', {
+    name: 'How the customer communicated their decision',
+  });
+  fireEvent.keyDown(evidence, chord);
+  expect(send).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.change(draft, { target: { value: 'A'.repeat(4097) } });
+  fireEvent.keyDown(draft, chord);
+  expect(screen.getByText('Enter between 1 and 4,096 characters.')).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(draft, { target: { value: 'See you tomorrow' } });
+  fireEvent.keyDown(draft, chord);
+  fireEvent.keyDown(draft, { ...chord, repeat: true });
   await screen.findByText(/Send unconfirmed/);
+  fireEvent.keyDown(draft, chord);
   expect((draft as HTMLTextAreaElement).value).toBe('See you tomorrow');
   expect((button as HTMLButtonElement).disabled).toBe(true);
   expect(

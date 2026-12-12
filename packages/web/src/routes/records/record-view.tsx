@@ -37,6 +37,7 @@ import {
   Sheet,
   Stack,
 } from '../../ui/index.js';
+import { DISMISS_SHORTCUT, SAVE_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
@@ -220,11 +221,23 @@ export function RecordView({
   const object = objectByName(schema, r.object),
     canWrite = !readOnly && canMutate(session) && !r.event?.source && !r.calendar?.managed;
   const calendarSummary = !!r.calendar && (readOnly || r.calendar.managed);
-  usePageShortcuts(canWrite ? 'record' : !readOnly && canMutate(session) ? 'event' : undefined);
   const own =
     object?.fields.filter((f) => !isInverseRelation(f) && (!r.calendar || f.name !== 'source')) ??
     [];
   const inverse = object?.fields.filter(isInverseRelation) ?? [];
+  usePageShortcuts(
+    !readOnly && canMutate(session)
+      ? {
+          label: r.event ? 'Event' : 'Record',
+          entries: [
+            ['Post a comment in Comments', SUBMIT_SHORTCUT],
+            ...(canWrite && own.some(isWritable)
+              ? [['Save field edit', `${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`] as const]
+              : []),
+          ],
+        }
+      : undefined,
+  );
   const incoming = polymorphicLinksTo(schema.objects, r.object);
   return (
     <>
@@ -580,7 +593,7 @@ export function InlineEditor({
                 size="small"
                 variant="ghost"
                 disabled={busy}
-                title="Esc"
+                shortcut={DISMISS_SHORTCUT}
                 onClick={() => onDone()}
               >
                 Cancel
@@ -591,7 +604,7 @@ export function InlineEditor({
               variant="primary"
               size="small"
               disabled={busy}
-              title={field.settings.format === 'markdown' ? 'Ctrl or Command + Enter' : 'Enter'}
+              shortcut={`${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`}
             >
               {saveLabel}
             </Button>

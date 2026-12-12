@@ -31,6 +31,7 @@ import {
   Row,
   Stack,
 } from '../../ui/index.js';
+import { hasShortcutLayer, isPageKey } from '../../ui/keyboard.js';
 import {
   MetaDot,
   MetaStrong,
@@ -229,12 +230,29 @@ export function ReviewPage() {
     [focus, setFocus] = useState(0);
   const canWrite = canMutate(session),
     canAdmin = canMutate(session, 'admin');
-  usePageShortcuts(tab === 'pendingAssertions' && canWrite ? 'review' : undefined);
   const rows = review.data?.pendingAssertions ?? [];
   const pending =
     deep.data?.status === 'pending_review' && !rows.some((r) => r.id === deep.data?.id)
       ? [deep.data, ...rows]
       : rows;
+  const assertionShortcuts = tab === 'pendingAssertions' && canWrite && pending.length > 0;
+  usePageShortcuts(
+    assertionShortcuts
+      ? {
+          label: 'Pending assertions',
+          entries: [
+            ['Next / previous assertion', 'J / K'],
+            ['Select assertion', 'X'],
+            ...(busy
+              ? []
+              : ([
+                  ['Accept assertion', 'A'],
+                  ['Reject assertion', 'R'],
+                ] as const)),
+          ],
+        }
+      : undefined,
+  );
   const focused = Math.min(focus, Math.max(0, pending.length - 1));
   const refresh = () => client.invalidateQueries({ queryKey: [wid] });
   async function decide(ids: string[], decision: 'accept' | 'reject') {
@@ -305,18 +323,9 @@ export function ReviewPage() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (
-        tab !== 'pendingAssertions' ||
-        !canWrite ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey ||
-        (e.target instanceof HTMLElement &&
-          (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(e.target.tagName) ||
-            e.target.isContentEditable)) ||
-        document.querySelector('[role="dialog"]')
-      )
-        return;
+      if (!assertionShortcuts || !isPageKey(e) || hasShortcutLayer()) return;
+      const control = e.target instanceof Element ? e.target.closest('button, a') : null;
+      if (control && control.getAttribute('data-review-key') !== e.key) return;
       const row = pending[focused];
       if (e.key === 'j' || e.key === 'k') {
         e.preventDefault();
@@ -326,13 +335,13 @@ export function ReviewPage() {
           .getElementById(`review-${pending[next]?.id}`)
           ?.scrollIntoView({ block: 'nearest' });
       }
-      if (row && e.key === 'x') {
+      if (row && !e.repeat && e.key === 'x') {
         e.preventDefault();
         setSelected((ids) =>
           ids.includes(row.id) ? ids.filter((id) => id !== row.id) : [...ids, row.id],
         );
       }
-      if (row && (e.key === 'a' || e.key === 'r')) {
+      if (row && !busy && !e.repeat && (e.key === 'a' || e.key === 'r')) {
         e.preventDefault();
         void decide([row.id], e.key === 'a' ? 'accept' : 'reject');
       }
@@ -578,12 +587,19 @@ export function ReviewPage() {
                     </ReviewCardBody>
                     {canWrite ? (
                       <ReviewCardFooter>
-                        <Button disabled={busy} onClick={() => void decide([a.id], 'reject')}>
+                        <Button
+                          disabled={busy}
+                          data-review-key={!busy && index === focused ? 'r' : undefined}
+                          shortcut={!busy && index === focused ? 'R' : null}
+                          onClick={() => void decide([a.id], 'reject')}
+                        >
                           Reject
                         </Button>
                         <Button
                           variant="primary"
                           disabled={busy}
+                          data-review-key={!busy && index === focused ? 'a' : undefined}
+                          shortcut={!busy && index === focused ? 'A' : null}
                           onClick={() => void decide([a.id], 'accept')}
                         >
                           Accept

@@ -34,6 +34,7 @@ import {
   Stack,
   Tabs,
 } from '../../ui/index.js';
+import { SAVE_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import {
   ReviewCard,
   ReviewCardBody,
@@ -41,6 +42,7 @@ import {
   ReviewCardHeader,
   ReviewIcon,
 } from '../../ui/review.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
@@ -478,14 +480,20 @@ function SettingsForm({
       }),
     onSuccess: (updated) => onSaved(updated.settingsRevision),
   });
-  if (!hasInstallationSettings(release, 'createPeople'))
-    return <Empty quiet title="This extension has no settings" />;
+  const hasSettings = hasInstallationSettings(release, 'createPeople');
+  usePageShortcuts(
+    hasSettings && !save.isPending
+      ? { label: 'Extension settings', entries: [['Save extension settings', SAVE_SHORTCUT]] }
+      : undefined,
+  );
+  if (!hasSettings) return <Empty quiet title="This extension has no settings" />;
   return (
     <form
       className="flex max-w-2xl flex-col gap-4"
+      onKeyDown={(event) => submitOnShortcut(event, 's')}
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        if (!save.isPending) save.mutate();
       }}
     >
       <ExtensionCard
@@ -493,7 +501,12 @@ function SettingsForm({
         icon={Settings2}
         actions={
           <>
-            <Button type="submit" variant="primary" disabled={save.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              shortcut={SAVE_SHORTCUT}
+              disabled={save.isPending}
+            >
               {save.isPending ? 'Saving…' : 'Save settings'}
             </Button>
             {reconnect ? (

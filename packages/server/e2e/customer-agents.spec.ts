@@ -36,8 +36,11 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await signIn(page, retainer.url, retainer.keys.user);
   await page.goto(`${retainer.url}${draft.previewPath}`);
   await page.getByRole('button', { name: 'Chat with it' }).click();
-  await page.getByRole('textbox', { name: 'Message' }).fill('When are you open?');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.fill('When are you open?');
+  await message.press('Enter');
+  await expect(message).toHaveValue('When are you open?\n');
+  await message.press('ControlOrMeta+Enter');
   await expect(page.getByText('We are open on weekdays.', { exact: false })).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Message' }).fill('And tomorrow?');

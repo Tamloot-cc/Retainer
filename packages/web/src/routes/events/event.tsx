@@ -19,6 +19,7 @@ import {
   RecordAvatar,
   Stack,
 } from '../../ui/index.js';
+import { SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
@@ -45,7 +46,11 @@ export function EventPage() {
     [message, setMessage] = useState(''),
     [deleted, setDeleted] = useState(false);
   const canWrite = canMutate(session);
-  usePageShortcuts(canWrite && query.data?.event && !deleted ? 'event' : undefined);
+  usePageShortcuts(
+    canWrite && query.data?.event && !deleted
+      ? { label: 'Event', entries: [['Post a comment in Comments', SUBMIT_SHORTCUT]] }
+      : undefined,
+  );
   async function remove() {
     setBusy(true);
     try {

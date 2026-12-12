@@ -21,8 +21,9 @@ test('reviews and approves an installation, changes settings, inspects runs and 
   expect(installed.settings.enabled).toBe(true);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByLabel('Generated signing secret')).toHaveCount(0);
-  await page.getByLabel('Enabled (required)').uncheck();
-  await page.getByRole('button', { name: 'Save settings' }).click();
+  const enabled = page.getByLabel('Enabled (required)');
+  await enabled.uncheck();
+  await enabled.press('ControlOrMeta+s');
   await expect(page.getByText('Settings saved.')).toBeVisible();
   expect(
     (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).settings.enabled,

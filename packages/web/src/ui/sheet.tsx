@@ -2,6 +2,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
 import { Button } from './index.js';
+import { composing, DISMISS_SHORTCUT } from './keyboard.js';
+import { ShortcutSheetContext } from './shortcut-page.js';
 
 /**
  * A panel that slides in from the right edge over the page, for a record
@@ -46,11 +48,15 @@ export function Sheet({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           ref={panel}
+          data-shortcut-sheet=""
           onOpenAutoFocus={(e) => {
             // Focus the panel itself rather than its first control.
             e.preventDefault();
             opener.current = document.activeElement;
             panel.current?.focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (event.repeat || composing(event)) event.preventDefault();
           }}
           onCloseAutoFocus={() => {
             // Keep focus on any page control the user moved to while the sheet was open.
@@ -60,7 +66,12 @@ export function Sheet({
           }}
           // Clicking the list behind opens another record; it must not close the sheet.
           onInteractOutside={(e) => {
-            if (e.detail.originalEvent.type === 'focusin') opener.current = document.activeElement;
+            if (
+              e.detail.originalEvent.type === 'focusin' &&
+              e.target instanceof Element &&
+              !e.target.closest('[role="dialog"], [role="menu"], [data-shortcut-layer]')
+            )
+              opener.current = document.activeElement;
             e.preventDefault();
           }}
           className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background shadow-[-6px_0_20px_var(--shadow-ink)] outline-none sm:w-[min(38rem,92vw)] motion-safe:animate-sheet-in rtl:shadow-[6px_0_20px_var(--shadow-ink)] rtl:[--sheet-enter:-100%]"
@@ -75,7 +86,7 @@ export function Sheet({
                 variant="ghost"
                 size="icon"
                 aria-label="Close"
-                tooltip="Close (Esc)"
+                shortcut={DISMISS_SHORTCUT}
                 className="pointer-coarse:size-11"
               >
                 <X size={16} />
@@ -98,7 +109,7 @@ export function Sheet({
               <DialogPrimitive.Description className="sr-only">
                 {description}
               </DialogPrimitive.Description>
-              {children}
+              <ShortcutSheetContext.Provider value={true}>{children}</ShortcutSheetContext.Provider>
             </div>
           </div>
         </DialogPrimitive.Content>

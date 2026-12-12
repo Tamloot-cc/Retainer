@@ -57,6 +57,7 @@ import {
   Textarea,
   Truncate,
 } from '../../ui/index.js';
+import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel } from './list-state.js';
 import {
@@ -392,7 +393,11 @@ export function ViewDialog({
           : 'Saves the filter, sort and columns on screen now, so anyone can come back to them.'
       }
     >
-      <Form onSubmit={() => void save()} autoFocus>
+      <Form
+        onSubmit={() => void save()}
+        autoFocus
+        shortcut={view && (!ownsIt || visibility === view.visibility) ? 's' : undefined}
+      >
         <FormField label="Name">
           <Input
             aria-label="Name"
@@ -459,7 +464,12 @@ export function ViewDialog({
         </FormField>
         {error ? <Notice error>{error}</Notice> : null}
         <Row>
-          <Button type="submit" variant="primary" disabled={busy || !!missing || !name.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            shortcut={view && (!ownsIt || visibility === view.visibility) ? SAVE_SHORTCUT : null}
+            disabled={busy || !!missing || !name.trim()}
+          >
             {busy ? 'Saving…' : view ? 'Save' : 'Create view'}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>

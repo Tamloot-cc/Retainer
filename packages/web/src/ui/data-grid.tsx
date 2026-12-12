@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Checkbox } from './choice.js';
 import { cn, isPlainClick, PLACEMENT, ROW_STATE } from './core.js';
+import { composing } from './keyboard.js';
 import { ApiName, CopyButton } from './layout.js';
 import { type EditorHandlers, EditorHostContext } from './property.js';
 import { ActionTooltip, DescriptionTooltip } from './tooltip.js';
@@ -62,10 +63,12 @@ export function DataGrid({
   selectedRow,
   selection,
   expanded = false,
+  keyboardRows = false,
 }: {
   label: string;
   /** Two-line rows; cell renderers decide which values wrap. */
   expanded?: boolean;
+  keyboardRows?: boolean;
   columns: GridColumn[];
   rows: GridRow[];
   selection?: GridSelection;
@@ -280,6 +283,7 @@ export function DataGrid({
           selection={selection}
           pinLeft={pinLeft}
           expanded={expanded}
+          keyboardRows={keyboardRows}
         />
       </table>
     </section>
@@ -299,6 +303,7 @@ const GridBody = memo(function GridBody({
   selection,
   pinLeft,
   expanded,
+  keyboardRows,
 }: {
   rows: GridRow[];
   columns: GridColumn[];
@@ -307,6 +312,7 @@ const GridBody = memo(function GridBody({
   selection?: GridSelection;
   pinLeft: number;
   expanded: boolean;
+  keyboardRows: boolean;
 }) {
   function openRow(e: ReactMouseEvent, id: string) {
     if (onOpenRow && isPlainClick(e)) onOpenRow(id);
@@ -317,9 +323,14 @@ const GridBody = memo(function GridBody({
         <tr
           key={r.id}
           data-row={r.id}
+          data-record-sheet-trigger={keyboardRows && r.cells.length === 0 ? r.id : undefined}
+          tabIndex={keyboardRows ? -1 : undefined}
           onClick={(e) => openRow(e, r.id)}
           data-selected={r.id === selectedRow || selection?.selected.has(r.id) || undefined}
-          className={onOpenRow ? 'group cursor-pointer' : 'group'}
+          className={cn(
+            'group focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+            onOpenRow && 'cursor-pointer',
+          )}
         >
           {selection ? (
             <td className={`${CELL} sticky left-0 z-[5]`}>
@@ -433,7 +444,7 @@ export function EditableCell({
           onEscapeKeyDown={(e) => {
             if (!handlers.current) return;
             e.preventDefault();
-            handlers.current.cancel();
+            if (!composing(e) && !e.repeat) handlers.current.cancel();
           }}
           className={cn('z-50', wide ? 'w-[min(92vw,22rem)]' : 'w-[min(92vw,16rem)]')}
         >

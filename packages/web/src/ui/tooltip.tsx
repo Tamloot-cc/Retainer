@@ -5,6 +5,7 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ShortcutKeys } from './core.js';
 
 export function Tooltip({ children, content }: { children: ReactNode; content: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -67,7 +68,18 @@ export function InfoHint({ label, children }: { label: string; children: ReactNo
 }
 
 /** Help on an existing control, without adding a tab stop or intercepting its click. */
-export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
+export function ActionTooltip({
+  label,
+  shortcut,
+  side = 'bottom',
+  children,
+}: {
+  label?: string;
+  shortcut?: string | null;
+  side?: 'top' | 'bottom' | 'right';
+  children: ReactElement;
+}) {
+  const hasContent = !!(label || shortcut);
   const id = useId();
   const trigger = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<'focus' | 'hover' | null>(null);
@@ -102,17 +114,17 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
     <>
       <Slot
         ref={trigger}
-        aria-describedby={open ? id : undefined}
+        aria-describedby={open && hasContent ? id : undefined}
         onFocus={(event) => {
           keyboardFocus.current = event.currentTarget.matches(':focus-visible');
-          if (keyboardFocus.current) setOpen('focus');
+          if (hasContent && keyboardFocus.current) setOpen('focus');
         }}
         onBlur={() => {
           keyboardFocus.current = false;
           hide();
         }}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'touch') return;
+          if (!hasContent || event.pointerType === 'touch') return;
           clearTimeout(timer.current);
           if (open) setOpen('hover');
           else timer.current = setTimeout(() => setOpen('hover'), 350);
@@ -124,7 +136,7 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
         {children}
       </Slot>
       {/* Positioning mounts only while open: a table holds hundreds of closed hints. */}
-      {open ? (
+      {open && hasContent ? (
         <Popper.Root>
           <Popper.Anchor virtualRef={trigger} />
           {createPortal(
@@ -135,13 +147,14 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
               data-hoverable={open === 'hover' ? '' : undefined}
               onPointerEnter={() => clearTimeout(timer.current)}
               onPointerLeave={leave}
-              side="bottom"
+              side={side}
               sideOffset={6}
               collisionPadding={12}
               hideWhenDetached
-              className="z-[60] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere data-hoverable:pointer-events-auto"
+              className="z-[60] flex items-center gap-2 max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere data-hoverable:pointer-events-auto"
             >
-              {label}
+              {label ? <span>{label}</span> : null}
+              {shortcut ? <ShortcutKeys keys={shortcut} /> : null}
             </Popper.Content>,
             document.body,
           )}

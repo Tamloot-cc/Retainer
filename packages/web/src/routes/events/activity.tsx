@@ -6,7 +6,7 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, type MouseEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
@@ -37,6 +37,8 @@ import {
   Sheet,
   Stack,
 } from '../../ui/index.js';
+import { hasShortcutLayer, isPageKey } from '../../ui/keyboard.js';
+import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -141,6 +143,36 @@ export function ActivityPage() {
   const newer = latest.data?.items[0];
   const hasNew = feed.data && newer && newer.id !== first?.id && (!first || newer.at >= first.at);
   const anyEntity = eventColumnField(schema, 'about');
+  const searchField = useRef<HTMLInputElement>(null);
+  const activityRows = useRef<HTMLDivElement>(null);
+  const entries: ShortcutEntry[] = [['Search activity', '/']];
+  if (days.length)
+    entries.push(['Next / previous activity', 'J / K'], ['Open focused activity', 'Enter']);
+  usePageShortcuts({ label: 'Activity', entries });
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (!isPageKey(event) || recordId || hasShortcutLayer()) return;
+      if (event.key === '/' && !event.repeat) {
+        event.preventDefault();
+        searchField.current?.focus();
+      }
+      if (event.key !== 'j' && event.key !== 'k') return;
+      const titles = Array.from(
+        activityRows.current?.querySelectorAll<HTMLButtonElement>(
+          'button[data-record-sheet-trigger]',
+        ) ?? [],
+      );
+      if (!titles.length) return;
+      const current = event.target instanceof HTMLButtonElement ? titles.indexOf(event.target) : -1;
+      const step = event.key === 'j' ? 1 : -1;
+      const index = current < 0 ? (step > 0 ? 0 : titles.length - 1) : current + step;
+      event.preventDefault();
+      titles[Math.max(0, Math.min(titles.length - 1, index))]?.focus();
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [recordId]);
+
   return (
     <Page layout="fill" title="Home">
       <HomeScroll>
@@ -173,6 +205,8 @@ export function ActivityPage() {
             />
           ) : null}
           <HomeSearch
+            ref={searchField}
+            shortcut="/"
             aria-label="Search activity"
             placeholder="Search activity…"
             value={search.q ?? ''}
@@ -227,37 +261,39 @@ export function ActivityPage() {
             }
           />
         ) : null}
-        {days.map(({ day, items }) => (
-          <HomeDay key={day} heading={dayHeading(day)}>
-            {items.map((item) =>
-              item.fact ? (
-                <FactCard
-                  key={item.id}
-                  item={item}
-                  fact={item.fact}
-                  onOpen={() => void setSearch({ record: item.record.id })}
-                />
-              ) : (
-                <ActivityCard
-                  key={item.id}
-                  item={item}
-                  references={references}
-                  onOpen={() => void setSearch({ record: item.record.id })}
-                  onRevert={
-                    item.canRevert
-                      ? (event) => {
-                          revertTrigger.current = event.currentTarget;
-                          revert.reset();
-                          setReverted(false);
-                          setRevertTarget(item);
-                        }
-                      : undefined
-                  }
-                />
-              ),
-            )}
-          </HomeDay>
-        ))}
+        <div ref={activityRows} className="contents">
+          {days.map(({ day, items }) => (
+            <HomeDay key={day} heading={dayHeading(day)}>
+              {items.map((item) =>
+                item.fact ? (
+                  <FactCard
+                    key={item.id}
+                    item={item}
+                    fact={item.fact}
+                    onOpen={() => void setSearch({ record: item.record.id })}
+                  />
+                ) : (
+                  <ActivityCard
+                    key={item.id}
+                    item={item}
+                    references={references}
+                    onOpen={() => void setSearch({ record: item.record.id })}
+                    onRevert={
+                      item.canRevert
+                        ? (event) => {
+                            revertTrigger.current = event.currentTarget;
+                            revert.reset();
+                            setReverted(false);
+                            setRevertTarget(item);
+                          }
+                        : undefined
+                    }
+                  />
+                ),
+              )}
+            </HomeDay>
+          ))}
+        </div>
         {feed.hasNextPage ? (
           <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
             {feed.isFetchingNextPage ? 'Loading…' : 'Load more'}

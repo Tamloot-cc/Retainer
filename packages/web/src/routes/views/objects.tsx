@@ -10,10 +10,11 @@ import {
   Play,
   Plus,
   Save,
+  Search,
   Table2,
   X,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { pickerFor } from '../../fields/common.js';
@@ -41,6 +42,8 @@ import {
   Segmented,
   Toolbar,
 } from '../../ui/index.js';
+import { composing, hasShortcutLayer, isPageKey } from '../../ui/keyboard.js';
+import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { useRememberCommand } from '../command-recents.js';
@@ -144,6 +147,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const [error, setError] = useState(''),
     [createTrigger, setCreateTrigger] = useState<HTMLButtonElement | null>(null),
     [viewDialog, setViewDialog] = useState<'new' | 'edit' | 'delete' | null>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listSearch = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const focusSearch = useRef(false);
   const writable = canMutate(session);
   // Events are created only by logging them, and cannot be merged.
   const isEvent = object.class === 'event';
@@ -191,11 +199,18 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const active = base && applyChange(base, overrides);
   const calendarLayout = isEvent && !active && search.layout === 'calendar';
   const kind = active?.kind ?? (calendarLayout ? 'calendar' : 'table');
+  const listKey = `${settingsKey}|${kind}`;
+  const [listFilter, setListFilter] = useState({ key: listKey, text: '', open: false });
+  const currentFilter =
+    listFilter.key === listKey ? listFilter : { key: listKey, text: '', open: false };
+  const configuredSearch = !!active && (active.search != null || !!base?.search);
+  const filterText = configuredSearch ? (active.search ?? '') : currentFilter.text;
   const grouped = kind === 'table' && !!active?.groupBy;
   const selectView = useCallback(
     (id: string | undefined, options: { replace?: boolean } = {}) => {
       rememberView(workspace, objectName, id);
       setSettings({ key: '', patch: {} });
+      setListFilter({ key: '', text: '', open: false });
       void setSearch(
         {
           view: id,
@@ -246,7 +261,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     limit: PAGE_SIZE,
     cursor: search.cursor,
     include: ['relationReferences'],
-    search: active?.search?.trim() || undefined,
+    search: filterText.trim() || undefined,
     ...view.query,
     ...(querySort ? { sort: querySort } : {}),
   };
@@ -591,6 +606,96 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const nextCursor = query.data?.nextCursor;
   const previous = search.cursor ? pages[search.cursor] : undefined;
 
+  const showSelectBar = selectedIds.length > 0 && kind === 'table';
+  const canSearchList = !showSelectBar && !resolving && !brokenDraft;
+  const searchExpanded = canSearchList && (currentFilter.open || !!filterText || configuredSearch);
+  const canCreate = writable && !isEvent;
+  const canNavigateRows =
+    !resolving && !brokenDraft && kind === 'table' && !grouped && rows.length > 0;
+  const entries: ShortcutEntry[] = [];
+  if (canCreate) entries.push([`New ${object.labelSingular.toLowerCase()}`, 'C']);
+  if (canSearchList) entries.push(['Focus list search', '/']);
+  if (canNavigateRows) {
+    entries.push(['Next / previous record', 'J / K'], ['Open focused record', 'Enter']);
+    if (selection) entries.push(['Select focused record', 'X']);
+  }
+  usePageShortcuts({ label: object.labelPlural, entries });
+
+  const openListSearch = useCallback(() => {
+    if (searchExpanded) listSearch.current?.focus();
+    else {
+      focusSearch.current = true;
+      setListFilter({ key: listKey, text: '', open: true });
+    }
+  }, [listKey, searchExpanded]);
+  useLayoutEffect(() => {
+    if (!searchExpanded || !focusSearch.current) return;
+    focusSearch.current = false;
+    listSearch.current?.focus();
+  }, [searchExpanded]);
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (!isPageKey(event) || hasShortcutLayer() || createTrigger || search.record) return;
+      if (!event.repeat && event.key === 'c' && canCreate && newButton.current) {
+        event.preventDefault();
+        setCreateTrigger(newButton.current);
+        return;
+      }
+      if (!event.repeat && event.key === '/' && canSearchList) {
+        event.preventDefault();
+        openListSearch();
+        return;
+      }
+      if (!canNavigateRows || !list.current || !(event.target instanceof Element)) return;
+      const row = event.target.closest<HTMLElement>('tr[data-row]');
+      const inRow = row && list.current.contains(row);
+      const id = inRow ? row.dataset.row : undefined;
+      const index = shownIds.indexOf(id ?? '');
+      if (event.key === 'j' || event.key === 'k') {
+        const next =
+          index < 0
+            ? event.key === 'j'
+              ? 0
+              : shownIds.length - 1
+            : Math.max(0, Math.min(shownIds.length - 1, index + (event.key === 'j' ? 1 : -1)));
+        const targetId = shownIds[next];
+        if (!targetId) return;
+        const target = list.current.querySelector<HTMLElement>(
+          `tr[data-row="${CSS.escape(targetId)}"]`,
+        );
+        if (!target) return;
+        event.preventDefault();
+        const link = target.querySelector<HTMLElement>('[data-record-sheet-trigger]');
+        (link ?? target).focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else if (id && index >= 0 && !event.repeat && event.key === 'x' && selection) {
+        event.preventDefault();
+        selection.onToggle(id);
+      } else if (
+        id &&
+        index >= 0 &&
+        !event.repeat &&
+        event.key === 'Enter' &&
+        event.target === row
+      ) {
+        event.preventDefault();
+        openRow(id);
+      }
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [
+    canCreate,
+    canSearchList,
+    canNavigateRows,
+    createTrigger,
+    openListSearch,
+    openRow,
+    search.record,
+    selection,
+    shownIds,
+  ]);
+
   return (
     <Page
       layout="fill"
@@ -603,8 +708,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         !isEvent ? (
           writable ? (
             <Button
+              ref={newButton}
               variant="primary"
               size="small"
+              shortcut="C"
               touch
               className="max-w-[50vw]"
               onClick={(event) => setCreateTrigger(event.currentTarget)}
@@ -623,7 +730,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       <DescriptionLine className="shrink-0 border-b border-border px-3 py-2 md:px-5">
         {agentDescription(schemaObject.description)}
       </DescriptionLine>
-      {selectedIds.length && kind === 'table' ? (
+      {showSelectBar ? (
         <Toolbar
           end={
             <Button
@@ -688,7 +795,50 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 }
               />
             ) : null}
+            {canSearchList ? (
+              <Button
+                ref={searchButton}
+                variant="ghost"
+                size="iconSmall"
+                aria-label="Search this view"
+                aria-expanded={searchExpanded}
+                shortcut="/"
+                touch
+                className="ms-auto shrink-0"
+                onClick={openListSearch}
+              >
+                <Search size={14} aria-hidden />
+              </Button>
+            ) : null}
           </fieldset>
+          {searchExpanded ? (
+            <div className="mt-2 max-w-xs">
+              <Input
+                ref={listSearch}
+                type="search"
+                aria-label="Search this view"
+                placeholder="Search this view"
+                value={filterText}
+                maxLength={200}
+                onChange={(event) => {
+                  const text = event.currentTarget.value;
+                  if (configuredSearch) amend({ search: text || '' });
+                  else {
+                    setListFilter({ key: listKey, text, open: true });
+                    if (search.cursor) void setSearch({ cursor: undefined }, { replace: true });
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || event.repeat || composing(event.nativeEvent))
+                    return;
+                  event.preventDefault();
+                  if (!filterText && !configuredSearch)
+                    setListFilter({ key: listKey, text: '', open: false });
+                  searchButton.current?.focus();
+                }}
+              />
+            </div>
+          ) : null}
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
             {clauses.map((c, i) => (
               <FilterChip
@@ -702,15 +852,6 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
               />
             ))}
-            {active && (active.search != null || base?.search) && (
-              <Input
-                aria-label="Search this view"
-                placeholder="Search this view"
-                value={active.search ?? ''}
-                maxLength={200}
-                onChange={(event) => amend({ search: event.target.value || null })}
-              />
-            )}
             {clauses.length + custom.length > 1 ? (
               <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
                 Clear filters
@@ -819,7 +960,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           ) : null}
         </Inset>
       ) : null}
-      <div className="contents" {...menu.handlers}>
+      <div ref={list} className="contents" {...menu.handlers}>
         {resolving ? (
           <Inset>
             <Notice>Loading view…</Notice>
@@ -874,7 +1015,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <Notice>Loading records…</Notice>
           </Inset>
         ) : rows.length ? (
-          <DataGrid {...grid} rows={rows} selection={selection} />
+          <DataGrid {...grid} rows={rows} selection={selection} keyboardRows />
         ) : query.data ? (
           <Inset>
             <Empty

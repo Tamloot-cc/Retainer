@@ -53,6 +53,27 @@
   action. Avoid shortcuts that directly delete, grant access or start work
   with external consequences.
 
+### Web app shortcuts
+
+- Record tables use C to open creation, J/K to move, Enter to open the
+  focused record, X to toggle its selection and / to focus view search.
+  Creation and selection follow write permissions. J/K and X apply to
+  ungrouped tables. Activity supports / and J/K plus Enter through its
+  existing search and card titles.
+- The workspace Calendar uses T for Today, J/K for the next/previous
+  period and D/W/M for Day, Week and Month. Agenda uses the view menu and
+  moves by week. Record calendars keep their date and scheduling controls.
+- The account menu opens the shortcut reference on touch. In a modal,
+  picker or menu, use that layer's hints and controls. The account menu
+  supports ? and the view and theme keys. A record side sheet shows its
+  own shortcuts.
+- In chat, the mention or skill picker handles Enter before the composer.
+  In WhatsApp, the send chord belongs to the reply field and follows the
+  same consent, delivery and retry checks as Send. Consent, publishing,
+  access changes and other consequential actions use their visible
+  controls. Inline field edits and comment edits keep their existing
+  Cmd/Ctrl+Enter binding alongside Cmd/Ctrl+S when they show Save.
+
 ## Open questions
 
 ### Empty, loading and error states

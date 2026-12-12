@@ -4,6 +4,8 @@ import { useMutation } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button, Muted, Notice, Radio } from '../../ui/index.js';
+import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { browserCustomerCall } from './audio.js';
 
 export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDisclosure }) {
@@ -126,6 +128,11 @@ export function CustomerPreview({
   };
   const error = mode === 'voice' ? call.error : reply.error;
 
+  usePageShortcuts(
+    mode === 'text' && identityReady && !reply.isPending
+      ? { label: 'Customer agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
+      : undefined,
+  );
   return (
     <section aria-labelledby={heading} className="space-y-3 border-t border-border pt-3">
       <h3 id={heading} className="font-medium">
@@ -258,6 +265,7 @@ export function CustomerPreview({
             </label>
             <textarea
               id={messageId}
+              onKeyDown={submitOnShortcut}
               name="message"
               required
               maxLength={8000}
@@ -269,6 +277,7 @@ export function CustomerPreview({
               size="small"
               type="submit"
               disabled={!identityReady || reply.isPending || !text.trim()}
+              shortcut={identityReady && !reply.isPending ? SUBMIT_SHORTCUT : null}
             >
               {reply.isPending ? 'Awaiting reply…' : 'Send'}
             </Button>

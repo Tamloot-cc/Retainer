@@ -12,6 +12,7 @@ import {
 import { useWorkspace } from '../../api/client.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
+import { composing, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { filterOptions } from '../../ui/picker.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { useRoutines } from '../routines/model.js';
@@ -26,6 +27,7 @@ import {
 } from './mentions.js';
 import { CHAT_SKILLS, type SkillSelection, skillMessage } from './skills.js';
 
+const SEND_KEYS = `Enter or ${SUBMIT_SHORTCUT}`;
 const SKILL_KINDS = Object.keys(CHAT_SKILLS) as SkillKind[];
 const NO_MENTIONS: DraftMention[] = [];
 
@@ -164,7 +166,17 @@ export function Composer({
   const selecting = options.length > 0 || (picker === 'Contacts' && contacts.loading);
   const canSend = !!text.trim() && !busy && !selecting && !choosingRoutine;
 
-  usePageShortcuts(busy ? undefined : 'chat');
+  usePageShortcuts(
+    busy
+      ? undefined
+      : {
+          label: 'Chat',
+          entries: [
+            ['Send message', SEND_KEYS],
+            ['Insert line break', 'Shift+Enter'],
+          ],
+        },
+  );
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null || choosingRoutine) return;
@@ -239,14 +251,18 @@ export function Composer({
     document.getElementById(`${listId}-${index}`)?.scrollIntoView?.({ block: 'nearest' });
   }
 
+  function dismissPicker() {
+    if (picker === 'Contacts') setDismissedMention(contactQuery?.start);
+    else setOpen(false);
+  }
+
   function key(e: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter can confirm an IME composition, including Safari's late key event.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || composing(e.nativeEvent)) return;
     if (picker) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (picker === 'Contacts') setDismissedMention(contactQuery?.start);
-        else setOpen(false);
+        dismissPicker();
         return;
       }
       if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -255,8 +271,9 @@ export function Composer({
         return;
       }
     }
-    if (e.key !== 'Enter' || e.shiftKey) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || (e.metaKey && e.ctrlKey)) return;
     e.preventDefault();
+    if (e.repeat) return;
     const match = options[current];
     if (match) match.pick();
     else e.currentTarget.form?.requestSubmit();
@@ -329,17 +346,22 @@ export function Composer({
             className="max-h-48 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-2 px-2 pb-2">
-            <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
-              {choosingRoutine
-                ? 'Choose a routine to continue'
-                : available.length && !skill
+            {choosingRoutine ? (
+              <span className="ps-1.5 text-xs text-muted-foreground">
+                Choose a routine to continue
+              </span>
+            ) : (
+              <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
+                {available.length && !skill
                   ? binding
-                    ? 'Type / for skills or @ for contacts'
-                    : 'Type / for skills'
+                    ? 'Type / for skills or @ for contacts · '
+                    : 'Type / for skills · '
                   : binding
-                    ? 'Type @ for contacts'
-                    : 'Shift+Enter for a new line'}
-            </span>
+                    ? 'Type @ for contacts · '
+                    : ''}
+                Shift+Enter for a new line
+              </span>
+            )}
             {busy && onStop ? (
               <Button
                 variant="outline"
@@ -358,7 +380,9 @@ export function Composer({
                 size="icon"
                 className="ms-auto rounded-full"
                 aria-label="Send"
-                title="Send"
+                tooltip="Send message"
+                tooltipSide="top"
+                shortcut={canSend ? SEND_KEYS : null}
                 disabled={!canSend}
               >
                 <ArrowUp size={16} />
@@ -370,11 +394,16 @@ export function Composer({
       <Popover.Portal>
         <Popover.Content
           id={listId}
+          data-shortcut-layer=""
           role="listbox"
           aria-label={picker}
           side={startingChat ? 'bottom' : 'top'}
           align="start"
           {...PLACEMENT}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+            if (!event.repeat && !composing(event)) dismissPicker();
+          }}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
           onInteractOutside={(e) => {

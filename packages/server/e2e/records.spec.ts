@@ -101,7 +101,11 @@ test('edits schema-driven scalar and composite fields through the real API', asy
     await page.getByRole('option', { name: option, exact: true }).click();
     await expect(page.getByRole('listbox')).toHaveCount(0);
   }
-  await edit('Score', () => page.getByLabel('Score', { exact: true }).fill('42.5'));
+  await page.getByRole('button', { name: 'Edit Score', exact: true }).click();
+  const score = page.getByLabel('Score', { exact: true });
+  await score.fill('42.5');
+  await score.press('ControlOrMeta+s');
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   await pick('Active', 'Yes');
   await edit('Renewal date', () =>
     page.getByLabel('Renewal date', { exact: true }).fill('2026-12-01'),

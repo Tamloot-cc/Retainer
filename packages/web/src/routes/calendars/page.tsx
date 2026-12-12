@@ -1,13 +1,29 @@
 import { GOOGLE_CALENDAR_REGISTRATION_ID, isIanaTimeZone } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { CalendarPlus, Check, CircleAlert, X } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
+  CalendarRange,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  List,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Notice, Page, Truncate } from '../../ui/index.js';
+import { hasShortcutLayer, isPageKey } from '../../ui/keyboard.js';
+import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
 import { QueryError } from '../state.js';
 import { Agenda } from './agenda.js';
@@ -33,7 +49,13 @@ import { ScheduleDialog } from './schedule-dialog.js';
 
 const connectText = 'Connect Google Calendar to see your meetings here';
 const reconnectText = 'Google Calendar stopped syncing. Reconnect it to see your meetings here';
-const periods = ['month', 'week', 'day', 'agenda'] as const;
+const periods = [
+  { id: 'day', label: 'Day', key: 'D', icon: CalendarClock },
+  { id: 'week', label: 'Week', key: 'W', icon: CalendarRange },
+  { id: 'month', label: 'Month', key: 'M', icon: CalendarDays },
+  { id: 'agenda', label: 'Agenda', key: undefined, icon: List },
+] as const;
+const navigationKeys = { previous: 'K', today: 'T', next: 'J' };
 const rangeLabel = { month: 'month', week: 'week', day: 'day', agenda: 'week' } as const;
 
 function syncLabel(item: Calendar, member: string | undefined, zone: string) {
@@ -166,6 +188,49 @@ export function CalendarsPage() {
     })
     .join(', ');
 
+  const previous = () => setSelected((date) => moveDate(date, period, -1));
+  const next = () => setSelected((date) => moveDate(date, period, 1));
+  const goToday = () => setSelected(civil(new Date(), zone));
+  const navigation = [
+    { label: 'Today', key: navigationKeys.today, action: goToday, icon: Clock },
+    {
+      label: `Previous ${rangeLabel[period]}`,
+      key: navigationKeys.previous,
+      action: previous,
+      icon: ChevronLeft,
+    },
+    {
+      label: `Next ${rangeLabel[period]}`,
+      key: navigationKeys.next,
+      action: next,
+      icon: ChevronRight,
+    },
+  ];
+  usePageShortcuts({
+    label: 'Calendar',
+    entries: [
+      ...periods.flatMap((p) => (p.key ? [[`${p.label} view`, p.key] as const] : [])),
+      ...navigation.map(({ label, key }) => [label, key] as const),
+    ],
+  });
+  function calendarKey(event: KeyboardEvent) {
+    if (!isPageKey(event) || event.repeat) return false;
+    const pressed = event.key.toUpperCase();
+    const action = navigation.find(({ key }) => key === pressed);
+    const view = periods.find(({ key }) => key === pressed);
+    if (action) action.action();
+    else if (view) setPeriod(view.id);
+    else return false;
+    return true;
+  }
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (!hasShortcutLayer() && calendarKey(event)) event.preventDefault();
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+
   return (
     <Page
       title="Calendar"
@@ -195,26 +260,60 @@ export function CalendarsPage() {
             period={rangeLabel[period]}
             responsive
             picker={{ value: selected, today, shown: [first, last], onPick: setSelected }}
-            onPrevious={() => setSelected((date) => moveDate(date, period, -1))}
-            onNext={() => setSelected((date) => moveDate(date, period, 1))}
-            onToday={() => setSelected(civil(new Date(), zone))}
+            onPrevious={previous}
+            onNext={next}
+            onToday={goToday}
+            shortcuts={navigationKeys}
           >
-            <fieldset className="flex rounded-md bg-muted p-0.5">
-              <legend className="sr-only">Calendar view</legend>
-              {periods.map((option) => (
+            <Menu
+              label="Calendar view"
+              align="end"
+              onKeyDown={(event) => calendarKey(event.nativeEvent)}
+              trigger={
                 <Button
-                  key={option}
                   size="small"
-                  variant="ghost"
-                  aria-pressed={option === period}
-                  onClick={() => setPeriod(option)}
                   touch
-                  className="px-2 capitalize aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+                  aria-label={`Calendar view: ${periods.find(({ id }) => id === period)?.label}`}
                 >
-                  {option}
+                  {periods.find(({ id }) => id === period)?.label}
+                  <ChevronDown size={14} aria-hidden />
                 </Button>
+              }
+            >
+              <MenuChoices
+                value={period}
+                onChange={(value) => {
+                  const choice = periods.find(({ id }) => id === value);
+                  if (choice) setPeriod(choice.id);
+                }}
+              >
+                {periods.map(({ id, label, key, icon: Icon }) => (
+                  <MenuChoice
+                    key={id}
+                    value={id}
+                    shortcut={key}
+                    icon={<Icon size={15} aria-hidden className="text-muted-foreground" />}
+                  >
+                    {label}
+                  </MenuChoice>
+                ))}
+              </MenuChoices>
+              <MenuSeparator />
+              {navigation.map(({ label, key, action, icon: Icon }) => (
+                <MenuAction key={key} onSelect={action} shortcut={key}>
+                  <Icon
+                    size={15}
+                    aria-hidden
+                    className={
+                      key === navigationKeys.today
+                        ? 'text-muted-foreground'
+                        : 'text-muted-foreground rtl:rotate-180'
+                    }
+                  />
+                  {label}
+                </MenuAction>
               ))}
-            </fieldset>
+            </Menu>
           </CalendarHeader>
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
             <span className="font-semibold">My calendar</span>

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, Inbox, Search } from 'lucide-react';
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ShortcutKeys } from './core.js';
 import { RecordAvatar } from './identity.js';
 
 /** A calm introduction and a shortcut to the work that needs a person. */
@@ -141,8 +142,9 @@ export function HomeControls({ children }: { children: ReactNode }) {
  */
 export function HomeSearch({
   after,
+  shortcut,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { after?: ReactNode }) {
+}: ComponentProps<'input'> & { after?: ReactNode; shortcut?: string }) {
   return (
     <div className="flex min-w-48 flex-1 items-center">
       <label className="flex h-8 min-w-0 flex-1 items-center gap-2 px-1.5 pointer-coarse:h-11">
@@ -152,6 +154,11 @@ export function HomeSearch({
           {...props}
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
+        {shortcut ? (
+          <span className="hidden pointer-fine:inline" aria-hidden>
+            <ShortcutKeys keys={shortcut} />
+          </span>
+        ) : null}
       </label>
       {after}
     </div>

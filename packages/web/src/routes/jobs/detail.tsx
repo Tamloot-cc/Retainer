@@ -15,6 +15,8 @@ import {
   Timeline,
   TimelineItem,
 } from '../../ui/index.js';
+import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
 import { JobsBreadcrumbs } from './breadcrumbs.js';
@@ -63,6 +65,7 @@ export function JobPage() {
 }
 
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
+  const [noteOpen, setNoteOpen] = useState(false);
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: queryKey.slice(0, -1) });
   const control = useMutation({
@@ -169,9 +172,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           </Notice>
         ) : null}
         {job.canControl && live ? (
-          <details className="text-sm">
+          <details className="text-sm" onToggle={(event) => setNoteOpen(event.currentTarget.open)}>
             <summary className="cursor-pointer font-medium">Send a note to this job</summary>
-            <JobNote jobId={job.id} onSent={refresh} />
+            <JobNote jobId={job.id} expanded={noteOpen} onSent={refresh} />
           </details>
         ) : null}
         <JobStory job={job} queryKey={queryKey} refresh={refresh} tools={tools} />
@@ -180,7 +183,15 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   );
 }
 
-function JobNote({ jobId, onSent }: { jobId: string; onSent: () => Promise<void> }) {
+function JobNote({
+  jobId,
+  expanded,
+  onSent,
+}: {
+  jobId: string;
+  expanded: boolean;
+  onSent: () => Promise<void>;
+}) {
   const id = useId();
   const [text, setText] = useState('');
   const request = useRef<{ text: string; key: string } | null>(null);
@@ -193,6 +204,11 @@ function JobNote({ jobId, onSent }: { jobId: string; onSent: () => Promise<void>
       void onSent();
     },
   });
+  usePageShortcuts(
+    !expanded || note.isPending
+      ? undefined
+      : { label: 'Job', entries: [['Send note', SUBMIT_SHORTCUT]] },
+  );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const message = text.trim();
@@ -214,8 +230,15 @@ function JobNote({ jobId, onSent }: { jobId: string; onSent: () => Promise<void>
         disabled={note.isPending}
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
+        onKeyDown={submitOnShortcut}
       />
-      <Button type="submit" className="w-fit" disabled={note.isPending || !text.trim()}>
+      <Button
+        type="submit"
+        className="w-fit"
+        shortcut={SUBMIT_SHORTCUT}
+        tooltipSide="right"
+        disabled={note.isPending || !text.trim()}
+      >
         Send note
       </Button>
       {note.error ? (

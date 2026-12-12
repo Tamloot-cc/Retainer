@@ -39,7 +39,9 @@ import {
   Td,
   Tr,
 } from '../ui/index.js';
+import { SAVE_SHORTCUT, submitOnShortcut } from '../ui/keyboard.js';
 import { SettingsSection } from '../ui/settings-section.js';
+import { usePageShortcuts } from '../ui/shortcut-page.js';
 import { ConnectedApps } from './connections.js';
 import { type AccountState, useAccount } from './context.js';
 import { ExtensionAiSetting } from './extension-ai.js';
@@ -777,17 +779,26 @@ function Instructions({ title, children }: { title: string; children: string }) 
 function WorkspacePreferences({ state }: { state: AccountState }) {
   const { session } = useWorkspace();
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  usePageShortcuts(
+    saving
+      ? undefined
+      : { label: 'Workspace settings', entries: [['Save workspace name', SAVE_SHORTCUT]] },
+  );
   const canDelete = !!state.organization.role && isOrganizationManager(state.organization.role);
   async function rename(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving) return;
     const name = (e.currentTarget.elements.namedItem('name') as HTMLInputElement).value.trim();
     setError('');
+    setSaving(true);
     try {
       await accountApi.renameWorkspace(state.workspace.id, name);
       // The name is in the sidebar and the switcher; a reload shows it everywhere.
       window.location.reload();
     } catch (e) {
       setError((e as Error).message);
+      setSaving(false);
     }
   }
   return (
@@ -796,7 +807,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
         title="Workspace name"
         description="Renaming keeps the workspace address, so links and agents keep working."
       >
-        <form onSubmit={(e) => void rename(e)}>
+        <form onSubmit={(e) => void rename(e)} onKeyDown={(event) => submitOnShortcut(event, 's')}>
           <Stack>
             <div className="flex w-full max-w-md items-center gap-2">
               <Input
@@ -806,7 +817,9 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
                 maxLength={200}
                 defaultValue={state.workspace.name}
               />
-              <Button type="submit">Save</Button>
+              <Button type="submit" disabled={saving} shortcut={saving ? null : SAVE_SHORTCUT}>
+                Save
+              </Button>
             </div>
             {error ? <Notice error>{error}</Notice> : null}
           </Stack>
@@ -922,6 +935,16 @@ function OrganizationTab({ state }: { state: AccountState }) {
     [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const owner = state.organization.role === 'owner';
+  const rename = useMutation({
+    mutationFn: (name: string) => accountApi.renameOrganization(state.organization.id, name),
+    onError: (error) => setError(error.message),
+    onSuccess: refresh,
+  });
+  usePageShortcuts(
+    owner && details.data && !rename.isPending
+      ? { label: 'Organization settings', entries: [['Save organization name', SAVE_SHORTCUT]] }
+      : undefined,
+  );
   if (!details.data)
     return failedToLoad(details) ? (
       <QueryError error={details.error} retry={() => void details.refetch()} />
@@ -942,14 +965,22 @@ function OrganizationTab({ state }: { state: AccountState }) {
         {owner ? (
           <form
             className="flex w-full max-w-md items-center gap-2"
+            onKeyDown={(event) => submitOnShortcut(event, 's')}
             onSubmit={(e) => {
               e.preventDefault();
+              if (rename.isPending) return;
               const name = (e.currentTarget.elements.namedItem('name') as HTMLInputElement).value;
-              run(accountApi.renameOrganization(org.id, name));
+              rename.mutate(name);
             }}
           >
             <Input name="name" aria-label="Organization name" required defaultValue={org.name} />
-            <Button type="submit">Save</Button>
+            <Button
+              type="submit"
+              disabled={rename.isPending}
+              shortcut={rename.isPending ? null : SAVE_SHORTCUT}
+            >
+              Save
+            </Button>
           </form>
         ) : (
           <p className="text-sm">{org.name}</p>
