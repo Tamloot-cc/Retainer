@@ -197,13 +197,22 @@ export async function openCustomerCall({
     for (const timer of [limit, hardLimit, greetingTimeout, opening, silence, idle, goodbye])
       clearTimeout(timer);
     finishPromise = (async () => {
-      if (disconnect)
-        transport.close(forced === 'failed' ? 'The call could not finish.' : undefined);
+      // A silent agent may be listening to a mailbox. End the phone call now,
+      // without making Twilio play its fallback message into the recording.
+      const silentOutbound = outbound && !spoke;
+      if (disconnect) {
+        const error = spoke
+          ? 'The call could not finish.'
+          : 'The agent could not start speaking. Please try again.';
+        transport.close(forced === 'failed' && !silentOutbound ? error : undefined);
+      }
       recording?.stop();
       await live?.close();
       drained = true;
       let outcome = forced ?? (heard ? 'answered' : 'abandoned');
-      const result = outcome === 'answered' ? await review() : undefined;
+      // Even at the greeting deadline, classify the last words before keeping audio.
+      const checkMailbox = silentOutbound && heard && outcome === 'failed';
+      const result = outcome === 'answered' || checkMailbox ? await review() : undefined;
       if (outbound && result?.state === 'mailbox') outcome = 'voicemail';
       const summary = outcome === 'answered' ? (result?.summary ?? '').slice(0, 1000) : '';
       // A mailbox heard no conversation, so no audio of it is kept.
@@ -216,8 +225,7 @@ export async function openCustomerCall({
   };
   const failGreeting = () => {
     if (closed || spoke) return;
-    void finish('failed', false);
-    transport.close('The agent could not start speaking. Please try again.');
+    void finish('failed');
   };
   /** Hangs up once what the agent is saying has ended and has been heard. */
   const hangUpAfter = (ms: number) => {

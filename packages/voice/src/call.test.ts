@@ -357,10 +357,32 @@ it('keeps a person who picks up over a recording', async () => {
 });
 
 it('fails a placed call whose agent never answers the person', async () => {
-  const { words, finished } = await fixture({ outbound: true });
+  const { words, finished, transport } = await fixture({ outbound: true });
   await words('customer', 'Hello?', 0, 400);
   await vi.advanceTimersByTimeAsync(10_000);
+  expect(transport.close).toHaveBeenCalledExactlyOnceWith(undefined);
   expect(finished()).toMatchObject({ outcome: 'failed' });
+});
+
+it('hangs up silently and checks the final transcript when a mailbox outlasts the greeting deadline', async () => {
+  const { words, model, transport, recording, finished } = await fixture({ outbound: true });
+  model.review.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(mailbox);
+  let drained!: () => void;
+  model.close.mockReturnValue(new Promise<void>((resolve) => (drained = resolve)));
+  for (let second = 1; second <= 9; second++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    await words('customer', ' Please hold', (second - 1) * 1000, second * 1000);
+  }
+  expect(model.review).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transport.close).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(finished()).toBeUndefined();
+  await words('customer', ' Leave a message', 9000, 9900);
+  drained();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(model.review.mock.lastCall?.[0].at(-1)?.text).toContain('Leave a message');
+  expect(finished()).toMatchObject({ outcome: 'voicemail', summary: '' });
+  expect(recording.seal).not.toHaveBeenCalled();
 });
 
 it.each([false, true])('keeps the first speech deadline fixed (outbound %s)', async (outbound) => {
