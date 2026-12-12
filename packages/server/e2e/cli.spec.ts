@@ -314,6 +314,7 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   await page.getByRole('button', { name: 'Allow with passkey' }).click();
   const payload = (await captured).postDataJSON() as object;
   await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
+  await expect(page.getByText(/· Ends /)).toBeVisible();
   expect(
     await accounts.owner`select approval_id from cli_windows where approval_id=${first.id}`,
   ).toHaveLength(1);

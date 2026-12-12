@@ -22,7 +22,7 @@ test('installs immediately, then approves a suggested field on the active instal
   await expect(page.getByText(/Headquarters.*waiting/)).toBeVisible();
   const select = page.getByLabel('Headquarters', { exact: true });
   const row = select.locator('../..');
-  await expect(select.locator('option:checked')).toHaveText('address');
+  await expect(select.locator('option:checked')).toHaveText('Address');
   await row.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect
     .poll(
@@ -31,6 +31,20 @@ test('installs immediately, then approves a suggested field on the active instal
           .company.fields.headquarters,
     )
     .toMatchObject({ action: 'existing', field: 'address' });
+  await r.finishConfigure(true);
+  await page.goto(`${r.url}/app/extensions/${installed.id}/bindings`);
+  await page.locator('summary').filter({ hasText: 'Companies' }).click();
+  await page.getByRole('button', { name: 'Change Headquarters', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Headquarters', exact: true }).selectOption('skip');
+  await page.getByRole('button', { name: 'Stop importing' }).click();
+  await expect
+    .poll(
+      async () =>
+        (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).bindingChoices
+          .company.fields.headquarters,
+    )
+    .toMatchObject({ action: 'skip' });
 });
 
 test('upgrades automatically and shows only the destinations that need an admin', async ({
@@ -44,4 +58,10 @@ test('upgrades automatically and shows only the destinations that need an admin'
   const detail = await r.request(`/extensions/${id}`, undefined, r.keys.user);
   expect(detail.version).toBe('2.0.0');
   expect(detail.availableUpgrade).toBeUndefined();
+  await page.goto(`${r.url}/app/extensions/${id}/bindings`);
+  await expect(page.getByRole('heading', { name: /Needs review/ })).toBeVisible();
+  await expect(page.getByLabel('Headquarters', { exact: true })).toBeVisible();
+  await expect(page.getByText('Other destinations')).toBeVisible();
+  if (process.env.RETAINER_MAPPING_SCREENSHOTS)
+    await page.screenshot({ path: `${process.env.RETAINER_MAPPING_SCREENSHOTS}/pending.png` });
 });

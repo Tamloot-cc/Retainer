@@ -13,7 +13,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Empty, Loading, Notice, Page, Row, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
-import { extensionName } from './branding.js';
+import { ExtensionIcon, extensionName } from './branding.js';
 import { BindingDecisions } from './decisions.js';
 import {
   detailKey,
@@ -35,7 +35,7 @@ const TITLES: Record<SetupMode, (name: string) => string> = {
   install: (name) => `Install ${name}`,
   upgrade: (name) => `Update ${name}`,
   reconnect: (name) => `Reconnect ${name}`,
-  bindings: (name) => `Change ${name} destinations`,
+  bindings: (name) => `${name} destinations`,
 };
 
 export function ExtensionSetup({
@@ -198,15 +198,32 @@ export function ExtensionSetup({
 }
 
 /** A setup page's frame: its title and a way back, around what is loaded. */
-function SetupPage({ title, children }: { title: string; children: ReactNode }) {
+function SetupPage({
+  title,
+  children,
+  installation,
+}: {
+  title: string;
+  children: ReactNode;
+  installation?: Installation;
+}) {
   return (
     <Page
       eyebrow="Extensions"
       eyebrowLink={{ to: '/extensions' }}
       title={title}
+      avatar={
+        installation ? <ExtensionIcon registrationId={installation.registrationId} /> : undefined
+      }
       actions={
         <Button variant="ghost" size="small" asChild>
-          <Link to="/extensions">All extensions</Link>
+          {installation ? (
+            <Link to="/extensions/$id" params={{ id: installation.id }}>
+              Back to extension
+            </Link>
+          ) : (
+            <Link to="/extensions">All extensions</Link>
+          )}
         </Button>
       }
     >
@@ -368,7 +385,7 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
       </SetupPage>
     );
   return (
-    <SetupPage title={title}>
+    <SetupPage title={title} installation={installation}>
       <ExtensionSetup
         release={release}
         installation={installation}

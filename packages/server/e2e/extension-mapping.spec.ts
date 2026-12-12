@@ -70,3 +70,37 @@ test('an agent can preview bindings but cannot approve them', async ({ retainer:
   ).rejects.toThrow(/forbidden/);
   expect((await r.request('/extensions', undefined, r.keys.user)).installations).toHaveLength(0);
 });
+
+test('reviews Exa destinations from a direct link while the extension is disabled', async ({
+  page,
+  retainer: r,
+}) => {
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/extensions/new/${browserExaMappingManifest.universalId}`);
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page).toHaveURL(/\/extensions\/[0-9a-f-]{36}$/);
+  const [installed] = (await r.request('/extensions', undefined, r.keys.user)).installations;
+  await page.goto(`${r.url}/app/extensions/${installed.id}/bindings`);
+  await expect(page.getByRole('heading', { name: 'Exa Enrichment destinations' })).toBeVisible();
+  await expect(page.getByText('No pending decisions')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Change Website', includeHidden: true }),
+  ).toBeHidden();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
+      true,
+    );
+    if (process.env.RETAINER_MAPPING_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.RETAINER_MAPPING_SCREENSHOTS}/exa-${width}.png`,
+      });
+  }
+  await page.locator('summary').filter({ hasText: 'Companies' }).click();
+  await expect(page.getByText('Enable this extension to change destinations.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change Website', exact: true })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Back to extension' })).toHaveAttribute(
+    'href',
+    new RegExp(`/extensions/${installed.id}$`),
+  );
+});
