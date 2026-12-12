@@ -1,6 +1,6 @@
 # Resend Inbox extension, v1
 
-Status: built, 2026-12-11. Not yet released or enabled on hosted Retainer (§7).
+Status: built 2026-12-11, enabled on hosted Retainer 2026-12-12 (§7).
 
 Builds on the extension platform ([extensions.md](extensions.md)), extension
 tools ([extensions-tools.md](extensions-tools.md)) and the managed source
@@ -437,7 +437,7 @@ environment (retainer-cloud), as treg did.
   records in the `tamloot.cc` zone. `retainer.tamloot.cc` can't take MX alongside the app's
   hostname record. Any other deployment, such as staging, gets its own team
   and subdomain.
-- **retainer-cloud:** a `RESEND_INBOX_API_KEY` production secret, applied as
+- **retainer-cloud:** done 2026-12-12 (retainer-cloud #89). A `RESEND_INBOX_API_KEY` production secret, applied as
   `TF_VAR_…`; `resend-inbox` in `FIRST_PARTY_BUNDLES`, operator apply, then
   `EXTENSION_BUNDLES` and the release allowlist, as treg §9 describes. Check
   the hosted trigger kind list (`install`, `schedule`, `job`, `tool`) and the
@@ -449,13 +449,13 @@ environment (retainer-cloud), as treg did.
   grace period (`packages/server/src/workspaces/deletion.ts`).
 - **Checked against the real API on 2026-12-12**, with two temporary
   workspaces and mailboxes on `inbox.tamloot.cc`, since deleted: criterion 6,
-  outside mail in, a send, a threaded reply, thread ordering, and one delivery
-  when a send or reply repeats its idempotency key. Not checked: a send through
-  an approved Job on hosted.
-- **The checks were:** install, outside mail in, a send
-  and a threaded reply; criterion 6 against the real API; and the beta checks:
-  thread ordering and `received_at` moving with a new email, and idempotency
-  keys holding on draft, send and reply.
+  outside mail in, a send, a threaded reply, thread ordering and `received_at`
+  moving with a new email, and one delivery when a draft, send or reply repeats
+  its idempotency key.
+- **Checked on hosted the same day**, in one workspace: install, outside mail
+  in, and one send through an approved one-off Job, delivered once and imported
+  as an outbound Conversation. Not checked on hosted: `inbox_reply` through a
+  Job.
 
 ## 8. Risks
 
