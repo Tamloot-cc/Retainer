@@ -8,7 +8,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { isTransientReadError } from '../../api/read-errors.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import type { Tone } from '../../ui/index.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
@@ -62,7 +62,6 @@ export const isGone = (installation: Installation) => GONE.includes(installation
 /** The catalog and the installations, polled while one is changing state. */
 export function useExtensions() {
   const { session } = useWorkspace();
-  const client = useQueryClient();
   const scope = [
     session.workspace.id,
     session.actor.type,
@@ -72,28 +71,14 @@ export function useExtensions() {
   ];
   const catalogKey = [...queryKey, 'catalog', ...scope];
   const installationsKey = [...queryKey, 'installations', ...scope];
-  async function read<T>(
-    key: readonly unknown[],
-    load: (signal: AbortSignal) => Promise<T>,
-    signal: AbortSignal,
-  ): Promise<T | null> {
-    try {
-      return await load(signal);
-    } catch (error) {
-      // Forget a snapshot on a definitive failure, even if the next read
-      // also fails, this time due to loss of connectivity.
-      if (!signal.aborted && !isTransientReadError(error)) client.setQueryData(key, null);
-      throw error;
-    }
-  }
   const catalog = useQuery({
     queryKey: catalogKey,
-    queryFn: ({ signal }) => read(catalogKey, (signal) => api.extensionCatalog(signal), signal),
+    queryFn: (context) => readWithStaleData(context, () => api.extensionCatalog(context.signal)),
     refetchOnMount: 'always',
   });
   const installations = useQuery({
     queryKey: installationsKey,
-    queryFn: ({ signal }) => read(installationsKey, (signal) => api.extensions(signal), signal),
+    queryFn: (context) => readWithStaleData(context, () => api.extensions(context.signal)),
     refetchOnMount: 'always',
     // Fast while one is changing state; while the server will upgrade one on
     // its own, about twice per pass (once a minute), so the card settles.

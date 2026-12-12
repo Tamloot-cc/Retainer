@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { AudioLines, MessageSquarePlus, Pause, Play, Sparkles } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { isTransientReadError } from '../../api/read-errors.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   ActionGroup,
   Badge,
@@ -40,7 +40,7 @@ export function CustomerAgentsPage() {
   const { session } = useWorkspace();
   const agents = useQuery({
     queryKey: key(session.workspace.id),
-    queryFn: ({ signal }) => api.customerAgents(signal),
+    queryFn: (context) => readWithStaleData(context, () => api.customerAgents(context.signal)),
   });
   const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
   return (
@@ -119,7 +119,7 @@ export function CustomerAgentPage() {
   const agentKey = key(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
-    queryFn: ({ signal }) => api.customerAgent(id, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.customerAgent(id, context.signal)),
   });
   const refresh = () => client.invalidateQueries({ queryKey: agentKey });
   const publish = useMutation({
@@ -333,7 +333,10 @@ function Conversations({ id }: { id: string }) {
   const { session } = useWorkspace();
   const query = useQuery({
     queryKey: [...key(session.workspace.id), id, 'conversations'],
-    queryFn: ({ signal }) => api.customerConversations({ agentId: id, limit: 20 }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.customerConversations({ agentId: id, limit: 20 }, context.signal),
+      ),
   });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   return (

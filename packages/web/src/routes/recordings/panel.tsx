@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
-import { isTransientReadError } from '../../api/read-errors.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   ActionGroup,
   Badge,
@@ -89,10 +89,12 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
   const list = useInfiniteQuery({
     queryKey: [...listKey(workspace), owner, admin],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      api.recordings(
-        { all: admin, limit: PAGE, ...(pageParam ? { before: pageParam } : {}) },
-        signal,
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.recordings(
+          { all: admin, limit: PAGE, ...(context.pageParam ? { before: context.pageParam } : {}) },
+          context.signal,
+        ),
       ),
     getNextPageParam: (page) => page.nextBefore ?? undefined,
     enabled: allowed && !!recorder && open,

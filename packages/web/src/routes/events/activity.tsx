@@ -8,6 +8,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link } from '@tanstack/react-router';
 import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { EntryQuote } from '../../ui/entry.js';
@@ -45,6 +46,7 @@ import {
   eventTitle,
   objectByName,
   QueryError,
+  ReadMore,
   recordSheetReturnFocus,
   recordTitle,
   useDebounced,
@@ -104,7 +106,10 @@ export function ActivityPage() {
   };
   const feed = useInfiniteQuery({
     queryKey: [session.workspace.id, 'home-feed', input],
-    queryFn: ({ pageParam, signal }) => api.workspaceFeed({ ...input, cursor: pageParam }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.workspaceFeed({ ...input, cursor: context.pageParam }, context.signal),
+      ),
     ...byCursor,
     // A background refresh must not move cards while someone is reading.
     refetchOnWindowFocus: false,
@@ -112,7 +117,8 @@ export function ActivityPage() {
   });
   const latest = useQuery({
     queryKey: [session.workspace.id, 'home-feed-latest', input],
-    queryFn: ({ signal }) => api.workspaceFeed({ ...input, limit: 1 }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () => api.workspaceFeed({ ...input, limit: 1 }, context.signal)),
     refetchInterval: 30_000,
   });
   const review = useQuery({
@@ -232,7 +238,7 @@ export function ActivityPage() {
             Show new updates
           </Button>
         ) : null}
-        {latest.error && feed.data && !feed.error ? (
+        {latest.error && feed.data && (!feed.error || feed.isFetchNextPageError) ? (
           <Notice error>
             Couldn’t check for new activity.{' '}
             <Button
@@ -246,24 +252,13 @@ export function ActivityPage() {
             </Button>
           </Notice>
         ) : null}
-        {feed.error ? (
+        {feed.error && !feed.isFetchNextPageError ? (
           <QueryError
             error={feed.error}
-            title={
-              feed.isFetchNextPageError
-                ? 'Couldn’t load more activity'
-                : feed.data
-                  ? 'Couldn’t refresh activity'
-                  : 'Couldn’t load activity'
-            }
-            stale={
-              feed.isRefetchError && !feed.isFetchNextPageError
-                ? 'Showing the last loaded activity.'
-                : undefined
-            }
+            title={feed.data ? 'Couldn’t refresh activity' : 'Couldn’t load activity'}
+            stale={feed.data ? 'Showing the last loaded activity.' : undefined}
             retry={() => {
-              if (feed.isFetchNextPageError) void feed.fetchNextPage();
-              else void feed.refetch();
+              void feed.refetch();
               if (latest.error && !latest.isFetching) void latest.refetch();
             }}
             retrying={feed.isFetching}
@@ -322,10 +317,8 @@ export function ActivityPage() {
             </HomeDay>
           ))}
         </div>
-        {feed.hasNextPage && !feed.isFetchNextPageError ? (
-          <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
-            {feed.isFetchingNextPage ? 'Loading…' : 'Load more'}
-          </Button>
+        {feed.hasNextPage || feed.isFetchNextPageError ? (
+          <ReadMore query={feed} label="Load more" failure="Couldn’t load more activity" />
         ) : days.length && !feed.error ? (
           <Muted small>You’re all caught up.</Muted>
         ) : null}

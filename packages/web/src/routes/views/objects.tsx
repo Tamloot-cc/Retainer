@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { pickerFor } from '../../fields/common.js';
 import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
@@ -166,9 +167,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   // Saved views (ARCHITECTURE.md 1.4): `?view=` picks one; without it, all records.
   // Keyed by the singular name, as the view dialogs are, whichever name the address uses.
   const objectName = object.nameSingular;
+  const viewListKey = viewsKey(workspace, objectName);
   const views = useQuery({
-    queryKey: viewsKey(workspace, objectName),
-    queryFn: ({ signal }) => api.views(objectName, signal),
+    queryKey: viewListKey,
+    queryFn: (context) => readWithStaleData(context, () => api.views(objectName, context.signal)),
   });
   const draft = useQuery({
     queryKey: [workspace, 'view-open', objectName, search.draft],
@@ -189,8 +191,22 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const draftView = search.build ? preparedView : draft.data?.ok ? draft.data.preview : undefined;
   const saved = search.view ? views.data?.views.find((v) => v.id === search.view) : undefined;
   const needsSavedView = !!search.view && !search.draft && !search.build;
-  const missingView = needsSavedView && views.isSuccess && !saved;
   const savedViewError = needsSavedView ? views.error : null;
+  const revision = client.getQueryState(viewListKey)?.dataUpdateCount ?? 0;
+  const requestedId = needsSavedView ? search.view : undefined;
+  const [requested, setRequested] = useState({ id: requestedId, revision });
+  if (requested.id !== requestedId) setRequested({ id: requestedId, revision });
+  const confirmMissing =
+    needsSavedView &&
+    !saved &&
+    views.isSuccess &&
+    (requested.id !== requestedId || requested.revision === revision);
+  const refetchViews = views.refetch;
+  useEffect(() => {
+    if (confirmMissing && !views.isFetching) void refetchViews();
+  }, [confirmMissing, refetchViews, views.isFetching]);
+  const missingView = needsSavedView && views.isSuccess && !saved && !confirmMissing;
+  const staleView = !!(saved && savedViewError && isTransientReadError(savedViewError));
   // An event list offers a calendar of when events happened without a saved view.
   const occurred = useMemo(() => occurredCalendar(object), [object]);
   const [settings, setSettings] = useState<{ key: string; patch: UpdateViewInput }>({
@@ -239,11 +255,12 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   // Until the view is known, nothing loads, so the wrong records never flash.
   const resolving =
     opening ||
-    (needsSavedView && views.isPending) ||
+    (needsSavedView && (views.isPending || confirmMissing)) ||
     (!!search.draft && draft.isPending) ||
     (!!search.build && build.isPending);
   const brokenDraft = !!(search.draft || search.build) && !resolving && !draftView;
-  const blocked = resolving || brokenDraft || missingView || !!savedViewError;
+  const draftError = search.build ? build.error : draft.error;
+  const blocked = resolving || brokenDraft || missingView || (!!savedViewError && !staleView);
   useEffect(() => {
     if (blocked || !focusAfterViewRecovery.current) return;
     focusAfterViewRecovery.current = false;
@@ -274,10 +291,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   };
   const query = useQuery({
     queryKey: [workspace, 'records', name, input],
-    queryFn: async ({ signal }) => {
-      const page = await api.queryRecords(name, input, signal);
-      return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
-    },
+    queryFn: (context) =>
+      readWithStaleData(context, async () => {
+        const page = await api.queryRecords(name, input, context.signal);
+        return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
+      }),
     enabled: !view.error && !blocked && kind === 'table' && !grouped,
   });
   // Built once per copy of the view, so the grid's memos hold across renders.
@@ -925,17 +943,19 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         <Inset>
           <QueryError
             error={savedViewError}
-            title="Couldn’t load this saved view"
+            title={staleView ? 'Couldn’t refresh this saved view' : 'Couldn’t load this saved view'}
+            stale={staleView ? 'Using the last loaded view settings.' : undefined}
             retry={() => {
-              focusAfterViewRecovery.current = true;
+              if (!staleView) focusAfterViewRecovery.current = true;
               void views.refetch();
             }}
             retrying={views.isFetching}
           >
-            {showAll}
+            {staleView ? null : showAll}
           </QueryError>
         </Inset>
-      ) : missingView ? (
+      ) : null}
+      {missingView ? (
         <Inset>
           <Notice>
             <p className="font-semibold text-foreground">Saved view unavailable</p>
@@ -954,15 +974,28 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             </Notice>
           ) : null}
           {!blocked && active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
-          {brokenDraft && (
-            <Notice error>
-              {build.error?.message ??
-                draft.error?.message ??
-                (draft.data && !draft.data.ok
+          {brokenDraft ? (
+            draftError ? (
+              <QueryError
+                error={draftError}
+                title="Couldn’t load this draft view"
+                retry={() => {
+                  focusAfterViewRecovery.current = true;
+                  void (search.build ? build.refetch() : draft.refetch());
+                }}
+                retrying={search.build ? build.isFetching : draft.isFetching}
+              >
+                {showAll}
+              </QueryError>
+            ) : (
+              <Notice error>
+                {draft.data && !draft.data.ok
                   ? draft.data.problems.map((problem) => problem.message).join(' ')
-                  : 'This draft is unavailable.')}
-            </Notice>
-          )}
+                  : 'This draft is unavailable.'}
+                <div className="mt-3">{showAll}</div>
+              </Notice>
+            )
+          ) : null}
           {!blocked && !view.error && query.error ? (
             <QueryError
               error={query.error}

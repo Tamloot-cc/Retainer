@@ -56,7 +56,14 @@ export function DeletionRequestCard({
   });
   if (request.isPending) return <Notice>Loading the deletion request…</Notice>;
   if (request.isError)
-    return <QueryError error={request.error} retry={() => void request.refetch()} />;
+    return (
+      <QueryError
+        error={request.error}
+        title="Couldn’t load the deletion request"
+        retry={() => void request.refetch()}
+        retrying={request.isFetching}
+      />
+    );
   const { records, related, reason, requestedBy, createdAt, status, changed, fingerprint } =
     request.data;
   const pending = status === 'pending' && records.length > 0;
@@ -87,6 +94,7 @@ export function DeletionRequestCard({
         {decide.error ? (
           <QueryError
             error={decide.error}
+            title="Couldn’t update the deletion request"
             retry={() => {
               decide.reset();
               void request.refetch();

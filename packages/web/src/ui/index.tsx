@@ -937,7 +937,6 @@ export {
   BoardColumn,
   type CardField,
   CardPreview,
-  ColumnMore,
   ColumnNote,
 } from './board.js';
 export {

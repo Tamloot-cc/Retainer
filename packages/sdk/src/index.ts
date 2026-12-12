@@ -192,6 +192,12 @@ export class RetainerApiError extends Error {
     this.name = 'RetainerApiError';
   }
 }
+export class RetainerNetworkError extends Error {
+  constructor(cause: unknown) {
+    super('Couldn’t reach Retainer. Check your connection.', { cause });
+    this.name = 'RetainerNetworkError';
+  }
+}
 export type PageOptions = { limit?: number; cursor?: string; signal?: AbortSignal };
 export type PatchInput = {
   values: Record<string, unknown>;
@@ -517,16 +523,29 @@ export class RetainerClient {
       },
     });
     if (response.status === 204) return undefined as T;
-    const body = (await response.json()) as {
+    const body = (await response.json().catch((error: unknown) => {
+      init.signal?.throwIfAborted();
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      if (!response.ok || error instanceof SyntaxError) {
+        if (response.status === 401 && path !== '/auth/session') this.options.onUnauthorized?.();
+        throw new RetainerApiError(
+          response.ok ? 502 : response.status,
+          'invalid_response',
+          'Retainer returned an unexpected response.',
+        );
+      }
+      if (error instanceof TypeError) throw new RetainerNetworkError(error);
+      throw error;
+    })) as {
       error?: { code?: string; message?: string; details?: Record<string, unknown> };
-    };
+    } | null;
     if (!response.ok && !isResult?.(body)) {
       if (response.status === 401 && path !== '/auth/session') this.options.onUnauthorized?.();
       throw new RetainerApiError(
         response.status,
-        body.error?.code ?? 'request_failed',
-        body.error?.message ?? response.statusText,
-        body.error?.details,
+        body?.error?.code ?? 'request_failed',
+        body?.error?.message ?? response.statusText,
+        body?.error?.details,
       );
     }
     return body as T;

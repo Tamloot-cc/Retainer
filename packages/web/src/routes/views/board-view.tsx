@@ -12,6 +12,7 @@ import type {
 import { displayViewGroups } from '@retainer/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { categoryColor } from '../../ui/colors.js';
 import {
@@ -20,7 +21,6 @@ import {
   BoardColumn,
   type CardField,
   CardPreview,
-  ColumnMore,
   ColumnNote,
   DragArea,
   Inset,
@@ -30,7 +30,7 @@ import { withEventValues } from '../events/event-list.js';
 import type { MoveNotice } from '../records/record-move.js';
 import { useRecordMoves } from '../records/record-move.js';
 import { isWritable } from '../records/write-model.js';
-import { QueryError, recordTitle } from '../state.js';
+import { QueryError, ReadMore, recordTitle } from '../state.js';
 import { defaultColumnOrder, formatAggregate } from './list-state.js';
 import { MissingLayoutField } from './view-bar.js';
 import { andFilter, type BoardGroup, groupCondition, groupKey } from './views-state.js';
@@ -251,8 +251,10 @@ function Column({
   };
   const query = useInfiniteQuery({
     queryKey: [session.workspace.id, 'records', name, 'board', input],
-    queryFn: ({ signal, pageParam }) =>
-      api.queryRecords(name, pageParam ? { ...input, cursor: pageParam } : input, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.queryRecords(name, { ...input, cursor: context.pageParam }, context.signal),
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -283,25 +285,15 @@ function Column({
       meta={meta}
       locked={locked || !draggable}
       footer={
-        query.hasNextPage && !query.isFetchNextPageError ? (
-          <ColumnMore loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-            {query.isFetchingNextPage ? 'Loading…' : 'Show more'}
-          </ColumnMore>
-        ) : null
+        <ReadMore compact query={query} label="Show more" failure="Couldn’t load more cards" />
       }
     >
-      {query.error ? (
+      {query.error && !query.isFetchNextPageError ? (
         <QueryError
           error={query.error}
-          title={
-            query.isFetchNextPageError ? 'Couldn’t load more cards' : 'Couldn’t load this column'
-          }
-          stale={
-            query.isRefetchError && !query.isFetchNextPageError
-              ? 'Showing the last loaded cards.'
-              : undefined
-          }
-          retry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}
+          title="Couldn’t load this column"
+          stale={query.data ? 'Showing the last loaded cards.' : undefined}
+          retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
       ) : null}

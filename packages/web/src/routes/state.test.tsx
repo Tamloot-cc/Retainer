@@ -1,8 +1,9 @@
 import { RetainerApiError } from '@retainer/sdk';
+import { QueryClient } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updatingFetch } from '../api/maintenance.js';
-import { NetworkError } from '../api/read-errors.js';
+import { NetworkError, readWithStaleData } from '../api/read-errors.js';
 import { QueryError } from './state.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -42,6 +43,34 @@ describe('request recovery', () => {
     );
     expect(screen.getByText('This record was deleted.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('forgets a stale snapshot after denial and keeps it hidden through the next network failure', async () => {
+    const client = new QueryClient();
+    const queryKey = ['recordings'];
+    const load = vi.fn<() => Promise<string>>().mockResolvedValueOnce('Last loaded recordings');
+    const fetch = () =>
+      client.fetchQuery({
+        queryKey,
+        queryFn: (context) => readWithStaleData(context, load),
+        retry: false,
+      });
+    try {
+      await fetch();
+      load.mockRejectedValueOnce(new NetworkError(undefined));
+      await expect(fetch()).rejects.toBeInstanceOf(NetworkError);
+      expect(client.getQueryData(queryKey)).toBe('Last loaded recordings');
+      load.mockRejectedValueOnce(new RetainerApiError(403, 'forbidden', 'Denied'));
+      await expect(fetch()).rejects.toMatchObject({ status: 403 });
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+      load.mockRejectedValueOnce(new NetworkError(undefined));
+      await expect(fetch()).rejects.toBeInstanceOf(NetworkError);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+      load.mockResolvedValueOnce('Fresh recordings');
+      await expect(fetch()).resolves.toBe('Fresh recordings');
+    } finally {
+      client.clear();
+    }
   });
 
   it('passes through cancellations and sends a disconnected write only once', async () => {

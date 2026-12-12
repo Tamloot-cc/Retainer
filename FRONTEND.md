@@ -475,10 +475,12 @@ set for one object, shown as a table, a board or a calendar. Source:
   change who can see it.
 - **State.** The open view is `?view=`. The last view used per object is
   remembered in `localStorage` (`retainer:view:v1:{workspace}:{object}`)
-  and reopened from the sidebar. A view that is gone or hidden says so and
-  returns to All. The server repairs a view when the schema changes under
-  it; anything a read still drops is listed in a notice (the view's
-  `issues`). A board or calendar whose field went asks for a new one.
+  and reopened from the sidebar. A failed read keeps the current view settings
+  if available. People can retry an unavailable view or explicitly choose
+  Show all. A successful read confirms when a view is missing. The server
+  repairs a view when the schema changes under it. Anything a read still
+  drops is listed in a notice (the view's `issues`). A board or calendar
+  whose field went asks for a new one.
 - **Unsaved changes.** The URL `filter` and `sort` run over the view's own;
   `{}` and `[]` mean "none" where the view has some, and a change back to
   the view's value clears the parameter. While they differ, the toolbar

@@ -1,16 +1,28 @@
-import { RetainerApiError } from '@retainer/sdk';
+import { RetainerApiError, RetainerNetworkError } from '@retainer/sdk';
+import type { QueryFunctionContext } from '@tanstack/react-query';
 
-export class NetworkError extends Error {
-  constructor(cause: unknown) {
-    super('Couldn’t reach Retainer. Check your connection.', { cause });
-    this.name = 'NetworkError';
-  }
-}
+export { RetainerNetworkError as NetworkError };
 
 export function isTransientReadError(error: unknown) {
   return (
-    error instanceof NetworkError || (error instanceof RetainerApiError && error.status >= 500)
+    error instanceof RetainerNetworkError ||
+    (error instanceof RetainerApiError &&
+      (error.status >= 500 || [408, 429].includes(error.status)))
   );
+}
+
+/** A failed read may keep its snapshot only while the failure is transient. */
+export async function readWithStaleData<T>(
+  { client, queryKey, signal }: Pick<QueryFunctionContext, 'client' | 'queryKey' | 'signal'>,
+  read: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!signal.aborted && !isTransientReadError(error))
+      client.getQueryCache().find({ queryKey, exact: true })?.setState({ data: undefined });
+    throw error;
+  }
 }
 
 export function readErrorDetail(error: Error) {

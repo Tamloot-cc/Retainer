@@ -11,7 +11,7 @@ import {
 import { lazy, Suspense, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
-import { isTransientReadError } from '../../api/read-errors.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { actorLabel } from '../../provenance/index.js';
 import {
   ActionGroup,
@@ -38,7 +38,8 @@ export function DashboardsPage() {
   const { session } = useWorkspace();
   const list = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'list'],
-    queryFn: ({ signal }) => api.dashboards(undefined, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () => api.dashboards(undefined, context.signal)),
   });
   const canBuild = canStart('dashboard', session);
   const data = !list.error || isTransientReadError(list.error) ? list.data : undefined;
@@ -349,7 +350,7 @@ export function DashboardPage() {
   const { session } = useWorkspace();
   const dashboard = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'detail', id],
-    queryFn: ({ signal }) => api.dashboard(id, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.dashboard(id, context.signal)),
   });
   const data =
     !dashboard.error || isTransientReadError(dashboard.error) ? dashboard.data : undefined;

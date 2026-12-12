@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { objectColor } from '../../ui/colors.js';
@@ -180,13 +181,15 @@ export function ReviewPage() {
   const wid = session.workspace.id;
   const review = useQuery({
     queryKey: [wid, 'review', tab, cursor, agentQuestionsCursor],
-    queryFn: ({ signal }) =>
-      api.review({
-        limit: 50,
-        ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
-        ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
-        signal,
-      }),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.review({
+          limit: 50,
+          ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
+          ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
+          signal: context.signal,
+        }),
+      ),
   });
   const changes = useSchemaChanges('proposed', tab === 'schema' ? cursor : undefined);
   // Pick a starting category only after both fresh counts are ready, then pin it
@@ -676,7 +679,7 @@ export function ReviewPage() {
             {review.data?.deletionRequests.map(({ id }) => (
               <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
             ))}
-            {review.data && !review.data.deletionRequests.length ? (
+            {review.isSuccess && !review.data.deletionRequests.length ? (
               <Empty
                 title="No deletion requests"
                 description="Records an agent asks to delete will appear here."

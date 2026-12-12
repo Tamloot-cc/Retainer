@@ -57,6 +57,7 @@ import {
   WorkspaceContext,
 } from './api/client.js';
 import { UpdatingBanner } from './api/maintenance.js';
+import { canRetryRead } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { CommandPalette } from './routes/command.js';
@@ -760,14 +761,7 @@ function KeyApp() {
   const [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState('');
-  const [client, setClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: 'always' },
-        },
-      }),
-  );
+  const [client, setClient] = useState(newQueryClient);
   useEffect(() => {
     const controller = new AbortController();
     void api
@@ -798,13 +792,7 @@ function KeyApp() {
     setError('');
     void client.cancelQueries();
     client.clear();
-    setClient(
-      new QueryClient({
-        defaultOptions: {
-          queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: 'always' },
-        },
-      }),
-    );
+    setClient(newQueryClient());
     setSession(next);
     resetSessionTransport();
     if (window.location.pathname === '/app/sign-in') window.history.replaceState(null, '', '/app/');
@@ -845,7 +833,13 @@ function KeyApp() {
 }
 const newQueryClient = () =>
   new QueryClient({
-    defaultOptions: { queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: 'always' } },
+    defaultOptions: {
+      queries: {
+        retry: (failures, error) => failures < 1 && canRetryRead(error),
+        staleTime: 10_000,
+        refetchOnWindowFocus: 'always',
+      },
+    },
   });
 
 /**

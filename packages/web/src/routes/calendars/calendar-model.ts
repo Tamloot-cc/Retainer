@@ -6,6 +6,7 @@ import {
 } from '@retainer/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
 
@@ -134,7 +135,7 @@ export function calendarQuery(workspace: string, days: string[], zone: string, m
   };
   return queryOptions({
     queryKey: [workspace, 'calendars', input],
-    queryFn: ({ signal }) => api.getCalendar(input, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.getCalendar(input, context.signal)),
     staleTime: 60_000,
     refetchInterval: 60_000,
   });

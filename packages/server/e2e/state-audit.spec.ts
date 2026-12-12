@@ -57,8 +57,24 @@ test('saved-view reads fail closed, recover the requested filter, and require an
   expect(reads.every(Boolean)).toBe(true);
   await captureState(page, 'saved-view-recovered');
 
+  await page.getByRole('link', { name: 'Open deal' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Open deal' });
+  await sheet.getByRole('button', { name: 'Edit Close date', exact: true }).click();
+  const draft = sheet.locator('input[type="date"]');
+  await draft.fill('2027-01-12');
   fail = true;
   await refreshVisiblePage(page);
+  await expect(page.getByText('Couldn’t refresh this saved view')).toBeVisible();
+  await expect(sheet).toBeVisible();
+  await expect(draft).toHaveValue('2027-01-12');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open deal' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Closed deal' })).toHaveCount(0);
+  await captureState(page, 'saved-view-stale');
+
+  await page.reload();
   await expect(failure).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Open deal' })).toHaveCount(0);
@@ -78,6 +94,33 @@ test('saved-view reads fail closed, recover the requested filter, and require an
   await expect(failure).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`view=${view.id}`));
   expect(reads).toHaveLength(0);
+});
+
+test('a failed draft read offers retry and an explicit fallback', async ({ page, retainer: r }) => {
+  await r.request('/objects/deal/records', { values: { name: 'Closed', stage: 'won' } });
+  await r.request('/objects/deal/records', { values: { name: 'Proposal', stage: 'proposal' } });
+  await signIn(page, r.url, r.keys.user);
+  const read = '**/v1/objects/deal/views/check';
+  await page.route(read, (route) => route.abort());
+  const draft = JSON.stringify(
+    JSON.stringify({
+      object: 'deal',
+      name: 'Draft proposals',
+      kind: 'table',
+      filter: { stage: 'proposal' },
+    }),
+  );
+  const requested = page.waitForRequest((request) => request.url().endsWith('/views/check'));
+  await page.goto(`${r.url}/app/o/deal?draft=${encodeURIComponent(draft)}`);
+  await requested;
+  const error = page.getByRole('alert').filter({ hasText: 'Couldn’t load this draft view' });
+  await expect(error.getByRole('button', { name: 'Show all deals' })).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  await page.unroute(read);
+  await error.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('link', { name: 'Proposal', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Closed', exact: true })).toHaveCount(0);
+  await expect(error).toHaveCount(0);
 });
 
 test('a successful read distinguishes a missing view and waits for an explicit fallback', async ({
@@ -163,6 +206,33 @@ test('Extensions retains its catalog but rechecks availability before setup', as
   await retry.click();
   await expect(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
   expect(recovered).toBe(1);
+});
+
+test('Home keeps keyboard focus by the failed pagination action', async ({ page, retainer: r }) => {
+  for (const name of ['Ada', 'Grace', 'Joan', 'Katherine']) {
+    await r.request('/objects/person/records', { values: { name } }, r.keys.user);
+  }
+  await signIn(page, r.url, r.keys.user);
+  let fail = true;
+  await page.route('**/v1/feed/query', (route) => {
+    const input = route.request().postDataJSON();
+    if (input.limit === 1) return route.continue();
+    if (input.cursor && fail) return route.abort();
+    return route.continue({ postData: JSON.stringify({ ...input, limit: 2 }) });
+  });
+  await page.goto(`${r.url}/app/`);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const more = page.getByRole('button', { name: 'Load more' });
+  await more.scrollIntoViewIfNeeded();
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await more.press('Enter');
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(page.getByText('Couldn’t load more activity')).toBeVisible();
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  fail = false;
+  await retry.press('Enter');
+  await expect(page.getByText('Couldn’t load more activity')).toHaveCount(0);
 });
 
 test('Review recovery fits above the fold and leaves the healthy queue usable', async ({
