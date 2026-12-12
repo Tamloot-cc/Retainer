@@ -165,6 +165,14 @@ function RollupSentence({ label, children }: { label: string; children: ReactNod
   );
 }
 
+export function EventTime({ at }: { at: string }) {
+  return (
+    <bdi>
+      <time dateTime={at}>{new Date(at).toLocaleString()}</time>
+    </bdi>
+  );
+}
+
 /**
  * An event's built-in columns, participants and `about` records. With
  * `editable`, links can be added and removed (a person's key only).
@@ -205,6 +213,7 @@ export function EventDetailsView({
       <Button
         variant="ghost"
         size="iconSmall"
+        touch
         disabled={busy}
         aria-label={`Remove ${label}`}
         title="Remove"
@@ -260,10 +269,10 @@ export function EventDetailsView({
       {event.conversation && <CustomerEventActions id={id} event={event} />}
       <PropertyList>
         <Property label="Occurred" apiName={apiName('occurredAt')}>
-          {new Date(event.occurredAt).toLocaleString()}
+          <EventTime at={event.occurredAt} />
         </Property>
         <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ?? <Muted>None</Muted>}
+          {event.channel ? <bdi>{event.channel}</bdi> : <Muted>None</Muted>}
         </Property>
         <Property label="External ID" apiName={apiName('externalId')}>
           {event.externalId ?? <Muted>None</Muted>}

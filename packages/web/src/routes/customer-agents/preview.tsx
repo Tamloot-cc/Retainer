@@ -1,11 +1,12 @@
 import type { CustomerDisclosure, CustomerPreviewReply } from '@retainer/sdk';
 import type { CustomerAgentDefinition, CustomerTranscript } from '@retainer/shared';
-import { useMutation } from '@tanstack/react-query';
+import { useIsMutating, useMutation } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button, Muted, Notice, Radio } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { useDraft } from '../draft.js';
 import { browserCustomerCall } from './audio.js';
 
 export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDisclosure }) {
@@ -53,15 +54,20 @@ export function CustomerPreview({
   const heading = useId();
   const phoneId = useId();
   const messageId = useId();
-  const [identify, setIdentify] = useState(false);
-  const [number, setNumber] = useState('');
-  const [text, setText] = useState('');
+  const { draft, write, clear } = useDraft<{ text: string; identify: boolean; number: string }>(
+    'customer-preview',
+    id,
+    proposalId ?? '',
+  );
+  const [identify, setIdentify] = useState(draft?.value.identify ?? false);
+  const [number, setNumber] = useState(draft?.value.number ?? '');
+  const text = draft?.value.text ?? '';
   const [conversationId, setConversationId] = useState<string>();
   const [history, setHistory] = useState<Array<CustomerTranscript[number] & { key: string }>>([]);
   const [trace, setTrace] = useState<
     Array<CustomerPreviewReply['actions'][number] & { key: string }>
   >([]);
-  const [mode, setMode] = useState<'voice' | 'text' | null>(null);
+  const [mode, setMode] = useState<'voice' | 'text' | null>(() => (text ? 'text' : null));
   const [connected, setConnected] = useState<string | null>(null);
   const [callOpen, setCallOpen] = useState(false);
   const endCall = useRef<(() => void) | undefined>(undefined);
@@ -94,8 +100,11 @@ export function CustomerPreview({
       setCallOpen(true);
     },
   });
+  const replyKey = ['customer-preview-reply', id, proposalId];
+  const sending = useIsMutating({ mutationKey: replyKey, exact: true }) > 0;
   const reply = useMutation({
-    mutationFn: async (message: string) => {
+    mutationKey: replyKey,
+    mutationFn: async ({ message, revision }: { message: string; revision: string }) => {
       const answer = await api.testCustomerReply(id, {
         ...inputs,
         text: message,
@@ -103,9 +112,9 @@ export function CustomerPreview({
       });
       if (answer.status !== 'reply_ready' || !answer.text)
         throw new Error('The agent could not complete the reply.');
-      return { answer, text: answer.text, message };
+      return { answer, text: answer.text, message, revision };
     },
-    onSuccess: ({ answer, text, message }) => {
+    onSuccess: ({ answer, text, message, revision }) => {
       const at = new Date().toISOString();
       setConversationId(answer.conversationId);
       setHistory((previous) => [
@@ -117,11 +126,12 @@ export function CustomerPreview({
         ...previous,
         ...answer.actions.map((action) => ({ ...action, key: crypto.randomUUID() })),
       ]);
-      setText('');
+      clear(revision);
     },
   });
   const choose = (value: boolean) => {
     setIdentify(value);
+    if (draft) write({ text, identify: value, number });
     setHistory([]);
     setConversationId(undefined);
     setTrace([]);
@@ -129,7 +139,7 @@ export function CustomerPreview({
   const error = mode === 'voice' ? call.error : reply.error;
 
   usePageShortcuts(
-    mode === 'text' && identityReady && !reply.isPending
+    mode === 'text' && identityReady && !sending
       ? { label: 'Customer agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
       : undefined,
   );
@@ -143,7 +153,7 @@ export function CustomerPreview({
         to the voice model and is excluded from recordings.
       </Muted>
       <fieldset
-        disabled={callOpen || call.isPending || reply.isPending}
+        disabled={callOpen || call.isPending || sending}
         className="flex flex-wrap gap-3 text-sm"
       >
         <legend className="font-medium">Test customer</legend>
@@ -170,6 +180,7 @@ export function CustomerPreview({
               value={number}
               onChange={(event) => {
                 setNumber(event.target.value);
+                if (draft) write({ text, identify, number: event.target.value });
                 setHistory([]);
                 setConversationId(undefined);
                 setTrace([]);
@@ -257,7 +268,8 @@ export function CustomerPreview({
             method="post"
             onSubmit={(event) => {
               event.preventDefault();
-              if (text.trim() && identityReady && !reply.isPending) reply.mutate(text.trim());
+              if (draft && text.trim() && identityReady && !sending)
+                reply.mutate({ message: text.trim(), revision: draft.revision });
             }}
           >
             <label htmlFor={messageId} className="block text-sm font-medium">
@@ -270,16 +282,16 @@ export function CustomerPreview({
               required
               maxLength={8000}
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => write({ text: event.target.value, identify, number })}
               className="block min-h-16 w-full rounded border border-border bg-background p-2 text-sm"
             />
             <Button
               size="small"
               type="submit"
-              disabled={!identityReady || reply.isPending || !text.trim()}
-              shortcut={identityReady && !reply.isPending ? SUBMIT_SHORTCUT : null}
+              disabled={!identityReady || sending || !text.trim()}
+              shortcut={identityReady && !sending ? SUBMIT_SHORTCUT : null}
             >
-              {reply.isPending ? 'Awaiting reply…' : 'Send'}
+              {sending ? 'Awaiting reply…' : 'Send'}
             </Button>
           </form>
         </div>

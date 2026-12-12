@@ -9,6 +9,7 @@ import type {
 } from '@retainer/shared';
 import { isCollectionRelation } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from '@tanstack/react-router';
 import { CalendarClock, Lightbulb, Link2, PencilLine, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -69,17 +70,29 @@ export const pointsAt = (field: FieldView, id: string) =>
  * state in the sheet.
  */
 export type MemoryState = { tab?: string; fields?: string; fact?: string };
-export type MemoryNav = MemoryState & { set: (change: MemoryState) => void };
+export type MemoryNav = MemoryState & { first?: boolean; set: (change: MemoryState) => void };
 
 /** The memory tabs' state in the address, for a page. */
 export function useMemoryNav(): MemoryNav {
   const { search, setSearch } = useView();
+  const arrival = useLocation({
+    select: ({ state }) =>
+      'recordMemoryFirst' in state && typeof state.recordMemoryFirst === 'boolean'
+        ? state.recordMemoryFirst
+        : undefined,
+  });
+  // An address saved when History was called Timeline still opens it.
+  const tab = search.tab === 'timeline' ? 'history' : search.tab;
+  const first = arrival ?? (tab === 'comments' || tab === 'history');
   return {
-    // An address saved when History was called Timeline still opens it.
-    tab: search.tab === 'timeline' ? 'history' : search.tab,
+    tab,
+    first,
     fields: search.fields,
     fact: search.fact,
-    set: (change) => void setSearch(change),
+    set: (change) =>
+      void setSearch(change, {
+        state: (previous) => ({ ...previous, recordMemoryFirst: first }),
+      }),
   };
 }
 

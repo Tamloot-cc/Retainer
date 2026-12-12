@@ -1,6 +1,6 @@
 import type { ObjectView, QueryInput, RecordPage, UpdateViewInput } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import {
   BookmarkPlus,
   CalendarDays,
@@ -14,7 +14,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
@@ -121,6 +121,31 @@ import {
 
 const PAGE_SIZE = 50;
 
+type ListFilter = { key: string; text: string; open: boolean };
+type ListSettings = { key: string; patch: UpdateViewInput };
+type ListSelection = { key: string; ids: string[] };
+type ListVisit = {
+  filter: ListFilter;
+  picked: ListSelection;
+  settings: ListSettings;
+  scroll?: { top: number; left: number; anchor?: string; offset: number };
+  focus?: { row: string } | 'search';
+};
+
+const histories = new WeakMap<QueryClient, Map<string, ListVisit>>();
+function listHistory(client: QueryClient) {
+  let history = histories.get(client);
+  if (!history) {
+    history = new Map();
+    histories.set(client, history);
+  }
+  return history;
+}
+
+function gridRow(grid: HTMLElement, id: string) {
+  return grid.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(id)}"]`);
+}
+
 export function ObjectPage() {
   const { object: name } = useParams({ strict: false }) as { object: string };
   const { session, schema } = useWorkspace();
@@ -152,6 +177,16 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     [viewDialog, setViewDialog] = useState<'new' | 'edit' | 'delete' | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const gridElement = useRef<HTMLElement>(null);
+  const { locationKey, resetListView } = useLocation({
+    select: ({ state }) => ({
+      locationKey: state.__TSR_key,
+      resetListView: 'resetListView' in state && state.resetListView === true,
+    }),
+  });
+  const entryKey = JSON.stringify([workspace, session.actor.id, name, locationKey]);
+  const history = listHistory(client);
+  const [entry, setEntry] = useState(() => ({ key: entryKey, restored: history.get(entryKey) }));
   const listSearch = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const focusAfterViewRecovery = useRef(false);
@@ -206,10 +241,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const staleView = !!(saved && savedViewError && isTransientReadError(savedViewError));
   // An event list offers a calendar of when events happened without a saved view.
   const occurred = useMemo(() => occurredCalendar(object), [object]);
-  const [settings, setSettings] = useState<{ key: string; patch: UpdateViewInput }>({
-    key: '',
-    patch: {},
-  });
+  const [settings, setSettings] = useState<ListSettings>(
+    () => entry.restored?.settings ?? { key: '', patch: {} },
+  );
   const settingsKey = search.build ?? search.draft ?? search.view ?? '';
   const overrides = settings.key === settingsKey ? settings.patch : {};
   const base = draftView ?? saved;
@@ -217,7 +251,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const calendarLayout = isEvent && !active && search.layout === 'calendar';
   const kind = active?.kind ?? (calendarLayout ? 'calendar' : 'table');
   const listKey = `${settingsKey}|${kind}`;
-  const [listFilter, setListFilter] = useState({ key: listKey, text: '', open: false });
+  const [listFilter, setListFilter] = useState<ListFilter>(
+    () => entry.restored?.filter ?? { key: listKey, text: '', open: false },
+  );
   const currentFilter =
     listFilter.key === listKey ? listFilter : { key: listKey, text: '', open: false };
   const configuredSearch = !!active && (active.search != null || !!base?.search);
@@ -229,8 +265,6 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       { clearRecord, ...options }: { replace?: boolean; clearRecord?: boolean } = {},
     ) => {
       rememberView(workspace, objectName, id);
-      setSettings({ key: '', patch: {} });
-      setListFilter({ key: '', text: '', open: false });
       void setSearch(
         {
           view: id,
@@ -243,7 +277,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           month: undefined,
           layout: undefined,
         },
-        options,
+        { ...options, state: (previous) => ({ ...previous, resetListView: true }) },
       );
     },
     [workspace, objectName, setSearch],
@@ -295,6 +329,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
       }),
     enabled: tableReady,
+    refetchOnMount: entry.restored?.picked.ids.length ? 'always' : true,
   });
   // Built once per copy of the view, so the grid's memos hold across renders.
   const activeColumns = active?.columns;
@@ -434,14 +469,95 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
 
   // Selection belongs to one page of one view, and only to rows still shown.
   const selectionKey = `${viewKey}|${search.cursor ?? ''}`;
-  const [picked, setPicked] = useState<{ key: string; ids: string[] }>({
-    key: selectionKey,
-    ids: [],
-  });
+  const [picked, setPicked] = useState<ListSelection>(
+    () => entry.restored?.picked ?? { key: selectionKey, ids: [] },
+  );
+  if (entry.key !== entryKey) {
+    const restored = history.get(entryKey);
+    setEntry({ key: entryKey, restored });
+    if (restored) {
+      setListFilter(restored.filter);
+      setPicked(restored.picked);
+      setSettings(restored.settings);
+    } else if (resetListView) {
+      setSettings({ key: '', patch: {} });
+      setListFilter({ key: '', text: '', open: false });
+    }
+  }
+  const pendingRestore = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    pendingRestore.current = entry.restored ? entry.key : undefined;
+  }, [entry]);
+  useLayoutEffect(() => {
+    const grid = gridElement.current;
+    if (pendingRestore.current !== entryKey || query.isFetching || !records) return;
+    pendingRestore.current = undefined;
+    const restored = entry.restored;
+    if (grid && restored?.scroll) {
+      const { top, left, anchor, offset } = restored.scroll;
+      const row = anchor && gridRow(grid, anchor);
+      const target = row
+        ? grid.scrollTop +
+          row.getBoundingClientRect().top -
+          grid.getBoundingClientRect().top -
+          offset
+        : top;
+      grid.scrollTo(left, target);
+    }
+    if (!search.record && document.activeElement === document.body && restored?.focus) {
+      if (restored.focus === 'search') {
+        listSearch.current?.focus();
+      } else if (grid) {
+        const row = gridRow(grid, restored.focus.row);
+        (row?.querySelector<HTMLElement>('[data-record-sheet-trigger]') ?? row)?.focus({
+          preventScroll: true,
+        });
+      }
+    }
+  }, [entry, entryKey, query.isFetching, records, search.record]);
+  const rememberPosition = useCallback(
+    (grid: HTMLElement) => {
+      if (pendingRestore.current === entryKey) return;
+      const visit = history.get(entryKey);
+      if (!visit) return;
+      const top = grid.getBoundingClientRect().top;
+      const firstVisible = top + (grid.querySelector('thead')?.offsetHeight ?? 0);
+      const anchor = [...grid.querySelectorAll<HTMLElement>('tr[data-row]')].find(
+        (row) => row.getBoundingClientRect().bottom > firstVisible,
+      );
+      visit.scroll = {
+        top: grid.scrollTop,
+        left: grid.scrollLeft,
+        anchor: anchor?.dataset.row,
+        offset: (anchor?.getBoundingClientRect().top ?? top) - top,
+      };
+    },
+    [entryKey, history],
+  );
+  useLayoutEffect(() => {
+    const previous = history.get(entryKey);
+    const visit = { ...previous, filter: listFilter, picked, settings };
+    history.set(entryKey, visit);
+    // A sheet can be opened without a scroll event in its new history entry.
+    if (records && !visit.scroll && gridElement.current) rememberPosition(gridElement.current);
+  }, [entryKey, history, listFilter, picked, settings, rememberPosition, records]);
   const shownIds = useMemo(() => rows.map((r) => r.id), [rows]);
   const selectedIds = useMemo(
-    () => (picked.key === selectionKey ? shownIds.filter((id) => picked.ids.includes(id)) : []),
-    [picked, selectionKey, shownIds],
+    () =>
+      writable &&
+      picked.key === selectionKey &&
+      (!entry.restored || query.isFetchedAfterMount || !query.isFetching)
+        ? shownIds.filter((id) => picked.ids.includes(id))
+        : [],
+    [
+      entry.restored,
+      picked,
+      query.isFetchedAfterMount,
+      query.isFetching,
+      selectionKey,
+      shownIds,
+      writable,
+    ],
   );
   const selectRows = useCallback(
     (ids: string[]) => setPicked({ key: selectionKey, ids }),
@@ -825,6 +941,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 placeholder="Search this view"
                 value={filterText}
                 maxLength={200}
+                onFocus={() => {
+                  const visit = history.get(entryKey);
+                  if (visit) visit.focus = 'search';
+                }}
                 onChange={(event) => {
                   const text = event.currentTarget.value;
                   if (configuredSearch) amend({ search: text });
@@ -1005,7 +1125,17 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           ) : null}
         </Inset>
       ) : null}
-      <div ref={list} className="contents" {...menu.handlers}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: observes focus on the grid controls for Back restoration. */}
+      <div
+        ref={list}
+        className="contents"
+        {...menu.handlers}
+        onFocus={(event) => {
+          const visit = history.get(entryKey);
+          const row = event.target.closest<HTMLElement>('tr[data-row]')?.dataset.row;
+          if (visit && row) visit.focus = { row };
+        }}
+      >
         {resolving ? (
           <Inset>
             <Loading>Loading view…</Loading>
@@ -1060,7 +1190,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <Loading>Loading {plural}…</Loading>
           </Inset>
         ) : rows.length ? (
-          <DataGrid {...grid} rows={rows} selection={selection} keyboardRows />
+          <DataGrid
+            {...grid}
+            ref={gridElement}
+            onScroll={(event) => rememberPosition(event.currentTarget)}
+            rows={rows}
+            selection={selection}
+            keyboardRows
+          />
         ) : query.data && !query.error ? (
           <Inset>
             <Empty

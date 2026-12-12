@@ -1,5 +1,10 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { isOrganizationManager, jobPrepareInput, type Session } from '@retainer/shared';
+import {
+  isIanaTimeZone,
+  isOrganizationManager,
+  jobPrepareInput,
+  type Session,
+} from '@retainer/shared';
 import {
   QueryClient,
   QueryClientProvider,
@@ -67,6 +72,7 @@ import {
   type ViewLevel,
   writeViewLevel,
 } from './routes/developer.js';
+import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
 import { useRecorderButton } from './routes/recordings/panel.js';
 import {
@@ -528,6 +534,24 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/calendar',
+    validateSearch: (search: Record<string, unknown>) => {
+      const { date, period, zone } = search;
+      const parsed =
+        typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+          ? new Date(`${date}T00:00:00Z`)
+          : undefined;
+      return {
+        date:
+          parsed && Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === date
+            ? (date as string)
+            : undefined,
+        period:
+          period === 'day' || period === 'week' || period === 'month' || period === 'agenda'
+            ? period
+            : undefined,
+        zone: typeof zone === 'string' && isIanaTimeZone(zone) ? zone : undefined,
+      };
+    },
     component: lazyRouteComponent(() => import('./routes/calendars/page.js'), 'CalendarsPage'),
   }),
   createRoute({
@@ -780,6 +804,7 @@ function KeyApp() {
   useEffect(() => {
     function expired() {
       void client.cancelQueries();
+      clearDrafts(client);
       client.clear();
       resetSessionTransport();
       setSession(null);
@@ -791,6 +816,7 @@ function KeyApp() {
   function activate(next: Session) {
     setError('');
     void client.cancelQueries();
+    clearDrafts(client);
     client.clear();
     setClient(newQueryClient());
     setSession(next);
@@ -802,6 +828,7 @@ function KeyApp() {
       .signOut()
       .then(async () => {
         await client.cancelQueries();
+        clearDrafts(client);
         client.clear();
         resetSessionTransport();
         setSession(null);
@@ -872,6 +899,7 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
     const expired = () => window.location.reload();
     const staffLost = () => {
       void client.cancelQueries();
+      clearDrafts(client);
       client.clear();
       setLost(true);
     };

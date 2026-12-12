@@ -73,14 +73,15 @@ test('explains all four review categories and keeps their cards and actions usab
   expect(current && proposed && proposed.y > current.y).toBe(true);
   if (process.env.RETAINER_CAPTURE_REVIEW)
     await page.screenshot({ path: '/tmp/retainer-review-mobile.png', animations: 'disabled' });
-  for (const label of [
-    'Proposed updates',
-    'Structure changes',
-    'Possible duplicates',
-    'Participant issues',
-  ]) {
-    await categories.getByRole('button', { name: `${label} (1)` }).click();
-    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+  const queue = categories.getByRole('combobox', { name: 'Review queue' });
+  for (const [value, label] of [
+    ['pendingAssertions', 'Proposed updates'],
+    ['schema', 'Structure changes'],
+    ['mergeSuggestions', 'Possible duplicates'],
+    ['unresolvedParticipants', 'Participant issues'],
+  ] as const) {
+    await queue.selectOption(value);
+    await expect(queue.locator('option:checked')).toHaveText(`${label} (1)`);
     expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
       true,
     );
@@ -92,18 +93,15 @@ test('explains all four review categories and keeps their cards and actions usab
     page.getByRole('link', { name: /Open activity: Conversation needing a contact/ }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
-  await categories.getByRole('button', { name: 'Proposed updates (1)' }).click();
+  await queue.selectOption('pendingAssertions');
   const accept = page.getByRole('button', { name: 'Accept', exact: true });
   const bounds = await accept.boundingBox();
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
   await accept.click();
   await expect(page.getByText("You're all caught up")).toBeVisible();
-  await expect(categories.getByRole('button', { name: 'Proposed updates (0)' })).toBeVisible();
+  await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
   await page.reload();
-  await expect(categories.getByRole('button', { name: 'Proposed updates (0)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
 });
 
 test('read-only review and long values fit even a narrow phone', async ({ page, retainer: r }) => {

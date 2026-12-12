@@ -56,7 +56,11 @@ test.describe('scheduling from the calendar', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.setFixedTime(new Date('2026-11-01T15:00:00Z'));
     await signIn(page, r.url, r.keys.user);
-    await page.goto(`${r.url}/app/calendar`);
+    await page.goto(`${r.url}/app/chat`);
+    const message = page.getByRole('textbox', { name: 'Message' });
+    await message.fill('A separate draft about Acme');
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await page.getByRole('link', { name: 'Calendar', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Calendar view: Agenda' })).toBeVisible();
     await selectCalendarView(page, 'Day');
     const slot = page.getByRole('button', { name: /Choose a time on / });
@@ -88,6 +92,12 @@ test.describe('scheduling from the calendar', () => {
     await expect(messages.getByText('I can help you schedule that meeting.')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/app\/chat$/);
-    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    await expect(message).toHaveValue('');
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Chat', exact: true })
+      .click();
+    await expect(message).toHaveValue('A separate draft about Acme');
   });
 });

@@ -251,9 +251,9 @@ test('Review recovery fits above the fold and leaves the healthy queue usable', 
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByText("You're all caught up")).toHaveCount(0);
   await captureState(page, 'review-partial');
-  await page.getByRole('button', { name: /Structure changes/ }).click();
+  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
   await expect(page.getByText('No structure changes to review')).toBeVisible();
-  await page.getByRole('button', { name: /Proposed updates/ }).click();
+  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('pendingAssertions');
   await expect(failure).toBeVisible();
   await page.unroute(review);
   await retry.click();

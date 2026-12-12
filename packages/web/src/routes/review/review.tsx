@@ -9,7 +9,7 @@ import {
   Shapes,
   UserRoundX,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
@@ -163,6 +163,43 @@ type ReviewOutcome = {
 const questionCount = (totals: { jobQuestions?: number; agentQuestions: number }) =>
   (totals.jobQuestions ?? 0) + totals.agentQuestions;
 
+function assertionCard(id: string) {
+  return document.getElementById(`review-${id}`);
+}
+
+function fitsReviewViewport(section: HTMLElement) {
+  const scroll = section.closest<HTMLElement>('[data-review-scroll]');
+  return (
+    section.offsetHeight <= Math.min(scroll?.clientHeight ?? window.innerHeight, window.innerHeight)
+  );
+}
+
+function decisionButton(card: HTMLElement, key: string) {
+  return card.querySelector<HTMLElement>(`[data-review-action="${key === 'x' ? 'a' : key}"]`);
+}
+
+/** Check the scroll viewport, including anything covering the decision. */
+function decisionInView(card: HTMLElement, key: string) {
+  const button = decisionButton(card, key);
+  const section = card.querySelector<HTMLElement>('[data-review-card]');
+  if (!button || !section) return false;
+  // For a long card, the footer is the point at which someone can decide.
+  const visible = fitsReviewViewport(section) ? section : button;
+  const { left, width, top, bottom } = visible.getBoundingClientRect();
+  return [top + 2, bottom - 2].every((y) =>
+    visible.contains(document.elementFromPoint(left + width / 2, y)),
+  );
+}
+
+function revealAssertion(id: string, key?: string) {
+  const card = assertionCard(id);
+  if (!card) return;
+  card.focus({ preventScroll: true });
+  const section = card.querySelector<HTMLElement>('[data-review-card]');
+  const target = key && section && !fitsReviewViewport(section) ? decisionButton(card, key) : card;
+  (target ?? card).scrollIntoView({ block: 'nearest' });
+}
+
 export function ReviewPage() {
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
@@ -232,7 +269,8 @@ export function ReviewPage() {
     [messages, setMessages] = useState<string[]>([]),
     [blockingRecords, setBlockingRecords] = useState<string[]>([]),
     [outcomes, setOutcomes] = useState<ReviewOutcome[]>([]),
-    [focus, setFocus] = useState(0);
+    [activeId, setActiveId] = useState<string | null>();
+  const lastActive = useRef<{ id: string; index: number } | null>(null);
   const canWrite = canMutate(session),
     canAdmin = canMutate(session, 'admin');
   const rows = review.data?.pendingAssertions ?? [];
@@ -258,7 +296,35 @@ export function ReviewPage() {
         }
       : undefined,
   );
-  const focused = Math.min(focus, Math.max(0, pending.length - 1));
+  const focused = pending.findIndex((row) => row.id === activeId);
+  const candidate =
+    focused >= 0 ? focused : Math.min(lastActive.current?.index ?? 0, pending.length - 1);
+  useLayoutEffect(() => {
+    if (tab !== 'pendingAssertions' || !review.data || activeId === null) return;
+    if (activeId === undefined) {
+      if (search.assertion && deep.isPending) return;
+      const target = pending.find((row) => row.id === search.assertion) ?? pending[0];
+      if (target) setActiveId(target.id);
+      return;
+    }
+    const previous = lastActive.current;
+    const focusedElement = document.activeElement;
+    if (focused < 0) {
+      // A removed target needs a new selection, even if a later page shows it again.
+      if (previous?.id === activeId && pending[candidate] && focusedElement === document.body)
+        revealAssertion(pending[candidate].id);
+      setActiveId(null);
+    } else {
+      const card = assertionCard(activeId);
+      if (
+        previous?.id === activeId &&
+        previous.index !== focused &&
+        (focusedElement === document.body || card?.contains(focusedElement))
+      )
+        card?.scrollIntoView({ block: 'nearest' });
+      lastActive.current = { id: activeId, index: focused };
+    }
+  });
   const refresh = () => client.invalidateQueries({ queryKey: [wid] });
   async function decide(ids: string[], decision: 'accept' | 'reject') {
     if (!canWrite || busy) return;
@@ -330,21 +396,30 @@ export function ReviewPage() {
     if (!assertionShortcuts) return;
     const control = e.target instanceof Element ? e.target.closest('button, a') : null;
     if (control && control.getAttribute('data-review-key') !== e.key) return;
-    const row = pending[focused];
     if (e.key === 'j' || e.key === 'k') {
       e.preventDefault();
-      const next = nextIndex(e.key, focused, pending.length);
-      setFocus(next);
-      document.getElementById(`review-${pending[next]?.id}`)?.scrollIntoView({ block: 'nearest' });
+      const next = pending[nextIndex(e.key, focused, pending.length)];
+      if (next) {
+        setActiveId(next.id);
+        revealAssertion(next.id);
+      }
+      return;
     }
-    if (row && !e.repeat && e.key === 'x') {
-      e.preventDefault();
+    if (busy || e.repeat || !['a', 'r', 'x'].includes(e.key)) return;
+    const row = pending[candidate];
+    if (!row) return;
+    e.preventDefault();
+    const card = assertionCard(row.id);
+    if (focused < 0 || !card || !decisionInView(card, e.key)) {
+      setActiveId(row.id);
+      revealAssertion(row.id, e.key);
+      return;
+    }
+    if (e.key === 'x') {
       setSelected((ids) =>
         ids.includes(row.id) ? ids.filter((id) => id !== row.id) : [...ids, row.id],
       );
-    }
-    if (row && !busy && !e.repeat && (e.key === 'a' || e.key === 'r')) {
-      e.preventDefault();
+    } else {
       void decide([row.id], e.key === 'a' ? 'accept' : 'reject');
     }
   });
@@ -355,7 +430,11 @@ export function ReviewPage() {
       label={tab === 'jobQuestions' ? 'Job questions' : undefined}
       cursor={cursor}
       next={next}
-      onPage={(page) => void setSearch({ tab, cursor: page, agentQuestionsCursor })}
+      onPage={(page) => {
+        setActiveId(undefined);
+        lastActive.current = null;
+        void setSearch({ tab, cursor: page, agentQuestionsCursor });
+      }}
     />
   );
   const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
@@ -416,7 +495,8 @@ export function ReviewPage() {
           onChange={(tab) => {
             setSelected([]);
             setAnswerStatus('');
-            setFocus(0);
+            setActiveId(undefined);
+            lastActive.current = null;
             setOutcomes([]);
             setMessages([]);
             setBlockingRecords([]);
@@ -515,7 +595,7 @@ export function ReviewPage() {
               const Display = field ? fields[field.type].Display : null;
               const conflict = a.conflictingRecord;
               return (
-                <div key={a.id} id={`review-${a.id}`}>
+                <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
                   <ReviewCard active={index === focused}>
                     <ReviewCardHeader
                       leading={
@@ -613,6 +693,7 @@ export function ReviewPage() {
                       <ReviewCardFooter>
                         <Button
                           disabled={busy}
+                          data-review-action="r"
                           data-review-key={keysActive ? 'r' : undefined}
                           shortcut={keysActive ? 'R' : null}
                           onClick={() => void decide([a.id], 'reject')}
@@ -622,6 +703,7 @@ export function ReviewPage() {
                         <Button
                           variant="primary"
                           disabled={busy}
+                          data-review-action="a"
                           data-review-key={keysActive ? 'a' : undefined}
                           shortcut={keysActive ? 'A' : null}
                           onClick={() => void decide([a.id], 'accept')}

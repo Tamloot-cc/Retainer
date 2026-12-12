@@ -249,6 +249,7 @@ export function RecordView({
       {r.id !== requestedId ? (
         <Notice>This record was merged. You’re viewing the surviving record.</Notice>
       ) : null}
+      {nav.first ? <MemoryTabs record={r} nav={nav} /> : null}
       <DeveloperFacts record={r} object={object} />
       {r.event ? (
         <Section title="Event">
@@ -326,7 +327,7 @@ export function RecordView({
         </Section>
       ) : null}
       {!r.event && !r.calendar ? <RecordJobs recordId={r.id} /> : null}
-      <MemoryTabs record={r} nav={nav} />
+      {!nav.first ? <MemoryTabs record={r} nav={nav} /> : null}
       {history ? (
         <FieldHistoryDialog recordId={rid} field={history} onClose={() => setHistory(null)} />
       ) : null}
