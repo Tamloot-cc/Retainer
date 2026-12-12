@@ -455,7 +455,7 @@ describe('member connection API, broker and execution with real Postgres', () =>
     const scan = await work(h, job?.id);
     const result = await t.request(`${h.base}/source-items`, { key: scan.token });
     expect(result.status).toBe(200);
-    expect(result.body.items).toEqual([{ sourceItemId: items[0] }]);
+    expect(result.body.items).toEqual([{ sourceItemId: items[0], state: 'reserved' }]);
     expect(JSON.stringify(result.body)).not.toContain('session');
     expect((await t.request(`${h.base}/source-items`, { key: h.keys.dana })).status).toBe(404);
   });
