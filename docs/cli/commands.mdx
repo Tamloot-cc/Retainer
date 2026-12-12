@@ -40,6 +40,8 @@ retainer build prepare --file view.json --workspace sales
 retainer build status <draft-id> --workspace sales
 ```
 
+Preparing a build needs no elevation. A customer agent draft requires the editor or admin role. Keep and publish it in the web app.
+
 `routine run` and `enrollment start` return review links by default. Pass one `--record <id>` per target. To execute directly, elevate in the workspace and add `--execute --expected-version <id> --idempotency-key <key>`. Retry with the same key and inputs. Enrollment also accepts JSON. Confirm in the browser for actions that need the reviewer’s connected account.
 
 Record, event, and memory writes require workspace elevation and keep CLI

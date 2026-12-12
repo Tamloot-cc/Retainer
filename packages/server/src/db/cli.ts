@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from '@retainer/shared';
 import { AppError } from '../errors.js';
 import { lockMemberShared, type Tx, validateAtCommit } from './tx.js';
 
@@ -68,6 +69,14 @@ export async function redeemCliAction(
       throw new AppError(409, 'approval_invalid', 'Ask for confirmation of this exact action.');
   }
   if (cli.windowId) return recheckElevation(tx, cli, role, notice);
+}
+
+/** The login's role in the workspace now, or undefined when it no longer reaches it. */
+export async function currentCliRole(tx: Tx, workspaceId: string, cli: CliIdentity) {
+  const [row] = await tx<{ role: WorkspaceRole | null }[]>`
+    select role from retainer_cli_access(${cli.userId}::uuid, ${CLI_CLIENT_ID},
+      ${cli.loginId}::uuid, ${workspaceId}::uuid)`;
+  return row?.role ?? undefined;
 }
 
 export type CliDecision = CliIdentity & { elevationId?: string };

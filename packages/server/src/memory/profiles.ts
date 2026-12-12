@@ -1,5 +1,6 @@
 import { type Actor, type FactPlace, isProfileAlias, type ProfileAlias } from '@retainer/shared';
 import type { Caller, CallerPerson } from '../caller.js';
+import { currentCliRole } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
 import { admitStaff } from '../db/platform-admin.js';
 import { lockMemberShared, lockProfileCreation, type Tx } from '../db/tx.js';
@@ -63,9 +64,7 @@ export async function recheckPerson(
       select user_id, workspace_id, role from ${access}`;
     ok = row?.user_id === person.id && row.workspace_id === workspaceId && row.role !== null;
   } else if (check.kind === 'cli') {
-    const [row] = await tx<{ role: string | null }[]>`
-      select role from retainer_cli_access(${check.userId}::uuid, 'retainer-cli', ${check.loginId}::uuid, ${workspaceId}::uuid)`;
-    ok = !!row?.role && check.userId === person.id;
+    ok = !!(await currentCliRole(tx, workspaceId, check)) && check.userId === person.id;
   } else if (check.kind === 'agent') {
     const [row] = await tx<{ role: string | null }[]>`
       select role from retainer_agent_access(${check.userId}::uuid, ${workspaceId}::uuid, null)`;

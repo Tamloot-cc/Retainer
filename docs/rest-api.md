@@ -487,6 +487,8 @@ be reviewed by a user browser key for the same workspace.
 Preparation takes `{ feature, definition, target?, revisesDraftId? }`.
 `feature` selects the definition (dashboard name and program, view settings,
 a customer agent definition, or a checked routine source and proposal text).
+A customer agent also needs `write`; a CLI login needs an editor or admin
+role, with no elevation.
 An edit target carries the ID and `expectedUpdatedAt` for a dashboard or
 view, or `expectedVersionId` for a routine or customer agent. A failed check returns `{ ok: false, problems }`. Status
 requires the original preparing actor in the same review scope.
