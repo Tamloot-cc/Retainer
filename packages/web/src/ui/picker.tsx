@@ -408,14 +408,19 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
+  className,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string; icon?: ReactNode }[];
   onChange: (value: T) => void;
+  className?: string;
 }) {
   return (
-    <fieldset aria-label={label} className="m-0 flex min-w-0 rounded-md border-0 bg-muted p-0.5">
+    <fieldset
+      aria-label={label}
+      className={cn('m-0 flex min-w-0 rounded-md border-0 bg-muted p-0.5', className)}
+    >
       {options.map((o) => (
         <button
           key={o.value}

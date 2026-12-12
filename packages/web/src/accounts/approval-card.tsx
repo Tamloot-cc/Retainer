@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ActionGroup } from '../ui/index.js';
 
 export function ApprovalCard({ children }: { children: ReactNode }) {
   return (
@@ -10,8 +11,10 @@ export function ApprovalCard({ children }: { children: ReactNode }) {
 
 export function ApprovalActions({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4 [&_button]:h-11 [&_button]:grow sm:[&_button]:grow-0 sm:[&_button]:px-5">
-      {children}
+    <div className="border-t border-border pt-4">
+      <ActionGroup stack className="justify-end [&>button]:min-h-11 [&>button]:px-4">
+        {children}
+      </ActionGroup>
     </div>
   );
 }

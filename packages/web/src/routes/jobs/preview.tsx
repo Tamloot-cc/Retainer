@@ -5,6 +5,7 @@ import {
   type JobPreviewReport,
 } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
+import { FlaskConical } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Label, Notice } from '../../ui/index.js';
@@ -34,8 +35,13 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
   if (!schema.success) return null;
   if (!open)
     return (
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Dry run v{version.number}
+      <Button
+        className="ms-auto pointer-coarse:min-h-11"
+        aria-label={`Dry run v${version.number}`}
+        onClick={() => setOpen(true)}
+      >
+        <FlaskConical size={15} aria-hidden />
+        Dry run
       </Button>
     );
   const report = result.data;

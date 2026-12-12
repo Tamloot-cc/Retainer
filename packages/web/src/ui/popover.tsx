@@ -2,6 +2,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ChevronLeft } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { cn, focusFirst, PANEL, PLACEMENT } from './core.js';
+import { ActionTooltip } from './tooltip.js';
 
 /**
  * An anchored panel for small forms and lists (filters, sort, columns), made
@@ -94,14 +95,16 @@ export function PanelHeader({
   return (
     <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
       {back ? (
-        <button
-          type="button"
-          aria-label={back.label}
-          onClick={back.onClick}
-          className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronLeft size={14} />
-        </button>
+        <ActionTooltip label={back.label}>
+          <button
+            type="button"
+            aria-label={back.label}
+            onClick={back.onClick}
+            className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronLeft size={14} aria-hidden className="rtl:rotate-180" />
+          </button>
+        </ActionTooltip>
       ) : null}
       <span
         className={cn(

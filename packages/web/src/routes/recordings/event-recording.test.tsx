@@ -85,7 +85,7 @@ describe('a recorded meeting on its event page (§12)', () => {
     });
     renderIn(<EventRecording recording={{ ...recording, transcript: 'pending' }} canEdit />);
     await screen.findByText('This browser cannot play this audio file.');
-    expect(screen.getByRole('link', { name: 'Open the audio' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open audio' })).toBeTruthy();
     expect(screen.getByText(/Writing out the text/)).toBeTruthy();
   });
 
@@ -103,10 +103,10 @@ describe('a recorded meeting on its event page (§12)', () => {
     renderIn(<EventRecording recording={{ ...recording, transcript: 'off' }} canEdit />);
     await waitFor(() => expect(config).toHaveBeenCalled());
     await screen.findByText('No text was written out for this recording.');
-    expect(screen.queryByRole('button', { name: 'Write out the text' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
     config.mockResolvedValue({ transcription: true } as never);
     renderIn(<EventRecording recording={{ ...recording, transcript: 'off' }} canEdit />);
-    await screen.findByRole('button', { name: 'Write out the text' });
+    await screen.findByRole('button', { name: 'Transcribe' });
   });
 
   it('follows text being written out, and reloads the event once it is done', async () => {
@@ -132,7 +132,7 @@ describe('a recorded meeting on its event page (§12)', () => {
       />,
     );
     expect(screen.getByText(/The audio was erased \(2:05\)/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Write out the text' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
   });
 });
 

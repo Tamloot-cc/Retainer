@@ -137,6 +137,9 @@ export default function RoutineChatBlock({
           <Notice error>{errorText(propose.error, 'propose a routine')}</Notice>
         ) : undefined
       }
+      actionDetails={
+        state?.kind === 'ready' && canPropose && !proposed ? <ProposalApprovalNote /> : null
+      }
       actions={
         fence && data ? (
           proposed ? (
@@ -146,17 +149,14 @@ export default function RoutineChatBlock({
               </Link>
             </Button>
           ) : state?.kind === 'ready' && canPropose ? (
-            <>
-              <ProposalApprovalNote />
-              <Button
-                variant="primary"
-                size="small"
-                disabled={propose.isPending}
-                onClick={() => propose.mutate()}
-              >
-                {fence.routine ? 'Propose new version' : 'Propose'}
-              </Button>
-            </>
+            <Button
+              variant="primary"
+              size="small"
+              disabled={propose.isPending}
+              onClick={() => propose.mutate()}
+            >
+              {fence.routine ? 'Propose new version' : 'Propose'}
+            </Button>
           ) : undefined
         ) : undefined
       }

@@ -141,9 +141,9 @@ export function CalendarsPage() {
         ? dateLabel(selected, { month: 'long', day: 'numeric', year: 'numeric' })
         : dateRangeLabel(first, last, { month: 'short', day: 'numeric', year: 'numeric' });
   const canSchedule = session.agentAvailable === true && canMutate(session);
-  const openSchedule = (draft: Slot) => {
+  const openSchedule = (draft: Slot, trigger?: HTMLElement) => {
     scheduleOpener.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setSlot(draft);
   };
   const availability = calendar.data?.availability ?? [];
@@ -167,7 +167,27 @@ export function CalendarsPage() {
     .join(', ');
 
   return (
-    <Page title="Calendar" layout="fill">
+    <Page
+      title="Calendar"
+      layout="fill"
+      actions={
+        canSchedule ? (
+          <Button
+            variant="outline"
+            size="small"
+            className="pointer-coarse:min-h-11"
+            onClick={(event) =>
+              openSchedule(
+                { start: `${selected}T09:00`, end: `${selected}T09:30` },
+                event.currentTarget,
+              )
+            }
+          >
+            <CalendarPlus size={14} /> Schedule with agent
+          </Button>
+        ) : null
+      }
+    >
       <PhoneLayout.Provider value={phone}>
         <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
           <CalendarHeader
@@ -188,7 +208,7 @@ export function CalendarsPage() {
                   variant="ghost"
                   aria-pressed={option === period}
                   onClick={() => setPeriod(option)}
-                  className="px-2 capitalize aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+                  className="px-2 capitalize pointer-coarse:min-h-11 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
                 >
                   {option}
                 </Button>
@@ -207,9 +227,14 @@ export function CalendarsPage() {
                   size="small"
                   onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
                   aria-label={`Remove ${name} calendar`}
+                  tooltip={`Remove ${name} calendar`}
+                  className="min-w-0 max-w-full pointer-coarse:min-h-11"
                 >
                   {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
-                  {name} <X size={12} />
+                  <span dir="auto" className="truncate">
+                    {name}
+                  </span>
+                  <X size={12} aria-hidden />
                 </Button>
               );
             })}
@@ -217,7 +242,7 @@ export function CalendarsPage() {
               <select
                 aria-label="Add teammate calendar"
                 value=""
-                className="max-w-full rounded border border-border bg-card p-1"
+                className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
                 onChange={(event) => {
                   const id = event.currentTarget.value;
                   if (id) setTeammates((list) => [...list, id]);
@@ -235,7 +260,7 @@ export function CalendarsPage() {
               <select
                 aria-label="Calendar time zone"
                 value={zone}
-                className="max-w-full rounded border border-border bg-card p-1"
+                className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
                 onChange={(event) => {
                   const next = event.currentTarget.value;
                   if (selected === today) setSelected(civil(now, next));
@@ -249,18 +274,6 @@ export function CalendarsPage() {
             ) : (
               <span className="text-muted-foreground">{zone}</span>
             )}
-            {canSchedule ? (
-              <Button
-                variant="outline"
-                size="small"
-                className="@lg:ms-auto"
-                onClick={() =>
-                  openSchedule({ start: `${selected}T09:00`, end: `${selected}T09:30` })
-                }
-              >
-                <CalendarPlus size={14} /> Ask agent to schedule
-              </Button>
-            ) : null}
           </div>
           {calendars.length ? (
             <ul

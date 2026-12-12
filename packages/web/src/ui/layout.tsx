@@ -2,6 +2,7 @@ import { Check as CheckIcon, Copy, type LucideIcon, TriangleAlert } from 'lucide
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { CategoryColor } from './colors.js';
 import { cn, type Tone } from './core.js';
+import { ActionTooltip } from './tooltip.js';
 
 /**
  * A page section with its own navigation: a sticky list on the left and the
@@ -235,20 +236,21 @@ export function CopyButton({
   const Icon = status === 'Copied' ? CheckIcon : status ? TriangleAlert : Copy;
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={label}
-        title={status || label}
-        className={cn(
-          'inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          className,
-          status && 'pointer-fine:opacity-100',
-        )}
-      >
-        <Icon size={12} aria-hidden />
-        {iconOnly ? null : status}
-      </button>
+      <ActionTooltip label={status || label}>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label={label}
+          className={cn(
+            'inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            className,
+            status && 'pointer-fine:opacity-100',
+          )}
+        >
+          <Icon size={12} aria-hidden />
+          {iconOnly ? null : status}
+        </button>
+      </ActionTooltip>
       <span className="sr-only" role="status">
         {status}
       </span>

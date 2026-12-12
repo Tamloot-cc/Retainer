@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
 import {
+  ActionGroup,
   Badge,
   Button,
   Muted,
@@ -317,7 +318,7 @@ function StartRecording({
           . A second recording becomes a second event.
         </Notice>
       ) : null}
-      <Row>
+      <ActionGroup>
         <Button
           variant="primary"
           disabled={busy}
@@ -354,7 +355,7 @@ function StartRecording({
             });
           }}
         />
-      </Row>
+      </ActionGroup>
     </Stack>
   );
 }
@@ -388,15 +389,15 @@ function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; worksp
           this meeting.
         </Notice>
       ) : null}
-      <Row>
+      <ActionGroup>
         <Button
           variant="primary"
           disabled={live.phase !== 'recording'}
           onClick={() => recorder.stop()}
         >
-          Stop
+          Stop recording
         </Button>
-      </Row>
+      </ActionGroup>
     </Stack>
   );
 }
@@ -413,7 +414,7 @@ function Waiting({
   act: (run: () => Promise<unknown>) => Promise<void>;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border p-2.5">
+    <div className="flex flex-col gap-3 rounded-md border p-2.5">
       <Row>
         <span className="min-w-0 flex-1 truncate text-sm">
           {session.title ?? new Date(session.startedAt).toLocaleString()}
@@ -427,7 +428,7 @@ function Waiting({
             ? 'Part of this file has not been sent.'
             : 'This recording stopped before it was all sent. It is saved on this device.'}
       </Muted>
-      <Row>
+      <ActionGroup>
         {session.discard ? null : (
           <Button
             size="small"
@@ -443,9 +444,9 @@ function Waiting({
           disabled={busy}
           onClick={() => void act(() => recorder.discardWaiting(session.id))}
         >
-          {session.discard ? 'Try discarding again' : 'Discard'}
+          {session.discard ? 'Retry discard' : 'Discard'}
         </Button>
-      </Row>
+      </ActionGroup>
     </div>
   );
 }
@@ -472,7 +473,7 @@ function RecordingList({
       {!shown.length ? <Muted small>Nothing recorded yet.</Muted> : null}
       <ul aria-label="Recordings" className="flex flex-col gap-1.5">
         {shown.map((r) => (
-          <li key={r.id} className="flex flex-col gap-1.5 rounded-md border p-2.5">
+          <li key={r.id} className="flex flex-col gap-3 rounded-md border p-2.5">
             <Row>
               {r.eventId && r.status === 'done' ? (
                 <Link
@@ -533,7 +534,7 @@ function Actions({
   const { finishNow, retry, addWithoutText, discard } = r.actions;
   if (!finishNow && !retry && !addWithoutText && !discard) return null;
   return (
-    <Row>
+    <ActionGroup>
       {finishNow ? (
         <Button
           size="small"
@@ -549,7 +550,7 @@ function Actions({
           disabled={busy}
           onClick={() => void act(() => api.retryRecording(r.id))}
         >
-          Try again
+          Retry
         </Button>
       ) : null}
       {addWithoutText ? (
@@ -571,6 +572,6 @@ function Actions({
           Discard
         </Button>
       ) : null}
-    </Row>
+    </ActionGroup>
   );
 }

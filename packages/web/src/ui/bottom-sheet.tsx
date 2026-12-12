@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useState } from 'react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 import { Button } from './index.js';
 
 /**
@@ -32,6 +32,7 @@ export function BottomSheet({
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
   children: ReactNode;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   // Rendered to open, so Radix has no trigger to return focus to: keep the opener.
   const [opener] = useState(() =>
     document.activeElement instanceof HTMLElement ? document.activeElement : null,
@@ -49,7 +50,14 @@ export function BottomSheet({
           className="fixed inset-0 z-40 bg-overlay"
         />
         <DialogPrimitive.Content
-          onOpenAutoFocus={onOpenAutoFocus}
+          ref={panel}
+          onOpenAutoFocus={
+            onOpenAutoFocus ??
+            ((event) => {
+              event.preventDefault();
+              panel.current?.focus();
+            })
+          }
           onCloseAutoFocus={
             onCloseAutoFocus ??
             ((event) => {

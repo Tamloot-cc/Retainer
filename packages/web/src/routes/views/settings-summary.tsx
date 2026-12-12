@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { ActionTooltip } from '../../ui/tooltip.js';
 import { recordTitle } from '../state.js';
 import { aggregateLabel, isPlainObject, operatorLabel } from './list-state.js';
 
@@ -225,14 +226,16 @@ export function SettingsSummary({
         <li key={text} className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
           {text}
           {remove && (
-            <button
-              type="button"
-              onClick={remove}
-              aria-label={`Remove ${text}`}
-              className="rounded p-1.5 hover:bg-muted hover:text-foreground"
-            >
-              <X size={12} />
-            </button>
+            <ActionTooltip label={`Remove ${text}`}>
+              <button
+                type="button"
+                onClick={remove}
+                aria-label={`Remove ${text}`}
+                className="flex shrink-0 items-center justify-center rounded p-1.5 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-8"
+              >
+                <X size={12} />
+              </button>
+            </ActionTooltip>
           )}
         </li>
       ))}

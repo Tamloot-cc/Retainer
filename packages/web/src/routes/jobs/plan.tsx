@@ -8,7 +8,7 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { ListChecks } from 'lucide-react';
+import { ListChecks, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
@@ -90,8 +90,13 @@ export function JobPlanPage() {
       {...(!bulkReview && description ? { description } : {})}
       actions={
         base ? (
-          <Button variant="outline" disabled={edit.isPending} onClick={() => edit.mutate(base)}>
-            Edit with the agent
+          <Button
+            disabled={edit.isPending}
+            onClick={() => edit.mutate(base)}
+            className="pointer-coarse:min-h-11"
+          >
+            <Sparkles size={15} aria-hidden />
+            Edit with agent
           </Button>
         ) : null
       }
@@ -115,14 +120,16 @@ export function JobPlanPage() {
               </>
             ) : null}
             {version ? (
-              <section className="space-y-3" aria-label="Plan version">
-                <div className="flex flex-wrap items-center gap-3">
+              <section className="space-y-3 border-t border-border pt-3" aria-label="Plan version">
+                <fieldset className="flex flex-wrap items-center gap-2">
+                  <legend className="sr-only">Version tools</legend>
                   <SelectMenu
                     label="Version"
+                    className="pointer-coarse:min-h-11"
                     value={version.id}
                     options={versions.map((v) => ({
                       value: v.id,
-                      label: `Version ${v.number} · ${versionStatus(v, plan)}`,
+                      label: `V${v.number} · ${versionStatus(v, plan)}`,
                     }))}
                     onChange={(id) =>
                       void navigate({
@@ -134,22 +141,12 @@ export function JobPlanPage() {
                   />
                   {overview && active ? (
                     <Link
-                      className="text-sm font-medium underline underline-offset-4"
+                      className="inline-flex min-h-8 items-center px-1 text-sm font-medium underline underline-offset-4 pointer-coarse:min-h-11"
                       to="/jobs/plans/$planId"
                       params={{ planId }}
                       search={{ version: active.id }}
                     >
-                      View plan details
-                    </Link>
-                  ) : null}
-                  {overview && latestDraft ? (
-                    <Link
-                      className="text-sm font-medium underline"
-                      to="/jobs/plans/$planId"
-                      params={{ planId }}
-                      search={{ version: latestDraft.id }}
-                    >
-                      Review latest draft
+                      Details
                     </Link>
                   ) : null}
                   {version.validation.status === 'valid' &&
@@ -159,7 +156,17 @@ export function JobPlanPage() {
                   (plan.kind !== 'one_off' || plan.canEdit) ? (
                     <JobPreview key={version.id} version={version} />
                   ) : null}
-                </div>
+                </fieldset>
+                {overview && latestDraft ? (
+                  <Link
+                    className="inline-flex min-h-8 items-center text-sm font-medium underline pointer-coarse:min-h-11"
+                    to="/jobs/plans/$planId"
+                    params={{ planId }}
+                    search={{ version: latestDraft.id }}
+                  >
+                    Review latest draft
+                  </Link>
+                ) : null}
                 {!overview || !active ? (
                   <VersionReview key={version.id} plan={plan} version={version} />
                 ) : null}

@@ -5,11 +5,11 @@ import type {
 } from '@retainer/extension';
 import { RetainerApiError } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cable, KeyRound, UsersRound } from 'lucide-react';
+import { Cable, KeyRound, List, Unplug, UsersRound } from 'lucide-react';
 import { type RefObject, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
+import { ActionGroup, Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { extensionName } from './branding.js';
 import { CalendarSourcesPicker } from './calendar-sources.js';
@@ -162,20 +162,38 @@ export function MemberConnectionPanel({
           title={`Your ${provider} connection`}
           icon={Cable}
           actions={
-            own && !ownOAuth ? (
-              <>
-                <Button onClick={() => onRuns(own.id)}>View your runs</Button>
-                {human && keyMethod ? (
-                  <Button disabled={!enabled} onClick={() => setForm({ connection: own })}>
-                    Reconnect account
+            own ? (
+              <div className="w-full">
+                <ActionGroup label="Connection actions" stack className="justify-end">
+                  {human && (ownOAuth ? oauth && !failing(own) : keyMethod) ? (
+                    <Button
+                      disabled={!enabled}
+                      aria-label="Reconnect account"
+                      aria-expanded={ownOAuth ? reconnecting : undefined}
+                      onClick={() =>
+                        ownOAuth ? setReconnecting((open) => !open) : setForm({ connection: own })
+                      }
+                    >
+                      Reconnect
+                    </Button>
+                  ) : null}
+                  <Button onClick={() => onRuns(own.id)}>
+                    <List size={15} aria-hidden />
+                    View runs
                   </Button>
-                ) : null}
-                {human ? (
-                  <Button disabled={disconnect.isPending} onClick={() => disconnect.mutate(own.id)}>
-                    Disconnect account
-                  </Button>
-                ) : null}
-              </>
+                  {human ? (
+                    <Button
+                      variant="ghost"
+                      aria-label="Disconnect account"
+                      disabled={disconnect.isPending}
+                      onClick={() => disconnect.mutate(own.id)}
+                    >
+                      <Unplug size={15} aria-hidden />
+                      Disconnect
+                    </Button>
+                  ) : null}
+                </ActionGroup>
+              </div>
             ) : undefined
           }
         >
@@ -208,10 +226,6 @@ export function MemberConnectionPanel({
               available={oauth}
               enabled={enabled}
               reconnecting={reconnecting}
-              onReconnect={() => setReconnecting((open) => !open)}
-              onDisconnect={() => disconnect.mutate(own.id)}
-              disconnecting={disconnect.isPending}
-              onRuns={() => onRuns(own.id)}
             />
           ) : own ? (
             <>
@@ -333,35 +347,38 @@ export function MemberConnectionPanel({
                   : null;
               return (
                 <li key={c.id} className="space-y-3 rounded-md border border-border px-3 py-3">
-                  <div className="grid gap-3 @min-[40rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)_auto] @min-[40rem]:items-center">
+                  <div className="grid gap-3 @min-[40rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)] @min-[40rem]:items-center">
                     <div className="min-w-0 space-y-1">
-                      <p className="text-sm font-semibold">{owner}</p>
+                      <p dir="auto" className="text-sm font-semibold wrap-anywhere">
+                        {owner}
+                      </p>
                       <ConnectionBadges connection={c} />
                     </div>
                     <ConnectionScan connection={c} />
-                    <Row>
-                      <Button
-                        size="small"
-                        className="min-h-11 @min-[40rem]:min-h-8"
-                        aria-label={`View runs for ${owner}`}
-                        onClick={() => onRuns(c.id)}
-                      >
-                        View runs
-                      </Button>
-                      {c.state !== 'disconnected' ? (
-                        <Button
-                          size="small"
-                          className="min-h-11 @min-[40rem]:min-h-8"
-                          aria-label={`Disconnect ${owner}`}
-                          disabled={disconnect.isPending}
-                          onClick={() => disconnect.mutate(c.id)}
-                        >
-                          Disconnect
-                        </Button>
-                      ) : null}
-                    </Row>
                   </div>
                   {showOAuthReasons && reason ? <Notice warning>{reason}</Notice> : null}
+                  <ActionGroup className="justify-end">
+                    <Button
+                      size="small"
+                      aria-label={`View runs for ${owner}`}
+                      onClick={() => onRuns(c.id)}
+                    >
+                      <List size={15} aria-hidden />
+                      View runs
+                    </Button>
+                    {c.state !== 'disconnected' ? (
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        aria-label={`Disconnect ${owner}`}
+                        disabled={disconnect.isPending}
+                        onClick={() => disconnect.mutate(c.id)}
+                      >
+                        <Unplug size={15} aria-hidden />
+                        Disconnect
+                      </Button>
+                    ) : null}
+                  </ActionGroup>
                 </li>
               );
             })}
@@ -465,7 +482,7 @@ function ConnectionForm({
             onChange={(key, value) => setValues((previous) => ({ ...previous, [key]: value }))}
             onSecret={(key, value) => setSecrets((previous) => ({ ...previous, [key]: value }))}
           />
-          <Row>
+          <ActionGroup>
             <Button type="submit" variant="primary" disabled={save.isPending}>
               {save.isPending
                 ? 'Connecting…'
@@ -476,7 +493,7 @@ function ConnectionForm({
             <Button disabled={save.isPending} onClick={onClose}>
               Cancel
             </Button>
-          </Row>
+          </ActionGroup>
         </Stack>
       </form>
     </ExtensionCard>
@@ -767,10 +784,6 @@ function OAuthConnection({
   available,
   enabled,
   reconnecting,
-  onReconnect,
-  onDisconnect,
-  disconnecting,
-  onRuns,
 }: {
   connection: ExtensionConnection;
   installation: ExtensionInstallation;
@@ -781,10 +794,6 @@ function OAuthConnection({
   available: boolean;
   enabled: boolean;
   reconnecting: boolean;
-  onReconnect: () => void;
-  onDisconnect: () => void;
-  disconnecting: boolean;
-  onRuns: () => void;
 }) {
   const broken = failing(c);
   const started = release.manifest.gettingStarted;
@@ -831,19 +840,6 @@ function OAuthConnection({
           disabled={!enabled}
         />
       ) : null}
-      <Row>
-        {human && available && !broken ? (
-          <Button disabled={!enabled} onClick={onReconnect}>
-            Reconnect account
-          </Button>
-        ) : null}
-        {human ? (
-          <Button disabled={disconnecting} onClick={onDisconnect}>
-            Disconnect account
-          </Button>
-        ) : null}
-        <Button onClick={onRuns}>View your runs</Button>
-      </Row>
     </>
   );
 }

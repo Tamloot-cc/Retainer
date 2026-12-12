@@ -124,7 +124,7 @@ test.describe('Sales workspace', () => {
     const tag = page.getByRole('region', { name: 'Deals' }).getByText('Qualified', { exact: true });
     await expect(tag).toBeVisible();
     const color = await tag.getAttribute('data-color');
-    await page.getByRole('button', { name: 'Columns', exact: true }).click();
+    await page.getByRole('button', { name: 'Columns and row height', exact: true }).click();
     await page.keyboard.press('Escape');
     await page.goto(`${r.url}/app/o/deal?view=${board.id}`);
     const column = page.getByRole('region', { name: 'Qualified, 1' });

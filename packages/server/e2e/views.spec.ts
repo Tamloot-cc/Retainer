@@ -130,7 +130,7 @@ test.describe('views built in chat', () => {
     await page.getByRole('button', { name: 'View: Pipeline review' }).click();
     await page.getByRole('menuitem', { name: 'Edit with the agent' }).click();
     await expect(page.getByLabel('You')).toContainText(`"id": "${kept.id}"`);
-    await page.getByRole('button', { name: 'Update “Pipeline review”' }).click();
+    await page.getByRole('button', { name: 'Update view' }).click();
     await expect
       .poll(
         async () =>

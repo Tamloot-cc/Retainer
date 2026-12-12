@@ -181,9 +181,26 @@ export function BuildPreview({
   const sharesWithWorkspace =
     staff && actions.some((action) => ['pin', 'save_view', 'save_as_new'].includes(action));
   const audience = useId();
+  const target = useId();
+  const targetName = actions.includes('update') ? data?.target?.name : undefined;
   return (
     <DraftCard
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
+      actionDetails={
+        <>
+          {actions.includes('propose') && data?.feature === 'routine' && <ProposalApprovalNote />}
+          {sharesWithWorkspace && (
+            <p id={audience}>
+              <Muted>New items are visible to this workspace.</Muted>
+            </p>
+          )}
+          {targetName && (
+            <p id={target} className="text-sm text-muted-foreground wrap-anywhere">
+              Updating <bdi className="font-medium text-foreground">{targetName}</bdi>
+            </p>
+          )}
+        </>
+      }
       actions={
         enabled &&
         data?.status !== 'kept' &&
@@ -198,23 +215,25 @@ export function BuildPreview({
                 Open
               </Link>
             )}
-            {actions.includes('propose') && data?.feature === 'routine' && <ProposalApprovalNote />}
-            {sharesWithWorkspace && (
-              <span id={audience}>
-                <Muted>New items are visible to this workspace.</Muted>
-              </span>
-            )}
             {actions.map((action) => (
               <Button
                 key={action}
                 size="small"
                 variant={action === 'save_as_new' ? 'outline' : 'primary'}
                 disabled={keep.isPending}
-                aria-describedby={sharesWithWorkspace ? `${heading} ${audience}` : heading}
+                aria-describedby={[
+                  heading,
+                  sharesWithWorkspace ? audience : null,
+                  action === 'update' && targetName ? target : null,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 onClick={() => keep.mutate(action)}
               >
                 {action === 'update' && data?.target?.name
-                  ? `Update “${data.target.name}”`
+                  ? data.feature === 'dashboard'
+                    ? 'Update dashboard'
+                    : 'Update view'
                   : action === 'propose' && data?.target
                     ? 'Propose new version'
                     : labels[action]}
@@ -226,10 +245,11 @@ export function BuildPreview({
     >
       <h2
         id={heading}
+        dir="auto"
         className={
           (data?.feature ?? feature) === 'routine'
             ? 'text-base font-semibold [overflow-wrap:anywhere]'
-            : 'text-sm font-medium'
+            : 'text-sm font-medium wrap-anywhere'
         }
       >
         {data?.title ?? title ?? 'Draft preview'}

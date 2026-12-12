@@ -3,9 +3,9 @@ import type { DashboardSummary, SavedDashboard } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Pin } from 'lucide-react';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
-import { Button, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from './dashboard-view.js';
 import { dashboardKey } from './keys.js';
@@ -24,6 +24,7 @@ function KeepButtons({
   build?: BuildContext | undefined;
 }) {
   const { session } = useWorkspace();
+  const targetId = useId();
   const base = dashboardKey(session.workspace.id);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -87,7 +88,7 @@ function KeepButtons({
     );
   const updateFirst = target?.name === name;
   return (
-    <>
+    <div className="w-full space-y-3">
       {save.error ? (
         <Notice error>
           {save.error.message}
@@ -106,25 +107,33 @@ function KeepButtons({
           ) : null}
         </Notice>
       ) : null}
-      {target && (
+      {target ? (
+        <p id={targetId} className="text-sm text-muted-foreground wrap-anywhere">
+          Existing dashboard <bdi className="font-medium text-foreground">{target.name}</bdi>
+        </p>
+      ) : null}
+      <ActionGroup stack className="justify-end">
+        {target && (
+          <Button
+            size="small"
+            variant={updateFirst ? 'primary' : 'outline'}
+            disabled={waiting || save.isPending}
+            aria-describedby={targetId}
+            onClick={() => save.mutate(target)}
+          >
+            Update dashboard
+          </Button>
+        )}
         <Button
           size="small"
-          variant={updateFirst ? 'primary' : 'outline'}
+          variant={updateFirst ? 'outline' : 'primary'}
           disabled={waiting || save.isPending}
-          onClick={() => save.mutate(target)}
+          onClick={() => save.mutate(undefined)}
         >
-          Update “{target.name}”
+          <Pin size={14} /> {updateFirst ? 'Save as new' : 'Pin dashboard'}
         </Button>
-      )}
-      <Button
-        size="small"
-        variant={updateFirst ? 'outline' : 'primary'}
-        disabled={waiting || save.isPending}
-        onClick={() => save.mutate(undefined)}
-      >
-        <Pin size={14} /> {updateFirst ? 'Save as new' : 'Pin to Dashboards'}
-      </Button>
-    </>
+      </ActionGroup>
+    </div>
   );
 }
 

@@ -546,7 +546,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText(/run_failed|stop_rule|send_gap|records\.remember|0 9 \* \* 0-4/),
   ).toHaveCount(0);
-  await page.getByRole('link', { name: 'View plan details' }).click();
+  await page.getByRole('link', { name: 'Details' }).click();
   await expect(page.getByRole('button', { name: 'Dry run v1' })).toBeVisible();
   await expect(page.getByText('Remember facts about Patients').first()).toBeVisible();
   await capture(page, '3-version');
@@ -565,9 +565,37 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText('This plan paused itself after five runs in a row failed.'),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await capture(page, '3-plan-page-paused');
-  await request(`/v1/job-plans/${planId}/resume`, { expectedVersionId: versionId });
+  const planActions = page.getByRole('group', { name: 'Plan actions' });
+  const versionTools = page.getByRole('group', { name: 'Version tools' });
+  const more = planActions.getByRole('button', { name: 'More plan actions' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const planRow = await planActions.boundingBox();
+    const versionRow = await versionTools.boundingBox();
+    expect(planRow?.height).toBeLessThanOrEqual(44);
+    expect(versionRow?.height).toBeLessThanOrEqual(44);
+    expect((planRow?.y ?? 0) + (planRow?.height ?? 0)).toBeLessThan(versionRow?.y ?? 0);
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  }
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Archive plan…' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
+  const confirmDiscard = page.getByRole('dialog', { name: 'Discard held work' });
+  await expect(
+    confirmDiscard.getByText(/Their history stays available and the plan stays paused/),
+  ).toBeVisible();
+  if (shots) await page.screenshot({ path: join(shots, '3-plan-discard-confirmation-phone.png') });
+  await expect(confirmDiscard.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirmDiscard).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await expect(planActions.getByText('Paused after failures')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await planActions.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
 
   // Dana's job: one record's story.
   await page.goto(`${app}/jobs/${jobs.Dana}`);
@@ -604,14 +632,14 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
   await capture(page, '1-review-card-revision');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v1');
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
   await page.getByRole('link', { name: 'Review latest draft' }).click();
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v2');
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v2');
   await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();
   await capture(page, '3-revision');
   await page.getByRole('button', { name: 'Dry run v2' }).click();
-  await page.getByRole('button', { name: /Version 2 · Draft/ }).click();
-  await page.getByRole('option', { name: /Version 1 · Active/ }).click();
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveText('Dry run v1');
+  await page.getByRole('button', { name: /V2 · Draft/ }).click();
+  await page.getByRole('option', { name: /V1 · Active/ }).click();
+  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
   await expect(page.getByRole('region', { name: 'Dry run' })).toHaveCount(0);
 });

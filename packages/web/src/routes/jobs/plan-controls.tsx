@@ -8,9 +8,10 @@ import {
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Archive, Ellipsis, Pause, Play, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
 import { JobApproval } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
@@ -27,6 +28,8 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
   const [message, setMessage] = useState<string>();
+  const [selection, setSelection] = useState<'discard' | 'archive'>();
+  const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
     mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
       pause ? api.pauseJobPlan(plan.id, versionId) : api.resumeJobPlan(plan.id, versionId),
@@ -40,59 +43,101 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
     setMessage(heldResult(result));
     await client.invalidateQueries({ queryKey });
   }
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <PlanStatusBadge plan={plan} />
-        {control && plan.status === 'active' ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={setActive.isPending}
-              onClick={() => setActive.mutate({ versionId: version.id, pause: true })}
-            >
-              Pause plan
-            </Button>
-            {plan.triggers.some(
-              ({ source, status }) => source.kind === 'schedule' && status === 'enabled',
-            ) ? (
-              <RunSchedule version={version} />
-            ) : null}
-          </>
-        ) : null}
-        {control && plan.status === 'paused' ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={setActive.isPending}
-              onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
-            >
-              Resume plan
-            </Button>
-            <PlanConfirmation
-              label="Discard held work"
-              description="Stop the jobs held with work queued. Their history stays available and the plan stays paused."
-              decide={() => discard(version.id)}
-            />
-          </>
-        ) : null}
-        {editable && plan.status !== 'archived' ? (
-          <PlanConfirmation
-            label="Archive plan"
-            description={
+  const canArchive = editable && plan.status !== 'archived';
+  const paused = control && plan.status === 'paused';
+  const active = control && plan.status === 'active';
+  const confirmation: Confirmation | undefined =
+    selection === 'discard' && paused
+      ? {
+          label: 'Discard held work',
+          description:
+            'Stop the jobs held with work queued. Their history stays available and the plan stays paused.',
+          decide: () => discard(version.id),
+        }
+      : selection === 'archive' && canArchive
+        ? {
+            label: 'Archive plan',
+            description:
               plan.status === 'paused'
                 ? 'Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available.'
-                : 'This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.'
-            }
-            decide={async () => {
+                : 'This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.',
+            decide: async () => {
               await api.archiveJobPlan(plan.id);
               await client.invalidateQueries({ queryKey });
-            }}
-          />
+            },
+          }
+        : undefined;
+  return (
+    <div className="space-y-3">
+      <fieldset className="flex flex-wrap items-center gap-2">
+        <legend className="sr-only">Plan actions</legend>
+        <div className="me-auto">
+          <PlanStatusBadge plan={plan} />
+        </div>
+        {paused ? (
+          <Button
+            variant="primary"
+            className="pointer-coarse:min-h-11"
+            disabled={setActive.isPending}
+            onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
+          >
+            <Play size={15} aria-hidden />
+            Resume
+          </Button>
         ) : null}
-      </div>
+        {active &&
+        plan.triggers.some(
+          ({ source, status }) => source.kind === 'schedule' && status === 'enabled',
+        ) ? (
+          <RunSchedule version={version} />
+        ) : null}
+        {active || paused || canArchive ? (
+          <Menu
+            label="More plan actions"
+            align="end"
+            trigger={
+              <Button
+                ref={menu}
+                size="icon"
+                variant="ghost"
+                aria-label="More plan actions"
+                className="pointer-coarse:size-11"
+              >
+                <Ellipsis size={18} aria-hidden />
+              </Button>
+            }
+          >
+            {active ? (
+              <MenuAction
+                disabled={setActive.isPending}
+                onSelect={() => setActive.mutate({ versionId: version.id, pause: true })}
+              >
+                <Pause size={15} aria-hidden />
+                Pause plan
+              </MenuAction>
+            ) : null}
+            {paused ? (
+              <MenuAction destructive onSelect={() => setSelection('discard')}>
+                <Trash2 size={15} aria-hidden />
+                Discard held work…
+              </MenuAction>
+            ) : null}
+            {canArchive ? (
+              <MenuAction destructive onSelect={() => setSelection('archive')}>
+                <Archive size={15} aria-hidden />
+                Archive plan…
+              </MenuAction>
+            ) : null}
+          </Menu>
+        ) : null}
+      </fieldset>
+      {confirmation ? (
+        <PlanConfirmationDialog
+          {...confirmation}
+          returnFocus={menu.current}
+          onClose={() => setSelection(undefined)}
+        />
+      ) : null}
       {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
     </div>
@@ -173,7 +218,8 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const hasInputs = Object.keys(schema.data.properties ?? {}).length > 0;
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+      <Button type="button" className="pointer-coarse:min-h-11" onClick={() => setOpen(true)}>
+        <Play size={15} aria-hidden />
         Run now
       </Button>
       {open ? (
@@ -239,57 +285,52 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   );
 }
 
-export function PlanConfirmation({
-  label,
-  description,
-  decide,
-  variant = 'destructive',
-}: {
+type Confirmation = {
   label: string;
   description: string;
   decide: () => Promise<void>;
   /** Primary for a step that undoes nothing, such as retrying Stuck jobs. */
   variant?: 'destructive' | 'primary';
-}) {
-  const [open, setOpen] = useState(false);
-  const mutation = useMutation({ mutationFn: decide, onSuccess: () => setOpen(false) });
+};
+
+export function PlanConfirmation(props: Confirmation) {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          mutation.reset();
-          setOpen(true);
-        }}
-      >
-        {label}
-      </Button>
-      {open ? (
-        <JobDialog title={label} pending={mutation.isPending} onClose={() => setOpen(false)}>
-          <p className="text-sm">{description}</p>
-          {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              autoFocus
-              disabled={mutation.isPending}
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant={variant}
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate()}
-            >
-              {mutation.isPending ? 'Saving…' : label}
-            </Button>
-          </div>
-        </JobDialog>
+      <Button onClick={(event) => setTrigger(event.currentTarget)}>{props.label}</Button>
+      {trigger ? (
+        <PlanConfirmationDialog {...props} returnFocus={trigger} onClose={() => setTrigger(null)} />
       ) : null}
     </>
+  );
+}
+
+function PlanConfirmationDialog({
+  label,
+  description,
+  decide,
+  variant = 'destructive',
+  returnFocus,
+  onClose,
+}: Confirmation & { returnFocus: HTMLElement | null; onClose: () => void }) {
+  const mutation = useMutation({ mutationFn: decide, onSuccess: onClose });
+  return (
+    <JobDialog
+      title={label}
+      pending={mutation.isPending}
+      onClose={onClose}
+      returnFocus={returnFocus}
+    >
+      <p className="text-sm">{description}</p>
+      {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
+      <ActionGroup className="justify-end">
+        <Button autoFocus disabled={mutation.isPending} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant={variant} disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? 'Saving…' : label}
+        </Button>
+      </ActionGroup>
+    </JobDialog>
   );
 }

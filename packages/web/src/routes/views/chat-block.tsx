@@ -95,21 +95,22 @@ export default function ViewChatBlock({
                 void nav(preview.object, readOnly ? { view: id } : { draft: JSON.stringify(draft) })
               }
             >
-              Open
+              Open view
             </Button>
             {canMutate(session) && !readOnly && (
               <>
                 {id && (
                   <Button
                     size="small"
+                    variant="primary"
                     disabled={keep.isPending}
                     onClick={() => keep.mutate('update')}
                   >
-                    Update “{preview.name}”
+                    Update view
                   </Button>
                 )}
                 <Button
-                  variant="primary"
+                  variant={id ? 'outline' : 'primary'}
                   size="small"
                   disabled={keep.isPending}
                   onClick={() => keep.mutate('new')}
@@ -123,7 +124,9 @@ export default function ViewChatBlock({
       }
     >
       <div>
-        <h3 className="text-sm font-medium">{preview?.name ?? 'View draft'}</h3>
+        <h3 dir="auto" className="text-sm font-medium wrap-anywhere">
+          {preview?.name ?? 'View draft'}
+        </h3>
         {preview?.description && (
           <p className="text-sm text-muted-foreground">{preview.description}</p>
         )}

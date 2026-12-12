@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
-import { Button, Dialog, Muted, Notice, Row, SelectMenu, Stack } from '../ui/index.js';
+import { ActionGroup, Button, Dialog, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 
 const timeZoneKey = (workspace: string) => [workspace, 'time-zone'] as const;
 
@@ -61,10 +61,10 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
       <Muted>Workspace schedules use this time zone.</Muted>
       {admin ? (
         <>
-          <Row>
+          <ActionGroup>
             <SelectMenu
               label="Time zone"
-              className="h-9 w-full max-w-60 pointer-coarse:min-h-11"
+              className="h-9 min-w-36 max-w-full flex-[0_1_15rem] pointer-coarse:min-h-11"
               options={zones()}
               value={value}
               onChange={(zone) => {
@@ -73,12 +73,13 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
               }}
             />
             <Button
+              variant="primary"
               disabled={save.isPending || value === current.data}
               onClick={() => save.mutate(value)}
             >
               {save.isPending ? 'Saving…' : 'Save time zone'}
             </Button>
-          </Row>
+          </ActionGroup>
           {save.error ? <Notice error>{save.error.message}</Notice> : null}
           {saved ? <Notice onDismiss={() => setSaved(false)}>Time zone saved.</Notice> : null}
         </>
@@ -96,18 +97,22 @@ export function TimeZoneLine() {
   const [open, setOpen] = useState(false);
   if (!current.data) return null;
   return (
-    <Row>
-      <Muted>Schedules follow the workspace time zone, {current.data}.</Muted>
+    <Stack>
+      <Muted>
+        Schedules follow the workspace time zone, <bdi>{current.data}</bdi>.
+      </Muted>
       {canMutate(session, 'admin') ? (
-        <Button size="small" variant="ghost" onClick={() => setOpen(true)}>
-          Change time zone
-        </Button>
+        <ActionGroup>
+          <Button size="small" variant="outline" onClick={() => setOpen(true)}>
+            Change time zone
+          </Button>
+        </ActionGroup>
       ) : null}
       {open ? (
         <Dialog open onOpenChange={setOpen} title="Workspace time zone">
           <TimeZoneSetting onSaved={() => setOpen(false)} />
         </Dialog>
       ) : null}
-    </Row>
+    </Stack>
   );
 }

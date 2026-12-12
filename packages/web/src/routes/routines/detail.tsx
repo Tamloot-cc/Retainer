@@ -1,11 +1,12 @@
 import type { RoutineDetail, RoutineRunView, RoutineVersionView } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, FlaskConical, Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActorBadge, actorLabel } from '../../provenance/index.js';
 import {
+  ActionGroup,
   Badge,
   Button,
   Dialog,
@@ -188,10 +189,12 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             <Button
               variant="outline"
               size="small"
+              className="pointer-coarse:min-h-11"
               disabled={editChat.isPending}
               onClick={() => editChat.mutate(editRoutineMessage(routine))}
             >
-              Edit with the agent
+              <Sparkles size={14} aria-hidden />
+              Edit with agent
             </Button>
           ) : null}
           {admin && !archived ? (
@@ -203,6 +206,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   variant="ghost"
                   size="iconSmall"
                   aria-label="Routine actions"
+                  className="pointer-coarse:size-11"
                   disabled={busy}
                 >
                   <Ellipsis size={16} />
@@ -248,7 +252,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
         <Notice>
           No version waits for review.{' '}
           {canEdit
-            ? 'Use Edit with the agent to draft one.'
+            ? 'Use Edit with agent to draft one.'
             : 'An agent connected over MCP can draft one.'}
         </Notice>
       ) : null}
@@ -267,17 +271,17 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                 {routine.status !== 'active' ? (
                   <Muted>Held runs wait while the routine is paused. Resume it to run them.</Muted>
                 ) : null}
-                <Row>
+                <ActionGroup>
                   <Button
                     disabled={busy || routine.status !== 'active'}
                     onClick={() => held.mutate('run')}
                   >
-                    Run them
+                    Run held work
                   </Button>
                   <Button disabled={busy} onClick={() => held.mutate('discard')}>
-                    Discard them
+                    Discard held work
                   </Button>
-                </Row>
+                </ActionGroup>
               </>
             ) : (
               <Muted>A workspace admin can run or discard them.</Muted>
@@ -305,30 +309,35 @@ function Routine({ routine }: { routine: RoutineDetail }) {
               ) : null}
               <VersionDetails version={version} />
               {admin ? (
-                <Row>
-                  <Button
-                    variant="primary"
-                    disabled={busy || archived}
-                    onClick={() => setApproving(version)}
-                  >
-                    Approve version {version.number}…
-                  </Button>
-                  <Button
-                    disabled={busy}
-                    onClick={() => decide.mutate({ version, decision: 'reject' })}
-                  >
-                    Reject
-                  </Button>
-                  <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
-                    Dry run…
-                  </Button>
-                  {version.manifest.when.kind !== 'enrollment' &&
-                    !routine.manualWorkMovedToJobs && (
-                      <Button disabled={busy || archived} onClick={() => setTesting(version)}>
-                        Test on a record…
-                      </Button>
-                    )}
-                </Row>
+                <>
+                  <ActionGroup label="Review version">
+                    <Button
+                      variant="primary"
+                      disabled={busy || archived}
+                      onClick={() => setApproving(version)}
+                    >
+                      Approve…
+                    </Button>
+                    <Button
+                      disabled={busy}
+                      onClick={() => decide.mutate({ version, decision: 'reject' })}
+                    >
+                      Reject
+                    </Button>
+                  </ActionGroup>
+                  <ActionGroup label="Test version">
+                    <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
+                      <FlaskConical size={15} aria-hidden />
+                      Dry run…
+                    </Button>
+                    {version.manifest.when.kind !== 'enrollment' &&
+                      !routine.manualWorkMovedToJobs && (
+                        <Button disabled={busy || archived} onClick={() => setTesting(version)}>
+                          Test on record…
+                        </Button>
+                      )}
+                  </ActionGroup>
+                </>
               ) : (
                 <Muted>A workspace admin reviews and approves it.</Muted>
               )}
@@ -347,7 +356,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             ) : null}
             <VersionDetails version={active} />
             {admin && !archived ? (
-              <Row>
+              <ActionGroup stack>
                 {stopped &&
                 needsApproval(routine.pausedReason) &&
                 routine.pausedReason !== 'check_failed' ? (
@@ -361,10 +370,10 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   </Button>
                 ) : !routine.manualWorkMovedToJobs ? (
                   <Button disabled={busy} onClick={() => setTesting(active)}>
-                    Test on a record…
+                    Test on record…
                   </Button>
                 ) : null}
-              </Row>
+              </ActionGroup>
             ) : null}
           </Stack>
         </Panel>
@@ -415,7 +424,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             {decide.error ? (
               <Notice error>{errorText(decide.error, 'approve or reject a routine')}</Notice>
             ) : null}
-            <Row>
+            <ActionGroup stack>
               <Button
                 variant="primary"
                 disabled={decide.isPending}
@@ -426,7 +435,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
               <Button disabled={decide.isPending} onClick={() => setApproving(null)}>
                 Cancel
               </Button>
-            </Row>
+            </ActionGroup>
           </Stack>
         </Dialog>
       ) : null}
@@ -450,14 +459,14 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             {runNow.error ? (
               <Notice error>{errorText(runNow.error, 'run a routine now')}</Notice>
             ) : null}
-            <Row>
+            <ActionGroup stack>
               <Button variant="primary" disabled={runNow.isPending} onClick={() => runNow.mutate()}>
                 {runNow.isPending ? 'Starting…' : 'Run now'}
               </Button>
               <Button disabled={runNow.isPending} onClick={() => setConfirmRunNow(false)}>
                 Cancel
               </Button>
-            </Row>
+            </ActionGroup>
           </Stack>
         </Dialog>
       ) : null}
@@ -474,7 +483,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
               It stops for good. Runs waiting to start are discarded and running ones stop. Its
               history stays.
             </p>
-            <Row>
+            <ActionGroup stack>
               <Button
                 variant="destructive"
                 disabled={state.isPending}
@@ -485,7 +494,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
               <Button disabled={state.isPending} onClick={() => setConfirmArchive(false)}>
                 Cancel
               </Button>
-            </Row>
+            </ActionGroup>
           </Stack>
         </Dialog>
       ) : null}
@@ -531,14 +540,14 @@ function TestDialog({
       {test.data ? (
         <Stack>
           <Notice>The test has started.</Notice>
-          <Row>
+          <ActionGroup stack>
             <Button variant="primary" asChild>
               <Link to="/routines/$id/runs/$run" params={{ id: routineId, run: test.data.runId }}>
                 Open the test run
               </Link>
             </Button>
             <Button onClick={onClose}>Close</Button>
-          </Row>
+          </ActionGroup>
         </Stack>
       ) : (
         <form
@@ -567,7 +576,7 @@ function TestDialog({
             <Muted>This routine runs without a record.</Muted>
           )}
           {test.error ? <Notice error>{errorText(test.error, 'test a routine')}</Notice> : null}
-          <Row>
+          <ActionGroup stack>
             <Button
               type="submit"
               variant="primary"
@@ -578,7 +587,7 @@ function TestDialog({
             <Button disabled={test.isPending} onClick={onClose}>
               Cancel
             </Button>
-          </Row>
+          </ActionGroup>
         </form>
       )}
     </Dialog>

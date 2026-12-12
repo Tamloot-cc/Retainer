@@ -13,7 +13,7 @@ import { Checkbox } from './choice.js';
 import { cn, isPlainClick, PLACEMENT, ROW_STATE } from './core.js';
 import { ApiName, CopyButton } from './layout.js';
 import { type EditorHandlers, EditorHostContext } from './property.js';
-import { DescriptionTooltip } from './tooltip.js';
+import { ActionTooltip, DescriptionTooltip } from './tooltip.js';
 
 export type GridColumn = {
   id: string;
@@ -408,19 +408,20 @@ export function EditableCell({
             {children}
           </span>
           {copyValue ? <CellCopyButton label={label} value={copyValue} besideAction /> : null}
-          <PopoverPrimitive.Trigger asChild>
-            <button
-              type="button"
-              aria-label={`Edit ${label}`}
-              title="Edit"
-              className={cn(
-                CELL_ACTION,
-                'flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:right-0 data-[state=open]:opacity-100',
-              )}
-            >
-              <Pencil size={12} />
-            </button>
-          </PopoverPrimitive.Trigger>
+          <ActionTooltip label={`Edit ${label}`}>
+            <PopoverPrimitive.Trigger asChild>
+              <button
+                type="button"
+                aria-label={`Edit ${label}`}
+                className={cn(
+                  CELL_ACTION,
+                  'flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:right-0 data-[state=open]:opacity-100',
+                )}
+              >
+                <Pencil size={12} />
+              </button>
+            </PopoverPrimitive.Trigger>
+          </ActionTooltip>
         </div>
       </PopoverPrimitive.Anchor>
       <PopoverPrimitive.Portal>
@@ -518,7 +519,7 @@ export function FilterChip({
   onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/50 pl-2 text-xs">
+    <span className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/50 ps-2 text-xs">
       <span className="shrink-0 font-medium">{field}</span>
       {operator ? <span className="shrink-0 text-muted-foreground">{operator}</span> : null}
       {value ? (
@@ -526,14 +527,16 @@ export function FilterChip({
           {value}
         </span>
       ) : null}
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={removeLabel}
-        className="flex h-full shrink-0 items-center rounded-r-md px-1.5 text-muted-foreground hover:bg-hover hover:text-foreground"
-      >
-        <X size={12} />
-      </button>
+      <ActionTooltip label={removeLabel ?? `Remove ${field} filter`}>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={removeLabel ?? `Remove ${field} filter`}
+          className="flex h-full shrink-0 items-center rounded-e-md px-1.5 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <X size={12} />
+        </button>
+      </ActionTooltip>
     </span>
   );
 }
@@ -541,9 +544,9 @@ export function FilterChip({
 /** The bar under a grid: what's shown on the left, paging on the right. */
 export function GridFooter({ children, end }: { children: ReactNode; end?: ReactNode }) {
   return (
-    <div className="flex h-10 shrink-0 items-center gap-3 border-t border-border bg-sidebar px-3 text-xs text-muted-foreground md:h-[calc(var(--workspace-footer-height)-var(--workspace-bottom-inset))] md:px-5">
+    <footer className="flex h-10 shrink-0 items-center gap-3 border-t border-border bg-sidebar px-3 text-xs text-muted-foreground pointer-coarse:min-h-12 md:h-[calc(var(--workspace-footer-height)-var(--workspace-bottom-inset))] md:px-5">
       <div className="min-w-0 flex-1 truncate tabular-nums">{children}</div>
       {end ? <div className="flex shrink-0 items-center gap-1">{end}</div> : null}
-    </div>
+    </footer>
   );
 }

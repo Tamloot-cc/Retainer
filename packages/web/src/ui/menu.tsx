@@ -16,7 +16,7 @@ import {
 import { cn, PANEL, PLACEMENT } from './core.js';
 
 const ITEM =
-  'flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:shrink-0';
+  'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-11 [&_svg]:shrink-0';
 
 /**
  * A menu of actions or choices under a trigger: arrow keys move, Enter
@@ -58,11 +58,13 @@ export function Menu({
 export function MenuAction({
   onSelect,
   destructive = false,
+  disabled,
   children,
   ...events
 }: {
   onSelect: () => void;
   destructive?: boolean;
+  disabled?: boolean;
   children: ReactNode;
 } & Pick<
   ComponentPropsWithoutRef<typeof MenuPrimitive.Item>,
@@ -71,6 +73,7 @@ export function MenuAction({
   return (
     <MenuPrimitive.Item
       {...events}
+      disabled={disabled}
       onSelect={onSelect}
       className={cn(ITEM, destructive && 'text-destructive data-highlighted:bg-destructive/10')}
     >

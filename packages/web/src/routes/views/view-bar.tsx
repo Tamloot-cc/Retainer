@@ -55,7 +55,6 @@ import {
   Segmented,
   SelectMenu,
   Textarea,
-  Truncate,
 } from '../../ui/index.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel } from './list-state.js';
@@ -160,10 +159,16 @@ export function ViewSwitcher({
     <Menu
       label="Views"
       trigger={
-        <Button size="small" aria-label={`View: ${current?.name ?? allLabel(object)}`}>
-          <Icon size={14} />
-          <Truncate>{current?.name ?? allLabel(object)}</Truncate>
-          <ChevronDown size={14} />
+        <Button
+          size="small"
+          aria-label={`View: ${current?.name ?? allLabel(object)}`}
+          className="min-w-0 max-w-64 justify-start pointer-coarse:min-h-11"
+        >
+          <Icon size={14} aria-hidden className="@max-[19rem]/view:hidden" />
+          <span dir="auto" className="truncate">
+            {current?.name ?? allLabel(object)}
+          </span>
+          <ChevronDown size={14} aria-hidden />
         </Button>
       }
     >

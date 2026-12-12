@@ -1,7 +1,10 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Sourced-value triggers can contain relation links; native buttons would nest interactive controls.
+import * as Popper from '@radix-ui/react-popper';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Info } from 'lucide-react';
-import { type ReactElement, type ReactNode, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 export function Tooltip({ children, content }: { children: ReactNode; content: ReactNode }) {
   const [open, setOpen] = useState(false);
   // On a tap, focus arrives after the press and opens the tooltip, so a plain
@@ -59,6 +62,67 @@ export function InfoHint({ label, children }: { label: string; children: ReactNo
         <Info size={13} aria-label={`About ${label}`} />
       </Tooltip>
     </span>
+  );
+}
+
+/** Help on an existing control, without adding a tab stop or intercepting its click. */
+export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const hover = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hide = () => {
+    clearTimeout(hover.current);
+    setOpen(false);
+  };
+
+  useEffect(() => () => clearTimeout(hover.current), []);
+  useEffect(() => {
+    if (!open) return;
+    // A hint must not take Escape away from a sheet, menu or editor.
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
+
+  return (
+    <Popper.Root>
+      <Popper.Anchor
+        asChild
+        aria-describedby={open ? id : undefined}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) setOpen(true);
+        }}
+        onBlur={hide}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'touch') return;
+          clearTimeout(hover.current);
+          hover.current = setTimeout(() => setOpen(true), 350);
+        }}
+        onPointerLeave={hide}
+        onPointerDown={hide}
+        onClick={hide}
+      >
+        {children}
+      </Popper.Anchor>
+      {open
+        ? createPortal(
+            <Popper.Content
+              id={id}
+              role="tooltip"
+              side="bottom"
+              sideOffset={6}
+              collisionPadding={12}
+              hideWhenDetached
+              className="pointer-events-none z-[60] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere"
+            >
+              {label}
+            </Popper.Content>,
+            document.body,
+          )
+        : null}
+    </Popper.Root>
   );
 }
 

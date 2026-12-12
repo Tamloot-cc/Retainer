@@ -168,7 +168,7 @@ test.describe('saved dashboards', () => {
         { name: current.name, program: program.replace('Companies tracked', 'Companies in CRM') },
         { id, expectedUpdatedAt: current.updatedAt },
       );
-      await second.getByRole('button', { name: 'Edit with the agent' }).click();
+      await second.getByRole('button', { name: 'Edit with agent' }).click();
       const updatedMetric = second.getByRole('region', { name: 'Companies in CRM' });
       await expect(updatedMetric.getByText('2', { exact: true })).toBeVisible();
       expect(new URL(second.url()).pathname).not.toBe(ownerChat);
@@ -176,7 +176,7 @@ test.describe('saved dashboards', () => {
         JSON.stringify(request.body).includes('starting point'),
       )?.body as { messages?: unknown[] };
       expect(JSON.stringify(last.messages)).toContain('starting point');
-      await second.getByRole('button', { name: 'Update “Company snapshot”' }).click();
+      await second.getByRole('button', { name: 'Update dashboard' }).click();
       await expect(second.getByRole('link', { name: 'Open dashboard' })).toBeVisible();
       await page.reload();
       await expect(
@@ -192,11 +192,13 @@ test.describe('saved dashboards', () => {
   }) => {
     const key = retainer.keys.user;
     const chatId = await retainer.createLegacyChat(key);
+    const longName = `תמונת מצב ${'QuarterlyPipeline'.repeat(5)}`;
+    const selectedProgram = program.replace('Company snapshot', longName);
     const selected = await retainer.request(
       '/dashboards',
       {
-        name: 'Company snapshot',
-        program,
+        name: longName,
+        program: selectedProgram,
         chatId,
       },
       key,
@@ -213,12 +215,16 @@ test.describe('saved dashboards', () => {
     );
     prepareDashboard(
       retainer,
-      { name: selected.name, program: program.replace('Companies tracked', 'Companies in CRM') },
+      {
+        name: selected.name,
+        program: selectedProgram.replace('Companies tracked', 'Companies in CRM'),
+      },
       { id: selected.id, expectedUpdatedAt: selected.updatedAt },
     );
     await signIn(page, retainer.url, key);
     await page.goto(`${retainer.url}/app/dashboards/${selected.id}`);
-    await page.getByRole('link', { name: 'Source chat' }).click();
+    await page.getByRole('button', { name: 'Dashboard actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open source chat' }).click();
     await expect(page).toHaveURL(
       (url) =>
         url.pathname === `/app/chat/${chatId}` &&
@@ -226,10 +232,18 @@ test.describe('saved dashboards', () => {
         url.searchParams.get('dashboardRevision') === selected.updatedAt,
     );
     await page.goBack();
-    await page.getByRole('button', { name: 'Edit with the agent' }).click();
+    await page.getByRole('button', { name: 'Edit with agent' }).click();
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
     expect(new URL(page.url()).pathname).not.toBe(`/app/chat/${chatId}`);
-    await page.getByRole('button', { name: 'Update “Company snapshot”' }).click();
+    await page.setViewportSize({ width: 320, height: 720 });
+    const update = page.getByRole('button', { name: 'Update dashboard', exact: true });
+    await expect(update).toBeVisible();
+    await expect(page.getByText(longName, { exact: true }).first()).toBeVisible();
+    const action = await update.boundingBox();
+    expect(action?.x).toBeGreaterThanOrEqual(0);
+    expect((action?.x ?? 320) + (action?.width ?? 1)).toBeLessThanOrEqual(320);
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    await update.click();
     await expect(page.getByRole('link', { name: 'Open dashboard' })).toHaveAttribute(
       'href',
       `/app/dashboards/${selected.id}`,

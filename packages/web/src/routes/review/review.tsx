@@ -1,7 +1,14 @@
 import type { RetainerApiError } from '@retainer/sdk';
 import type { AssertionView, ReviewCollection, SchemaChange } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, MessageSquareText, Shapes, UserRoundX } from 'lucide-react';
+import {
+  ChevronFirst,
+  ChevronRight,
+  Info,
+  MessageSquareText,
+  Shapes,
+  UserRoundX,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
@@ -335,6 +342,20 @@ export function ReviewPage() {
   });
   const next =
     tab === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[tab as ReviewCollection];
+  const nextRoutineQuestion = review.data?.nextCursors.agentQuestions;
+  const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
+    <AgentQuestionCard
+      key={item.id}
+      item={item}
+      writable={canWrite}
+      onAnswered={() => {
+        const name = 'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
+        setAnswerStatus(`Answered the question for ${name}.`);
+        void refresh();
+      }}
+    />
+  );
+
   return (
     <Page layout="fill" title="Review inbox">
       <ReviewScroll>
@@ -648,68 +669,96 @@ export function ReviewPage() {
             <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
               {answerStatus}
             </p>
-            {[
-              ...(tab === 'jobQuestions' ? (review.data?.jobQuestions ?? []) : []),
-              ...(review.data?.agentQuestions ?? []),
-            ].map((item) => (
-              <AgentQuestionCard
-                key={item.id}
-                item={item}
-                writable={canWrite}
-                onAnswered={() => {
-                  const name =
-                    'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
-                  setAnswerStatus(`Answered the question for ${name}.`);
-                  void refresh();
-                }}
+            {tab === 'jobQuestions' ? (
+              <>
+                {review.data?.jobQuestions?.map(question)}
+                <ReviewPagination
+                  label="Job questions"
+                  first={
+                    cursor
+                      ? () => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })
+                      : undefined
+                  }
+                  next={
+                    next
+                      ? () => void setSearch({ tab, cursor: next, agentQuestionsCursor })
+                      : undefined
+                  }
+                />
+              </>
+            ) : null}
+            {review.data?.agentQuestions.map(question)}
+            {tab === 'jobQuestions' ? (
+              <ReviewPagination
+                label="Routine questions"
+                first={
+                  agentQuestionsCursor
+                    ? () => void setSearch({ tab, cursor, agentQuestionsCursor: undefined })
+                    : undefined
+                }
+                next={
+                  nextRoutineQuestion
+                    ? () =>
+                        void setSearch({ tab, cursor, agentQuestionsCursor: nextRoutineQuestion })
+                    : undefined
+                }
               />
-            ))}
+            ) : null}
             {review.data &&
             !(review.data.jobQuestions?.length || review.data.agentQuestions.length) ? (
               <Empty quiet title="No questions waiting" />
             ) : null}
-            {tab === 'jobQuestions' &&
-            (agentQuestionsCursor || review.data?.nextCursors.agentQuestions) ? (
-              <ReviewActions>
-                {agentQuestionsCursor ? (
-                  <Button
-                    onClick={() => void setSearch({ tab, cursor, agentQuestionsCursor: undefined })}
-                  >
-                    First page of routine questions
-                  </Button>
-                ) : null}
-                {review.data?.nextCursors.agentQuestions ? (
-                  <Button
-                    onClick={() =>
-                      void setSearch({
-                        tab,
-                        cursor,
-                        agentQuestionsCursor: review.data?.nextCursors.agentQuestions ?? undefined,
-                      })
-                    }
-                  >
-                    Next routine questions
-                  </Button>
-                ) : null}
-              </ReviewActions>
-            ) : null}
           </Stack>
         ) : null}
-        <ReviewActions>
-          {cursor ? (
-            <Button
-              onClick={() => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })}
-            >
-              {tab === 'jobQuestions' ? 'First page of job questions' : 'First page'}
-            </Button>
-          ) : null}
-          {next ? (
-            <Button onClick={() => void setSearch({ tab, cursor: next, agentQuestionsCursor })}>
-              {tab === 'jobQuestions' ? 'Next job questions' : 'Next page'}
-            </Button>
-          ) : null}
-        </ReviewActions>
+        {tab !== 'jobQuestions' ? (
+          <ReviewPagination
+            first={
+              cursor
+                ? () => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })
+                : undefined
+            }
+            next={
+              next ? () => void setSearch({ tab, cursor: next, agentQuestionsCursor }) : undefined
+            }
+          />
+        ) : null}
       </ReviewScroll>
     </Page>
+  );
+}
+
+function ReviewPagination({
+  label,
+  first,
+  next,
+}: {
+  label?: string;
+  first?: (() => void) | undefined;
+  next?: (() => void) | undefined;
+}) {
+  if (!first && !next) return null;
+  return (
+    <nav
+      aria-label={label ? `${label} pagination` : 'Review pagination'}
+      className="flex flex-wrap items-center gap-2"
+    >
+      {label ? <span className="me-auto text-sm text-muted-foreground">{label}</span> : null}
+      {first ? (
+        <Button
+          variant="ghost"
+          aria-label="First page"
+          size="icon"
+          onClick={first}
+          className="pointer-coarse:size-11"
+        >
+          <ChevronFirst size={16} aria-hidden className="rtl:rotate-180" />
+        </Button>
+      ) : null}
+      {next ? (
+        <Button size="small" className="pointer-coarse:min-h-11" onClick={next}>
+          Next <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
+        </Button>
+      ) : null}
+    </nav>
   );
 }
