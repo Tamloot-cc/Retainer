@@ -359,12 +359,12 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const { session } = useWorkspace();
   const { data, error, retry, fetching, verified, scope } = useExtensions();
   const refresh = useRefreshExtensions();
+  const needsDetail = mode === 'bindings' || mode === 'upgrade';
   const detail = useQuery({
     queryKey: detailKey(id),
     queryFn: ({ signal }) => api.extension(id, signal),
-    enabled: mode === 'bindings' || mode === 'upgrade',
+    enabled: needsDetail,
   });
-  const needsDetail = mode === 'bindings' || mode === 'upgrade';
   const checked = useVerifiedSetup(
     `${scope}:${mode}:${id}`,
     verified && (!needsDetail || detail.isSuccess),

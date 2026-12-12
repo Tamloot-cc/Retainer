@@ -24,8 +24,9 @@ export function useLastView(
   search: ViewSearch,
   select: (id: string | undefined, options: { replace?: boolean }) => void,
 ): boolean {
+  const explicit = !!(search.view || search.draft || search.build || search.filter || search.sort);
   const [last] = useState(() => {
-    if (search.view || search.draft || search.build || search.filter || search.sort) return '';
+    if (explicit) return '';
     try {
       return localStorage.getItem(lastViewKey(workspace, object)) ?? '';
     } catch {
@@ -33,7 +34,6 @@ export function useLastView(
     }
   });
   const [done, setDone] = useState(!last);
-  const explicit = !!(search.view || search.draft || search.build || search.filter || search.sort);
   useEffect(() => {
     if (done) return;
     if (explicit) setDone(true);

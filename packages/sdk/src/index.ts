@@ -523,12 +523,15 @@ export class RetainerClient {
       },
     });
     if (response.status === 204) return undefined as T;
+    const failure = (...args: ConstructorParameters<typeof RetainerApiError>) => {
+      if (response.status === 401 && path !== '/auth/session') this.options.onUnauthorized?.();
+      return new RetainerApiError(...args);
+    };
     const body = (await response.json().catch((error: unknown) => {
       init.signal?.throwIfAborted();
       if (error instanceof Error && error.name === 'AbortError') throw error;
       if (!response.ok || error instanceof SyntaxError) {
-        if (response.status === 401 && path !== '/auth/session') this.options.onUnauthorized?.();
-        throw new RetainerApiError(
+        throw failure(
           response.ok ? 502 : response.status,
           'invalid_response',
           'Retainer returned an unexpected response.',
@@ -540,8 +543,7 @@ export class RetainerClient {
       error?: { code?: string; message?: string; details?: Record<string, unknown> };
     } | null;
     if (!response.ok && !isResult?.(body)) {
-      if (response.status === 401 && path !== '/auth/session') this.options.onUnauthorized?.();
-      throw new RetainerApiError(
+      throw failure(
         response.status,
         body?.error?.code ?? 'request_failed',
         body?.error?.message ?? response.statusText,

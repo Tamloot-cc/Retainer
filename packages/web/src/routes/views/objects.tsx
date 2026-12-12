@@ -197,10 +197,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const [requested, setRequested] = useState({ id: requestedId, revision });
   if (requested.id !== requestedId) setRequested({ id: requestedId, revision });
   const confirmMissing =
-    needsSavedView &&
-    !saved &&
-    views.isSuccess &&
-    (requested.id !== requestedId || requested.revision === revision);
+    needsSavedView && !saved && views.isSuccess && requested.revision === revision;
   const refetchViews = views.refetch;
   useEffect(() => {
     if (confirmMissing && !views.isFetching) void refetchViews();
@@ -259,7 +256,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     (!!search.draft && draft.isPending) ||
     (!!search.build && build.isPending);
   const brokenDraft = !!(search.draft || search.build) && !resolving && !draftView;
-  const draftError = search.build ? build.error : draft.error;
+  const draftQuery = search.build ? build : draft;
   const blocked = resolving || brokenDraft || missingView || (!!savedViewError && !staleView);
   useEffect(() => {
     if (blocked || !focusAfterViewRecovery.current) return;
@@ -277,6 +274,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const changed = !!draftView || Object.keys(overrides).length > 0 || hasChanges(base, search);
   const view = parseListSearch(effective);
   const { clauses, custom } = view;
+  const tableReady = !blocked && !view.error && kind === 'table' && !grouped;
   // Events are read newest first unless a sort is chosen; the header shows it.
   const implicitSort = isEvent && !view.query.sort;
   const querySort = implicitSort ? DEFAULT_EVENT_SORT : view.query.sort;
@@ -296,7 +294,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         const page = await api.queryRecords(name, input, context.signal);
         return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
       }),
-    enabled: !view.error && !blocked && kind === 'table' && !grouped,
+    enabled: tableReady,
   });
   // Built once per copy of the view, so the grid's memos hold across renders.
   const activeColumns = active?.columns;
@@ -323,7 +321,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         { filter: view.query.filter, search: input.search, aggregates: [] },
         signal,
       ),
-    enabled: !view.error && !blocked && kind === 'table' && !grouped,
+    enabled: tableReady,
     placeholderData: (previous) => previous,
   });
 
@@ -635,7 +633,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const canSearchList = !showSelectBar && !blocked;
   const searchExpanded = canSearchList && (currentFilter.open || !!filterText || configuredSearch);
   const canCreate = writable && !isEvent;
-  const canNavigateRows = !blocked && kind === 'table' && !grouped && rows.length > 0;
+  const canNavigateRows = tableReady && rows.length > 0;
   const plural = object.labelPlural.toLowerCase();
   const singular = object.labelSingular.toLowerCase();
   const showAll = (
@@ -651,7 +649,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     </Button>
   );
   const entries: ShortcutEntry[] = [];
-  if (canCreate) entries.push([`New ${object.labelSingular.toLowerCase()}`, 'C']);
+  if (canCreate) entries.push([`New ${singular}`, 'C']);
   if (canSearchList) entries.push(['Focus list search', '/']);
   if (canNavigateRows) {
     entries.push(['Next / previous record', 'J / K'], ['Open focused record', 'Enter']);
@@ -724,7 +722,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               onClick={(event) => setCreateTrigger(event.currentTarget)}
             >
               <Plus size={14} />
-              <span className="truncate">New {object.labelSingular.toLowerCase()}</span>
+              <span className="truncate">New {singular}</span>
             </Button>
           ) : null
         ) : (
@@ -975,15 +973,15 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           ) : null}
           {!blocked && active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
           {brokenDraft ? (
-            draftError ? (
+            draftQuery.error ? (
               <QueryError
-                error={draftError}
+                error={draftQuery.error}
                 title="Couldn’t load this draft view"
                 retry={() => {
                   focusAfterViewRecovery.current = true;
-                  void (search.build ? build.refetch() : draft.refetch());
+                  void draftQuery.refetch();
                 }}
-                retrying={search.build ? build.isFetching : draft.isFetching}
+                retrying={draftQuery.isFetching}
               >
                 {showAll}
               </QueryError>
@@ -1057,7 +1055,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               />
             )}
           />
-        ) : query.isPending && !grouped && !search.cursor ? (
+        ) : query.isPending && !search.cursor ? (
           <Inset>
             <Loading>Loading {plural}…</Loading>
           </Inset>
@@ -1113,11 +1111,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           </Inset>
         ) : null}
       </div>
-      {!blocked &&
-      !view.error &&
-      !grouped &&
-      kind === 'table' &&
-      (rows.length || search.cursor || nextCursor) ? (
+      {tableReady && (rows.length || search.cursor || nextCursor) ? (
         <GridFooter
           end={
             search.cursor || nextCursor ? (
