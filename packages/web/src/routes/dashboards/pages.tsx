@@ -324,7 +324,7 @@ function DashboardDetail({
               <Button type="button" onClick={close} disabled={busy}>
                 Cancel
               </Button>
-              <Button touch type="submit" variant="primary" disabled={busy || !draft.trim()}>
+              <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
                 Rename
               </Button>
             </ActionGroup>

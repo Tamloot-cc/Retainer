@@ -104,7 +104,7 @@ export function CustomerPreview({
   const sending = useIsMutating({ mutationKey: replyKey, exact: true }) > 0;
   const reply = useMutation({
     mutationKey: replyKey,
-    mutationFn: async ({ message, revision }: { message: string; revision: string }) => {
+    mutationFn: async ({ message }: { message: string; revision: string }) => {
       const answer = await api.testCustomerReply(id, {
         ...inputs,
         text: message,
@@ -112,9 +112,9 @@ export function CustomerPreview({
       });
       if (answer.status !== 'reply_ready' || !answer.text)
         throw new Error('The agent could not complete the reply.');
-      return { answer, text: answer.text, message, revision };
+      return { answer, text: answer.text };
     },
-    onSuccess: ({ answer, text, message, revision }) => {
+    onSuccess: ({ answer, text }, { message, revision }) => {
       const at = new Date().toISOString();
       setConversationId(answer.conversationId);
       setHistory((previous) => [

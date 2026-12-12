@@ -50,8 +50,7 @@ function EventView({ id }: { id: string }) {
   const query = useRecord(id);
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [deleted, setDeleted] = useState(false);
+    [deletedMessage, setDeletedMessage] = useState('');
   const [recovery, setRecovery] = useState<{ text: string; uncertain: boolean; error: boolean }>();
   const safe = useRef<HTMLButtonElement>(null);
   const desktopDelete = useRef<HTMLButtonElement>(null);
@@ -61,13 +60,12 @@ function EventView({ id }: { id: string }) {
   }, [confirm, busy, recovery]);
   const canWrite = canMutate(session);
   usePageShortcuts(
-    canWrite && query.data?.event && !deleted
+    canWrite && query.data?.event && !deletedMessage
       ? { label: 'Event', entries: [['Post a comment in Comments', SUBMIT_SHORTCUT]] }
       : undefined,
   );
   async function finishDeletion(text: string) {
-    setMessage(text);
-    setDeleted(true);
+    setDeletedMessage(text);
     setConfirm(false);
     client.removeQueries({ queryKey: [session.workspace.id, 'record', id] });
     await client.invalidateQueries({ queryKey: [session.workspace.id] });
@@ -131,10 +129,10 @@ function EventView({ id }: { id: string }) {
       setBusy(false);
     }
   }
-  if (deleted)
+  if (deletedMessage)
     return (
       <Page title="Event deleted">
-        <Notice>{message}</Notice>
+        <Notice>{deletedMessage}</Notice>
       </Page>
     );
   const r = query.data;
@@ -167,9 +165,7 @@ function EventView({ id }: { id: string }) {
       eyebrowLink={{ to: '/o/$object', params: { object: r.object } }}
       title={<bdi>{title}</bdi>}
       icon={<ObjectIcon name={r.object} objectClass="event" />}
-      avatar={
-        <RecordAvatar id={r.id} name={eventTitle(e)} object={r.object} objectClass="event" large />
-      }
+      avatar={<RecordAvatar id={r.id} name={title} object={r.object} objectClass="event" large />}
       description={
         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <bdi>{type?.labelSingular ?? r.object}</bdi>{' '}
@@ -227,7 +223,6 @@ function EventView({ id }: { id: string }) {
         </>
       }
     >
-      {message ? <Notice>{message}</Notice> : null}
       <DeveloperFacts record={r} object={type} />
       <Panel title="Summary">
         <Stack>

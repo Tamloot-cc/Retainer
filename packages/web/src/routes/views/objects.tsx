@@ -797,9 +797,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     if (event.key === 'j' || event.key === 'k') {
       const targetId = shownIds[nextIndex(event.key, index, shownIds.length)];
       if (!targetId) return;
-      const target = list.current.querySelector<HTMLElement>(
-        `tr[data-row="${CSS.escape(targetId)}"]`,
-      );
+      const target = gridRow(list.current, targetId);
       if (!target) return;
       event.preventDefault();
       const link = target.querySelector<HTMLElement>('[data-record-sheet-trigger]');
