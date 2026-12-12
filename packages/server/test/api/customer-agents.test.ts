@@ -351,12 +351,16 @@ it('matches multiple records, exposes only listed outputs, and handles agent-ran
   expect([a?.outcome, b?.outcome, c?.outcome].sort()).toEqual(['done', 'done', 'refused']);
 });
 
-it('creates a patient once, scopes the handle to the call, and links the appointment and event', async () => {
-  const f = await fixture(undefined, { clinic: true, limits: { creates: 2, writes: 3 } });
-  const capabilities = await f.agents.capabilities(f.admin);
-  const [create, book] = bookingActions(capabilities);
+async function bookingDraft(f: Awaited<ReturnType<typeof fixture>>) {
+  const [create, book] = bookingActions(await f.agents.capabilities(f.admin));
   const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
   const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+  return { create, book, rename, draft };
+}
+
+it('creates a patient once, scopes the handle to the call, and links the appointment and event', async () => {
+  const f = await fixture(undefined, { clinic: true, limits: { creates: 2, writes: 3 } });
+  const { create, book, rename, draft } = await bookingDraft(f);
   const mcp = await f.mcpClient(f.keys.admin);
   try {
     expect((await mcp.call('check_customer_agent', { draft })).body).toMatchObject({
@@ -477,9 +481,7 @@ it.each(['voice', 'text'] as const)(
   'can book for a simulated patient in a %s preview',
   async (channel) => {
     const f = await fixture(undefined, { clinic: true });
-    const [create, book] = bookingActions(await f.agents.capabilities(f.admin));
-    const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
-    const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+    const { create, book, rename, draft } = await bookingDraft(f);
     const records = () =>
       db.owner`select id, data from records where workspace_id = ${f.workspace.id} order by id`;
     const before = await records();
@@ -534,9 +536,7 @@ it.each(['created', 'existing'] as const)(
   'revokes the create handle after a merge that keeps the %s record, and links the event to the survivor',
   async (kept) => {
     const f = await fixture(undefined, { clinic: true });
-    const [create, book] = bookingActions(await f.agents.capabilities(f.admin));
-    const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
-    const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+    const { create, book, rename, draft } = await bookingDraft(f);
     const { id } = await f.publish(draft);
     const number = '+12025550127';
     const existing = await f.addPerson('Existing', '+12025550125');

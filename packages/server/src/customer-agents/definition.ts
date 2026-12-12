@@ -4,7 +4,6 @@ import {
   type CustomerBinding,
   type CustomerTool,
   customerHandlePattern,
-  customerNameMaxLength,
   customerPhone,
   type ToolContract,
 } from '@retainer/shared';
@@ -84,8 +83,7 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
           binding.type === 'integer' || binding.type === 'number' || binding.type === 'boolean'
             ? binding.type
             : 'string',
-        ...(binding.type === 'string' ? { maxLength: 1500 } : {}),
-        ...(binding.type === 'full_name' ? { maxLength: customerNameMaxLength } : {}),
+        ...(binding.type === 'string' || binding.type === 'full_name' ? { maxLength: 1500 } : {}),
         ...(binding.type === 'phone' && {
           pattern: customerPhone.source,
           description: 'International phone number with +, country code and digits only.',

@@ -3,6 +3,7 @@ import {
   type CustomerTranscript,
   customerPhone,
 } from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
 import type { CompiledSchema } from '../schema/compiled.js';
@@ -97,13 +98,15 @@ export async function prepareBrief(
   agent: string | null,
 ) {
   const recordIds = scope.filter(({ example }) => !example).map(({ id }) => id);
-  const createdIds = scope.flatMap(({ created, example, id }) => (created && !example ? [id] : []));
+  const createdIds = scope.filter(({ created }) => created).map(({ id }) => id);
+  // Check the merge in the same snapshot as each read.
+  const notMergedInto = (id: Fragment) => tx`not exists (select 1 from records m
+    where m.merged_into_id = ${id} and m.merged_into_id = any(${createdIds}::uuid[]))`;
   const [records, events] = await Promise.all([
     recordIds.length
       ? tx<{ id: string; data: Record<string, unknown> }[]>`
           select id, data from records r where id = any(${recordIds}::uuid[]) and deleted_at is null
-          and (id <> all(${createdIds}::uuid[]) or not exists
-            (select 1 from records m where m.merged_into_id = r.id))`
+          and ${notMergedInto(tx`r.id`)}`
       : [],
     recordIds.length || (number && agent)
       ? tx<{ object_type_id: string; occurred_at: Date; data: Record<string, unknown> }[]>`
@@ -112,8 +115,7 @@ export async function prepareBrief(
           where r.object_type_id = any(${schema.eventTypeIds}::uuid[]) and (
             exists (select 1 from event_links l where l.event_id = e.record_id
               and l.record_id = any(${recordIds}::uuid[])
-              and (l.record_id <> all(${createdIds}::uuid[]) or not exists
-                (select 1 from records m where m.merged_into_id = l.record_id)))
+              and ${notMergedInto(tx`l.record_id`)})
             or (${agent}::uuid is not null and ${number}::text is not null and e.channel = 'customer_agent'
               and exists (select 1 from customer_conversations c where c.event_id = e.record_id
                 and c.agent_id = ${agent} and c.caller_number = ${number})))

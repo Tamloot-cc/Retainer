@@ -4,7 +4,6 @@ import {
   type CustomerAction,
   type CustomerActionResult,
   type CustomerBinding,
-  customerNameMaxLength,
   customerPhone,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -62,10 +61,8 @@ const refused = (reason: string): Execution => ({ result: { outcome: 'refused', 
 function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, value: unknown) {
   switch (binding.type) {
     case 'string':
+    case 'full_name': // The record value validator splits the name into first and last.
       return z.string().trim().min(1).max(1500).parse(value);
-    case 'full_name':
-      // The record value validator splits the supplied name into first and last.
-      return z.string().trim().min(1).max(customerNameMaxLength).parse(value);
     case 'number':
       return z.number().parse(value);
     case 'integer':
@@ -369,7 +366,7 @@ export class CustomerActions {
       );
       return {
         result: { outcome: 'done', output, ...(record.example && { example: true }) },
-        touched: row.preview_by ? [] : [record.id],
+        touched: record.example ? [] : [record.id],
       };
     }
     if (action.kind === 'find_times') {
@@ -448,7 +445,9 @@ export class CustomerActions {
         }
         return { result: { outcome: 'done', example: true } };
       }
-      return this.addCreatedRecord(context, scope, randomUUID(), object.id, [], example);
+      return {
+        result: await this.addCreatedRecord(context, scope, randomUUID(), object.id, example),
+      };
     }
     const write = {
       workspaceId: row.workspace_id,
@@ -464,7 +463,10 @@ export class CustomerActions {
     const outcome = Object.values(result).includes('pending_review') ? 'pending_review' : 'done';
     const touched = [...new Set([record.id, ...referenced])];
     if (action.kind === 'create' && outcome === 'done')
-      return this.addCreatedRecord(context, scope, record.id, object.id, touched);
+      return {
+        result: await this.addCreatedRecord(context, scope, record.id, object.id),
+        touched,
+      };
     return { result: { outcome }, touched };
   }
 
@@ -473,9 +475,8 @@ export class CustomerActions {
     scope: ScopedRecord[],
     id: string,
     object: string,
-    touched: string[],
     example?: Args,
-  ): Promise<Execution> {
+  ): Promise<CustomerActionResult> {
     const bindings = example ? null : await readWorkspaceBindings(tx, row.workspace_id);
     const record: ScopedRecord = {
       handle: `c-${randomBytes(12).toString('hex')}`,
@@ -489,12 +490,9 @@ export class CustomerActions {
     await tx`update customer_conversations set scope = ${tx.json(jsonValue([...scope, record]))}
       where id = ${row.id}`;
     return {
-      result: {
-        outcome: 'done',
-        output: { record: record.handle },
-        ...(example && { example: true }),
-      },
-      touched,
+      outcome: 'done',
+      output: { record: record.handle },
+      ...(example && { example: true }),
     };
   }
 

@@ -4,7 +4,6 @@ const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
 const handle = /^(?:r[1-9][0-9]?|c-[a-f0-9]{24})$/;
 export const customerPhone = /^\+[1-9]\d{7,14}$/;
-export const customerNameMaxLength = 1500;
 export const customerChannel = z.enum(['voice', 'text']);
 export const customerCallerValue = z.enum([
   'string',
