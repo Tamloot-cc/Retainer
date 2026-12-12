@@ -85,6 +85,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
           : undefined;
       const result = await accountApi.decideCliApproval(id, allow, assertion);
       setAnswer(result.status);
+      if (result.status === 'approved' && approval.kind === 'elevation') void request.refetch();
     } catch (error) {
       setError(error instanceof Error ? error : new Error('The approval could not be saved.'));
     } finally {
@@ -99,7 +100,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
   return (
     <AccountFrame title={title} account={account} signOutTo={window.location.pathname}>
       <ApprovalCard>
-        {request.error ? <Notice error>{request.error.message}</Notice> : null}
+        {request.error && !answer ? <Notice error>{request.error.message}</Notice> : null}
         {!approval && !request.error ? <Notice>Checking the request…</Notice> : null}
         {approval ? (
           <>
@@ -161,7 +162,9 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                   ) : null}
                 </dl>
                 {unattended &&
-                (pending || approval.status === 'approved' || answer === 'approved') ? (
+                (pending ||
+                  approval.status === 'approved' ||
+                  (approval.status === 'pending' && answer === 'approved')) ? (
                   <>
                     <Notice error announce={false}>
                       <strong>Act without asking in {approval.targetName}</strong>

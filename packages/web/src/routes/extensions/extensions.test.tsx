@@ -1,6 +1,6 @@
 import { type SchemaDescription, type Session, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
@@ -243,6 +243,31 @@ describe('extension pages and human approval', () => {
     grantedUses: [],
     createdBy: { type: 'user', id: 'admin' },
   };
+  it('unlocks when the installation list is active before its detail query', async () => {
+    vi.useFakeTimers();
+    try {
+      const detail = { ...installation, contributions: [] };
+      vi.spyOn(api, 'extension')
+        .mockResolvedValueOnce({ ...detail, state: 'installing' })
+        .mockResolvedValue(detail);
+      mount(
+        <ExtensionSetup
+          release={release}
+          installation={installation}
+          mode="bindings"
+          onCancel={() => {}}
+          onDone={() => {}}
+        />,
+      );
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      expect(screen.getByText(/when the extension is active/)).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+      expect(screen.queryByText(/when the extension is active/)).toBeNull();
+      expect(screen.getByText('No pending decisions')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each([false, true])(
     'routes a Kapso return to the right WhatsApp page (installed=%s)',
     async (installed) => {

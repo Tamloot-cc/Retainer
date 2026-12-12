@@ -1,7 +1,7 @@
 import { bindableField } from '@retainer/extension';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, MappingDisclosure, Notice } from '../../ui/index.js';
 import { canCreateField } from './bindings.js';
@@ -27,7 +27,9 @@ export function BindingDecisions({
   const detail = useQuery({
     queryKey: detailKey(installation.id),
     queryFn: ({ signal }) => api.extension(installation.id, signal),
-    refetchInterval: installation.state === 'active' ? false : 2000,
+    // The list can finish polling before this detail query sees setup complete.
+    refetchInterval: (query) =>
+      installation.state === 'active' && query.state.data?.state === 'active' ? false : 2000,
   });
 
   const apply = useMutation({
@@ -296,6 +298,7 @@ function DestinationRow({
   busy: boolean;
   save: (value: string) => void;
 }) {
+  const id = useId();
   const [editing, setEditing] = useState(false);
   const [pick, setPick] = useState<string>();
   const suggested = row.options.find((option) => option.name === row.suggested);
@@ -306,12 +309,19 @@ function DestinationRow({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3">
       <div className="flex min-w-0 flex-1 basis-36 flex-wrap items-center gap-2">
-        <span>{label}</span>
+        {pending || editing ? (
+          <label id={`${id}-label`} htmlFor={id}>
+            {label}
+            {!row.field ? <span className="sr-only"> for {row.label}</span> : null}
+          </label>
+        ) : (
+          <span>{label}</span>
+        )}
         {pending && suggested && value === suggested.id ? <Badge>Suggested</Badge> : null}
       </div>
       {pending || editing ? (
         <div className="@container flex min-w-0 flex-[2_1_22rem] flex-wrap items-center gap-2">
-          <label className="flex min-w-0 flex-1 basis-full @min-[19rem]:basis-40 items-center gap-2">
+          <div className="flex min-w-0 flex-1 basis-full @min-[19rem]:basis-40 items-center gap-2">
             <ArrowRight
               aria-hidden
               size={14}
@@ -320,7 +330,7 @@ function DestinationRow({
             <select
               className={`${selectStyle} w-full`}
               name={path}
-              aria-label={row.label}
+              id={id}
               disabled={busy}
               value={value}
               onChange={(e) => setPick(e.target.value)}
@@ -334,8 +344,9 @@ function DestinationRow({
               ))}
               {!pending && !row.skipped ? <option value="skip">Stop importing</option> : null}
             </select>
-          </label>
+          </div>
           <Button
+            aria-describedby={`${id}-label`}
             variant={value === 'skip' ? 'destructive' : 'primary'}
             disabled={!value || busy || (!pending && value === row.mapped)}
             onClick={() => save(value)}
@@ -343,6 +354,7 @@ function DestinationRow({
             {value === 'skip' ? 'Stop importing' : pending ? 'Approve' : 'Save'}
           </Button>
           <Button
+            aria-describedby={`${id}-label`}
             variant="ghost"
             disabled={busy}
             onClick={() => {
