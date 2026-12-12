@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { selectCalendarView, signIn } from './helpers.js';
 
 test('opens the calendar and shows native meetings on a person', async ({ page, retainer: r }) => {
   const person = (
@@ -22,17 +22,14 @@ test('opens the calendar and shows native meetings on a person', async ({ page, 
   await signIn(page, r.url, r.keys.user);
   await page.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/calendar$/);
-  await expect(page.getByRole('button', { name: 'week', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: 'Calendar view: Week' })).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Connect Google Calendar to see your meetings here' }),
   ).toBeVisible();
-  const month = page.getByRole('button', { name: 'month', exact: true });
+  const view = page.getByRole('button', { name: 'Calendar view: Week' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(month).toBeInViewport({ ratio: 1 });
-  await month.click();
+  await expect(view).toBeInViewport({ ratio: 1 });
+  await selectCalendarView(page, 'Month');
   await page.getByRole('button', { name: 'Next month' }).click();
   await page.goto(`${r.url}/app/r/${person.id}`);
   await expect(page.getByText(/Next: Renewal call/)).toBeVisible();
@@ -60,11 +57,8 @@ test.describe('scheduling from the calendar', () => {
     await page.clock.setFixedTime(new Date('2026-11-01T15:00:00Z'));
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/calendar`);
-    await expect(page.getByRole('button', { name: 'agenda', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await page.getByRole('button', { name: 'day', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Calendar view: Agenda' })).toBeVisible();
+    await selectCalendarView(page, 'Day');
     const slot = page.getByRole('button', { name: /Choose a time on / });
     await expect(page.getByText('1:00 AM EDT', { exact: true })).toHaveCount(1);
     await expect(page.getByText('1:00 AM EST', { exact: true })).toHaveCount(1);

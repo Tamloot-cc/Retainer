@@ -19,7 +19,15 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useContext, useRef, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useContext,
+  useRef,
+  useState,
+} from 'react';
 import { useAccount } from '../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../api/client.js';
 import {
@@ -30,7 +38,9 @@ import {
   CommandItem,
   CommandList,
 } from '../ui/command.js';
+import { ShortcutKeys } from '../ui/core.js';
 import { ObjectIcon, RecordAvatar } from '../ui/index.js';
+import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../ui/keyboard.js';
 import { ActionTooltip } from '../ui/tooltip.js';
 import {
   DeveloperContext,
@@ -99,16 +109,26 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 export function CommandPalette({
   open,
   onOpenChange,
+  opener,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  opener: RefObject<HTMLElement | null>;
 }) {
   const { session } = useWorkspace();
   const [creating, setCreating] = useState<ObjectView | null>(null);
   const navigate = useNavigate();
   return (
     <>
-      <CommandDialog open={open} onOpenChange={onOpenChange}>
+      <CommandDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (!creating && document.activeElement === document.body && opener.current?.isConnected)
+            opener.current.focus({ preventScroll: true });
+        }}
+      >
         {open ? (
           <PaletteContents onClose={() => onOpenChange(false)} onCreate={setCreating} />
         ) : null}
@@ -118,6 +138,7 @@ export function CommandPalette({
           <CreateRecordDialog
             key={`${session.workspace.id}:${creating.nameSingular}`}
             object={creating}
+            returnFocus={opener.current ?? undefined}
             onClose={() => setCreating(null)}
             onCreated={(id) => {
               setCreating(null);
@@ -391,14 +412,14 @@ function PaletteContents({
             aria-label="Searching"
           />
         ) : null}
-        <ActionTooltip label="Close search (Esc)">
+        <ActionTooltip label="Close search" shortcut={DISMISS_SHORTCUT}>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
             className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:grid pointer-coarse:size-11 pointer-coarse:shrink-0 pointer-coarse:place-items-center"
           >
-            <span className="pointer-coarse:hidden">Esc</span>
+            <span className="pointer-coarse:hidden">{DISMISS_SHORTCUT}</span>
             <X size={16} className="hidden pointer-coarse:block" />
           </button>
         </ActionTooltip>
@@ -464,7 +485,9 @@ function PaletteContents({
           {current?.create ? 'Create' : 'Open'}
         </span>
         {current?.to ? (
-          <span className="hidden sm:inline">⌘ / Ctrl + Enter · Open in new tab</span>
+          <span className="hidden items-center gap-2 sm:inline-flex">
+            Open in new tab <ShortcutKeys keys={SUBMIT_SHORTCUT} />
+          </span>
         ) : (
           <span className="flex items-center gap-1">
             <Clock3 size={12} /> {session.workspace.name}

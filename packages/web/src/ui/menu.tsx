@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { cn, PANEL, PLACEMENT } from './core.js';
+import { cn, PANEL, PLACEMENT, ShortcutKeys } from './core.js';
 
 const ITEM =
   'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-11 [&_svg]:shrink-0';
@@ -26,20 +26,34 @@ export function Menu({
   trigger,
   label,
   align = 'start',
+  onKeyDown,
   children,
 }: {
   trigger: ReactNode;
   label: string;
   align?: 'start' | 'end';
+  /** Return true when the menu handled a key and should close. */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => boolean;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   return (
     // Not modal, so a dialog opened from an item gets focus and pointer events.
-    <MenuPrimitive.Root modal={false}>
+    <MenuPrimitive.Root modal={false} open={open} onOpenChange={setOpen}>
       <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content
           aria-label={label}
+          onKeyDown={
+            onKeyDown
+              ? (event) => {
+                  if (onKeyDown(event)) {
+                    event.preventDefault();
+                    setOpen(false);
+                  }
+                }
+              : undefined
+          }
           align={align}
           {...PLACEMENT}
           className={cn(
@@ -58,12 +72,14 @@ export function Menu({
 export function MenuAction({
   onSelect,
   destructive = false,
+  shortcut,
   disabled,
   children,
   ...events
 }: {
   onSelect: () => void;
   destructive?: boolean;
+  shortcut?: string;
   disabled?: boolean;
   children: ReactNode;
 } & Pick<
@@ -78,6 +94,11 @@ export function MenuAction({
       className={cn(ITEM, destructive && 'text-destructive data-highlighted:bg-destructive/10')}
     >
       {children}
+      {shortcut ? (
+        <span aria-hidden className="ms-auto ps-3">
+          <ShortcutKeys keys={shortcut} />
+        </span>
+      ) : null}
     </MenuPrimitive.Item>
   );
 }
@@ -114,19 +135,29 @@ export function MenuChoices({
 export function MenuChoice({
   value,
   end,
+  shortcut,
+  icon,
   children,
 }: {
   value: string;
   end?: ReactNode;
+  shortcut?: string;
+  icon?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <MenuPrimitive.RadioItem value={value} className={ITEM}>
+      {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {end ? <span className="flex shrink-0 items-center text-muted-foreground">{end}</span> : null}
       <MenuPrimitive.ItemIndicator>
         <Check size={14} className="text-accent" />
       </MenuPrimitive.ItemIndicator>
+      {shortcut ? (
+        <span aria-hidden className="ps-3">
+          <ShortcutKeys keys={shortcut} />
+        </span>
+      ) : null}
     </MenuPrimitive.RadioItem>
   );
 }

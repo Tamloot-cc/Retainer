@@ -31,6 +31,7 @@ import {
   Row,
   Stack,
 } from '../../ui/index.js';
+import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import {
   MetaDot,
   MetaStrong,
@@ -229,12 +230,29 @@ export function ReviewPage() {
     [focus, setFocus] = useState(0);
   const canWrite = canMutate(session),
     canAdmin = canMutate(session, 'admin');
-  usePageShortcuts(tab === 'pendingAssertions' && canWrite ? 'review' : undefined);
   const rows = review.data?.pendingAssertions ?? [];
   const pending =
     deep.data?.status === 'pending_review' && !rows.some((r) => r.id === deep.data?.id)
       ? [deep.data, ...rows]
       : rows;
+  const assertionShortcuts = tab === 'pendingAssertions' && canWrite && pending.length > 0;
+  usePageShortcuts(
+    assertionShortcuts
+      ? {
+          label: 'Pending assertions',
+          entries: [
+            ['Next / previous assertion', 'J / K'],
+            ['Select assertion', 'X'],
+            ...(busy
+              ? []
+              : ([
+                  ['Accept assertion', 'A'],
+                  ['Reject assertion', 'R'],
+                ] as const)),
+          ],
+        }
+      : undefined,
+  );
   const focused = Math.min(focus, Math.max(0, pending.length - 1));
   const refresh = () => client.invalidateQueries({ queryKey: [wid] });
   async function decide(ids: string[], decision: 'accept' | 'reject') {
@@ -303,42 +321,27 @@ export function ReviewPage() {
     await refresh();
     setBusy(false);
   }
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (
-        tab !== 'pendingAssertions' ||
-        !canWrite ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey ||
-        (e.target instanceof HTMLElement &&
-          (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(e.target.tagName) ||
-            e.target.isContentEditable)) ||
-        document.querySelector('[role="dialog"]')
-      )
-        return;
-      const row = pending[focused];
-      if (e.key === 'j' || e.key === 'k') {
-        e.preventDefault();
-        const next = Math.max(0, Math.min(pending.length - 1, focused + (e.key === 'j' ? 1 : -1)));
-        setFocus(next);
-        document
-          .getElementById(`review-${pending[next]?.id}`)
-          ?.scrollIntoView({ block: 'nearest' });
-      }
-      if (row && e.key === 'x') {
-        e.preventDefault();
-        setSelected((ids) =>
-          ids.includes(row.id) ? ids.filter((id) => id !== row.id) : [...ids, row.id],
-        );
-      }
-      if (row && (e.key === 'a' || e.key === 'r')) {
-        e.preventDefault();
-        void decide([row.id], e.key === 'a' ? 'accept' : 'reject');
-      }
+  usePageKeys((e) => {
+    if (!assertionShortcuts) return;
+    const control = e.target instanceof Element ? e.target.closest('button, a') : null;
+    if (control && control.getAttribute('data-review-key') !== e.key) return;
+    const row = pending[focused];
+    if (e.key === 'j' || e.key === 'k') {
+      e.preventDefault();
+      const next = nextIndex(e.key, focused, pending.length);
+      setFocus(next);
+      document.getElementById(`review-${pending[next]?.id}`)?.scrollIntoView({ block: 'nearest' });
     }
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    if (row && !e.repeat && e.key === 'x') {
+      e.preventDefault();
+      setSelected((ids) =>
+        ids.includes(row.id) ? ids.filter((id) => id !== row.id) : [...ids, row.id],
+      );
+    }
+    if (row && !busy && !e.repeat && (e.key === 'a' || e.key === 'r')) {
+      e.preventDefault();
+      void decide([row.id], e.key === 'a' ? 'accept' : 'reject');
+    }
   });
   const next =
     tab === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[tab as ReviewCollection];
@@ -477,6 +480,7 @@ export function ReviewPage() {
               </Stack>
             ) : null}
             {pending.map((a, index) => {
+              const keysActive = !busy && index === focused;
               const object = objectByName(schema, a.object);
               const field = object?.fields.find((f) => f.name === a.field);
               const Display = field ? fields[field.type].Display : null;
@@ -578,12 +582,19 @@ export function ReviewPage() {
                     </ReviewCardBody>
                     {canWrite ? (
                       <ReviewCardFooter>
-                        <Button disabled={busy} onClick={() => void decide([a.id], 'reject')}>
+                        <Button
+                          disabled={busy}
+                          data-review-key={keysActive ? 'r' : undefined}
+                          shortcut={keysActive ? 'R' : null}
+                          onClick={() => void decide([a.id], 'reject')}
+                        >
                           Reject
                         </Button>
                         <Button
                           variant="primary"
                           disabled={busy}
+                          data-review-key={keysActive ? 'a' : undefined}
+                          shortcut={keysActive ? 'A' : null}
                           onClick={() => void decide([a.id], 'accept')}
                         >
                           Accept

@@ -28,6 +28,8 @@ import {
   Stack,
   Textarea,
 } from '../../ui/index.js';
+import { SAVE_OR_SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
 import { EventNotes } from '../recordings/event-notes.js';
@@ -41,7 +43,6 @@ import {
   useDebounced,
   useRecordLabel,
 } from '../state.js';
-
 import { WhatsAppReply } from './whatsapp-reply.js';
 
 export const REASONS: Record<UnmatchedReason, string> = {
@@ -470,6 +471,15 @@ function SyncedEventCorrection({
     },
   });
 
+  usePageShortcuts(
+    save.isPending
+      ? undefined
+      : {
+          label: 'Event',
+          entries: [['Save an event correction', SAVE_OR_SUBMIT_SHORTCUT]],
+        },
+  );
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!original || save.isPending) return;
@@ -514,7 +524,7 @@ function SyncedEventCorrection({
         }}
       >
         {original ? (
-          <form onSubmit={submit}>
+          <form onSubmit={submit} onKeyDown={(event) => submitOnShortcut(event, 's', 'Enter')}>
             <Stack>
               <label
                 htmlFor={`${labelId}-title`}
@@ -545,7 +555,7 @@ function SyncedEventCorrection({
               </label>
               {save.error ? <Notice error>{save.error.message}</Notice> : null}
               <div className="flex justify-end">
-                <Button type="submit" disabled={save.isPending}>
+                <Button type="submit" shortcut={SAVE_OR_SUBMIT_SHORTCUT} disabled={save.isPending}>
                   {save.isPending ? 'Saving…' : 'Save correction'}
                 </Button>
               </div>

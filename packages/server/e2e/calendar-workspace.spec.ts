@@ -8,6 +8,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { selectCalendarView } from './helpers.js';
 
 test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
 
@@ -228,7 +229,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await page.getByRole('button', { name: 'Previous week' }).click();
   await expect(kickoff).toBeVisible();
 
-  await page.getByRole('button', { name: 'agenda', exact: true }).click();
+  await selectCalendarView(page, 'Agenda');
   const agenda = page.getByRole('region', { name: 'Agenda' });
   await expect(agenda.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
   await expect(agenda.getByText('Busy', { exact: true })).toHaveCount(1);
@@ -243,7 +244,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
 
   await page.getByRole('button', { name: 'Remove Maya Calendar calendar' }).click();
   await page.getByRole('button', { name: 'Remove Sam Calendar calendar' }).click();
-  await page.getByRole('button', { name: 'month', exact: true }).click();
+  await selectCalendarView(page, 'Month');
   const more = page.getByRole('button', { name: '2 more', exact: true });
   await more.click();
   await page.getByRole('button', { name: /Customer kickoff/ }).click();

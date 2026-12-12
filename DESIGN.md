@@ -32,6 +32,48 @@
   stack them deliberately at full width. Preserve readable labels and
   comfortable touch targets.
 
+## Keyboard shortcuts
+
+- Give frequent actions familiar shortcuts. Use the same keys for the same
+  intent across screens. Keep every action available by mouse and touch.
+- Use ⌘/Ctrl+Enter to submit multiline input. Enter adds a line in forms.
+  In chat, Enter also sends and Shift+Enter adds a line. Use ⌘/Ctrl+S
+  to save in an active editor with an explicit Save action.
+- Let Escape dismiss the innermost menu, dialog or edit first. Return
+  focus to the control that opened it and respect unsaved changes.
+- Show shortcuts beside menu items and in tooltips on hover and keyboard
+  focus. Show the action and keys for an icon, or just the keys when the
+  button already names the action. Use the platform's key labels.
+- Let ? open the searchable shortcuts dialog. Show the current screen's
+  shortcuts alongside workspace shortcuts. Only advertise available actions.
+- Scope shortcuts to the active screen, dialog or editor. Pause single-key
+  commands while typing. Respect text composition, native controls, browser
+  shortcuts and assistive technology.
+- Use the same validation, permissions and confirmations as the visible
+  action. Avoid shortcuts that directly delete, grant access or start work
+  with external consequences.
+
+### Web app shortcuts
+
+- Record tables use C to open creation, J/K to move, Enter to open the
+  focused record, X to toggle its selection and / to focus view search.
+  Creation and selection follow write permissions. J/K and X apply to
+  ungrouped tables. Activity supports / and J/K plus Enter through its
+  existing search and card titles.
+- The workspace Calendar uses T for Today, J/K for the next/previous
+  period and D/W/M for Day, Week and Month. Agenda uses the view menu and
+  moves by week. Record calendars keep their date and scheduling controls.
+- The account menu opens the shortcut reference on touch. In a modal,
+  picker or menu, use that layer's hints and controls. The account menu
+  supports ? and the view and theme keys. A record side sheet shows its
+  own shortcuts.
+- In chat, the mention or skill picker handles Enter before the composer.
+  In WhatsApp, the send chord belongs to the reply field and follows the
+  same consent, delivery and retry checks as Send. Consent, publishing,
+  access changes and other consequential actions use their visible
+  controls. Inline field edits and comment edits keep their existing
+  Cmd/Ctrl+Enter binding alongside Cmd/Ctrl+S when they show Save.
+
 ## Open questions
 
 ### Empty, loading and error states

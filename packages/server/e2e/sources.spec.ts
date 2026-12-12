@@ -53,7 +53,7 @@ test('lets an admin correct a synced event in the web app and restore the source
   await expect(title).toHaveValue('Edited provider note');
   await title.fill('Renewal planning call');
   await summary.fill('The customer needs a quote before the end of the month.');
-  await form.getByRole('button', { name: 'Save correction' }).click();
+  await summary.press('ControlOrMeta+Enter');
   await expect(form).toHaveCount(0);
   await expect(correct).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Renewal planning call' })).toBeVisible();
@@ -63,7 +63,7 @@ test('lets an admin correct a synced event in the web app and restore the source
 
   await correct.click();
   await title.clear();
-  await form.getByRole('button', { name: 'Save correction' }).click();
+  await title.press('ControlOrMeta+s');
   await expect(page.getByRole('heading', { name: 'Edited provider note' })).toBeVisible();
   await expect(
     page.getByText('The customer needs a quote before the end of the month.'),

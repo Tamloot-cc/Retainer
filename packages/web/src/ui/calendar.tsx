@@ -17,6 +17,7 @@ export function CalendarHeader({
   onToday,
   period = 'month',
   responsive = false,
+  shortcuts,
   picker,
   children,
 }: {
@@ -33,6 +34,7 @@ export function CalendarHeader({
   onToday: () => void;
   period?: 'day' | 'week' | 'month';
   responsive?: boolean;
+  shortcuts?: { previous: string; today: string; next: string };
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
@@ -57,18 +59,20 @@ export function CalendarHeader({
           variant="ghost"
           size="iconSmall"
           aria-label={`Previous ${period}`}
+          shortcut={shortcuts?.previous}
           touch
           onClick={onPrevious}
         >
           <ChevronLeft size={16} className="rtl:rotate-180" />
         </Button>
-        <Button variant="ghost" size="small" onClick={onToday} touch>
+        <Button variant="ghost" size="small" onClick={onToday} shortcut={shortcuts?.today} touch>
           Today
         </Button>
         <Button
           variant="ghost"
           size="iconSmall"
           aria-label={`Next ${period}`}
+          shortcut={shortcuts?.next}
           touch
           onClick={onNext}
         >
@@ -79,7 +83,7 @@ export function CalendarHeader({
         <div
           className={cn(
             'flex items-center gap-2 text-xs text-muted-foreground',
-            responsive ? 'col-span-2 w-full @lg:ms-auto @lg:w-auto' : 'ms-auto',
+            responsive ? 'col-span-2 w-full justify-end @lg:ms-auto @lg:w-auto' : 'ms-auto',
           )}
         >
           {children}

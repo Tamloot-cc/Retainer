@@ -2,7 +2,8 @@ import type { Actor, PresentedComment, Session } from '@retainer/shared';
 import { MAX_COMMENT_LENGTH, sameActor } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Trash2, UserRound } from 'lucide-react';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -25,6 +26,12 @@ import {
   Stack,
   Textarea,
 } from '../../ui/index.js';
+import {
+  DISMISS_SHORTCUT,
+  matchesModifier,
+  SAVE_OR_SUBMIT_SHORTCUT,
+  SUBMIT_SHORTCUT,
+} from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
 import { byCursor, QueryError } from '../state.js';
 
@@ -151,6 +158,8 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
     [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const editButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   async function remove() {
     setBusy(true);
     setError('');
@@ -181,6 +190,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
               <Button
                 variant="ghost"
                 size="iconSmall"
+                ref={editButton}
                 aria-label="Edit comment"
                 title="Edit"
                 onClick={() => setEditing(true)}
@@ -192,6 +202,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
               <Button
                 variant="ghost"
                 size="iconSmall"
+                ref={deleteButton}
                 aria-label="Delete comment"
                 title="Delete"
                 onClick={() => setConfirm(true)}
@@ -212,7 +223,14 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       }
     >
       {editing ? (
-        <EditComment comment={comment} onDone={() => setEditing(false)} />
+        <EditComment
+          comment={comment}
+          onDone={() => {
+            flushSync(() => setEditing(false));
+            if (document.activeElement === document.body)
+              editButton.current?.focus({ preventScroll: true });
+          }}
+        />
       ) : (
         <EntryText>{comment.body}</EntryText>
       )}
@@ -220,6 +238,11 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
         open={confirm}
         onOpenChange={(open) => {
           if (!busy) setConfirm(open);
+        }}
+        closeDisabled={busy}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          deleteButton.current?.focus({ preventScroll: true });
         }}
         title="Delete this comment?"
         description="It disappears for everyone on the team. This can't be undone here."
@@ -277,7 +300,13 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
       onOutside={() => {}}
       footer={
         <>
-          <Button size="small" variant="ghost" disabled={busy} title="Esc" onClick={onDone}>
+          <Button
+            size="small"
+            variant="ghost"
+            disabled={busy}
+            shortcut={DISMISS_SHORTCUT}
+            onClick={onDone}
+          >
             Cancel
           </Button>
           <Button
@@ -285,7 +314,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
             size="small"
             variant="primary"
             disabled={busy || empty || lengthProblem(body)}
-            title="⌘/Ctrl+Enter"
+            shortcut={SAVE_OR_SUBMIT_SHORTCUT}
           >
             {busy ? 'Saving…' : 'Save'}
           </Button>
@@ -327,7 +356,7 @@ function CommentBox({ recordId }: { recordId: string }) {
     }
   }
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+    if (matchesModifier(e.nativeEvent, 'Enter')) {
       e.preventDefault();
       void post();
     }
@@ -353,7 +382,9 @@ function CommentBox({ recordId }: { recordId: string }) {
             {draft.body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
           </Badge>
         ) : (
-          <Muted small>⌘/Ctrl+Enter to post</Muted>
+          <span className="hidden md:inline">
+            <Muted small>{SUBMIT_SHORTCUT} to post</Muted>
+          </span>
         )
       }
       action={
@@ -361,6 +392,7 @@ function CommentBox({ recordId }: { recordId: string }) {
           size="small"
           variant="primary"
           disabled={busy || empty || tooLong}
+          shortcut={SUBMIT_SHORTCUT}
           onClick={() => void post()}
         >
           {busy ? 'Posting…' : 'Post comment'}

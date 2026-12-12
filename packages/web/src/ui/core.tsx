@@ -53,6 +53,29 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
+/** A sequence of keycaps. Chord modifiers are separate keys, and alternative
+ * keys keep their separator. The same strings can be searched as plain text. */
+export function ShortcutKeys({ keys }: { keys: string }) {
+  return (
+    <span dir="ltr" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+      {keys
+        .split(/( or | \/ |⌘|Ctrl\+|Shift\+)/)
+        .filter(Boolean)
+        .map((part, index) => {
+          // A keycap is stateless and represents an occurrence in a fixed sequence.
+          const identity = `${index}-${part}`;
+          return part.startsWith(' ') ? (
+            <span key={identity} className="text-[10px] text-muted-foreground">
+              {part.trim()}
+            </span>
+          ) : (
+            <Kbd key={identity}>{part.replace(/\+$/, '')}</Kbd>
+          );
+        })}
+    </span>
+  );
+}
+
 /** A short label in a box; `tone` colours it by status. */
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: Tone }) {
   return (

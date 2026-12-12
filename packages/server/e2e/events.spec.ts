@@ -168,6 +168,18 @@ test('filters all activity by type, source, date and linked record, in the addre
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   const titles = page.getByRole('button', { name: /^(Acme intro|Globex demo|Acme budget note)$/ });
   await expect(titles).toHaveText(['Acme budget note', 'Globex demo', 'Acme intro']);
+  await page.keyboard.press('j');
+  await expect(titles.first()).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(titles.nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  const activityRecord = page.getByRole('dialog', { name: 'Globex demo' });
+  await expect(activityRecord).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(titles.nth(1)).toBeFocused();
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox', { name: 'Search activity' })).toBeFocused();
+
   // Grouped by day, with the medium as a chip and the about records linked.
   await expect(page.getByRole('region', { name: /Today/ })).toContainText('Conversation');
   await expect(page.getByRole('region', { name: /Today/ })).toContainText(

@@ -119,7 +119,7 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await workspaceName.fill('Ana Sales Team');
   await Promise.all([
     page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() }),
-    page.getByRole('button', { name: 'Save', exact: true }).click(),
+    workspaceName.press('ControlOrMeta+s'),
   ]);
   await expect(workspaceName).toHaveValue('Ana Sales Team');
   await expect(page).toHaveURL(settingsAddress);

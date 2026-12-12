@@ -37,6 +37,8 @@ import {
   Sheet,
   Stack,
 } from '../../ui/index.js';
+import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
+import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -141,6 +143,30 @@ export function ActivityPage() {
   const newer = latest.data?.items[0];
   const hasNew = feed.data && newer && newer.id !== first?.id && (!first || newer.at >= first.at);
   const anyEntity = eventColumnField(schema, 'about');
+  const searchField = useRef<HTMLInputElement>(null);
+  const activityRows = useRef<HTMLDivElement>(null);
+  const entries: ShortcutEntry[] = [['Search activity', '/']];
+  if (days.length)
+    entries.push(['Next / previous activity', 'J / K'], ['Open focused activity', 'Enter']);
+  usePageShortcuts({ label: 'Activity', entries });
+  usePageKeys((event) => {
+    if (recordId) return;
+    if (event.key === '/' && !event.repeat) {
+      event.preventDefault();
+      searchField.current?.focus();
+    }
+    if (event.key !== 'j' && event.key !== 'k') return;
+    const titles = Array.from(
+      activityRows.current?.querySelectorAll<HTMLButtonElement>(
+        'button[data-record-sheet-trigger]',
+      ) ?? [],
+    );
+    if (!titles.length) return;
+    const current = event.target instanceof HTMLButtonElement ? titles.indexOf(event.target) : -1;
+    event.preventDefault();
+    titles[nextIndex(event.key, current, titles.length)]?.focus();
+  });
+
   return (
     <Page layout="fill" title="Home">
       <HomeScroll>
@@ -173,6 +199,8 @@ export function ActivityPage() {
             />
           ) : null}
           <HomeSearch
+            ref={searchField}
+            shortcut="/"
             aria-label="Search activity"
             placeholder="Search activity…"
             value={search.q ?? ''}
@@ -227,37 +255,39 @@ export function ActivityPage() {
             }
           />
         ) : null}
-        {days.map(({ day, items }) => (
-          <HomeDay key={day} heading={dayHeading(day)}>
-            {items.map((item) =>
-              item.fact ? (
-                <FactCard
-                  key={item.id}
-                  item={item}
-                  fact={item.fact}
-                  onOpen={() => void setSearch({ record: item.record.id })}
-                />
-              ) : (
-                <ActivityCard
-                  key={item.id}
-                  item={item}
-                  references={references}
-                  onOpen={() => void setSearch({ record: item.record.id })}
-                  onRevert={
-                    item.canRevert
-                      ? (event) => {
-                          revertTrigger.current = event.currentTarget;
-                          revert.reset();
-                          setReverted(false);
-                          setRevertTarget(item);
-                        }
-                      : undefined
-                  }
-                />
-              ),
-            )}
-          </HomeDay>
-        ))}
+        <div ref={activityRows} className="contents">
+          {days.map(({ day, items }) => (
+            <HomeDay key={day} heading={dayHeading(day)}>
+              {items.map((item) =>
+                item.fact ? (
+                  <FactCard
+                    key={item.id}
+                    item={item}
+                    fact={item.fact}
+                    onOpen={() => void setSearch({ record: item.record.id })}
+                  />
+                ) : (
+                  <ActivityCard
+                    key={item.id}
+                    item={item}
+                    references={references}
+                    onOpen={() => void setSearch({ record: item.record.id })}
+                    onRevert={
+                      item.canRevert
+                        ? (event) => {
+                            revertTrigger.current = event.currentTarget;
+                            revert.reset();
+                            setReverted(false);
+                            setRevertTarget(item);
+                          }
+                        : undefined
+                    }
+                  />
+                ),
+              )}
+            </HomeDay>
+          ))}
+        </div>
         {feed.hasNextPage ? (
           <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
             {feed.isFetchingNextPage ? 'Loading…' : 'Load more'}

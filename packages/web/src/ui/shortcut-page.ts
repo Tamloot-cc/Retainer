@@ -1,16 +1,25 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
-export type ShortcutPage = 'review' | 'record' | 'event' | 'chat';
-export const ShortcutPageContext = createContext<((page: ShortcutPage | undefined) => void) | null>(
-  null,
-);
+export type ShortcutEntry = readonly [label: string, keys: string];
+export type ShortcutPage = {
+  label: string;
+  entries: readonly ShortcutEntry[];
+  /** A sheet takes precedence over the route underneath it. */
+  sheet?: boolean;
+};
+export const ShortcutSheetContext = createContext(false);
 
-/** The mounted surface knows which shortcuts its controls actually support. */
+export const ShortcutPageContext = createContext<
+  ((read: () => ShortcutPage | undefined) => () => void) | null
+>(null);
+
+/** Mounted controls report what is available when the reference is opened. */
 export function usePageShortcuts(page: ShortcutPage | undefined) {
-  const setPage = useContext(ShortcutPageContext);
-  useEffect(() => {
-    if (!page || !setPage) return;
-    setPage(page);
-    return () => setPage(undefined);
-  }, [page, setPage]);
+  const register = useContext(ShortcutPageContext);
+  const sheet = useContext(ShortcutSheetContext);
+  const current = useRef(page);
+  useLayoutEffect(() => {
+    current.current = page && { ...page, sheet };
+  });
+  useLayoutEffect(() => register?.(() => current.current), [register]);
 }

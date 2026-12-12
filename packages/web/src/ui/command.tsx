@@ -1,15 +1,18 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { Command as Primitive } from 'cmdk';
 import type { ComponentProps, ReactNode } from 'react';
+import { composing } from './keyboard.js';
 
 /** cmdk interaction with Retainer's Radix modal and visual tokens. */
 export function CommandDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
   children: ReactNode;
 }) {
   return (
@@ -17,6 +20,21 @@ export function CommandDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-xs" />
         <Dialog.Content
+          data-command-palette=""
+          onOpenAutoFocus={(event) => {
+            const input =
+              event.target instanceof Element
+                ? event.target.querySelector<HTMLInputElement>('input')
+                : null;
+            if (input) {
+              event.preventDefault();
+              input.focus({ preventScroll: true });
+            }
+          }}
+          onCloseAutoFocus={onCloseAutoFocus}
+          onEscapeKeyDown={(event) => {
+            if (composing(event) || event.repeat) event.preventDefault();
+          }}
           className="fixed left-1/2 top-[min(12dvh,8rem)] z-50 w-[min(94vw,40rem)] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
           aria-describedby={undefined}
         >

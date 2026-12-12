@@ -8,6 +8,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { selectCalendarView } from './helpers.js';
 
 test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
 
@@ -269,10 +270,7 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
 
   // The week header opens Day view.
   await page.getByRole('button', { name: /^Open Monday, / }).click();
-  await expect(page.getByRole('button', { name: 'day', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: 'Calendar view: Day' })).toBeVisible();
   await expect(allDay.getByRole('button', { name: /^CityKids,/ })).toBeVisible();
   await page.getByRole('button', { name: 'Next day' }).click();
   // Day view fits all four overlapping meetings.
@@ -280,7 +278,7 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
     await expect(page.getByRole('button', { name: new RegExp(`^${title},`) })).toBeVisible();
   await shot('day');
 
-  await page.getByRole('button', { name: 'month', exact: true }).click();
+  await selectCalendarView(page, 'Month');
   const month = page.getByRole('region', { name: /\d{4}$/ });
   // The CityKids case in Month: one bar, not a block on each day.
   await expect(month.getByRole('button', { name: /^CityKids,/ })).toHaveCount(1);
@@ -301,9 +299,6 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
     timeZone: 'UTC',
   });
   await month.getByRole('button', { name: `Open ${wednesday}` }).click();
-  await expect(page.getByRole('button', { name: 'day', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: 'Calendar view: Day' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Board prep,/ })).toBeVisible();
 });

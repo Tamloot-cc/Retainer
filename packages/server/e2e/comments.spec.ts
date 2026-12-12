@@ -44,8 +44,24 @@ test('comments on a company: posted once despite a lost response, edited, delete
   await page.getByRole('button', { name: 'Edit comment' }).click();
   const editor = page.getByRole('textbox', { name: 'Edit comment' });
   await editor.fill('Procurement is quick after all.');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  let release = () => {};
+  const responseGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/comments/*', async (route) => {
+    if (route.request().method() === 'PATCH') await responseGate;
+    await route.continue();
+  });
+  await editor.press('ControlOrMeta+s');
+  try {
+    await box.fill('Another update');
+    await expect(box).toBeFocused();
+  } finally {
+    release();
+  }
   await expect(comments).toContainText('Procurement is quick after all.');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('Another update');
   await expect(comments.getByText('edited')).toBeVisible();
 
   // Not evidence: it is on no history or activity list, and in no event query.

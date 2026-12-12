@@ -2,6 +2,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ChevronLeft } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { cn, focusFirst, PANEL, PLACEMENT } from './core.js';
+import { submitOnShortcut } from './keyboard.js';
 import { ActionTooltip } from './tooltip.js';
 
 /**
@@ -34,6 +35,7 @@ export function Popover({
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
+          data-shortcut-layer=""
           aria-label={label}
           align={align}
           side={side}
@@ -56,11 +58,13 @@ export function Popover({
 export function Form({
   onSubmit,
   autoFocus = false,
+  shortcut,
   className,
   children,
 }: {
   onSubmit: () => void;
   autoFocus?: boolean;
+  shortcut?: 'Enter' | 's';
   className?: string;
   children: ReactNode;
 }) {
@@ -72,6 +76,7 @@ export function Form({
     <form
       ref={form}
       className={cn('flex flex-col gap-3', className)}
+      onKeyDown={shortcut ? (event) => submitOnShortcut(event, shortcut) : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit();

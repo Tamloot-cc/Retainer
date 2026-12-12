@@ -6,7 +6,9 @@ import { useId, useState } from 'react';
 import { api } from '../../api/client.js';
 import { actorLabel } from '../../provenance/index.js';
 import { Button, Notice, RecordLink, RelativeTime, Stack } from '../../ui/index.js';
+import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { ReviewCard, ReviewCardBody, ReviewCardHeader, ReviewIcon } from '../../ui/review.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 
 export function AgentQuestionCard({
   item,
@@ -27,6 +29,12 @@ export function AgentQuestionCard({
       api.answerAgentQuestion(item.id, { text: text.trim(), ...(option ? { option } : {}) }),
     onSuccess: onAnswered,
   });
+  const canAnswer = writable && !answer.isPending && !answer.isSuccess;
+  usePageShortcuts(
+    canAnswer
+      ? { label: 'Review inbox', entries: [['Answer a question', SUBMIT_SHORTCUT]] }
+      : undefined,
+  );
   return (
     <ReviewCard>
       <ReviewCardHeader
@@ -70,6 +78,7 @@ export function AgentQuestionCard({
             aria-describedby={`${id}-question`}
             onSubmit={(event) => {
               event.preventDefault();
+              if (!canAnswer) return;
               if (!text.trim() && !option) {
                 setValidation(true);
                 return;
@@ -105,6 +114,7 @@ export function AgentQuestionCard({
                 </label>
                 <textarea
                   id={`${id}-answer`}
+                  onKeyDown={submitOnShortcut}
                   value={text}
                   onChange={(event) => {
                     setValidation(false);
@@ -128,7 +138,8 @@ export function AgentQuestionCard({
                   type="submit"
                   size="small"
                   variant="primary"
-                  disabled={answer.isPending || answer.isSuccess}
+                  disabled={!canAnswer}
+                  shortcut={SUBMIT_SHORTCUT}
                 >
                   {answer.isPending ? 'Answering…' : 'Answer'}
                 </Button>

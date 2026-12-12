@@ -26,6 +26,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -76,6 +77,7 @@ import {
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
+import { hasShortcutLayer, matchesModifier } from './ui/keyboard.js';
 import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
 
@@ -104,6 +106,7 @@ function Layout() {
   const { session, signOut } = useAuth();
   const accountState = useAccount();
   const [creating, setCreating] = useState(false);
+  const commandOpener = useRef<HTMLElement | null>(null);
   const [command, setCommand] = useState(false),
     [shown, setShown] = useState<{ node: ReactNode; path?: string } | null>(null),
     [viewLevel, setViewLevel] = useState(() => readViewLevel(() => localStorage));
@@ -183,14 +186,22 @@ function Layout() {
   useEffect(() => {
     if (settingUp) return;
     function key(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setCommand((v) => !v);
-      }
+      if (
+        !matchesModifier(e, 'k', true) ||
+        hasShortcutLayer('[data-shortcut-sheet], [data-command-palette]')
+      )
+        return;
+      // cmdk also uses Ctrl+K to move through results. The workspace chord
+      // toggles the palette even during its focus transition.
+      e.preventDefault();
+      if (command) e.stopPropagation();
+      if (e.repeat) return;
+      if (!command) commandOpener.current = e.target instanceof HTMLElement ? e.target : null;
+      setCommand(!command);
     }
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [settingUp]);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [command, settingUp]);
   // ⌘. steps through the View levels, only while the app itself is shown:
   // the loading, error and setup screens show no level to change. Unlike ⌘K
   // it works before the workspace is set up when the app is shown then
@@ -199,7 +210,7 @@ function Layout() {
   useEffect(() => {
     if (!appShown) return;
     function key(e: KeyboardEvent) {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key !== '.') return;
+      if (!matchesModifier(e, '.') || hasShortcutLayer('[data-shortcut-sheet]')) return;
       e.preventDefault();
       developerView.set(nextViewLevel(developerView.level));
     }
@@ -295,7 +306,11 @@ function Layout() {
             viewLevel={viewLevel}
             onViewLevelChange={developerView.set}
             onSignOut={signOut}
-            onSearch={() => setCommand(true)}
+            onSearch={(opener) => {
+              commandOpener.current = opener;
+              setCommand(true);
+            }}
+            searchAvailable={!settingUp}
             recorder={settingUp || accountState?.staff ? undefined : recorder}
           >
             {staffBanner}
@@ -308,7 +323,12 @@ function Layout() {
             {report ? <Notice onDismiss={() => setShown(null)}>{report}</Notice> : null}
             <Outlet />
           </Shell>
-          <CommandPalette key={preferenceScope} open={command} onOpenChange={setCommand} />
+          <CommandPalette
+            key={preferenceScope}
+            open={command}
+            onOpenChange={setCommand}
+            opener={commandOpener}
+          />
           {accountState && creating ? (
             <Suspense fallback={null}>
               <LazyNewWorkspace

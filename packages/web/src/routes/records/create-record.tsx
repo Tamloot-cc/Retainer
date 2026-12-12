@@ -19,6 +19,7 @@ import {
   RecordLink,
   Row,
 } from '../../ui/index.js';
+import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { useAgentDescription, useApiName } from '../developer.js';
 import { CreateProperty, hasPropertyPicker } from './create-property.js';
 import {
@@ -163,8 +164,20 @@ export function CreateRecordDialog({
       layout="composer"
       icon={<ObjectIcon name={object.nameSingular} objectClass={object.class} size={18} />}
       closeDisabled={busy}
+      onEscapeKeyDown={(event) => {
+        if (!openProperty) return;
+        event.preventDefault();
+        setOpenProperty(null);
+        const id = `${formId}-${openProperty}`;
+        document.querySelector<HTMLElement>(`button[aria-controls="${CSS.escape(id)}"]`)?.focus();
+      }}
     >
-      <Form className="min-h-0 gap-0" autoFocus={list.length > 0} onSubmit={() => void create()}>
+      <Form
+        className="min-h-0 gap-0"
+        autoFocus={list.length > 0}
+        shortcut="Enter"
+        onSubmit={() => void create()}
+      >
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 scroll-py-3 sm:px-7">
           {label || description ? (
             <div className="space-y-2 pt-4 pb-6 sm:pt-6 sm:pb-8">
@@ -255,12 +268,14 @@ export function CreateRecordDialog({
                 variant="ghost"
                 className="h-9 pointer-coarse:min-h-11"
                 disabled={busy}
+                shortcut={DISMISS_SHORTCUT}
                 onClick={dismiss}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
+                shortcut={SUBMIT_SHORTCUT}
                 variant="primary"
                 className="h-auto min-h-9 rounded-lg whitespace-normal px-3.5 py-1.5 pointer-coarse:min-h-11"
                 disabled={busy}

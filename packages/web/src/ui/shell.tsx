@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -54,7 +55,15 @@ import xSquareAnimation from 'react-useanimations/lib/xSquare';
 import zoomInAnimation from 'react-useanimations/lib/zoomIn';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
-import { cn, Kbd, NavigationContext } from './core.js';
+import { cn, NavigationContext, ShortcutKeys } from './core.js';
+import {
+  HELP_SHORTCUT,
+  hasShortcutLayer,
+  isPageKey,
+  matchesModifier,
+  SEARCH_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+} from './keyboard.js';
 import {
   Menu,
   MenuAction,
@@ -68,11 +77,19 @@ import {
 import { type ObjectIconName, objectIconName } from './object-icons.js';
 import { Popover } from './popover.js';
 import { type ShortcutPage, ShortcutPageContext } from './shortcut-page.js';
-import { ShortcutsDialog, THEME_SHORTCUT, THEME_SHORTCUT_KEY } from './shortcuts.js';
+import { matchesThemeShortcut, ShortcutsDialog, THEME_SHORTCUT } from './shortcuts.js';
 import { cycleTheme, setTheme, themeOptions, useTheme } from './theme.js';
 import { ActionTooltip } from './tooltip.js';
-import { MODIFIER, VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
+import {
+  nextViewLevel,
+  VIEW_LABELS,
+  VIEW_LEVELS,
+  VIEW_SHORTCUT,
+  type ViewLevel,
+} from './view-level.js';
 
+/** The md breakpoint, where the desktop sidebar takes over from the drawer. */
+const DESKTOP_QUERY = '(min-width: 48rem)';
 const COLLAPSED_KEY = 'retainer:sidebar:collapsed';
 const WIDTH_KEY = 'retainer:sidebar:width';
 const MIN_WIDTH = 192;
@@ -128,7 +145,8 @@ type ShellProps = {
   viewLevel: ViewLevel;
   onViewLevelChange: (level: ViewLevel) => void;
   onSignOut: () => void;
-  onSearch: () => void;
+  onSearch: (opener: HTMLElement | null) => void;
+  searchAvailable?: boolean;
   /** The Record button and the panel it opens (recording spec §12). */
   recorder?: ShellRecorder | undefined;
   children: ReactNode;
@@ -174,10 +192,38 @@ const OBJECT_ANIMATIONS: Record<ObjectIconName, Animation> = {
   UserRound: userAnimation,
 };
 
-export function Shell({ children, ...props }: ShellProps) {
+/** The drawer's opener lives in the page header, outside this file. */
+function navigationButton() {
+  return document.querySelector<HTMLElement>('button[aria-label="Open navigation"]');
+}
+
+export function Shell({ children, searchAvailable = true, ...props }: ShellProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed),
     [drawer, setDrawer] = useState(false);
-  const [shortcutPage, setShortcutPage] = useState<ShortcutPage>();
+  const [shortcutPages, setShortcutPages] = useState<ShortcutPage[]>();
+  const shortcutSources = useRef(new Set<() => ShortcutPage | undefined>());
+  const shortcutOpener = useRef<HTMLElement | null>(null);
+  const registerShortcuts = useCallback((read: () => ShortcutPage | undefined) => {
+    shortcutSources.current.add(read);
+    return () => {
+      shortcutSources.current.delete(read);
+    };
+  }, []);
+  const openShortcuts = useCallback((opener: HTMLElement | null) => {
+    shortcutOpener.current = opener;
+    const sheet = !!document.querySelector('[data-shortcut-sheet]');
+    const groups = new Map<string, ShortcutPage>();
+    for (const read of shortcutSources.current) {
+      const page = read();
+      if (!page?.entries.length || !!page.sheet !== sheet) continue;
+      const entries = [...(groups.get(page.label)?.entries ?? []), ...page.entries];
+      groups.set(page.label, {
+        ...page,
+        entries: [...new Map(entries.map((entry) => [entry[0], entry])).values()],
+      });
+    }
+    setShortcutPages([...groups.values()]);
+  }, []);
   const drawerClose = useRef<HTMLButtonElement>(null);
   const favoritesKey = `retainer:sidebar:favorites:${props.preferenceScope}`;
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -212,31 +258,29 @@ export function Shell({ children, ...props }: ShellProps) {
   }, [collapsed]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      const themeModifier = MODIFIER === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (
-        e.key === THEME_SHORTCUT_KEY &&
-        themeModifier &&
-        !e.altKey &&
-        !e.shiftKey &&
-        !e.isComposing &&
-        !e.repeat &&
-        !e.defaultPrevented
-      ) {
+      const help = e.key === HELP_SHORTCUT && !e.repeat && isPageKey(e);
+      const theme = matchesThemeShortcut(e);
+      const sidebar = matchesModifier(e, '\\');
+      // Match the key before looking for open layers, so typing doesn't scan the page.
+      if (!(help || theme || sidebar) || hasShortcutLayer('[data-shortcut-sheet]')) return;
+      if (help) {
+        e.preventDefault();
+        openShortcuts(e.target instanceof HTMLElement ? e.target : null);
+      } else if (theme) {
         e.preventDefault();
         cycleTheme();
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+      } else if (window.matchMedia(DESKTOP_QUERY).matches) {
         e.preventDefault();
         setCollapsed((c) => !c);
       }
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [openShortcuts]);
   useEffect(() => {
     if (!drawer) return;
     // Match the md breakpoint where the desktop sidebar takes over.
-    const desktop = window.matchMedia('(min-width: 48rem)');
+    const desktop = window.matchMedia(DESKTOP_QUERY);
     const dismiss = () => {
       if (desktop.matches) setDrawer(false);
     };
@@ -253,7 +297,8 @@ export function Shell({ children, ...props }: ShellProps) {
               {...props}
               favorites={favorites}
               onToggleFavorite={toggleFavorite}
-              shortcutPage={shortcutPage}
+              onShortcuts={openShortcuts}
+              searchAvailable={searchAvailable}
               collapsed={collapsed}
               onToggle={toggle}
             />
@@ -282,7 +327,11 @@ export function Shell({ children, ...props }: ShellProps) {
                 {...props}
                 favorites={favorites}
                 onToggleFavorite={toggleFavorite}
-                shortcutPage={shortcutPage}
+                searchAvailable={searchAvailable}
+                onShortcuts={() => {
+                  setDrawer(false);
+                  openShortcuts(navigationButton());
+                }}
                 collapsed={false}
                 headerAction={
                   <SidebarItemIcon
@@ -302,18 +351,30 @@ export function Shell({ children, ...props }: ShellProps) {
                 onNavigate={() => setDrawer(false)}
                 onSearch={() => {
                   setDrawer(false);
-                  props.onSearch();
+                  props.onSearch(navigationButton());
                 }}
               />
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
           <main className="min-w-0 flex-1 bg-background md:mb-[var(--workspace-bottom-inset)] md:mr-2 md:overflow-clip md:rounded-b-xl md:rounded-tl-xl md:ring-1 md:ring-inset md:ring-border md:[--page-height:calc(100dvh-var(--workspace-bottom-inset))]">
-            <ShortcutPageContext.Provider value={setShortcutPage}>
+            <ShortcutPageContext.Provider value={registerShortcuts}>
               {children}
             </ShortcutPageContext.Provider>
           </main>
         </div>
       </DialogPrimitive.Root>
+      {shortcutPages ? (
+        <ShortcutsDialog
+          pages={shortcutPages}
+          desktop={window.matchMedia(DESKTOP_QUERY).matches}
+          searchAvailable={searchAvailable}
+          onClose={() => setShortcutPages(undefined)}
+          returnFocus={() => {
+            const opener = shortcutOpener.current;
+            if (opener?.isConnected) opener.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
     </NavigationContext.Provider>
   );
 }
@@ -392,7 +453,8 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
 }
 
 function Sidebar({
-  shortcutPage,
+  onShortcuts,
+  searchAvailable,
   workspace,
   user,
   accounts,
@@ -416,14 +478,14 @@ function Sidebar({
 }: Omit<ShellProps, 'children' | 'preferenceScope'> & {
   favorites: string[];
   onToggleFavorite: (name: string) => void;
-  shortcutPage: ShortcutPage | undefined;
+  onShortcuts: (opener: HTMLElement | null) => void;
+  searchAvailable: boolean;
   collapsed: boolean;
   onToggle?: () => void;
   headerAction?: ReactNode;
   onNavigate?: () => void;
 }) {
   const theme = useTheme();
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const favoriteObjects = favorites
@@ -510,7 +572,7 @@ function Sidebar({
           <SidebarItemIcon
             icon={sidebarAnimation}
             render={(icon, events) => (
-              <ActionTooltip label={`${toggleLabel} (${MODIFIER}\\)`}>
+              <ActionTooltip label={toggleLabel} shortcut={SIDEBAR_SHORTCUT}>
                 <button
                   {...events}
                   type="button"
@@ -537,21 +599,25 @@ function Sidebar({
         <SidebarItemIcon
           icon={zoomInAnimation}
           render={(icon, events) => (
-            <button
-              {...events}
-              type="button"
-              onClick={onSearch}
-              title={collapsed ? `Search (${MODIFIER}K)` : undefined}
-              className={cn(navItem(collapsed), 'mb-2')}
+            <ActionTooltip
+              label={collapsed ? 'Search' : undefined}
+              shortcut={searchAvailable ? SEARCH_SHORTCUT : undefined}
             >
-              {icon}
-              <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
-              {collapsed ? null : (
-                <span aria-hidden>
-                  <Kbd>{MODIFIER}K</Kbd>
-                </span>
-              )}
-            </button>
+              <button
+                {...events}
+                type="button"
+                onClick={(event) => onSearch(event.currentTarget)}
+                className={cn(navItem(collapsed), 'mb-2')}
+              >
+                {icon}
+                <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
+                {collapsed || !searchAvailable ? null : (
+                  <span aria-hidden className="hidden md:inline">
+                    <ShortcutKeys keys={SEARCH_SHORTCUT} />
+                  </span>
+                )}
+              </button>
+            </ActionTooltip>
           )}
         />
         <NavLink
@@ -702,6 +768,21 @@ function Sidebar({
       >
         <Menu
           label="Account"
+          onKeyDown={(event) => {
+            const key = event.nativeEvent;
+            if (!key.repeat && key.key === HELP_SHORTCUT && isPageKey(key)) {
+              onShortcuts(accountButton.current);
+              return true;
+            }
+            if (matchesThemeShortcut(key)) {
+              event.preventDefault();
+              cycleTheme();
+            } else if (matchesModifier(key, '.')) {
+              event.preventDefault();
+              onViewLevelChange(nextViewLevel(viewLevel));
+            }
+            return false;
+          }}
           align={collapsed ? 'start' : 'end'}
           trigger={
             <SidebarIconButton
@@ -767,7 +848,7 @@ function Sidebar({
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
               View
-              <Kbd>{VIEW_SHORTCUT}</Kbd>
+              <ShortcutKeys keys={VIEW_SHORTCUT} />
             </span>
           </MenuHeading>
           <MenuSteps
@@ -780,12 +861,16 @@ function Sidebar({
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
               Theme
-              <Kbd>{THEME_SHORTCUT}</Kbd>
+              <ShortcutKeys keys={THEME_SHORTCUT} />
             </span>
           </MenuHeading>
           <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
           <MenuSeparator />
-          <SidebarMenuAction icon={commandAnimation} onSelect={() => setShortcutsOpen(true)}>
+          <SidebarMenuAction
+            icon={commandAnimation}
+            shortcut={HELP_SHORTCUT}
+            onSelect={() => onShortcuts(accountButton.current)}
+          >
             Keyboard shortcuts
           </SidebarMenuAction>
           <SidebarItemIcon
@@ -811,13 +896,6 @@ function Sidebar({
             Sign out
           </SidebarMenuAction>
         </Menu>
-        {shortcutsOpen && (
-          <ShortcutsDialog
-            page={shortcutPage}
-            onClose={() => setShortcutsOpen(false)}
-            returnFocus={() => accountButton.current?.focus()}
-          />
-        )}
       </div>
     </>
   );
@@ -1241,10 +1319,12 @@ function SidebarIconButton({
 function SidebarMenuAction({
   icon,
   onSelect,
+  shortcut,
   children,
 }: {
   icon: Animation;
   onSelect: () => void;
+  shortcut?: string;
   children: ReactNode;
 }) {
   return (
@@ -1252,7 +1332,7 @@ function SidebarMenuAction({
       icon={icon}
       size={14}
       render={(icon, events) => (
-        <MenuAction {...events} onSelect={onSelect}>
+        <MenuAction {...events} onSelect={onSelect} shortcut={shortcut}>
           {icon}
           {children}
         </MenuAction>

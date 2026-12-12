@@ -670,4 +670,21 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.getByRole('option', { name: /V1 · Active/ }).click();
   await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
   await expect(page.getByRole('region', { name: 'Dry run' })).toHaveCount(0);
+  await page.goto(`${app}/jobs/${jobs.Dana}`);
+  await page.getByText('Send a note to this job', { exact: true }).click();
+  const note = page.getByRole('textbox', { name: 'Tell the job something new' });
+  await note.fill('Dana confirmed her appointment for Tuesday.');
+  await note.press('Enter');
+  await expect(note).toHaveValue('Dana confirmed her appointment for Tuesday.\n');
+  const send = page.getByRole('button', { name: 'Send note' });
+  await send.hover();
+  const keysHint = page.getByRole('tooltip').filter({ hasText: 'Enter' });
+  await expect(keysHint.locator('kbd')).toHaveCount(2);
+  await expect(keysHint).not.toContainText('Send note');
+  const shortcutShots = process.env.RETAINER_SHORTCUT_SCREENSHOTS;
+  if (shortcutShots)
+    await page.screenshot({ path: join(shortcutShots, 'desktop-job-note-tooltip.png') });
+  await note.press('ControlOrMeta+Enter');
+  await expect(page.getByText('Note sent', { exact: true })).toBeVisible();
+  await expect(note).toHaveValue('');
 });

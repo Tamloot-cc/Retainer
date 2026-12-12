@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { selectCalendarView, signIn } from './helpers.js';
 
 /**
  * Calendar display spec §7 and §9, §13: the meeting card from the keyboard,
@@ -105,7 +105,7 @@ test('the meeting card opens and closes from the keyboard, and as a bottom sheet
   await expect(meeting).toBeFocused();
 
   // Month: a row opens the same card.
-  await page.getByRole('button', { name: 'month', exact: true }).click();
+  await selectCalendarView(page, 'Month');
   await page.getByRole('button', { name: /^Planning, 3:00/ }).click();
   await expect(page.getByRole('dialog', { name: 'Planning' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -114,7 +114,7 @@ test('the meeting card opens and closes from the keyboard, and as a bottom sheet
   // Reduced motion: the sheet doesn't slide, so it can be measured at once.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'day', exact: true }).click();
+  await selectCalendarView(page, 'Day');
   const phoneMeeting = page.getByRole('button', { name: /^Planning, 3:00/ });
   await phoneMeeting.click();
   const bottom = page.getByRole('dialog', { name: 'Planning' });
@@ -149,7 +149,7 @@ test('drag over free time, the date picker and free time in Agenda', async ({
   await page.clock.setFixedTime(NOW);
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/calendar`);
-  await page.getByRole('button', { name: 'day', exact: true }).click();
+  await selectCalendarView(page, 'Day');
 
   // Drag from 9:05 to 10:40: snapped to 9:00 – 10:45.
   const column = page.getByRole('button', { name: /^Choose a time on / });
@@ -187,14 +187,11 @@ test('drag over free time, the date picker and free time in Agenda', async ({
   await picker.getByRole('button', { name: /April 15, 2030/ }).click();
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'April 15, 2030, choose a date' })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'day', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: 'Calendar view: Day' })).toBeVisible();
   await page.getByRole('button', { name: 'Today', exact: true }).click();
 
   // Agenda lists the free gaps among the meetings, from now on.
-  await page.getByRole('button', { name: 'agenda', exact: true }).click();
+  await selectCalendarView(page, 'Agenda');
   const agenda = page.getByRole('region', { name: 'Agenda' });
   const wednesday = agenda
     .locator('section')

@@ -95,20 +95,23 @@ test('edits schema-driven scalar and composite fields through the real API', asy
     // The button reads "Saving…" while in flight; the editor closes once the write lands.
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   }
+  async function editWithShortcut(label: string, value: string) {
+    await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(value);
+    await field.press('ControlOrMeta+s');
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  }
   // Fields chosen from a list save on the pick and close; the list goes away.
   async function pick(label: string, option: string) {
     await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
     await page.getByRole('option', { name: option, exact: true }).click();
     await expect(page.getByRole('listbox')).toHaveCount(0);
   }
-  await edit('Score', () => page.getByLabel('Score', { exact: true }).fill('42.5'));
+  await editWithShortcut('Score', '42.5');
   await pick('Active', 'Yes');
-  await edit('Renewal date', () =>
-    page.getByLabel('Renewal date', { exact: true }).fill('2026-12-01'),
-  );
-  await edit('Meeting at', () =>
-    page.getByLabel('Meeting at', { exact: true }).fill('2026-12-01T14:30'),
-  );
+  await editWithShortcut('Renewal date', '2026-12-01');
+  await editWithShortcut('Meeting at', '2026-12-01T14:30');
   await edit('Budget', async () => {
     await page.getByLabel('Amount', { exact: true }).fill('0.000001');
     await page.getByRole('button', { name: 'Currency USD' }).click();

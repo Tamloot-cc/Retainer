@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace, type WhatsAppAttempt } from '../../api/client.js';
 import { Button, Muted, Notice, Row, Stack } from '../../ui/index.js';
+import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 
 const consentLabel = {
   needed: 'Consent needed',
@@ -51,15 +53,20 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
       setDraft((current) => (current === interrupted.text ? '' : current));
   }, [interrupted, observedAttempt]);
 
-  if (!data) return null;
-
-  const status = data.attempts.find((row) => row.id === attempt?.id) ?? attempt ?? data.attempts[0];
+  const status =
+    data?.attempts.find((row) => row.id === attempt?.id) ?? attempt ?? data?.attempts[0];
   const unresolved =
     !!interrupted ||
-    data.unresolved ||
-    data.attempts.some((row) => row.state === 'unconfirmed' || row.state === 'pending') ||
+    data?.unresolved ||
+    data?.attempts.some((row) => row.state === 'unconfirmed' || row.state === 'pending') ||
     status?.state === 'unconfirmed' ||
     status?.state === 'pending';
+  const canSend = !!data && writable && !data.reason && !unresolved && !sending;
+  usePageShortcuts(
+    canSend ? { label: 'Event', entries: [['Send WhatsApp reply', SUBMIT_SHORTCUT]] } : undefined,
+  );
+  if (!data) return null;
+
   const acknowledgeableSendId =
     data.acknowledgeableSendId ??
     (status?.state === 'unconfirmed' && data.attempts.some((row) => row.id === status.id)
@@ -189,7 +196,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
             aria-label="WhatsApp reply"
             onSubmit={(event) => {
               event.preventDefault();
-              if (data.reason || unresolved || sending) return;
+              if (!canSend) return;
               if (!draft.trim() || [...draft].length > 4096) {
                 setDraftError('Enter between 1 and 4,096 characters.');
                 return;
@@ -205,6 +212,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                 <textarea
                   className="w-full rounded border bg-background p-2"
                   id={draftId}
+                  onKeyDown={submitOnShortcut}
                   rows={3}
                   required
                   value={draft}
@@ -226,7 +234,11 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                 <Notice>A previous send is unresolved. Check the Business App.</Notice>
               ) : null}
               <Row>
-                <Button type="submit" disabled={sending || !!data.reason || unresolved}>
+                <Button
+                  type="submit"
+                  disabled={!canSend}
+                  shortcut={canSend ? SUBMIT_SHORTCUT : null}
+                >
                   Send
                 </Button>
                 {!data.open || status?.state === 'unconfirmed' || acknowledgeableSendId ? (

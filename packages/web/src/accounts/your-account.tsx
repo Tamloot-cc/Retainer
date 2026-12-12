@@ -14,6 +14,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { Button, Dialog, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
+import { SAVE_SHORTCUT, submitOnShortcut } from '../ui/keyboard.js';
 import { ConnectedApps } from './connections.js';
 import { shortDate as date, providerNames, roleWords } from './format.js';
 import { AccountFrame } from './screens.js';
@@ -216,13 +217,21 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
   }
   async function rename(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!renaming) return;
+    if (!renaming || busy) return;
     const name = (e.currentTarget.elements.namedItem('name') as HTMLInputElement).value.trim();
-    const client = await authClient();
-    const result = await client.passkey.updatePasskey({ id: renaming.id, name });
-    if (result.error) setError('The passkey was not renamed. Try again.');
-    setRenaming(null);
-    await load();
+    setBusy(true);
+    try {
+      const client = await authClient();
+      const result = await client.passkey.updatePasskey({ id: renaming.id, name });
+      if (result.error) throw new Error('The passkey was not renamed. Try again.');
+      setRenaming(null);
+      await load();
+    } catch (failure) {
+      setError((failure as Error).message);
+      setRenaming(null);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <Panel title="Passkeys">
@@ -280,10 +289,11 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       </Stack>
       <Dialog
         open={renaming !== null}
-        onOpenChange={(open) => !open && setRenaming(null)}
+        closeDisabled={busy}
+        onOpenChange={(open) => !open && !busy && setRenaming(null)}
         title="Rename passkey"
       >
-        <form onSubmit={(e) => void rename(e)}>
+        <form onSubmit={(e) => void rename(e)} onKeyDown={(event) => submitOnShortcut(event, 's')}>
           <Stack>
             <Label htmlFor="passkey-name">
               Name
@@ -296,7 +306,12 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                 autoFocus
               />
             </Label>
-            <Button type="submit" variant="primary">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy}
+              shortcut={busy ? null : SAVE_SHORTCUT}
+            >
               Save
             </Button>
           </Stack>

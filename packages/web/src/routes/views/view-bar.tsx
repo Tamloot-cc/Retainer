@@ -57,6 +57,7 @@ import {
   Textarea,
   Truncate,
 } from '../../ui/index.js';
+import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel } from './list-state.js';
 import {
@@ -329,6 +330,8 @@ export function ViewDialog({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const ownsIt = !view || sameActor(view.createdBy, session.actor);
+  // Creating a view or changing who can see it takes the visible button.
+  const savesByKey = !!view && (!ownsIt || visibility === view.visibility);
   const fieldKind = kind === 'table' ? undefined : kind;
   const layout = fieldKind && LAYOUT_FIELDS[fieldKind];
   const candidates = fieldKind ? layoutFields(object, fieldKind) : [];
@@ -392,7 +395,7 @@ export function ViewDialog({
           : 'Saves the filter, sort and columns on screen now, so anyone can come back to them.'
       }
     >
-      <Form onSubmit={() => void save()} autoFocus>
+      <Form onSubmit={() => void save()} autoFocus shortcut={savesByKey ? 's' : undefined}>
         <FormField label="Name">
           <Input
             aria-label="Name"
@@ -459,7 +462,12 @@ export function ViewDialog({
         </FormField>
         {error ? <Notice error>{error}</Notice> : null}
         <Row>
-          <Button type="submit" variant="primary" disabled={busy || !!missing || !name.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            shortcut={savesByKey ? SAVE_SHORTCUT : null}
+            disabled={busy || !!missing || !name.trim()}
+          >
             {busy ? 'Saving…' : view ? 'Save' : 'Create view'}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>

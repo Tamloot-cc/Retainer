@@ -10,6 +10,7 @@ import {
   useRef,
 } from 'react';
 import { cn, focusFirst, isPlainClick, PANEL } from './core.js';
+import { composing, matchesModifier, submitOnShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { PanelBody } from './popover.js';
 import { DescriptionTooltip, InfoHint } from './tooltip.js';
@@ -172,23 +173,30 @@ export function PropertyEditor({
   );
   useLayoutEffect(() => focusFirst(form.current), []);
   function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
-    if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.defaultPrevented || composing(e.nativeEvent)) return;
     // React bubbles keys from portals (a picker opened inside) through here.
     if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+    submitOnShortcut(e, 's');
+    if (e.key !== 'Enter') return;
     const inTextBox =
       e.target instanceof HTMLInputElement && !['checkbox', 'radio'].includes(e.target.type);
-    if (e.metaKey || e.ctrlKey || inTextBox) {
+    const modifier = matchesModifier(e.nativeEvent, 'Enter');
+    if (modifier || (inTextBox && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey)) {
       e.preventDefault();
-      onSave();
+      if (!busy && !e.repeat) onSave();
     }
   }
   return (
     <DismissableLayer
       asChild
-      onEscapeKeyDown={onCancel}
+      onEscapeKeyDown={(event) => {
+        if (composing(event) || busy || event.repeat) event.preventDefault();
+        else onCancel();
+      }}
       onPointerDownOutside={host ? undefined : outside}
     >
       <form
+        data-shortcut-layer=""
         ref={form}
         aria-busy={busy || undefined}
         onKeyDown={onKeyDown}

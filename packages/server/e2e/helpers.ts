@@ -44,3 +44,8 @@ export async function openWorkspacePage(page: Page, name: string) {
   await expandSidebarSection(page, 'Workspace');
   await page.getByRole('link', { name, exact: true }).click();
 }
+
+export async function selectCalendarView(page: Page, view: 'Day' | 'Week' | 'Month' | 'Agenda') {
+  await page.getByRole('button', { name: /^Calendar view:/ }).click();
+  await page.getByRole('menuitemradio', { name: view, exact: true }).click();
+}
