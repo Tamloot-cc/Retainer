@@ -157,7 +157,21 @@ function fakeResend() {
 beforeEach(() => vi.stubEnv('RESEND_INBOX_API_KEY', 'team-key'));
 afterEach(() => vi.unstubAllEnvs());
 
-async function deployment() {
+/** Holds the first two callers until both have arrived; later ones pass. */
+function meetingPoint() {
+  let arrived = 0;
+  let open = () => {};
+  const both = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return () => {
+    if (++arrived === 2) open();
+    return both;
+  };
+}
+
+/** `overlapSetup` runs each setup twice at once, both seeing no stored inbox. */
+async function deployment(options: { overlapSetup?: boolean } = {}) {
   const manifest = resendInboxManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
@@ -175,10 +189,16 @@ async function deployment() {
     runTokens: tokens,
   });
   const resend = fakeResend();
+  const bothRead = meetingPoint();
+  const setups: unknown[] = [];
   const transport: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.origin === 'https://api.resend.com') return resend.handle(url, init);
-    if (url.origin === ORIGIN) return app.inProcessFetch(url, init);
+    if (url.origin === ORIGIN) {
+      const answer = await app.inProcessFetch(url, init);
+      if (options.overlapSetup && url.pathname.endsWith('/runtime/kv/inbox')) await bothRead();
+      return answer;
+    }
     throw new Error(`unexpected request to ${url.origin}`);
   };
   const executor = new ExtensionExecutor({
@@ -201,8 +221,13 @@ async function deployment() {
       })),
     ),
     driver: {
-      invoke: (_executable, invocation, signal) =>
-        executeResendInbox(invocation, signal, transport),
+      invoke: async (_executable, invocation, signal) => {
+        const run = () => executeResendInbox(invocation, signal, transport);
+        if (!options.overlapSetup || invocation.functionId !== RESEND_INBOX.setup) return run();
+        const both = await Promise.all([run(), run()]);
+        setups.push(...both);
+        return both[0];
+      },
     },
   });
   const queue = executor.queue;
@@ -304,7 +329,7 @@ async function deployment() {
       )[0]?.value;
     return { workspace, keys, id, drain, poll, pollOnly, tool, events, content, kvInbox };
   }
-  return { app, resend, workspace };
+  return { app, resend, setups, workspace };
 }
 
 describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
@@ -515,6 +540,26 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
     expect(
       await a.tool(RESEND_INBOX.reply, { replyReference: outbound?.item, body: 'Back again' }),
     ).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('converges on one inbox and one binding when two setups overlap', async () => {
+    const { resend, setups, workspace } = await deployment({ overlapSetup: true });
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
+    await a.drain();
+    expect(setups).toEqual([{ status: 'succeeded' }, { status: 'succeeded' }]);
+    // Both tried to create it; the loser adopted the winner's by name.
+    expect(resend.calls.filter((c) => c.method === 'POST' && c.path === '/inboxes')).toHaveLength(
+      2,
+    );
+    const [inbox] = [...resend.inboxes.values()];
+    expect(resend.inboxes.size).toBe(1);
+    expect(
+      await db.owner`select value,revision::int from extension_kv
+      where installation_id=${a.id} and key='inbox'`,
+    ).toEqual([{ value: { id: inbox?.id, address: inbox?.address }, revision: 1 }]);
+    expect(
+      await db.owner`select id from source_accounts where workspace_id=${a.workspace.id}`,
+    ).toHaveLength(1);
   });
 
   it('imports mail whose queued import was cancelled by a disable', async () => {
