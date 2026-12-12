@@ -104,7 +104,8 @@ export function SortMenu({
         <Button
           variant="ghost"
           size="small"
-          className={cn('shrink-0 pointer-coarse:min-h-11', sort && 'bg-selection text-foreground')}
+          touch
+          className={cn('shrink-0', sort && 'bg-selection text-foreground')}
           tooltip={
             sort
               ? `Sort by ${current} (${sort.direction === 'asc' ? 'ascending' : 'descending'})`
@@ -142,12 +143,7 @@ export function SortMenu({
           }}
         />
         {sort ? (
-          <Button
-            variant="ghost"
-            size="small"
-            className="pointer-coarse:min-h-11"
-            onClick={() => onChange(undefined)}
-          >
+          <Button variant="ghost" size="small" touch onClick={() => onChange(undefined)}>
             <X size={14} />
             Clear
           </Button>
@@ -203,7 +199,7 @@ export function FilterMenu({
         if (!next) setField('');
       }}
       trigger={
-        <Button variant="ghost" size="small" className="shrink-0 pointer-coarse:min-h-11">
+        <Button variant="ghost" size="small" touch className="shrink-0">
           <ListFilter size={14} aria-hidden />
           Filter
         </Button>
@@ -302,7 +298,8 @@ export function ColumnsMenu({
           variant="ghost"
           size="iconSmall"
           aria-label={rowHeight ? 'Columns and row height' : title}
-          className="ms-auto shrink-0 pointer-coarse:size-11"
+          touch
+          className="ms-auto shrink-0"
         >
           <Columns3 size={16} aria-hidden className="@max-[28rem]/view:hidden" />
           <Ellipsis size={18} aria-hidden className="@[28rem]/view:hidden" />

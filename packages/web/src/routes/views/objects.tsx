@@ -605,7 +605,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <Button
               variant="primary"
               size="small"
-              className="max-w-[50vw] pointer-coarse:min-h-11"
+              touch
+              className="max-w-[50vw]"
               onClick={(event) => setCreateTrigger(event.currentTarget)}
             >
               <Plus size={14} />
@@ -629,7 +630,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               variant="ghost"
               size="iconSmall"
               aria-label="Clear selection"
-              className="pointer-coarse:size-11"
+              touch
               onClick={() => selectRows([])}
             >
               <X size={16} aria-hidden />
@@ -688,84 +689,72 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               />
             ) : null}
           </fieldset>
-          {changed ||
-          (!saved && writable && (effective.filter || effective.sort)) ||
-          (active && active.kind !== 'table' && writable) ||
-          (isEvent && !active) ||
-          clauses.length > 0 ||
-          custom.length > 1 ||
-          (active && (active.search != null || base?.search)) ? (
-            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
-              {clauses.map((c, i) => (
-                <FilterChip
-                  key={`${c.field}:${c.operator}:${JSON.stringify(c.value)}`}
-                  {...describeClause(
-                    c,
-                    object.fields.find((f) => f.name === c.field),
-                    references,
-                    schema.objects,
-                  )}
-                  onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
-                />
-              ))}
-              {active && (active.search != null || base?.search) && (
-                <Input
-                  aria-label="Search this view"
-                  placeholder="Search this view"
-                  value={active.search ?? ''}
-                  maxLength={200}
-                  onChange={(event) => amend({ search: event.target.value || null })}
-                />
-              )}
-              {clauses.length + custom.length > 1 ? (
-                <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
-                  Clear filters
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
+            {clauses.map((c, i) => (
+              <FilterChip
+                key={`${c.field}:${c.operator}:${JSON.stringify(c.value)}`}
+                {...describeClause(
+                  c,
+                  object.fields.find((f) => f.name === c.field),
+                  references,
+                  schema.objects,
+                )}
+                onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
+              />
+            ))}
+            {active && (active.search != null || base?.search) && (
+              <Input
+                aria-label="Search this view"
+                placeholder="Search this view"
+                value={active.search ?? ''}
+                maxLength={200}
+                onChange={(event) => amend({ search: event.target.value || null })}
+              />
+            )}
+            {clauses.length + custom.length > 1 ? (
+              <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
+                Clear filters
+              </Button>
+            ) : null}
+            {active && active.kind !== 'table' && writable ? (
+              <ViewOptions object={object} view={active} onChange={layoutChange} />
+            ) : null}
+            {isEvent && !active ? (
+              <Segmented
+                label="Layout"
+                value={calendarLayout ? 'calendar' : 'table'}
+                options={[
+                  { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
+                  { value: 'calendar', label: 'Calendar', icon: <CalendarDays size={12} /> },
+                ]}
+                onChange={(next) =>
+                  void setSearch({
+                    layout: next === 'calendar' ? 'calendar' : undefined,
+                    cursor: undefined,
+                    month: undefined,
+                  })
+                }
+              />
+            ) : null}
+            {changed ? (
+              <>
+                <Button variant="ghost" size="small" onClick={resetChanges}>
+                  Reset
                 </Button>
-              ) : null}
-              {active && active.kind !== 'table' && writable ? (
-                <ViewOptions object={object} view={active} onChange={layoutChange} />
-              ) : null}
-              {isEvent && !active ? (
-                <Segmented
-                  label="Layout"
-                  value={calendarLayout ? 'calendar' : 'table'}
-                  options={[
-                    { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
-                    { value: 'calendar', label: 'Calendar', icon: <CalendarDays size={12} /> },
-                  ]}
-                  onChange={(next) =>
-                    void setSearch({
-                      layout: next === 'calendar' ? 'calendar' : undefined,
-                      cursor: undefined,
-                      month: undefined,
-                    })
-                  }
-                />
-              ) : null}
-              {changed ? (
-                <>
-                  <Button variant="ghost" size="small" onClick={resetChanges}>
-                    Reset
+                {writable && !view.error && !search.build ? (
+                  <Button size="small" disabled={keep.isPending} onClick={() => void saveChanges()}>
+                    <Save size={14} />
+                    Save view
                   </Button>
-                  {writable && !view.error && !search.build ? (
-                    <Button
-                      size="small"
-                      disabled={keep.isPending}
-                      onClick={() => void saveChanges()}
-                    >
-                      <Save size={14} />
-                      Save view
-                    </Button>
-                  ) : null}
-                </>
-              ) : !saved && writable && (effective.filter || effective.sort) ? (
-                <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
-                  <BookmarkPlus size={14} />
-                  Save as view…
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+                ) : null}
+              </>
+            ) : !saved && writable && (effective.filter || effective.sort) ? (
+              <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
+                <BookmarkPlus size={14} />
+                Save as view…
+              </Button>
+            ) : null}
+          </div>
         </div>
       )}
       {(active || custom.length > 0) && (
@@ -909,7 +898,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               <Button
                 variant="ghost"
                 size="small"
-                className="pointer-coarse:min-h-11"
+                touch
                 disabled={!search.cursor}
                 onClick={() => void setSearch({ cursor: previous?.previous })}
               >
@@ -919,7 +908,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               <Button
                 variant="ghost"
                 size="small"
-                className="pointer-coarse:min-h-11"
+                touch
                 disabled={!nextCursor}
                 onClick={() => {
                   if (!nextCursor) return;

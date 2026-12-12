@@ -509,15 +509,14 @@ export function FilterChip({
   field,
   operator,
   value,
-  removeLabel = `Remove filter ${field}`,
   onRemove,
 }: {
   field: string;
   operator?: string;
   value?: string;
-  removeLabel?: string;
   onRemove: () => void;
 }) {
+  const removeLabel = `Remove filter ${field}`;
   return (
     <span className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/50 ps-2 text-xs">
       <span className="shrink-0 font-medium">{field}</span>
@@ -527,11 +526,11 @@ export function FilterChip({
           {value}
         </span>
       ) : null}
-      <ActionTooltip label={removeLabel ?? `Remove ${field} filter`}>
+      <ActionTooltip label={removeLabel}>
         <button
           type="button"
           onClick={onRemove}
-          aria-label={removeLabel ?? `Remove ${field} filter`}
+          aria-label={removeLabel}
           className="flex h-full shrink-0 items-center rounded-e-md px-1.5 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <X size={12} />

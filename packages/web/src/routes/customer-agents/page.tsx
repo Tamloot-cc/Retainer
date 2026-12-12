@@ -144,7 +144,7 @@ export function CustomerAgentPage() {
       actions={
         session.agentAvailable && canMutate(session) ? (
           <Button
-            className="pointer-coarse:min-h-11"
+            touch
             disabled={edit.isPending}
             onClick={() =>
               edit.mutate(

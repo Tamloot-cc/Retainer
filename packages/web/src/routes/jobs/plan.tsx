@@ -90,11 +90,7 @@ export function JobPlanPage() {
       {...(!bulkReview && description ? { description } : {})}
       actions={
         base ? (
-          <Button
-            disabled={edit.isPending}
-            onClick={() => edit.mutate(base)}
-            className="pointer-coarse:min-h-11"
-          >
+          <Button disabled={edit.isPending} onClick={() => edit.mutate(base)} touch>
             <Sparkles size={15} aria-hidden />
             Edit with agent
           </Button>

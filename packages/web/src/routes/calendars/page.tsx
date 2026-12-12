@@ -7,7 +7,7 @@ import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
-import { Button, Notice, Page } from '../../ui/index.js';
+import { Button, Notice, Page, Truncate } from '../../ui/index.js';
 import { RecordSheet } from '../records/record-view.js';
 import { QueryError } from '../state.js';
 import { Agenda } from './agenda.js';
@@ -175,7 +175,7 @@ export function CalendarsPage() {
           <Button
             variant="outline"
             size="small"
-            className="pointer-coarse:min-h-11"
+            touch
             onClick={(event) =>
               openSchedule(
                 { start: `${selected}T09:00`, end: `${selected}T09:30` },
@@ -208,7 +208,8 @@ export function CalendarsPage() {
                   variant="ghost"
                   aria-pressed={option === period}
                   onClick={() => setPeriod(option)}
-                  className="px-2 capitalize pointer-coarse:min-h-11 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
+                  touch
+                  className="px-2 capitalize aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs"
                 >
                   {option}
                 </Button>
@@ -228,12 +229,11 @@ export function CalendarsPage() {
                   onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
                   aria-label={`Remove ${name} calendar`}
                   tooltip={`Remove ${name} calendar`}
-                  className="min-w-0 max-w-full pointer-coarse:min-h-11"
+                  touch
+                  className="min-w-0 max-w-full"
                 >
                   {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
-                  <span dir="auto" className="truncate">
-                    {name}
-                  </span>
+                  <Truncate>{name}</Truncate>
                   <X size={12} aria-hidden />
                 </Button>
               );

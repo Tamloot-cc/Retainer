@@ -342,7 +342,14 @@ export function ReviewPage() {
   });
   const next =
     tab === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[tab as ReviewCollection];
-  const nextRoutineQuestion = review.data?.nextCursors.agentQuestions;
+  const pagination = (
+    <ReviewPagination
+      label={tab === 'jobQuestions' ? 'Job questions' : undefined}
+      cursor={cursor}
+      next={next}
+      onPage={(page) => void setSearch({ tab, cursor: page, agentQuestionsCursor })}
+    />
+  );
   const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
     <AgentQuestionCard
       key={item.id}
@@ -672,36 +679,16 @@ export function ReviewPage() {
             {tab === 'jobQuestions' ? (
               <>
                 {review.data?.jobQuestions?.map(question)}
-                <ReviewPagination
-                  label="Job questions"
-                  first={
-                    cursor
-                      ? () => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })
-                      : undefined
-                  }
-                  next={
-                    next
-                      ? () => void setSearch({ tab, cursor: next, agentQuestionsCursor })
-                      : undefined
-                  }
-                />
+                {pagination}
               </>
             ) : null}
             {review.data?.agentQuestions.map(question)}
             {tab === 'jobQuestions' ? (
               <ReviewPagination
                 label="Routine questions"
-                first={
-                  agentQuestionsCursor
-                    ? () => void setSearch({ tab, cursor, agentQuestionsCursor: undefined })
-                    : undefined
-                }
-                next={
-                  nextRoutineQuestion
-                    ? () =>
-                        void setSearch({ tab, cursor, agentQuestionsCursor: nextRoutineQuestion })
-                    : undefined
-                }
+                cursor={agentQuestionsCursor}
+                next={review.data?.nextCursors.agentQuestions}
+                onPage={(page) => void setSearch({ tab, cursor, agentQuestionsCursor: page })}
               />
             ) : null}
             {review.data &&
@@ -710,18 +697,7 @@ export function ReviewPage() {
             ) : null}
           </Stack>
         ) : null}
-        {tab !== 'jobQuestions' ? (
-          <ReviewPagination
-            first={
-              cursor
-                ? () => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })
-                : undefined
-            }
-            next={
-              next ? () => void setSearch({ tab, cursor: next, agentQuestionsCursor }) : undefined
-            }
-          />
-        ) : null}
+        {tab !== 'jobQuestions' ? pagination : null}
       </ReviewScroll>
     </Page>
   );
@@ -729,33 +705,35 @@ export function ReviewPage() {
 
 function ReviewPagination({
   label,
-  first,
+  cursor,
   next,
+  onPage,
 }: {
-  label?: string;
-  first?: (() => void) | undefined;
-  next?: (() => void) | undefined;
+  label?: string | undefined;
+  cursor: string | undefined;
+  next: string | null | undefined;
+  onPage: (cursor: string | undefined) => void;
 }) {
-  if (!first && !next) return null;
+  if (!cursor && !next) return null;
   return (
     <nav
       aria-label={label ? `${label} pagination` : 'Review pagination'}
       className="flex flex-wrap items-center gap-2"
     >
       {label ? <span className="me-auto text-sm text-muted-foreground">{label}</span> : null}
-      {first ? (
+      {cursor ? (
         <Button
           variant="ghost"
           aria-label="First page"
           size="icon"
-          onClick={first}
-          className="pointer-coarse:size-11"
+          onClick={() => onPage(undefined)}
+          touch
         >
           <ChevronFirst size={16} aria-hidden className="rtl:rotate-180" />
         </Button>
       ) : null}
       {next ? (
-        <Button size="small" className="pointer-coarse:min-h-11" onClick={next}>
+        <Button size="small" touch onClick={() => onPage(next)}>
           Next <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
         </Button>
       ) : null}

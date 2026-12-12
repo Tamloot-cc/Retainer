@@ -1,5 +1,6 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Sourced-value triggers can contain relation links; native buttons would nest interactive controls.
 import * as Popper from '@radix-ui/react-popper';
+import { Slot } from '@radix-ui/react-slot';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -68,6 +69,7 @@ export function InfoHint({ label, children }: { label: string; children: ReactNo
 /** Help on an existing control, without adding a tab stop or intercepting its click. */
 export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
   const id = useId();
+  const trigger = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<'focus' | 'hover' | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const keyboardFocus = useRef(false);
@@ -97,9 +99,9 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
   }, [open]);
 
   return (
-    <Popper.Root>
-      <Popper.Anchor
-        asChild
+    <>
+      <Slot
+        ref={trigger}
         aria-describedby={open ? id : undefined}
         onFocus={(event) => {
           keyboardFocus.current = event.currentTarget.matches(':focus-visible');
@@ -120,9 +122,12 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
         onClick={hide}
       >
         {children}
-      </Popper.Anchor>
-      {open
-        ? createPortal(
+      </Slot>
+      {/* Positioning mounts only while open: a table holds hundreds of closed hints. */}
+      {open ? (
+        <Popper.Root>
+          <Popper.Anchor virtualRef={trigger} />
+          {createPortal(
             <Popper.Content
               id={id}
               role="tooltip"
@@ -139,9 +144,10 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
               {label}
             </Popper.Content>,
             document.body,
-          )
-        : null}
-    </Popper.Root>
+          )}
+        </Popper.Root>
+      ) : null}
+    </>
   );
 }
 

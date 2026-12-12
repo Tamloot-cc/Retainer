@@ -452,12 +452,7 @@ export function RecordActions({
           label="Record actions"
           align="end"
           trigger={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Record actions"
-              className="pointer-coarse:size-11"
-            >
+            <Button variant="ghost" size="icon" aria-label="Record actions" touch>
               <MoreHorizontal size={16} />
             </Button>
           }

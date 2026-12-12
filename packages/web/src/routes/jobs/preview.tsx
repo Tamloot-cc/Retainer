@@ -36,7 +36,8 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
   if (!open)
     return (
       <Button
-        className="ms-auto pointer-coarse:min-h-11"
+        touch
+        className="ms-auto"
         aria-label={`Dry run v${version.number}`}
         onClick={() => setOpen(true)}
       >
@@ -209,7 +210,8 @@ function SampleRecord({
                 type="button"
                 variant="outline"
                 size="small"
-                className="h-auto min-h-8 max-w-full justify-start py-1.5 text-start whitespace-normal wrap-anywhere pointer-coarse:min-h-11"
+                touch
+                className="h-auto min-h-8 max-w-full justify-start py-1.5 text-start whitespace-normal wrap-anywhere"
                 onClick={() => {
                   onChange({ id, label: title ?? objectLabel(schema, type) });
                   setText('');

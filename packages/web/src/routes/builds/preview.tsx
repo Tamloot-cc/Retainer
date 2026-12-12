@@ -230,8 +230,8 @@ export function BuildPreview({
                   .join(' ')}
                 onClick={() => keep.mutate(action)}
               >
-                {action === 'update' && data?.target?.name
-                  ? data.feature === 'dashboard'
+                {action === 'update' && targetName
+                  ? data?.feature === 'dashboard'
                     ? 'Update dashboard'
                     : 'Update view'
                   : action === 'propose' && data?.target

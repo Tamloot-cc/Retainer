@@ -52,6 +52,7 @@ export function Button({
   variant = 'outline',
   size = 'default',
   asChild,
+  touch = false,
   className,
   tooltip,
   title,
@@ -60,17 +61,22 @@ export function Button({
   variant?: 'primary' | 'destructive' | 'outline' | 'ghost';
   size?: 'default' | 'small' | 'icon' | 'iconSmall';
   asChild?: boolean;
+  /** Grow to a 44 px target on touch screens. */
+  touch?: boolean;
   /** Optional help. Icon sizes use the accessible label by default. */
   tooltip?: string;
 }) {
   const C = asChild ? Slot : 'button';
-  const hint =
-    tooltip ??
-    (size === 'icon' || size === 'iconSmall' ? (title ?? props['aria-label']) : undefined);
+  const iconOnly = size === 'icon' || size === 'iconSmall';
+  const hint = tooltip ?? (iconOnly ? (title ?? props['aria-label']) : undefined);
   const control = (
     <C
       type={asChild ? undefined : 'button'}
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={cn(
+        buttonVariants({ variant, size }),
+        touch && (iconOnly ? 'pointer-coarse:size-11' : 'pointer-coarse:min-h-11'),
+        className,
+      )}
       title={hint ? undefined : title}
       {...props}
     />
@@ -181,7 +187,11 @@ export function Label({
 }
 /** Text cut to one line with an ellipsis, inside a button or row. */
 export function Truncate({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 truncate">{children}</span>;
+  return (
+    <span dir="auto" className="min-w-0 truncate">
+      {children}
+    </span>
+  );
 }
 export function Muted({ children, small = false }: { children: ReactNode; small?: boolean }) {
   return (
@@ -270,7 +280,6 @@ export function Notice({
         <Button
           variant="ghost"
           size="iconSmall"
-          type="button"
           aria-label="Dismiss"
           onClick={onDismiss}
           className="-my-0.5 size-6 shrink-0 pointer-coarse:size-8"
@@ -798,15 +807,12 @@ export function Dialog({
           </DialogPrimitive.Description>
           <DialogPrimitive.Close asChild>
             <Button
-              type="button"
               size="icon"
               variant="ghost"
               aria-label="Close"
               disabled={closeDisabled}
-              className={cn(
-                'absolute end-2 top-2 size-8 pointer-coarse:size-11',
-                composer && 'size-9 sm:end-4 sm:top-3',
-              )}
+              touch
+              className={cn('absolute end-2 top-2', composer && 'size-9 sm:end-4 sm:top-3')}
             >
               <X size={16} />
             </Button>

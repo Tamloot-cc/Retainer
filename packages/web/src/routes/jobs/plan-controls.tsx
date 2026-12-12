@@ -79,7 +79,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
         {paused ? (
           <Button
             variant="primary"
-            className="pointer-coarse:min-h-11"
+            touch
             disabled={setActive.isPending}
             onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
           >
@@ -98,13 +98,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
             label="More plan actions"
             align="end"
             trigger={
-              <Button
-                ref={menu}
-                size="icon"
-                variant="ghost"
-                aria-label="More plan actions"
-                className="pointer-coarse:size-11"
-              >
+              <Button ref={menu} size="icon" variant="ghost" aria-label="More plan actions" touch>
                 <Ellipsis size={18} aria-hidden />
               </Button>
             }
@@ -220,7 +214,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const hasInputs = Object.keys(schema.data.properties ?? {}).length > 0;
   return (
     <>
-      <Button type="button" className="pointer-coarse:min-h-11" onClick={() => setOpen(true)}>
+      <Button type="button" touch onClick={() => setOpen(true)}>
         <Play size={15} aria-hidden />
         Run now
       </Button>

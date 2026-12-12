@@ -189,7 +189,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             <Button
               variant="outline"
               size="small"
-              className="pointer-coarse:min-h-11"
+              touch
               disabled={editChat.isPending}
               onClick={() => editChat.mutate(editRoutineMessage(routine))}
             >
@@ -206,7 +206,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   variant="ghost"
                   size="iconSmall"
                   aria-label="Routine actions"
-                  className="pointer-coarse:size-11"
+                  touch
                   disabled={busy}
                 >
                   <Ellipsis size={16} />

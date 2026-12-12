@@ -164,13 +164,7 @@ export function RecordSheet({
       actions={
         <>
           {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            tooltip="Open full page"
-            className="pointer-coarse:size-11"
-          >
+          <Button asChild variant="ghost" size="icon" tooltip="Open full page" touch>
             <Link to="/r/$id" params={{ id: r?.id ?? id }} aria-label="Open full page">
               <Maximize2 size={15} />
             </Link>

@@ -57,19 +57,19 @@ export function CalendarHeader({
           variant="ghost"
           size="iconSmall"
           aria-label={`Previous ${period}`}
-          className="pointer-coarse:size-11"
+          touch
           onClick={onPrevious}
         >
           <ChevronLeft size={16} className="rtl:rotate-180" />
         </Button>
-        <Button variant="ghost" size="small" onClick={onToday} className="pointer-coarse:min-h-11">
+        <Button variant="ghost" size="small" onClick={onToday} touch>
           Today
         </Button>
         <Button
           variant="ghost"
           size="iconSmall"
           aria-label={`Next ${period}`}
-          className="pointer-coarse:size-11"
+          touch
           onClick={onNext}
         >
           <ChevronRight size={16} className="rtl:rotate-180" />

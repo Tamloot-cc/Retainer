@@ -182,7 +182,7 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
           <Button
             variant="outline"
             size="small"
-            className="pointer-coarse:min-h-11"
+            touch
             disabled={openChat.isPending}
             onClick={() => openChat.mutate()}
           >
@@ -199,7 +199,7 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
                   size="iconSmall"
                   aria-label="Dashboard actions"
                   disabled={busy}
-                  className="pointer-coarse:size-11"
+                  touch
                 >
                   <Ellipsis size={16} />
                 </Button>
