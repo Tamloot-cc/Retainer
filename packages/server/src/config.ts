@@ -170,10 +170,12 @@ const configSchema = z
         .regex(/^openai\/[a-zA-Z0-9_.-]+$/)
         .optional(),
     ),
-    RETAINER_VOICE_DEFAULT_VOICE: z.string().default('marin'),
+    RETAINER_VOICE_DEFAULT_VOICE: z.string().default('gleam'),
     RETAINER_VOICE_ALLOWED_VOICES: z
       .string()
-      .default('alloy,ash,ballad,coral,echo,sage,shimmer,verse,marin,cedar'),
+      .default(
+        'gleam,pearl,quartz,ripple,halo,vesper,willow,stone,meridian,beacon,delta,cinder,marin,cedar',
+      ),
     RETAINER_TWILIO_ACCOUNT_SID: z.preprocess(
       emptyToUndefined,
       z

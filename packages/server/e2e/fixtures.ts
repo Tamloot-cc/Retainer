@@ -640,16 +640,16 @@ export const test = base.extend<
           connect(_session, emit) {
             queueMicrotask(() => emit({ type: 'ready' }));
             return {
-              say(_instructions, options) {
-                emit({ type: 'response_start', goodbye: options?.goodbye });
-                emit({ type: 'audio', pcm: Buffer.alloc(4800), item: 'greeting' });
-                emit(options?.goodbye ? { type: 'goodbye' } : { type: 'response', calls: [] });
-              },
+              say: () => emit({ type: 'audio', pcm: Buffer.alloc(4800, 0x10) }),
               audio() {},
-              toolResult() {},
-              interrupt() {},
+              results() {},
               close() {},
-              summarize() {},
+              review: async () => ({
+                state: 'open',
+                summary: '',
+                inputTokens: 0,
+                outputTokens: 0,
+              }),
             };
           },
         })

@@ -4,7 +4,6 @@ import twilio from 'twilio';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { EARLY_FRAMES, openCustomerCall } from './call.js';
-import { Playback } from './playback.js';
 import { uploadCallRecording } from './recording.js';
 import { decodeTwilioAudio, TwilioAudioEncoder } from './twilio-audio.js';
 
@@ -94,7 +93,6 @@ export function createTwilioVoiceSockets({
     let early: Buffer[] = [];
     const marks = new Set<string>();
     const encoder = new TwilioAudioEncoder();
-    const playback = new Playback();
 
     ws.on('error', () => ws.close());
     ws.on('close', () => {
@@ -127,20 +125,11 @@ export function createTwilioVoiceSockets({
             connect,
             record: (token) => uploadCallRecording(api, id, token),
             transport: {
-              play(pcm, item) {
+              play(pcm) {
                 if (ws.bufferedAmount > 256_000) return ws.close(1013);
                 const encoded = encoder.encode(pcm);
-                playback.add(encoded.length / 8, item);
                 if (encoded.length)
                   send('media', { media: { payload: encoded.toString('base64') } });
-              },
-              clear() {
-                // Twilio also acknowledges marks for cleared audio. Those
-                // acknowledgements cannot signal playback for this turn.
-                marks.clear();
-                encoder.reset();
-                send('clear');
-                return playback.clear();
               },
               mark(name) {
                 marks.add(name);

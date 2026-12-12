@@ -8,6 +8,7 @@ import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { activeField, relationEdge } from './definition.js';
+import { localTime } from './times.js';
 
 export type ScopedRecord = {
   handle: string;
@@ -150,6 +151,7 @@ export async function prepareBrief(
   scope: CustomerScope,
   number: string | null,
   agent: string | null,
+  timeZone: string,
 ) {
   const recordIds = scope.filter(({ example }) => !example).map(({ id }) => id);
   const createdIds = scope.filter(({ created }) => created).map(({ id }) => id);
@@ -191,7 +193,15 @@ export async function prepareBrief(
             const info = activeField(schema, id);
             if (!info || info.object.id !== object || !Object.hasOwn(values, info.field.key))
               return [];
-            return [[info.field.name, boundedValue(values[info.field.key])]];
+            const value = values[info.field.key];
+            return [
+              [
+                info.field.name,
+                info.field.type === 'date_time' && typeof value === 'string'
+                  ? localTime(value, timeZone)
+                  : boundedValue(value),
+              ],
+            ];
           }),
         ),
       },
@@ -201,7 +211,7 @@ export async function prepareBrief(
     const summary = schema.objectsById.get(row.object_type_id)?.core?.summary;
     const value = summary && row.data[summary.key];
     return typeof value === 'string'
-      ? [{ date: row.occurred_at.toISOString(), summary: value.slice(0, 300) }]
+      ? [{ date: localTime(row.occurred_at, timeZone), summary: value.slice(0, 300) }]
       : [];
   });
   // Handles take precedence over field values and history when the brief is full.

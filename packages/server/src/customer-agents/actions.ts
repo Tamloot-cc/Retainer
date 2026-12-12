@@ -34,6 +34,7 @@ import { actionBindings, activeField, customerTool, definitionObject } from './d
 import { resolveScope, type ScopedRecord } from './scope.js';
 import { type CustomerAuthority, customerOwnerConnection } from './service.js';
 import { findCustomerTimes, slotStillFree } from './slots.js';
+import { localTime, workspaceZone } from './times.js';
 
 type Args = Record<string, unknown>;
 type StoredAction = {
@@ -364,12 +365,20 @@ export class CustomerActions {
       const record = requireHandle(scope, input.record, object?.id);
       const data = (await scopedData(tx, [record])).get(record.id)?.data;
       if (!data) return refused('This record is no longer available');
+      const timeZone = await workspaceZone(tx, row.workspace_id);
       const output = Object.fromEntries(
         action.fields.flatMap((fieldId) => {
           const field = activeField(schema, fieldId)?.field;
-          return field && field.type !== 'relation' && field.type !== 'files'
-            ? [[field.name, data[field.key] ?? null]]
-            : [];
+          if (!field || field.type === 'relation' || field.type === 'files') return [];
+          const value = data[field.key] ?? null;
+          return [
+            [
+              field.name,
+              field.type === 'date_time' && typeof value === 'string'
+                ? localTime(value, timeZone)
+                : value,
+            ],
+          ];
         }),
       );
       return {
@@ -392,7 +401,11 @@ export class CustomerActions {
         result: {
           outcome: 'done',
           output: {
-            slots: Object.entries(slots).map(([id, { start, end }]) => ({ id, start, end })),
+            slots: Object.entries(slots).map(([slot, { start, end }]) => ({
+              slot,
+              start: localTime(start, action.timeZone),
+              end: localTime(end, action.timeZone),
+            })),
           },
         },
       };

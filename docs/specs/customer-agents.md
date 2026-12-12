@@ -1080,16 +1080,26 @@ The implementation and hosted launch review should also cover:
   prepare that same preview. A kept draft gets a proposal row and
   publication inserts the immutable version. Phone lines use the number
   and line tables. The inbox table is reserved for messaging.
-- The voice runtime uses one operator-configured OpenAI Realtime model and
-  24 kHz mono PCM between the browser and the runtime. The microphone uses
-  an AudioWorklet and the browser acknowledges the end of queued playback.
-  Tool follow-ups wait for the active response. When the customer speaks,
-  the runtime reports a reply as cut off only if more than its last half
-  second was still to play, and only once: the model forgets the words of a
-  reply reported as cut off, and says it again. At the call limit the
-  runtime interrupts that response and waits for the goodbye's playback.
-  The runtime closes a call if the greeting is rejected or the model
-  delivers no greeting within ten seconds of opening the connection.
+- The voice runtime uses one operator-configured OpenAI GPT-Live model and
+  24 kHz mono PCM between the browser and the runtime. The model listens
+  while it speaks, decides when to answer, and sends its audio in real
+  time, so the runtime detects no turns and queues no speech. The agent's
+  actions run in a backend model that the conversation delegates to; a
+  result goes back once the response that asked for it is complete. The
+  runtime runs the same checks on an action whichever model asked.
+- A call ends when the agent uses its end action and has been quiet for a
+  moment, at its time limit, or after silence. An agent can also say goodbye
+  and not hang up, so after three quiet seconds the backend model reads the
+  transcript, outside the conversation, and the runtime hangs up if nothing
+  is left to say. The same review writes the summary. On a call the agent
+  placed, it also tells a mailbox from a person, at once when the first line
+  heard is long.
+- An agent gets every time (the brief, read actions, offered slots, history)
+  as local time with its weekday, and the current time. A model given UTC
+  reads the wrong hour out.
+- The microphone uses an AudioWorklet and the browser acknowledges the end
+  of playback. The runtime closes a call if the agent says nothing within
+  ten seconds of the connection.
   The operator supplies the default voice and may allow other voices for
   that model.
 - The text driver uses the workspace agent's Anthropic model. Retainer

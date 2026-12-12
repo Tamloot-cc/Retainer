@@ -335,7 +335,11 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     outcome: 'done',
     output: {
       slots: expect.arrayContaining([
-        { id: expect.any(String), start: expect.any(String), end: expect.any(String) },
+        {
+          slot: expect.any(String),
+          start: expect.stringMatching(/^[A-Z][a-z]+day \d{4}-\d\d-\d\d \d\d:\d\d$/),
+          end: expect.any(String),
+        },
       ]),
     },
   });

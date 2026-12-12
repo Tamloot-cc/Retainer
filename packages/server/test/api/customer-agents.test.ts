@@ -556,7 +556,15 @@ it.each(['created', 'existing'] as const)(
     });
     expect(merge.status, JSON.stringify(merge.body)).toBe(200);
     const brief = await inWorkspace(f.sql, f.workspace.id, async (tx) =>
-      prepareBrief(tx, await getSchema(tx, f.workspace.id), draft, scope?.scope ?? [], number, id),
+      prepareBrief(
+        tx,
+        await getSchema(tx, f.workspace.id),
+        draft,
+        scope?.scope ?? [],
+        number,
+        id,
+        'UTC',
+      ),
     );
     expect(brief).toBe('[]');
     expect(await run('lookup', 'read', { record })).toMatchObject({ outcome: 'refused' });

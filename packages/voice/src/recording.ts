@@ -84,15 +84,6 @@ export function stereoRecording(
   return {
     input: (pcm) => add(0, pcm),
     output: (pcm) => add(1, pcm),
-    clear() {
-      const from = elapsed();
-      const to = next[1] ?? from;
-      for (let frame = Math.max(from, publishedFrames); frame < to; frame++) {
-        const part = parts.get(Math.floor(frame / partFrames));
-        part?.writeInt16LE(0, (frame % partFrames) * frameBytes + 2);
-      }
-      next[1] = from;
-    },
     async seal() {
       if (sealed) return;
       sealed = true;

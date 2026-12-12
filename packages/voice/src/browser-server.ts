@@ -3,7 +3,6 @@ import type { CustomerRuntimeApi } from '@retainer/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { openCustomerCall } from './call.js';
-import { Playback } from './playback.js';
 import { uploadCallRecording } from './recording.js';
 import { createTwilioVoiceSockets, isTwilioUpgrade, type TwilioVoice } from './twilio-server.js';
 
@@ -43,7 +42,6 @@ export function createBrowserVoiceServer({
   });
   sockets.on('connection', (ws) => {
     let opened = false;
-    const playback = new Playback();
     let call: Awaited<ReturnType<typeof openCustomerCall>>;
     const first = setTimeout(() => ws.close(1008), 5000);
     const send = (value: object) => {
@@ -77,18 +75,13 @@ export function createBrowserVoiceServer({
             record: (token) => uploadCallRecording(api, start.id, token),
             connect,
             transport: {
-              play(pcm, item) {
+              play(pcm) {
                 if (ws.readyState !== WebSocket.OPEN) return;
-                playback.add(pcm.length / 48, item);
                 if (ws.bufferedAmount > 512_000) {
                   ws.close(1013);
                   return;
                 }
                 ws.send(pcm);
-              },
-              clear() {
-                send({ type: 'clear' });
-                return playback.clear();
               },
               mark(name) {
                 send({ type: 'mark', name });
