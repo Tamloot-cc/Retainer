@@ -189,6 +189,9 @@ const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
     },
   },
 };
+const { $schema: _draft, ...calendarInput } = z.toJSONSchema(calendarQuerySchema, {
+  unrepresentable: 'any',
+});
 /** `get_calendar`, with the MCP tool's name and inputs; offered when the job's grant has `calendar`. */
 const calendarTool = {
   kind: 'retainer',
@@ -196,9 +199,7 @@ const calendarTool = {
   operation: 'calendar.get' as const,
   description:
     'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
-  inputSchema: (({ $schema: _draft, ...schema }) => schema)(
-    z.toJSONSchema(calendarQuerySchema, { unrepresentable: 'any' }),
-  ),
+  inputSchema: calendarInput,
 };
 const historyTool = {
   kind: 'retainer',
