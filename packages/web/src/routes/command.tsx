@@ -31,6 +31,7 @@ import {
   CommandList,
 } from '../ui/command.js';
 import { ObjectIcon, RecordAvatar } from '../ui/index.js';
+import { ActionTooltip } from '../ui/tooltip.js';
 import {
   DeveloperContext,
   VIEW_ICONS,
@@ -390,15 +391,17 @@ function PaletteContents({
             aria-label="Searching"
           />
         ) : null}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close search"
-          className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover pointer-coarse:grid pointer-coarse:size-11 pointer-coarse:shrink-0 pointer-coarse:place-items-center"
-        >
-          <span className="pointer-coarse:hidden">Esc</span>
-          <X size={16} className="hidden pointer-coarse:block" />
-        </button>
+        <ActionTooltip label="Close search (Esc)">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close search"
+            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:grid pointer-coarse:size-11 pointer-coarse:shrink-0 pointer-coarse:place-items-center"
+          >
+            <span className="pointer-coarse:hidden">Esc</span>
+            <X size={16} className="hidden pointer-coarse:block" />
+          </button>
+        </ActionTooltip>
       </div>
       <CommandList aria-label="Search results" aria-busy={searching}>
         {groups.map((group) =>

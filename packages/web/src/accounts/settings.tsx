@@ -19,6 +19,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
+  ActionGroup,
   Button,
   Checkbox,
   Code,
@@ -30,7 +31,6 @@ import {
   Muted,
   Notice,
   Page,
-  Row,
   Segmented,
   SelectMenu,
   Stack,
@@ -268,16 +268,16 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     <SettingsSection
       title="Members"
       actions={
-        <Row>
+        <ActionGroup label="Member actions">
           {admin && members.data.candidates.length ? (
-            <Button onClick={() => setAdding(true)}>Add someone</Button>
+            <Button onClick={() => setAdding(true)}>Add member</Button>
           ) : null}
           {manager ? (
             <Button variant="primary" onClick={() => setInviting(true)}>
               Invite
             </Button>
           ) : null}
-        </Row>
+        </ActionGroup>
       }
     >
       {error ? (
@@ -851,14 +851,17 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
   return (
     <SettingsSection
       title="Delete workspace"
+      description="Remove access for everyone. An operator can restore the workspace within 7 days."
       actions={
-        <Button
-          variant="ghost"
-          className="text-destructive hover:text-destructive"
-          onClick={() => setOpen(true)}
-        >
-          Delete workspace
-        </Button>
+        <ActionGroup>
+          <Button
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={() => setOpen(true)}
+          >
+            Delete workspace
+          </Button>
+        </ActionGroup>
       }
     >
       <Dialog
@@ -891,11 +894,11 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
               />
             </Label>
             {error ? <Notice error>{error}</Notice> : null}
-            <div>
+            <ActionGroup>
               <Button type="submit" variant="destructive" disabled={!matches || busy}>
                 Delete workspace
               </Button>
-            </div>
+            </ActionGroup>
           </Stack>
         </form>
       </Dialog>

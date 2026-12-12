@@ -3,7 +3,7 @@ import type { PresentedRecord, RecordReference } from '@retainer/shared';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, Dialog, Muted, Notice, RecordLink, Row, Stack } from '../../ui/index.js';
+import { ActionGroup, Button, Dialog, Muted, Notice, RecordLink, Stack } from '../../ui/index.js';
 import { QueryError, recordTitle as title, useRecordLabel, useReport } from '../state.js';
 import { describeImpact } from './write-model.js';
 
@@ -86,7 +86,7 @@ export function DeleteDialog({
             Deleting it also deletes {describeImpact(linked, schema.objects)} linked to it.
           </Notice>
         ) : null}
-        <Row>
+        <ActionGroup>
           <Button
             variant="destructive"
             disabled={busy || !impact.data}
@@ -97,7 +97,7 @@ export function DeleteDialog({
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-        </Row>
+        </ActionGroup>
       </Stack>
     </Dialog>
   );
@@ -192,7 +192,7 @@ export function BulkDeleteDialog({
             Deleting them also deletes {describeImpact(linked, schema.objects)} linked to them.
           </Notice>
         ) : null}
-        <Row>
+        <ActionGroup>
           <Button
             variant="destructive"
             disabled={busy || !impact.data}
@@ -203,7 +203,7 @@ export function BulkDeleteDialog({
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-        </Row>
+        </ActionGroup>
       </Stack>
     </Dialog>
   );

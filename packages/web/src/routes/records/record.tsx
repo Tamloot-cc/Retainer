@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useWorkspace } from '../../api/client.js';
-import { Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
+import { ActionGroup, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
@@ -51,24 +51,22 @@ export function RecordPage() {
           : `Last updated ${new Date(r.updatedAt).toLocaleString()}`
       }
       actions={
-        <>
-          <ExtensionRecordButtons object={r.object} recordId={r.id} />
-          <JobRecordButtons object={r.object} recordId={r.id} />
-          <RoutineButtons object={r.object} recordId={r.id} />
-          <RecordActions
-            record={r}
-            requestedId={id}
-            onGone={() =>
-              void navigate(
-                r.calendar
-                  ? { to: '/calendar' }
-                  : { to: '/o/$object', params: { object: r.object } },
-              )
-            }
-          />
-        </>
+        <RecordActions
+          record={r}
+          requestedId={id}
+          onGone={() =>
+            void navigate(
+              r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } },
+            )
+          }
+        />
       }
     >
+      <ActionGroup stack>
+        <ExtensionRecordButtons object={r.object} recordId={r.id} />
+        <JobRecordButtons object={r.object} recordId={r.id} />
+        <RoutineButtons object={r.object} recordId={r.id} />
+      </ActionGroup>
       <RecordView key={r.id} record={r} requestedId={id} nav={nav} />
     </Page>
   );

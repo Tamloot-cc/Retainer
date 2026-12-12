@@ -5,6 +5,7 @@ import {
   type JobPreviewReport,
 } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
+import { FlaskConical } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Label, Notice } from '../../ui/index.js';
@@ -34,8 +35,14 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
   if (!schema.success) return null;
   if (!open)
     return (
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Dry run v{version.number}
+      <Button
+        touch
+        className="ms-auto"
+        aria-label={`Dry run v${version.number}`}
+        onClick={() => setOpen(true)}
+      >
+        <FlaskConical size={15} aria-hidden />
+        Dry run
       </Button>
     );
   const report = result.data;
@@ -163,7 +170,7 @@ function SampleRecord({
   if (sample)
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>Sample record · {sample.label}</span>
+        <span className="wrap-anywhere">Sample record · {sample.label}</span>
         <Button type="button" variant="outline" size="small" onClick={() => onChange()}>
           Remove sample
         </Button>
@@ -203,13 +210,17 @@ function SampleRecord({
                 type="button"
                 variant="outline"
                 size="small"
+                touch
+                className="h-auto min-h-8 max-w-full justify-start py-1.5 text-start whitespace-normal wrap-anywhere"
                 onClick={() => {
                   onChange({ id, label: title ?? objectLabel(schema, type) });
                   setText('');
                 }}
               >
-                {title ?? untitled}{' '}
-                <span className="text-muted-foreground">{objectLabel(schema, type)}</span>
+                <span>
+                  {title ?? untitled}{' '}
+                  <span className="text-muted-foreground">{objectLabel(schema, type)}</span>
+                </span>
               </Button>
             </li>
           ))}

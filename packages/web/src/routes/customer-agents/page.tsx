@@ -1,9 +1,10 @@
 import type { CustomerAgentItem, CustomerConversationItem, CustomerWebLink } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { AudioLines, MessageSquarePlus } from 'lucide-react';
+import { AudioLines, MessageSquarePlus, Pause, Play, Sparkles } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
+  ActionGroup,
   Badge,
   Button,
   CopyButton,
@@ -141,30 +142,19 @@ export function CustomerAgentPage() {
       title={agent.name}
       {...eyebrow}
       actions={
-        <div className="flex flex-wrap gap-2">
-          {session.agentAvailable && canMutate(session) && (
-            <Button
-              variant="outline"
-              disabled={edit.isPending}
-              onClick={() =>
-                edit.mutate(
-                  `I want to edit customer agent ${id}. Read it with get_customer_agent, then ask me what to change.`,
-                )
-              }
-            >
-              Edit with the agent
-            </Button>
-          )}
-          {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
-            <Button
-              variant="outline"
-              disabled={pause.isPending}
-              onClick={() => pause.mutate(!agent.pause_reason)}
-            >
-              {agent.pause_reason ? 'Resume' : 'Pause'}
-            </Button>
-          )}
-        </div>
+        session.agentAvailable && canMutate(session) ? (
+          <Button
+            touch
+            disabled={edit.isPending}
+            onClick={() =>
+              edit.mutate(
+                `I want to edit customer agent ${id}. Read it with get_customer_agent, then ask me what to change.`,
+              )
+            }
+          >
+            <Sparkles size={15} aria-hidden /> Edit with agent
+          </Button>
+        ) : null
       }
     >
       <Stack>
@@ -174,6 +164,22 @@ export function CustomerAgentPage() {
         {agent.pause_reason && <Notice>{reasonText[agent.pause_reason]}</Notice>}
         {(publish.error || pause.error || edit.error) && (
           <Notice error>{(publish.error ?? pause.error ?? edit.error)?.message}</Notice>
+        )}
+        {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
+          <ActionGroup>
+            <Button
+              variant="outline"
+              disabled={pause.isPending}
+              onClick={() => pause.mutate(!agent.pause_reason)}
+            >
+              {agent.pause_reason ? (
+                <Play size={15} aria-hidden />
+              ) : (
+                <Pause size={15} aria-hidden />
+              )}
+              {agent.pause_reason ? 'Resume agent' : 'Pause agent'}
+            </Button>
+          </ActionGroup>
         )}
         {active && (
           <section className="space-y-2 rounded-lg border border-border p-4">
@@ -223,12 +229,15 @@ export function CustomerAgentPage() {
               <CustomerPreview id={id} proposalId={proposal.id} definition={proposal.definition} />
             )}
             {admin && (
-              <Button
-                disabled={publish.isPending || proposal.check.problems.length > 0}
-                onClick={() => publish.mutate(proposal.id)}
-              >
-                Publish proposal
-              </Button>
+              <ActionGroup>
+                <Button
+                  variant="primary"
+                  disabled={publish.isPending || proposal.check.problems.length > 0}
+                  onClick={() => publish.mutate(proposal.id)}
+                >
+                  Publish proposal
+                </Button>
+              </ActionGroup>
             )}
           </section>
         ))}

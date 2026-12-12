@@ -160,10 +160,15 @@ export function ViewSwitcher({
     <Menu
       label="Views"
       trigger={
-        <Button size="small" aria-label={`View: ${current?.name ?? allLabel(object)}`}>
-          <Icon size={14} />
+        <Button
+          size="small"
+          aria-label={`View: ${current?.name ?? allLabel(object)}`}
+          touch
+          className="min-w-0 max-w-64 justify-start"
+        >
+          <Icon size={14} aria-hidden className="@max-[19rem]/view:hidden" />
           <Truncate>{current?.name ?? allLabel(object)}</Truncate>
-          <ChevronDown size={14} />
+          <ChevronDown size={14} aria-hidden />
         </Button>
       }
     >

@@ -2,7 +2,7 @@ import type { EventDetails, RecordingSpeaker, RecordingTurn } from '@retainer/sh
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
+import { ActionGroup, Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { useRecordingConfig } from './panel.js';
 import { clock, speakerLabel, speakerName } from './parts.js';
@@ -133,7 +133,7 @@ function Player({
         <Button size="small" variant="ghost" asChild>
           {/* Its address is on another origin, where `download` is ignored. */}
           <a href={playback.data.url} target="_blank" rel="noopener noreferrer">
-            Open the audio
+            Open audio
           </a>
         </Button>
       </Row>
@@ -183,7 +183,7 @@ function Transcript({
   }, [settled, client, session.workspace.id]);
   if (!ready)
     return (
-      <Stack gap="small">
+      <Stack>
         <Muted>
           {recording.transcript === 'pending'
             ? 'Writing out the text… This page shows it once it is ready.'
@@ -192,15 +192,15 @@ function Transcript({
               : 'No text was written out for this recording.'}
         </Muted>
         {canEdit && !pending && recording.audio && config.data?.transcription ? (
-          <Row>
+          <ActionGroup>
             <Button
               size="small"
               disabled={transcribe.isPending}
               onClick={() => transcribe.mutate()}
             >
-              Write out the text
+              Transcribe
             </Button>
-          </Row>
+          </ActionGroup>
         ) : null}
         {transcribe.error ? <Notice error>{transcribe.error.message}</Notice> : null}
       </Stack>

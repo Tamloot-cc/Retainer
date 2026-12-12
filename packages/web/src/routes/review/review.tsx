@@ -1,7 +1,14 @@
 import type { RetainerApiError } from '@retainer/sdk';
 import type { AssertionView, ReviewCollection, SchemaChange } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, MessageSquareText, Shapes, UserRoundX } from 'lucide-react';
+import {
+  ChevronFirst,
+  ChevronRight,
+  Info,
+  MessageSquareText,
+  Shapes,
+  UserRoundX,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
@@ -335,6 +342,27 @@ export function ReviewPage() {
   });
   const next =
     tab === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[tab as ReviewCollection];
+  const pagination = (
+    <ReviewPagination
+      label={tab === 'jobQuestions' ? 'Job questions' : undefined}
+      cursor={cursor}
+      next={next}
+      onPage={(page) => void setSearch({ tab, cursor: page, agentQuestionsCursor })}
+    />
+  );
+  const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
+    <AgentQuestionCard
+      key={item.id}
+      item={item}
+      writable={canWrite}
+      onAnswered={() => {
+        const name = 'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
+        setAnswerStatus(`Answered the question for ${name}.`);
+        void refresh();
+      }}
+    />
+  );
+
   return (
     <Page layout="fill" title="Review inbox">
       <ReviewScroll>
@@ -648,68 +676,67 @@ export function ReviewPage() {
             <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
               {answerStatus}
             </p>
-            {[
-              ...(tab === 'jobQuestions' ? (review.data?.jobQuestions ?? []) : []),
-              ...(review.data?.agentQuestions ?? []),
-            ].map((item) => (
-              <AgentQuestionCard
-                key={item.id}
-                item={item}
-                writable={canWrite}
-                onAnswered={() => {
-                  const name =
-                    'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
-                  setAnswerStatus(`Answered the question for ${name}.`);
-                  void refresh();
-                }}
+            {tab === 'jobQuestions' ? (
+              <>
+                {review.data?.jobQuestions?.map(question)}
+                {pagination}
+              </>
+            ) : null}
+            {review.data?.agentQuestions.map(question)}
+            {tab === 'jobQuestions' ? (
+              <ReviewPagination
+                label="Routine questions"
+                cursor={agentQuestionsCursor}
+                next={review.data?.nextCursors.agentQuestions}
+                onPage={(page) => void setSearch({ tab, cursor, agentQuestionsCursor: page })}
               />
-            ))}
+            ) : null}
             {review.data &&
             !(review.data.jobQuestions?.length || review.data.agentQuestions.length) ? (
               <Empty quiet title="No questions waiting" />
             ) : null}
-            {tab === 'jobQuestions' &&
-            (agentQuestionsCursor || review.data?.nextCursors.agentQuestions) ? (
-              <ReviewActions>
-                {agentQuestionsCursor ? (
-                  <Button
-                    onClick={() => void setSearch({ tab, cursor, agentQuestionsCursor: undefined })}
-                  >
-                    First page of routine questions
-                  </Button>
-                ) : null}
-                {review.data?.nextCursors.agentQuestions ? (
-                  <Button
-                    onClick={() =>
-                      void setSearch({
-                        tab,
-                        cursor,
-                        agentQuestionsCursor: review.data?.nextCursors.agentQuestions ?? undefined,
-                      })
-                    }
-                  >
-                    Next routine questions
-                  </Button>
-                ) : null}
-              </ReviewActions>
-            ) : null}
           </Stack>
         ) : null}
-        <ReviewActions>
-          {cursor ? (
-            <Button
-              onClick={() => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })}
-            >
-              {tab === 'jobQuestions' ? 'First page of job questions' : 'First page'}
-            </Button>
-          ) : null}
-          {next ? (
-            <Button onClick={() => void setSearch({ tab, cursor: next, agentQuestionsCursor })}>
-              {tab === 'jobQuestions' ? 'Next job questions' : 'Next page'}
-            </Button>
-          ) : null}
-        </ReviewActions>
+        {tab !== 'jobQuestions' ? pagination : null}
       </ReviewScroll>
     </Page>
+  );
+}
+
+function ReviewPagination({
+  label,
+  cursor,
+  next,
+  onPage,
+}: {
+  label?: string | undefined;
+  cursor: string | undefined;
+  next: string | null | undefined;
+  onPage: (cursor: string | undefined) => void;
+}) {
+  if (!cursor && !next) return null;
+  return (
+    <nav
+      aria-label={label ? `${label} pagination` : 'Review pagination'}
+      className="flex flex-wrap items-center gap-2"
+    >
+      {label ? <span className="me-auto text-sm text-muted-foreground">{label}</span> : null}
+      {cursor ? (
+        <Button
+          variant="ghost"
+          aria-label="First page"
+          size="icon"
+          onClick={() => onPage(undefined)}
+          touch
+        >
+          <ChevronFirst size={16} aria-hidden className="rtl:rotate-180" />
+        </Button>
+      ) : null}
+      {next ? (
+        <Button size="small" touch onClick={() => onPage(next)}>
+          Next <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
+        </Button>
+      ) : null}
+    </nav>
   );
 }

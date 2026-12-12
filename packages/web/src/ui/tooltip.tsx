@@ -1,7 +1,11 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Sourced-value triggers can contain relation links; native buttons would nest interactive controls.
+import * as Popper from '@radix-ui/react-popper';
+import { Slot } from '@radix-ui/react-slot';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Info } from 'lucide-react';
-import { type ReactElement, type ReactNode, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 export function Tooltip({ children, content }: { children: ReactNode; content: ReactNode }) {
   const [open, setOpen] = useState(false);
   // On a tap, focus arrives after the press and opens the tooltip, so a plain
@@ -59,6 +63,91 @@ export function InfoHint({ label, children }: { label: string; children: ReactNo
         <Info size={13} aria-label={`About ${label}`} />
       </Tooltip>
     </span>
+  );
+}
+
+/** Help on an existing control, without adding a tab stop or intercepting its click. */
+export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
+  const id = useId();
+  const trigger = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState<'focus' | 'hover' | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const keyboardFocus = useRef(false);
+  const hide = () => {
+    clearTimeout(timer.current);
+    setOpen(null);
+  };
+  const leave = () => {
+    clearTimeout(timer.current);
+    if (!open) return;
+    // Allow crossing the gap from the trigger to the tooltip.
+    timer.current = setTimeout(() => setOpen(keyboardFocus.current ? 'focus' : null), 200);
+  };
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    // A hint must not take Escape away from a sheet, menu or editor.
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        clearTimeout(timer.current);
+        setOpen(null);
+      }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
+
+  return (
+    <>
+      <Slot
+        ref={trigger}
+        aria-describedby={open ? id : undefined}
+        onFocus={(event) => {
+          keyboardFocus.current = event.currentTarget.matches(':focus-visible');
+          if (keyboardFocus.current) setOpen('focus');
+        }}
+        onBlur={() => {
+          keyboardFocus.current = false;
+          hide();
+        }}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'touch') return;
+          clearTimeout(timer.current);
+          if (open) setOpen('hover');
+          else timer.current = setTimeout(() => setOpen('hover'), 350);
+        }}
+        onPointerLeave={leave}
+        onPointerDown={hide}
+        onClick={hide}
+      >
+        {children}
+      </Slot>
+      {/* Positioning mounts only while open: a table holds hundreds of closed hints. */}
+      {open ? (
+        <Popper.Root>
+          <Popper.Anchor virtualRef={trigger} />
+          {createPortal(
+            <Popper.Content
+              id={id}
+              role="tooltip"
+              data-action-tooltip=""
+              data-hoverable={open === 'hover' ? '' : undefined}
+              onPointerEnter={() => clearTimeout(timer.current)}
+              onPointerLeave={leave}
+              side="bottom"
+              sideOffset={6}
+              collisionPadding={12}
+              hideWhenDetached
+              className="z-[60] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere data-hoverable:pointer-events-auto"
+            >
+              {label}
+            </Popper.Content>,
+            document.body,
+          )}
+        </Popper.Root>
+      ) : null}
+    </>
   );
 }
 

@@ -52,7 +52,7 @@ test('moves pending manual starts to Jobs and preserves legacy receipts and sche
   const scheduleUrl = `${retainer.url}/app/routines/${schedule}`;
   await page.goto(scheduleUrl);
   const openMenu = () => page.getByRole('button', { name: 'Routine actions' }).press('Enter');
-  await expect(page.getByRole('button', { name: 'Test on a record…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Test on record…' })).toBeVisible();
   await openMenu();
   await expect(page.getByRole('menuitem', { name: 'Run now…' })).toBeVisible();
   if (screenshots)
@@ -64,7 +64,7 @@ test('moves pending manual starts to Jobs and preserves legacy receipts and sche
   retainer.enableManualRoutineCutover();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Weekly follow-up' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Test on a record…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Test on record…' })).toHaveCount(0);
   await openMenu();
   await expect(page.getByRole('menuitem', { name: 'Pause' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible();

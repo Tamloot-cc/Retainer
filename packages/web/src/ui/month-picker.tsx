@@ -90,6 +90,7 @@ export function MonthPicker({
           variant="ghost"
           size="iconSmall"
           aria-label="Previous month"
+          touch
           onClick={() => setFocused(shiftMonth(focused, -1))}
         >
           <ChevronLeft size={16} className="rtl:rotate-180" />
@@ -101,6 +102,7 @@ export function MonthPicker({
           variant="ghost"
           size="iconSmall"
           aria-label="Next month"
+          touch
           onClick={() => setFocused(shiftMonth(focused, 1))}
         >
           <ChevronRight size={16} className="rtl:rotate-180" />

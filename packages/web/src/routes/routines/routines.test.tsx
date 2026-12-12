@@ -292,9 +292,7 @@ describe('routines list', () => {
     expect(list.querySelector('[data-routine-trigger="record"] svg.lucide-zap')).toBeTruthy();
     expect(list.querySelector('[data-routine-trigger="schedule"] svg.lucide-clock')).toBeTruthy();
     expect(within(list).getAllByRole('link')[0]?.getAttribute('href')).toBe('/routines/routine-1');
-    expect(
-      await screen.findByText('Schedules follow the workspace time zone, Europe/London.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('Europe/London', { exact: true })).toBeTruthy();
   });
 
   it('links New routine to the chat’s starter, creating no chat (chat-builds.md §5.2)', async () => {
@@ -392,7 +390,7 @@ describe('routine page', () => {
         discardedRuns: 2,
       } as never);
     mount(<RoutinePage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve version 2…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve…' }));
     // Approving asks first, and says what going live means.
     const dialog = await screen.findByRole('dialog', { name: 'Approve version 2?' });
     expect(decide).not.toHaveBeenCalled();
@@ -418,7 +416,7 @@ describe('routine page', () => {
     expect(screen.queryByRole('button', { name: 'Approve version 2' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Routine actions' })).toBeNull();
     // A member can still ask the agent for a change.
-    expect(screen.getByRole('button', { name: 'Edit with the agent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit with agent' })).toBeTruthy();
   });
 
   it('opens a chat that carries the routine and why it paused', async () => {
@@ -429,7 +427,7 @@ describe('routine page', () => {
     vi.spyOn(api, 'createAgentChat').mockResolvedValue({ id: 'chat-2' } as never);
     const { firstMessages } = await import('../agent/first-message.js');
     mount(<RoutinePage />, true, vi.fn(), true);
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit with the agent' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit with agent' }));
     await vi.waitFor(() =>
       expect(router.navigate).toHaveBeenCalledWith({ to: '/chat/$id', params: { id: 'chat-2' } }),
     );
@@ -454,7 +452,7 @@ describe('routine page', () => {
       label: 'Acme renewal',
     } as never);
     mount(<RoutinePage />);
-    const [testButton] = await screen.findAllByRole('button', { name: 'Test on a record…' });
+    const [testButton] = await screen.findAllByRole('button', { name: 'Test on record…' });
     if (!testButton) throw new Error('no test button');
     await userEvent.click(testButton);
     const dialog = await screen.findByRole('dialog', { name: 'Test version 2' });
@@ -495,10 +493,10 @@ describe('routine page', () => {
     expect(screen.getByText(/^Since /)).toBeTruthy();
     expect(screen.getByText(/4 runs are/)).toBeTruthy();
     // Held runs wait while it is paused, so they can only be discarded now.
-    expect((screen.getByRole('button', { name: 'Run them' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Discard them' }));
+    expect(
+      (screen.getByRole('button', { name: 'Run held work' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Discard held work' }));
     expect(held).toHaveBeenCalledWith('routine-1', 'discard');
     expect(await screen.findByText('Discarded 4 held runs.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Routine actions' }));
@@ -597,7 +595,7 @@ describe('routine page', () => {
     });
     vi.spyOn(api, 'routine').mockResolvedValue(detail({ proposals: 1, versions: [gone] }));
     mount(<RoutinePage />);
-    const [testButton] = await screen.findAllByRole('button', { name: 'Test on a record…' });
+    const [testButton] = await screen.findAllByRole('button', { name: 'Test on record…' });
     if (!testButton) throw new Error('no test button');
     await userEvent.click(testButton);
     const dialog = await screen.findByRole('dialog', { name: 'Test version 2' });

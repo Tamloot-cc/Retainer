@@ -21,7 +21,7 @@ import { BrandMark } from './brand.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
-import { InfoHint, Tooltip } from './tooltip.js';
+import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
 import { DeveloperContext, VIEW_LABELS } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
@@ -52,21 +52,36 @@ export function Button({
   variant = 'outline',
   size = 'default',
   asChild,
+  touch = false,
   className,
+  tooltip,
+  title,
   ...props
 }: ComponentProps<'button'> & {
   variant?: 'primary' | 'destructive' | 'outline' | 'ghost';
   size?: 'default' | 'small' | 'icon' | 'iconSmall';
   asChild?: boolean;
+  /** Grow to a 44 px target on touch screens. */
+  touch?: boolean;
+  /** Optional help. Icon sizes use the accessible label by default. */
+  tooltip?: string;
 }) {
   const C = asChild ? Slot : 'button';
-  return (
+  const iconOnly = size === 'icon' || size === 'iconSmall';
+  const hint = tooltip ?? (iconOnly ? (title ?? props['aria-label']) : undefined);
+  const control = (
     <C
       type={asChild ? undefined : 'button'}
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={cn(
+        buttonVariants({ variant, size }),
+        touch && (iconOnly ? 'pointer-coarse:size-11' : 'pointer-coarse:min-h-11'),
+        className,
+      )}
+      title={hint ? undefined : title}
       {...props}
     />
   );
+  return hint ? <ActionTooltip label={hint}>{control}</ActionTooltip> : control;
 }
 /** A text-like field. Checkboxes, radios and switches are `Checkbox`, `Radio` and `Switch`. */
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -109,6 +124,35 @@ export function Row({ children, nowrap = false }: { children: ReactNode; nowrap?
     </div>
   );
 }
+
+/** Actions for one decision. Stack long choices when the containing panel is narrow. */
+export function ActionGroup({
+  children,
+  label,
+  stack = false,
+  className,
+}: {
+  children: ReactNode;
+  label?: string;
+  stack?: boolean;
+  className?: string;
+}) {
+  const Group = label ? 'fieldset' : 'div';
+  return (
+    <div className={cn('min-w-0 has-[>div:empty]:hidden', stack && '@container/actions')}>
+      <Group
+        className={cn(
+          'flex min-w-0 flex-wrap items-center gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:py-1.5 [&>button]:wrap-anywhere [&>button]:pointer-coarse:min-h-11',
+          stack && '@max-[17rem]/actions:flex-col @max-[17rem]/actions:items-stretch',
+          className,
+        )}
+      >
+        {label ? <legend className="sr-only">{label}</legend> : null}
+        {children}
+      </Group>
+    </div>
+  );
+}
 /** Two equal columns, for the parts of one value (first and last name). */
 export function Columns({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-2 gap-2">{children}</div>;
@@ -143,7 +187,11 @@ export function Label({
 }
 /** Text cut to one line with an ellipsis, inside a button or row. */
 export function Truncate({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 truncate">{children}</span>;
+  return (
+    <span dir="auto" className="min-w-0 truncate">
+      {children}
+    </span>
+  );
 }
 export function Muted({ children, small = false }: { children: ReactNode; small?: boolean }) {
   return (
@@ -229,14 +277,15 @@ export function Notice({
       {warning ? <TriangleAlert size={15} aria-hidden className="mt-0.5 shrink-0" /> : null}
       <div className="min-w-0 flex-1">{children}</div>
       {onDismiss ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="iconSmall"
           aria-label="Dismiss"
           onClick={onDismiss}
-          className="-my-0.5 shrink-0 rounded-md p-0.5 hover:bg-hover"
+          className="-my-0.5 size-6 shrink-0 pointer-coarse:size-8"
         >
           <X size={14} />
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -329,15 +378,16 @@ function ViewBadge() {
   return (
     <span className="ml-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection pl-2.5 pr-0.5 text-xs font-medium text-selection-foreground">
       {label}
-      <button
-        type="button"
-        aria-label={`Leave ${label}`}
-        title="Back to Standard view"
-        onClick={() => view.set('off')}
-        className="flex size-5 items-center justify-center rounded-full hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
-      >
-        <X size={12} aria-hidden />
-      </button>
+      <ActionTooltip label="Back to Standard view">
+        <button
+          type="button"
+          aria-label={`Leave ${label}`}
+          onClick={() => view.set('off')}
+          className="flex size-5 items-center justify-center rounded-full hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
+        >
+          <X size={12} aria-hidden />
+        </button>
+      </ActionTooltip>
     </span>
   );
 }
@@ -744,7 +794,7 @@ export function Dialog({
             className={cn(
               composer
                 ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pr-16 pl-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:pl-7'
-                : 'pr-6 text-base font-semibold',
+                : 'pe-10 text-base font-semibold wrap-anywhere',
             )}
           >
             {icon}
@@ -756,18 +806,16 @@ export function Dialog({
             {description ?? title}
           </DialogPrimitive.Description>
           <DialogPrimitive.Close asChild>
-            <button
-              type="button"
+            <Button
+              size="icon"
+              variant="ghost"
               aria-label="Close"
               disabled={closeDisabled}
-              className={cn(
-                'absolute right-3 top-3 rounded-md p-1 text-muted-foreground hover:bg-hover',
-                composer &&
-                  'right-2 top-2 flex size-9 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:right-4 sm:top-3 pointer-coarse:size-11',
-              )}
+              touch
+              className={cn('absolute end-2 top-2', composer && 'size-9 sm:end-4 sm:top-3')}
             >
               <X size={16} />
-            </button>
+            </Button>
           </DialogPrimitive.Close>
           {children}
         </DialogPrimitive.Content>

@@ -34,7 +34,7 @@ test('a member connects and disconnects; an admin sees and disconnects every own
   await r.activateMembers();
   await expect(own.getByText('Active', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Member connections' })).toHaveCount(0);
-  await own.getByRole('button', { name: 'View your runs' }).click();
+  await own.getByRole('button', { name: 'View runs' }).click();
   await expect(
     page.getByRole('list', { name: 'Extension runs' }).getByText(/Succeeded/),
   ).toBeVisible();

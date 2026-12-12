@@ -221,3 +221,42 @@ test('an assertion link stays on its proposal and an empty inbox has a stable de
   await expect(categories.getByRole('button', { name: 'Structure changes (1)' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`assertion=${assertion.id}`));
 });
+
+test('pages through real proposed updates from the compact Review controls', async ({
+  page,
+  retainer: r,
+}) => {
+  for (const name of ['Alex Morgan', 'Jordan Lee']) {
+    const { record } = await r.request(
+      '/objects/person/records',
+      {
+        values: { name, jobTitle: 'Director' },
+      },
+      r.keys.user,
+    );
+    await r.request(
+      `/records/${record.id}`,
+      {
+        values: { jobTitle: 'Vice President' },
+      },
+      r.keys.agent,
+      'PATCH',
+    );
+  }
+  // Exercise the server's real cursors with one card per page.
+  await page.route('**/v1/review?**', (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '1');
+    return route.continue({ url: url.href });
+  });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/review`);
+  const pagination = page.getByRole('navigation', { name: 'Review pagination' });
+  await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
+  await pagination.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Jordan Lee' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Alex Morgan' })).toHaveCount(0);
+  await pagination.getByRole('button', { name: 'First page' }).click();
+  await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
+});

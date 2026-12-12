@@ -17,6 +17,7 @@ import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
 import { AssertionSource, SourcedValue } from '../../provenance/index.js';
 import {
+  ActionGroup,
   Badge,
   Button,
   CopyButton,
@@ -162,25 +163,22 @@ export function RecordSheet({
       }
       actions={
         <>
-          {r && !readOnly ? (
-            <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
-          ) : null}
-          {r && !readOnly ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
-          {r && !readOnly ? <JobRecordButtons object={r.object} recordId={r.id} /> : null}
           {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
-          <Button asChild variant="ghost" size="icon">
-            <Link
-              to="/r/$id"
-              params={{ id: r?.id ?? id }}
-              aria-label="Open full page"
-              title="Open full page"
-            >
+          <Button asChild variant="ghost" size="icon" tooltip="Open full page" touch>
+            <Link to="/r/$id" params={{ id: r?.id ?? id }} aria-label="Open full page">
               <Maximize2 size={15} />
             </Link>
           </Button>
         </>
       }
     >
+      {r && !readOnly ? (
+        <ActionGroup stack>
+          <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
+          <RoutineButtons object={r.object} recordId={r.id} />
+          <JobRecordButtons object={r.object} recordId={r.id} />
+        </ActionGroup>
+      ) : null}
       {extensionReport?.id === id ? (
         <Notice onDismiss={() => setExtensionReport(undefined)}>{extensionReport.message}</Notice>
       ) : null}

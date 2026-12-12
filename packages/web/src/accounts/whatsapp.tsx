@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
-import { Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
+import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
 import type { AccountState } from './context.js';
 
 type Action = 'send' | 'verify' | 'switch' | 'disconnect';
@@ -83,20 +83,21 @@ export function AgentWhatsAppSettings({
             {confirmSwitch ? (
               <Stack>
                 <p>
-                  Switch WhatsApp to {workspace.name}? Earlier messages remain visible in WhatsApp.
+                  Switch WhatsApp to <bdi className="wrap-anywhere">{workspace.name}</bdi>? Earlier
+                  messages remain visible in WhatsApp.
                 </p>
-                <div className="flex flex-wrap gap-2">
+                <ActionGroup>
                   <Button
                     variant="primary"
                     disabled={mutation.isPending}
                     onClick={() => mutation.mutate('switch')}
                   >
-                    Switch to {workspace.name}
+                    Switch workspace
                   </Button>
                   <Button disabled={mutation.isPending} onClick={() => setConfirmSwitch(false)}>
                     Cancel
                   </Button>
-                </div>
+                </ActionGroup>
               </Stack>
             ) : (
               <Button onClick={() => setConfirmSwitch(true)}>Switch workspace</Button>

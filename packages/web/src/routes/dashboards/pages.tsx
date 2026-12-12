@@ -1,12 +1,19 @@
 import { type SavedDashboard, sameActor, type UpdateDashboard } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { Ellipsis, LayoutDashboard, MessageSquarePlus } from 'lucide-react';
+import {
+  Ellipsis,
+  LayoutDashboard,
+  MessageSquare,
+  MessageSquarePlus,
+  Sparkles,
+} from 'lucide-react';
 import { lazy, Suspense, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { actorLabel } from '../../provenance/index.js';
 import {
+  ActionGroup,
   Button,
   Dialog,
   Empty,
@@ -16,7 +23,7 @@ import {
   Page,
   RelativeTime,
 } from '../../ui/index.js';
-import { Menu, MenuAction } from '../../ui/menu.js';
+import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { failedToLoad, QueryError } from '../state.js';
@@ -175,23 +182,14 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
           <Button
             variant="outline"
             size="small"
+            touch
             disabled={openChat.isPending}
             onClick={() => openChat.mutate()}
           >
-            {dashboard.issues.length ? 'Fix with the agent' : 'Edit with the agent'}
+            <Sparkles size={14} aria-hidden />
+            {dashboard.issues.length ? 'Fix with agent' : 'Edit with agent'}
           </Button>
-          {dashboard.chatId && (
-            <Button asChild variant="outline" size="small">
-              <Link
-                to="/chat/$id"
-                params={{ id: dashboard.chatId }}
-                search={{ dashboard: dashboard.id, dashboardRevision: dashboard.updatedAt }}
-              >
-                Source chat
-              </Link>
-            </Button>
-          )}
-          {editable ? (
+          {editable || dashboard.chatId ? (
             <Menu
               label="Dashboard actions"
               align="end"
@@ -201,42 +199,60 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
                   size="iconSmall"
                   aria-label="Dashboard actions"
                   disabled={busy}
+                  touch
                 >
                   <Ellipsis size={16} />
                 </Button>
               }
             >
-              {owned ? (
-                <MenuAction
-                  onSelect={() =>
-                    change.mutate({
-                      visibility: dashboard.visibility === 'private' ? 'workspace' : 'private',
-                      expectedUpdatedAt: dashboard.updatedAt,
-                    })
-                  }
-                >
-                  {dashboard.visibility === 'private' ? 'Share with workspace' : 'Make private'}
-                </MenuAction>
+              {dashboard.chatId ? (
+                <MenuLink>
+                  <Link
+                    to="/chat/$id"
+                    params={{ id: dashboard.chatId }}
+                    search={{ dashboard: dashboard.id, dashboardRevision: dashboard.updatedAt }}
+                  >
+                    <MessageSquare size={15} aria-hidden />
+                    Open source chat
+                  </Link>
+                </MenuLink>
               ) : null}
-              <MenuAction
-                onSelect={() => {
-                  change.reset();
-                  setDraft(dashboard.name);
-                  setRenameRevision(dashboard.updatedAt);
-                  setDialog('rename');
-                }}
-              >
-                Rename
-              </MenuAction>
-              <MenuAction
-                destructive
-                onSelect={() => {
-                  remove.reset();
-                  setDialog('delete');
-                }}
-              >
-                Delete
-              </MenuAction>
+              {dashboard.chatId && editable ? <MenuSeparator /> : null}
+              {editable ? (
+                <>
+                  {owned ? (
+                    <MenuAction
+                      onSelect={() =>
+                        change.mutate({
+                          visibility: dashboard.visibility === 'private' ? 'workspace' : 'private',
+                          expectedUpdatedAt: dashboard.updatedAt,
+                        })
+                      }
+                    >
+                      {dashboard.visibility === 'private' ? 'Share with workspace' : 'Make private'}
+                    </MenuAction>
+                  ) : null}
+                  <MenuAction
+                    onSelect={() => {
+                      change.reset();
+                      setDraft(dashboard.name);
+                      setRenameRevision(dashboard.updatedAt);
+                      setDialog('rename');
+                    }}
+                  >
+                    Rename
+                  </MenuAction>
+                  <MenuAction
+                    destructive
+                    onSelect={() => {
+                      remove.reset();
+                      setDialog('delete');
+                    }}
+                  >
+                    Delete
+                  </MenuAction>
+                </>
+              ) : null}
             </Menu>
           ) : null}
         </>
@@ -282,24 +298,24 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
                 onChange={(event) => setDraft(event.target.value)}
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <ActionGroup className="justify-end">
               <Button type="button" onClick={close} disabled={busy}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
                 Rename
               </Button>
-            </div>
+            </ActionGroup>
           </form>
         ) : (
-          <div className="flex justify-end gap-2">
+          <ActionGroup className="justify-end">
             <Button onClick={close} disabled={busy}>
               Cancel
             </Button>
             <Button variant="destructive" onClick={() => remove.mutate()} disabled={busy}>
               Delete dashboard
             </Button>
-          </div>
+          </ActionGroup>
         )}
       </Dialog>
     </Page>

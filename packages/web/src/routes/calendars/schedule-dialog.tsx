@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button, Dialog, Input, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Dialog, Input, Notice } from '../../ui/index.js';
 import { type Slot, scheduleDraft } from './calendar-model.js';
 
 export function ScheduleDialog({
@@ -79,12 +79,14 @@ export function ScheduleDialog({
             <Notice error>{error.message}</Notice>
           </div>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <ActionGroup className="justify-end">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit">Continue in Chat</Button>
-        </div>
+          <Button type="submit" variant="primary">
+            Continue in Chat
+          </Button>
+        </ActionGroup>
       </form>
     </Dialog>
   );

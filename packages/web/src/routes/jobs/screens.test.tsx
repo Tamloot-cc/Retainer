@@ -240,7 +240,7 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(
     screen.getByText(/ask the agent to fix the plan, approve the fix, then resume/i),
   ).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'View plan details' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe(
     '/jobs/plans/clinic?version=clinic-v1',
   );
   fireEvent.click(screen.getByText(/Triggers and recent checks/));

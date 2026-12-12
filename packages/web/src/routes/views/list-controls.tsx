@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
+  Ellipsis,
   ListFilter,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { filterValue } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
+import { cn } from '../../ui/core.js';
 import {
   ApiName,
   Button,
@@ -35,6 +37,7 @@ import {
   type FilterClause,
   isSortable,
   operatorLabel,
+  type RowDensity,
   type SortState,
   setColumnVisible,
   shiftColumn,
@@ -98,9 +101,19 @@ export function SortMenu({
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button variant="ghost" size="small">
-          <ArrowUpDown size={14} />
-          {sort ? `${current} ${sort.direction === 'asc' ? '↑' : '↓'}` : 'Sort'}
+        <Button
+          variant="ghost"
+          size="small"
+          touch
+          className={cn('shrink-0', sort && 'bg-selection text-foreground')}
+          tooltip={
+            sort
+              ? `Sort by ${current} (${sort.direction === 'asc' ? 'ascending' : 'descending'})`
+              : 'Choose how to sort'
+          }
+        >
+          <ArrowUpDown size={14} aria-hidden />
+          Sort
         </Button>
       }
     >
@@ -118,6 +131,7 @@ export function SortMenu({
       <PanelFooter>
         <Segmented
           label="Sort direction"
+          className="pointer-coarse:[&>button]:min-h-11"
           value={shownDirection}
           options={[
             { value: 'asc', label: 'Ascending', icon: <ArrowUp size={12} /> },
@@ -129,7 +143,7 @@ export function SortMenu({
           }}
         />
         {sort ? (
-          <Button variant="ghost" size="small" onClick={() => onChange(undefined)}>
+          <Button variant="ghost" size="small" touch onClick={() => onChange(undefined)}>
             <X size={14} />
             Clear
           </Button>
@@ -185,8 +199,8 @@ export function FilterMenu({
         if (!next) setField('');
       }}
       trigger={
-        <Button variant="ghost" size="small" className="pointer-coarse:min-h-11">
-          <ListFilter size={14} />
+        <Button variant="ghost" size="small" touch className="shrink-0">
+          <ListFilter size={14} aria-hidden />
           Filter
         </Button>
       }
@@ -198,7 +212,7 @@ export function FilterMenu({
           </p>
           {onEditAgent && (
             <Button size="small" onClick={onEditAgent}>
-              Edit with the agent
+              Edit with agent
             </Button>
           )}
         </PanelBody>
@@ -259,6 +273,7 @@ export function ColumnsMenu({
   order,
   onChange,
   onReset,
+  rowHeight,
 }: {
   /** "Columns" for a table, "Card fields" for a board. */
   title: string;
@@ -267,6 +282,7 @@ export function ColumnsMenu({
   order: string[];
   onChange: (order: string[]) => void;
   onReset: () => void;
+  rowHeight?: { value: RowDensity; onChange: (value: RowDensity) => void };
 }) {
   const label = columns.find((f) => f.name === object.labelField);
   const shown = columns.filter((f) => f !== label);
@@ -278,9 +294,15 @@ export function ColumnsMenu({
       label={title === 'Columns' ? 'Visible columns' : title}
       align="end"
       trigger={
-        <Button size="small">
-          <Columns3 size={14} />
-          {title}
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          aria-label={rowHeight ? 'Columns and row height' : title}
+          touch
+          className="ms-auto shrink-0"
+        >
+          <Columns3 size={16} aria-hidden className="@max-[28rem]/view:hidden" />
+          <Ellipsis size={18} aria-hidden className="@[28rem]/view:hidden" />
         </Button>
       }
     >
@@ -347,6 +369,21 @@ export function ColumnsMenu({
           </MenuItem>
         ))}
       </MenuList>
+      {rowHeight ? (
+        <PanelFooter>
+          <span className="text-xs font-medium">Row height</span>
+          <Segmented
+            label="Row height"
+            className="pointer-coarse:[&>button]:min-h-11"
+            value={rowHeight.value}
+            options={[
+              { value: 'compact', label: 'Compact' },
+              { value: 'expanded', label: 'Expanded' },
+            ]}
+            onChange={rowHeight.onChange}
+          />
+        </PanelFooter>
+      ) : null}
     </Popover>
   );
 }

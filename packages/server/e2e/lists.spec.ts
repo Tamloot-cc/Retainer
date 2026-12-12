@@ -242,7 +242,7 @@ test('aligns the footer on a wide grid and edits a cell in place', async ({
   });
   expect(scrollLeft).toBeGreaterThan(0);
   const accountFooter = page.getByRole('button', { name: /^Account:/ }).locator('..');
-  const gridFooter = page.getByText('1–3 of 3').locator('..');
+  const gridFooter = page.locator('footer').filter({ hasText: '1–3 of 3' });
   await expect(accountFooter).toBeVisible();
   const accountTop = (await accountFooter.boundingBox())?.y;
   expect((await gridFooter.boundingBox())?.y).toBe(accountTop);
@@ -303,7 +303,7 @@ test('explains field labels, edits table cells, and copies contact values', asyn
   await email.hover();
   await expect(copy).toHaveCSS('opacity', '1');
   await copy.click();
-  await expect(copy).toHaveAttribute('title', 'Copied');
+  await expect(copy.locator('..').getByRole('status')).toHaveText('Copied');
   await expect
     .poll(() => page.evaluate<string>('navigator.clipboard.readText()'))
     .toBe('avi@example.test');
@@ -721,7 +721,9 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await resize.focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
   await page.screenshot({ path: testInfo.outputPath('compact.png') });
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
   await page.getByRole('button', { name: 'Expanded', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(40);
   for (const value of [hebrew, 'X'.repeat(180)])
     await expect
@@ -731,25 +733,33 @@ test('text uses resized column width and supports persistent two-line rows', asy
       .toBe(40);
   await page.screenshot({ path: testInfo.outputPath('expanded.png') });
   await page.reload();
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
   await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(40);
   await openRecordType(page, 'People');
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
   await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await page.keyboard.press('Escape');
   await openRecordType(page, 'Tasks');
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
   await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await page.keyboard.press('Escape');
   await grid.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check();
   await expect(grid.getByRole('checkbox', { name: `Select ${title}`, exact: true })).toBeChecked();
   await grid.getByRole('checkbox', { name: `Select ${title}`, exact: true }).uncheck();
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
   await page.getByRole('button', { name: 'Compact', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(compact.height);
   await grid.getByRole('link', { name: title, exact: true }).click();
   await expect(

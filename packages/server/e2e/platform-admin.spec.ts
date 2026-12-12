@@ -158,7 +158,7 @@ test('authors and approves from a staff review link while another organization s
   await review.getByRole('button', { name: 'Propose', exact: true }).click();
   await review.getByRole('link', { name: 'Review and approve' }).click();
   await review.setViewportSize({ width: 390, height: 844 });
-  await review.getByRole('button', { name: /Approve version 1/ }).click();
+  await review.getByRole('button', { name: 'Approve…' }).click();
   await review.getByRole('dialog').getByRole('button', { name: 'Approve version 1' }).click();
   await expect(review.getByText('Approved by Riley Staff')).toBeVisible();
   const routinePath = new URL(review.url()).pathname;

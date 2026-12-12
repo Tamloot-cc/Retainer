@@ -70,6 +70,7 @@ import { Popover } from './popover.js';
 import { type ShortcutPage, ShortcutPageContext } from './shortcut-page.js';
 import { ShortcutsDialog, THEME_SHORTCUT, THEME_SHORTCUT_KEY } from './shortcuts.js';
 import { cycleTheme, setTheme, themeOptions, useTheme } from './theme.js';
+import { ActionTooltip } from './tooltip.js';
 import { MODIFIER, VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
 
 const COLLAPSED_KEY = 'retainer:sidebar:collapsed';
@@ -509,16 +510,17 @@ function Sidebar({
           <SidebarItemIcon
             icon={sidebarAnimation}
             render={(icon, events) => (
-              <button
-                {...events}
-                type="button"
-                onClick={onToggle}
-                aria-label={toggleLabel}
-                title={`${toggleLabel} (${MODIFIER}\\)`}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
-              >
-                {icon}
-              </button>
+              <ActionTooltip label={`${toggleLabel} (${MODIFIER}\\)`}>
+                <button
+                  {...events}
+                  type="button"
+                  onClick={onToggle}
+                  aria-label={toggleLabel}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+                >
+                  {icon}
+                </button>
+              </ActionTooltip>
             )}
           />
         ) : null}
@@ -1035,49 +1037,57 @@ const RECORD_MARK = {
 
 /** Record: opens the recorder and the member's recordings, beside the sidebar. */
 function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collapsed: boolean }) {
+  const description = useId();
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
   return (
-    <Popover
-      label="Record"
-      open={recorder.open}
-      onOpenChange={recorder.onOpenChange}
-      side="right"
-      className="w-[min(92vw,24rem)]"
-      trigger={
-        <SidebarIconButton
-          // A ring and a dot: the record symbol at sidebar size.
-          icon={discAnimation}
-          aria-label={collapsed ? 'Record' : undefined}
-          aria-description={mark?.description}
-          title={mark?.description ?? (collapsed ? 'Record' : undefined)}
-          className={navItem(collapsed)}
-        >
-          {(icon) => (
-            <>
-              {icon}
-              <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Record</span>
-              {mark && !collapsed ? (
-                <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
-                  {mark.label}
-                </span>
-              ) : null}
-              {mark && collapsed ? (
-                <span
-                  aria-hidden
-                  className={cn(
-                    'absolute right-1 top-1 h-2 w-2 rounded-full bg-current',
-                    mark.tone,
-                    recorder.mark === 'recording' && 'motion-safe:animate-pulse',
-                  )}
-                />
-              ) : null}
-            </>
-          )}
-        </SidebarIconButton>
-      }
-    >
-      {recorder.panel}
-    </Popover>
+    <>
+      {mark ? (
+        <span id={description} className="sr-only">
+          {mark.description}
+        </span>
+      ) : null}
+      <Popover
+        label="Record"
+        open={recorder.open}
+        onOpenChange={recorder.onOpenChange}
+        side="right"
+        className="w-[min(92vw,24rem)]"
+        trigger={
+          <SidebarIconButton
+            // A ring and a dot: the record symbol at sidebar size.
+            icon={discAnimation}
+            aria-label={collapsed ? 'Record' : undefined}
+            aria-describedby={mark ? description : undefined}
+            title={mark?.description ?? 'Record'}
+            className={navItem(collapsed)}
+          >
+            {(icon) => (
+              <>
+                {icon}
+                <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Record</span>
+                {mark && !collapsed ? (
+                  <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
+                    {mark.label}
+                  </span>
+                ) : null}
+                {mark && collapsed ? (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'absolute right-1 top-1 h-2 w-2 rounded-full bg-current',
+                      mark.tone,
+                      recorder.mark === 'recording' && 'motion-safe:animate-pulse',
+                    )}
+                  />
+                ) : null}
+              </>
+            )}
+          </SidebarIconButton>
+        }
+      >
+        {recorder.panel}
+      </Popover>
+    </>
   );
 }
 
@@ -1205,6 +1215,7 @@ function SidebarIconButton({
   icon,
   size,
   children,
+  title,
   ...props
 }: {
   icon: Animation;
@@ -1215,11 +1226,14 @@ function SidebarIconButton({
     <SidebarItemIcon
       icon={icon}
       size={size}
-      render={(icon, events) => (
-        <button {...events} {...props} type="button">
-          {children(icon)}
-        </button>
-      )}
+      render={(icon, events) => {
+        const control = (
+          <button {...events} {...props} type="button">
+            {children(icon)}
+          </button>
+        );
+        return title ? <ActionTooltip label={title}>{control}</ActionTooltip> : control;
+      }}
     />
   );
 }

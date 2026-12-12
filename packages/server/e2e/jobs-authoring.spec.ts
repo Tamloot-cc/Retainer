@@ -261,7 +261,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
       },
       { blocks: [{ type: 'text', text: 'What should we change?' }], stopReason: 'end_turn' },
     );
-    await page.getByRole('button', { name: 'Edit with the agent' }).click();
+    await page.getByRole('button', { name: 'Edit with agent' }).click();
     await expect(page.getByText('What should we change?')).toBeVisible();
     const modelRequest = JSON.stringify(accounts.anthropic?.requests.at(-1)?.body);
     expect(modelRequest).toContain(base.planId);

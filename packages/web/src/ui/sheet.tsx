@@ -63,9 +63,9 @@ export function Sheet({
             if (e.detail.originalEvent.type === 'focusin') opener.current = document.activeElement;
             e.preventDefault();
           }}
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-[-6px_0_20px_var(--shadow-ink)] outline-none sm:w-[min(38rem,92vw)] motion-safe:animate-sheet-in"
+          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background shadow-[-6px_0_20px_var(--shadow-ink)] outline-none sm:w-[min(38rem,92vw)] motion-safe:animate-sheet-in rtl:shadow-[6px_0_20px_var(--shadow-ink)] rtl:[--sheet-enter:-100%]"
         >
-          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 pr-2">
+          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border ps-4 pe-2">
             <div className="min-w-0 flex-1 truncate text-sm text-muted-foreground first-letter:uppercase">
               {eyebrow}
             </div>
@@ -75,7 +75,7 @@ export function Sheet({
                 variant="ghost"
                 size="icon"
                 aria-label="Close"
-                title="Close (Esc)"
+                tooltip="Close (Esc)"
                 className="pointer-coarse:size-11"
               >
                 <X size={16} />

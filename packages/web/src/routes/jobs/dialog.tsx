@@ -6,13 +6,15 @@ export function JobDialog({
   pending,
   children,
   onClose,
+  returnFocus,
 }: {
   title: string;
   pending: boolean;
   children: ReactNode;
   onClose: () => void;
+  returnFocus?: HTMLElement | null;
 }) {
-  const [previousFocus] = useState(() => document.activeElement);
+  const [previousFocus] = useState(() => returnFocus ?? document.activeElement);
   return (
     <Dialog
       open

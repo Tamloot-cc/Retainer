@@ -40,7 +40,9 @@ export function CalendarHeader({
     <div
       className={cn(
         'flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5',
-        responsive ? '@lg:flex-nowrap' : 'sm:flex-nowrap',
+        responsive
+          ? 'grid grid-cols-[minmax(0,1fr)_auto] @lg:flex @lg:flex-nowrap'
+          : 'sm:flex-nowrap',
       )}
     >
       {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
@@ -50,19 +52,26 @@ export function CalendarHeader({
       >
         {picker ? <DatePickerTitle title={title} {...picker} /> : title}
       </h2>
-      <div className="flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center gap-2">
         <Button
           variant="ghost"
           size="iconSmall"
           aria-label={`Previous ${period}`}
+          touch
           onClick={onPrevious}
         >
           <ChevronLeft size={16} className="rtl:rotate-180" />
         </Button>
-        <Button variant="ghost" size="small" onClick={onToday}>
+        <Button variant="ghost" size="small" onClick={onToday} touch>
           Today
         </Button>
-        <Button variant="ghost" size="iconSmall" aria-label={`Next ${period}`} onClick={onNext}>
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          aria-label={`Next ${period}`}
+          touch
+          onClick={onNext}
+        >
           <ChevronRight size={16} className="rtl:rotate-180" />
         </Button>
       </div>
@@ -70,7 +79,7 @@ export function CalendarHeader({
         <div
           className={cn(
             'flex items-center gap-2 text-xs text-muted-foreground',
-            responsive ? 'w-full @lg:ms-auto @lg:w-auto' : 'ms-auto',
+            responsive ? 'col-span-2 w-full @lg:ms-auto @lg:w-auto' : 'ms-auto',
           )}
         >
           {children}
@@ -98,7 +107,7 @@ function DatePickerTitle({
         <button
           type="button"
           aria-label={`${title}, choose a date`}
-          className="inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex max-w-full items-center gap-1 pointer-coarse:min-h-11 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{title}</span>
           <ChevronDown size={14} aria-hidden className="shrink-0 text-muted-foreground" />

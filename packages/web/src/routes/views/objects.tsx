@@ -11,6 +11,7 @@ import {
   Plus,
   Save,
   Table2,
+  X,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -604,6 +605,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <Button
               variant="primary"
               size="small"
+              touch
               className="max-w-[50vw]"
               onClick={(event) => setCreateTrigger(event.currentTarget)}
             >
@@ -624,8 +626,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       {selectedIds.length && kind === 'table' ? (
         <Toolbar
           end={
-            <Button variant="ghost" size="small" onClick={() => selectRows([])}>
-              Clear selection
+            <Button
+              variant="ghost"
+              size="iconSmall"
+              aria-label="Clear selection"
+              touch
+              onClick={() => selectRows([])}
+            >
+              <X size={16} aria-hidden />
             </Button>
           }
         >
@@ -633,132 +641,121 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           <SelectionActions actions={barActions} isEvent={isEvent} count={selectedIds.length} />
         </Toolbar>
       ) : (
-        <Toolbar
-          end={
-            <>
-              {changed ? (
-                <>
-                  <Button variant="ghost" size="small" onClick={resetChanges}>
-                    Reset
-                  </Button>
-                  {writable && !view.error && !search.build ? (
-                    <Button
-                      size="small"
-                      disabled={keep.isPending}
-                      onClick={() => void saveChanges()}
-                    >
-                      <Save size={14} />
-                      Save view
-                    </Button>
-                  ) : null}
-                </>
-              ) : !saved && writable && (effective.filter || effective.sort) ? (
-                <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
-                  <BookmarkPlus size={14} />
-                  Save as view…
-                </Button>
-              ) : null}
-              {active && active.kind !== 'table' && writable ? (
-                <ViewOptions object={object} view={active} onChange={layoutChange} />
-              ) : null}
-              {isEvent && !active ? (
-                <Segmented
-                  label="Layout"
-                  value={calendarLayout ? 'calendar' : 'table'}
-                  options={[
-                    { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
-                    { value: 'calendar', label: 'Calendar', icon: <CalendarDays size={12} /> },
-                  ]}
-                  onChange={(next) =>
-                    void setSearch({
-                      layout: next === 'calendar' ? 'calendar' : undefined,
-                      cursor: undefined,
-                      month: undefined,
-                    })
-                  }
-                />
-              ) : null}
-              {kind === 'table' ? (
-                <Segmented
-                  label="Row height"
-                  value={density}
-                  options={[
-                    { value: 'compact', label: 'Compact' },
-                    { value: 'expanded', label: 'Expanded' },
-                  ]}
-                  onChange={(next) => {
-                    setDensity(next);
-                    saveRowDensity(() => localStorage, workspace, name, next);
-                  }}
-                />
-              ) : null}
-              {kind !== 'calendar' ? (
-                <ColumnsMenu
-                  title={kind === 'board' ? 'Card fields' : 'Columns'}
-                  object={object}
-                  columns={columns}
-                  order={order}
-                  onChange={saveOrder}
-                  onReset={() => savePrefs({ order: defaultColumnOrder(object), widths: {} })}
-                />
-              ) : null}
-              <SortMenu
+        <div className="@container/view shrink-0 border-b border-border px-3 py-1.5 md:px-5">
+          <fieldset className="flex min-w-0 items-center gap-2">
+            <legend className="sr-only">View controls</legend>
+            <ViewSwitcher
+              object={object}
+              views={views.data?.views ?? []}
+              current={active}
+              writable={writable}
+              onSelect={(id) => selectView(id)}
+              onNew={() => setViewDialog('new')}
+              newWithAgent={canStart('view', session)}
+              onEdit={() => setViewDialog('edit')}
+              onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
+              onDelete={() => setViewDialog('delete')}
+            />
+            <FilterMenu
+              object={object}
+              custom={custom.length > 0}
+              onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
+              onApply={(clause) => {
+                setError('');
+                setFilter({ clauses: addClause(clauses, clause), custom });
+              }}
+              onError={setError}
+            />
+            <SortMenu object={object} sort={sort} onChange={(next) => setSort(encodeSort(next))} />
+            {kind !== 'calendar' ? (
+              <ColumnsMenu
+                title={kind === 'board' ? 'Card fields' : 'Columns'}
                 object={object}
-                sort={sort}
-                onChange={(next) => setSort(encodeSort(next))}
+                columns={columns}
+                order={order}
+                onChange={saveOrder}
+                onReset={() => savePrefs({ order: defaultColumnOrder(object), widths: {} })}
+                rowHeight={
+                  kind === 'table'
+                    ? {
+                        value: density,
+                        onChange: (next) => {
+                          setDensity(next);
+                          saveRowDensity(() => localStorage, workspace, name, next);
+                        },
+                      }
+                    : undefined
+                }
               />
-            </>
-          }
-        >
-          <ViewSwitcher
-            object={object}
-            views={views.data?.views ?? []}
-            current={active}
-            writable={writable}
-            onSelect={(id) => selectView(id)}
-            onNew={() => setViewDialog('new')}
-            newWithAgent={canStart('view', session)}
-            onEdit={() => setViewDialog('edit')}
-            onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
-            onDelete={() => setViewDialog('delete')}
-          />
-          {clauses.map((c, i) => (
-            <FilterChip
-              key={`${c.field}:${c.operator}:${JSON.stringify(c.value)}`}
-              {...describeClause(
-                c,
-                object.fields.find((f) => f.name === c.field),
-                references,
-                schema.objects,
-              )}
-              onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
-            />
-          ))}
-          {active && (active.search != null || base?.search) && (
-            <Input
-              aria-label="Search this view"
-              placeholder="Search this view"
-              value={active.search ?? ''}
-              maxLength={200}
-              onChange={(event) => amend({ search: event.target.value || null })}
-            />
-          )}
-          <FilterMenu
-            object={object}
-            custom={custom.length > 0}
-            onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
-            onApply={(clause) => {
-              setError('');
-              setFilter({ clauses: addClause(clauses, clause), custom });
-            }}
-            onError={setError}
-          />
-          {clauses.length + custom.length > 1 ? (
-            <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
-              Clear filters
-            </Button>
-          ) : null}
-        </Toolbar>
+            ) : null}
+          </fieldset>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
+            {clauses.map((c, i) => (
+              <FilterChip
+                key={`${c.field}:${c.operator}:${JSON.stringify(c.value)}`}
+                {...describeClause(
+                  c,
+                  object.fields.find((f) => f.name === c.field),
+                  references,
+                  schema.objects,
+                )}
+                onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
+              />
+            ))}
+            {active && (active.search != null || base?.search) && (
+              <Input
+                aria-label="Search this view"
+                placeholder="Search this view"
+                value={active.search ?? ''}
+                maxLength={200}
+                onChange={(event) => amend({ search: event.target.value || null })}
+              />
+            )}
+            {clauses.length + custom.length > 1 ? (
+              <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
+                Clear filters
+              </Button>
+            ) : null}
+            {active && active.kind !== 'table' && writable ? (
+              <ViewOptions object={object} view={active} onChange={layoutChange} />
+            ) : null}
+            {isEvent && !active ? (
+              <Segmented
+                label="Layout"
+                value={calendarLayout ? 'calendar' : 'table'}
+                options={[
+                  { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
+                  { value: 'calendar', label: 'Calendar', icon: <CalendarDays size={12} /> },
+                ]}
+                onChange={(next) =>
+                  void setSearch({
+                    layout: next === 'calendar' ? 'calendar' : undefined,
+                    cursor: undefined,
+                    month: undefined,
+                  })
+                }
+              />
+            ) : null}
+            {changed ? (
+              <>
+                <Button variant="ghost" size="small" onClick={resetChanges}>
+                  Reset
+                </Button>
+                {writable && !view.error && !search.build ? (
+                  <Button size="small" disabled={keep.isPending} onClick={() => void saveChanges()}>
+                    <Save size={14} />
+                    Save view
+                  </Button>
+                ) : null}
+              </>
+            ) : !saved && writable && (effective.filter || effective.sort) ? (
+              <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
+                <BookmarkPlus size={14} />
+                Save as view…
+              </Button>
+            ) : null}
+          </div>
+        </div>
       )}
       {(active || custom.length > 0) && (
         <div className="px-4 py-1.5">
@@ -901,15 +898,17 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               <Button
                 variant="ghost"
                 size="small"
+                touch
                 disabled={!search.cursor}
                 onClick={() => void setSearch({ cursor: previous?.previous })}
               >
-                <ChevronLeft size={14} />
+                <ChevronLeft size={14} aria-hidden className="rtl:rotate-180" />
                 {search.cursor && !previous ? 'First page' : 'Previous'}
               </Button>
               <Button
                 variant="ghost"
                 size="small"
+                touch
                 disabled={!nextCursor}
                 onClick={() => {
                   if (!nextCursor) return;
@@ -921,13 +920,15 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 }}
               >
                 Next
-                <ChevronRight size={14} />
+                <ChevronRight size={14} aria-hidden className="rtl:rotate-180" />
               </Button>
             </>
           }
         >
-          {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total)}
-          {nextCursor && !count.data ? ' · more available' : ''}
+          <bdi dir="ltr">
+            {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total)}
+            {nextCursor && !count.data ? ' · more available' : ''}
+          </bdi>
         </GridFooter>
       ) : null}
       {createTrigger && !isEvent ? (
