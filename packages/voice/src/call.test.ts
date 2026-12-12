@@ -42,6 +42,12 @@ const outboundSession = (): CustomerSession => ({
       voicemail: true,
       parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
     },
+    {
+      name: 'book',
+      description: '',
+      effect: 'write',
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
   ],
 });
 
@@ -261,7 +267,13 @@ it('opens a placed call itself after two seconds of silence', async () => {
 it('hangs up on a mailbox in silence, with no summary and no saved audio', async () => {
   const { model, event, transport, api, recording } = await fixture(120, 60, 50, true);
   await event({ type: 'speech' });
-  await event({ type: 'response', calls: [{ id: 'vm', name: 'voicemail', input: {} }] });
+  await event({
+    type: 'response',
+    calls: [
+      { id: 'vm', name: 'voicemail', input: {} },
+      { id: 'book', name: 'book', input: {} },
+    ],
+  });
   expect(transport.close).toHaveBeenCalledOnce();
   expect(model.say).not.toHaveBeenCalled();
   expect(model.summarize).not.toHaveBeenCalled();

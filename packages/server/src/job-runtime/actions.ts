@@ -109,7 +109,7 @@ export async function reserveJobAction(
 }
 
 /** A send refused before anything was dispatched: by a plan rule, or a call with no room. */
-function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
+export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
   return (
     action.status === 'failed' &&
     action.dispatch_state === 'reserved' &&
@@ -285,6 +285,7 @@ export async function claimJobThread(
   await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
 }
 
+/** One replacement per Unknown send. One that was refused before dispatch is reserved again. */
 export async function reserveActionReplacement(
   tx: Tx,
   action: JobAction,
@@ -299,7 +300,9 @@ export async function reserveActionReplacement(
     request_hash,request,resolved_input,account_binding,effect_class,retry_of,created_by)
     select workspace_id,job_id,first_run_id,${JSON.stringify(['retry', action.id])},kind,operation,
       request_hash,request,resolved_input,account_binding,effect_class,id,${tx.json(jsonValue(actor))}
-    from job_actions where id=${action.id} and workspace_id=${workspaceId} returning *`;
+    from job_actions where id=${action.id} and workspace_id=${workspaceId}
+    on conflict (workspace_id,job_id,intent_key) do update set status='pending',error_code=null,finished_at=null,
+      created_by=excluded.created_by,created_at=clock_timestamp() returning *`;
   if (!replacement) throw notFound('job action');
   return replacement;
 }

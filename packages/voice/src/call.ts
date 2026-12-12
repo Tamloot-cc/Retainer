@@ -191,7 +191,8 @@ export async function openCustomerCall({
   };
 
   async function runAction(call: Extract<VoiceEvent, { type: 'response' }>['calls'][number]) {
-    if (actionsSeen.has(call.id)) return;
+    // The call may have ended earlier in this batch, at a mailbox.
+    if (closed || actionsSeen.has(call.id)) return;
     actionsSeen.add(call.id);
     const tool = session.tools.find(({ name }) => name === call.name);
     if (!tool || ending) {

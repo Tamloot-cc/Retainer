@@ -29,7 +29,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { jobCallsLabel } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
-import type { JobAccountBinding, JobAuthority } from '../job-runtime/types.js';
+import { type JobAccountBinding, type JobAuthority, SEND_REFUSALS } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -643,6 +643,8 @@ export class JobReads {
       >`select a.id,a.first_run_id,a.operation,a.effect_class,a.status,a.created_at,a.finished_at,a.error_code,a.created_at::text as stamp,
         case when ${canRetry} and a.status='unknown' and a.effect_class='send' and not exists (
           select 1 from job_actions retry where retry.workspace_id=a.workspace_id and retry.retry_of=a.id
+            and not (retry.status='failed' and retry.dispatch_state='reserved'
+              and retry.error_code=any(${SEND_REFUSALS}::text[]))
         ) then a.request_hash end as retry_request_hash,
         case when c.id is not null then jsonb_build_object('outcome',c.outcome,'eventId',c.event_id) end as call
         from job_actions a left join customer_conversations c

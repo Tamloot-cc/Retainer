@@ -1019,3 +1019,47 @@ it('hangs up when archiving a paused plan closes its jobs', async () => {
   await world.api.archive(world.owner, j.planId);
   expect(world.dialer.end).toHaveBeenCalledWith(callSid);
 });
+
+it('lets a person authorize the retry again after the lines were busy', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const lost = await place(world, j.lease, person);
+  await wait(world, j.lease);
+  const lostView = async () =>
+    required(
+      (await world.api.actions(world.owner, j.jobId, { limit: 20 })).items.find(
+        ({ id }) => id === lost.actionId,
+      ),
+    );
+  const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
+  const authorize = (key: string) =>
+    world.jobs.authorizeActionRetry(
+      world.owner,
+      j.jobId,
+      lost.actionId,
+      { acknowledgeUnknown: true, expectedRequestHash: action?.request_hash },
+      key,
+    );
+  // The first call may still be ringing, so the retry is refused for now and not charged.
+  const first = await authorize('one');
+  expect((await lostView()).retryRequestHash).toBeNull();
+  const early = required(await world.engine.claim(world.workspaceId, j.jobId));
+  expect(await world.broker.dispatchRetry(early.lease, first.id)).toMatchObject({
+    status: 'failed',
+    errorCode: 'call_too_soon',
+  });
+  await wait(world, early.lease);
+  expect((await lostView()).retryRequestHash).toBe(action?.request_hash);
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+
+  // Two people pressing at once still authorize one attempt.
+  const again = await Promise.allSettled([authorize('two'), authorize('three')]);
+  expect(again.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+  expect(await world.broker.dispatchRetry(next.lease, first.id)).toMatchObject({ status: 'done' });
+  expect(world.dialer.place).toHaveBeenCalledTimes(2);
+  const [sends] = await db.owner`select send_count from jobs where id=${j.jobId}`;
+  expect(sends).toEqual({ send_count: 2 });
+});

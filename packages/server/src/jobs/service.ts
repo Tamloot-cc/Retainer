@@ -45,7 +45,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
-import { readAction, reserveActionReplacement } from '../job-runtime/actions.js';
+import { isRuleRefusal, readAction, reserveActionReplacement } from '../job-runtime/actions.js';
 import {
   checkJobAccount,
   checkLiveAuthority,
@@ -2486,15 +2486,16 @@ export class Jobs {
       if (!isLiveJob(job.state) || job.expires_at <= (await jobClock(tx))) throw terminalConflict();
       await checkLiveAuthority(tx, caller.workspaceId, job);
       const action = await readAction(tx, caller.workspaceId, jobId, actionId, true);
-      const [existing] =
-        await tx`select 1 from job_actions where job_id=${jobId} and retry_of=${actionId}`;
+      const [existing] = await tx<
+        JobAction[]
+      >`select * from job_actions where job_id=${jobId} and retry_of=${actionId}`;
       if (
         !input.acknowledgeUnknown ||
         action.status !== 'unknown' ||
         action.effect_class !== 'send' ||
         action.retry_of ||
         input.expectedRequestHash !== action.request_hash ||
-        existing
+        (existing && !isRuleRefusal(existing))
       )
         throw conflict('job_action_not_retryable', 'this unknown send cannot be authorized again');
       const replacement = await reserveActionReplacement(
