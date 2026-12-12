@@ -88,9 +88,9 @@ test('reviews Exa destinations from a direct link while the extension is disable
   ).toBeHidden();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
+    expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
+      true,
+    );
     if (process.env.RETAINER_MAPPING_SCREENSHOTS)
       await page.screenshot({
         path: `${process.env.RETAINER_MAPPING_SCREENSHOTS}/exa-${width}.png`,
