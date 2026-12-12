@@ -77,14 +77,18 @@ test('display settings work with hover, keyboard and a narrow desktop pane', asy
   const display = group.getByRole('button', { name: 'Columns and row height' });
   await capture(page, 'people-1440');
   await display.hover();
-  await expect(page.getByRole('tooltip', { name: 'Columns and row height' })).toBeVisible();
+  const hint = page.getByRole('tooltip', { name: 'Columns and row height' });
+  await expect(hint).toBeVisible();
+  await hint.hover();
+  await expect(hint).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await group.getByRole('button', { name: 'Sort' }).focus();
   // Safari's default Tab behavior skips buttons. Option+Tab includes them.
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
   await expect(display).toBeFocused();
-  await expect(page.getByRole('tooltip', { name: 'Columns and row height' })).toBeVisible();
+  await expect(hint).toBeVisible();
+  await expect(hint.locator('..')).toHaveCSS('pointer-events', 'none');
   await capture(page, 'people-1440-keyboard-tooltip');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Visible columns' })).toBeVisible();

@@ -693,6 +693,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           (active && active.kind !== 'table' && writable) ||
           (isEvent && !active) ||
           clauses.length > 0 ||
+          custom.length > 1 ||
           (active && (active.search != null || base?.search)) ? (
             <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
               {clauses.map((c, i) => (

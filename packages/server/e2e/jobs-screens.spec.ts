@@ -570,6 +570,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const planActions = page.getByRole('group', { name: 'Plan actions' });
   const versionTools = page.getByRole('group', { name: 'Version tools' });
   const more = planActions.getByRole('button', { name: 'More plan actions' });
+  const sampleName = `Viewportproof ${'W'.repeat(70)}`;
+  await request('/v1/objects/person/records', { values: { name: sampleName } });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const planRow = await planActions.boundingBox();
@@ -578,6 +580,18 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     expect(versionRow?.height).toBeLessThanOrEqual(44);
     expect((planRow?.y ?? 0) + (planRow?.height ?? 0)).toBeLessThan(versionRow?.y ?? 0);
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+
+    await versionTools.getByRole('button', { name: 'Dry run v1' }).click();
+    const preview = page.getByRole('region', { name: 'Dry run' });
+    await preview.getByRole('textbox', { name: 'Sample record (optional)' }).fill('Viewportproof');
+    const match = preview.getByRole('button', { name: new RegExp(sampleName) });
+    await expect(match).toBeVisible();
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    await match.click();
+    await expect(preview.getByText(sampleName, { exact: false })).toBeVisible();
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    await preview.getByRole('button', { name: 'Remove sample' }).click();
+    await preview.getByRole('button', { name: 'Cancel' }).click();
   }
   await more.focus();
   await page.keyboard.press('Enter');

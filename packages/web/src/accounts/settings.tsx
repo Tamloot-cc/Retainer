@@ -853,13 +853,15 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
       title="Delete workspace"
       description="Remove access for everyone. An operator can restore the workspace within 7 days."
       actions={
-        <Button
-          variant="ghost"
-          className="text-destructive hover:text-destructive"
-          onClick={() => setOpen(true)}
-        >
-          Delete workspace
-        </Button>
+        <ActionGroup>
+          <Button
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={() => setOpen(true)}
+          >
+            Delete workspace
+          </Button>
+        </ActionGroup>
       }
     >
       <Dialog

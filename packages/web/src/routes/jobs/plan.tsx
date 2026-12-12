@@ -121,7 +121,7 @@ export function JobPlanPage() {
             ) : null}
             {version ? (
               <section className="space-y-3 border-t border-border pt-3" aria-label="Plan version">
-                <fieldset className="flex flex-wrap items-center gap-2">
+                <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
                   <legend className="sr-only">Version tools</legend>
                   <SelectMenu
                     label="Version"

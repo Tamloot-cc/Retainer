@@ -71,7 +71,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
 
   return (
     <div className="space-y-3">
-      <fieldset className="flex flex-wrap items-center gap-2">
+      <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
         <legend className="sr-only">Plan actions</legend>
         <div className="me-auto">
           <PlanStatusBadge plan={plan} />

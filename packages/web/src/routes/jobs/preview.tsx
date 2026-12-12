@@ -169,7 +169,7 @@ function SampleRecord({
   if (sample)
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>Sample record · {sample.label}</span>
+        <span className="wrap-anywhere">Sample record · {sample.label}</span>
         <Button type="button" variant="outline" size="small" onClick={() => onChange()}>
           Remove sample
         </Button>
@@ -209,13 +209,16 @@ function SampleRecord({
                 type="button"
                 variant="outline"
                 size="small"
+                className="h-auto min-h-8 max-w-full justify-start py-1.5 text-start whitespace-normal wrap-anywhere pointer-coarse:min-h-11"
                 onClick={() => {
                   onChange({ id, label: title ?? objectLabel(schema, type) });
                   setText('');
                 }}
               >
-                {title ?? untitled}{' '}
-                <span className="text-muted-foreground">{objectLabel(schema, type)}</span>
+                <span>
+                  {title ?? untitled}{' '}
+                  <span className="text-muted-foreground">{objectLabel(schema, type)}</span>
+                </span>
               </Button>
             </li>
           ))}

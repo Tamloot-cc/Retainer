@@ -68,19 +68,29 @@ export function InfoHint({ label, children }: { label: string; children: ReactNo
 /** Help on an existing control, without adding a tab stop or intercepting its click. */
 export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const hover = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [open, setOpen] = useState<'focus' | 'hover' | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const keyboardFocus = useRef(false);
   const hide = () => {
-    clearTimeout(hover.current);
-    setOpen(false);
+    clearTimeout(timer.current);
+    setOpen(null);
+  };
+  const leave = () => {
+    clearTimeout(timer.current);
+    if (!open) return;
+    // Allow crossing the gap from the trigger to the tooltip.
+    timer.current = setTimeout(() => setOpen(keyboardFocus.current ? 'focus' : null), 200);
   };
 
-  useEffect(() => () => clearTimeout(hover.current), []);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (!open) return;
     // A hint must not take Escape away from a sheet, menu or editor.
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        clearTimeout(timer.current);
+        setOpen(null);
+      }
     };
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
@@ -92,15 +102,20 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
         asChild
         aria-describedby={open ? id : undefined}
         onFocus={(event) => {
-          if (event.currentTarget.matches(':focus-visible')) setOpen(true);
+          keyboardFocus.current = event.currentTarget.matches(':focus-visible');
+          if (keyboardFocus.current) setOpen('focus');
         }}
-        onBlur={hide}
+        onBlur={() => {
+          keyboardFocus.current = false;
+          hide();
+        }}
         onPointerEnter={(event) => {
           if (event.pointerType === 'touch') return;
-          clearTimeout(hover.current);
-          hover.current = setTimeout(() => setOpen(true), 350);
+          clearTimeout(timer.current);
+          if (open) setOpen('hover');
+          else timer.current = setTimeout(() => setOpen('hover'), 350);
         }}
-        onPointerLeave={hide}
+        onPointerLeave={leave}
         onPointerDown={hide}
         onClick={hide}
       >
@@ -111,11 +126,15 @@ export function ActionTooltip({ label, children }: { label: string; children: Re
             <Popper.Content
               id={id}
               role="tooltip"
+              data-action-tooltip=""
+              data-hoverable={open === 'hover' ? '' : undefined}
+              onPointerEnter={() => clearTimeout(timer.current)}
+              onPointerLeave={leave}
               side="bottom"
               sideOffset={6}
               collisionPadding={12}
               hideWhenDetached
-              className="pointer-events-none z-[60] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere"
+              className="z-[60] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere data-hoverable:pointer-events-auto"
             >
               {label}
             </Popper.Content>,

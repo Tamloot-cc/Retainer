@@ -33,6 +33,29 @@ const groupedDraft = {
   filter: { or: [{ stage: 'proposal' }, { stage: 'qualified' }] },
 };
 
+test.describe('custom filters in saved views', () => {
+  test.use({ workspaceTemplate: 'sales' });
+
+  test('can clear two custom filters with no ordinary filter', async ({ page, retainer }) => {
+    await retainer.request('/objects/deal/records', {
+      values: { name: 'Closed deal', stage: 'won' },
+    });
+    const view = await retainer.request('/objects/deal/views', {
+      name: 'Open proposals',
+      kind: 'table',
+      filter: {
+        and: [{ or: [{ stage: 'proposal' }, { stage: 'qualified' }] }, { not: { stage: 'lost' } }],
+      },
+    });
+
+    await signIn(page, retainer.url, retainer.keys.user);
+    await page.goto(`${retainer.url}/app/o/deal?view=${view.id}`);
+    await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toBeVisible();
+  });
+});
+
 test.describe('views built in chat', () => {
   test.use({ agentFixture: true, workspaceTemplate: 'sales' });
 

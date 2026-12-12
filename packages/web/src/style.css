@@ -2,6 +2,12 @@
 @import "./palette.css";
 @import "./ui/logo-mark.css";
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Popper's positioning wrapper must not block controls behind a focus hint. */
+:where([data-radix-popper-content-wrapper]:has(> [data-action-tooltip])) {
+  pointer-events: none;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
