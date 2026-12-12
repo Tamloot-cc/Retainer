@@ -242,7 +242,7 @@ export function connectOpenAI(
         item: { type: 'function_call_output', call_id: id, output: JSON.stringify(result) },
       });
     },
-    interrupt(item, playedMs) {
+    interrupt({ item, playedMs }) {
       if (item)
         send({
           type: 'conversation.item.truncate',

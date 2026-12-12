@@ -1083,7 +1083,10 @@ The implementation and hosted launch review should also cover:
 - The voice runtime uses one operator-configured OpenAI Realtime model and
   24 kHz mono PCM between the browser and the runtime. The microphone uses
   an AudioWorklet and the browser acknowledges the end of queued playback.
-  Tool follow-ups wait for the active response. At the call limit the
+  Tool follow-ups wait for the active response. When the customer speaks,
+  the runtime reports a reply as cut off only if more than its last half
+  second was still to play, and only once: the model forgets the words of a
+  reply reported as cut off, and says it again. At the call limit the
   runtime interrupts that response and waits for the goodbye's playback.
   The runtime closes a call if the greeting is rejected or the model
   delivers no greeting within ten seconds of opening the connection.

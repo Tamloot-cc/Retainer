@@ -4,6 +4,7 @@ import twilio from 'twilio';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { EARLY_FRAMES, openCustomerCall } from './call.js';
+import { Playback } from './playback.js';
 import { uploadCallRecording } from './recording.js';
 import { decodeTwilioAudio, TwilioAudioEncoder } from './twilio-audio.js';
 
@@ -93,9 +94,7 @@ export function createTwilioVoiceSockets({
     let early: Buffer[] = [];
     const marks = new Set<string>();
     const encoder = new TwilioAudioEncoder();
-    let playingItem: string | undefined;
-    let playbackStart = 0;
-    let playingMs = 0;
+    const playback = new Playback();
 
     ws.on('error', () => ws.close());
     ws.on('close', () => {
@@ -130,13 +129,8 @@ export function createTwilioVoiceSockets({
             transport: {
               play(pcm, item) {
                 if (ws.bufferedAmount > 256_000) return ws.close(1013);
-                if (playingMs === 0 || item !== playingItem) {
-                  playbackStart = Math.max(Date.now(), playbackStart + playingMs);
-                  playingMs = 0;
-                  playingItem = item;
-                }
                 const encoded = encoder.encode(pcm);
-                playingMs += encoded.length / 8;
+                playback.add(encoded.length / 8, item);
                 if (encoded.length)
                   send('media', { media: { payload: encoded.toString('base64') } });
               },
@@ -146,12 +140,7 @@ export function createTwilioVoiceSockets({
                 marks.clear();
                 encoder.reset();
                 send('clear');
-                const played = Math.floor(
-                  Math.max(0, Math.min(playingMs, Date.now() - playbackStart)),
-                );
-                playbackStart = 0;
-                playingMs = 0;
-                return played;
+                return playback.clear();
               },
               mark(name) {
                 marks.add(name);

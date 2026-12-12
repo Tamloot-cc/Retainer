@@ -3,6 +3,7 @@ import type { CustomerRuntimeApi } from '@retainer/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { openCustomerCall } from './call.js';
+import { Playback } from './playback.js';
 import { uploadCallRecording } from './recording.js';
 import { createTwilioVoiceSockets, isTwilioUpgrade, type TwilioVoice } from './twilio-server.js';
 
@@ -42,9 +43,7 @@ export function createBrowserVoiceServer({
   });
   sockets.on('connection', (ws) => {
     let opened = false;
-    let playingMs = 0;
-    let playbackStart = 0;
-    let playingItem: string | undefined;
+    const playback = new Playback();
     let call: Awaited<ReturnType<typeof openCustomerCall>>;
     const first = setTimeout(() => ws.close(1008), 5000);
     const send = (value: object) => {
@@ -80,12 +79,7 @@ export function createBrowserVoiceServer({
             transport: {
               play(pcm, item) {
                 if (ws.readyState !== WebSocket.OPEN) return;
-                if (playingMs === 0 || item !== playingItem) {
-                  playbackStart = Math.max(Date.now(), playbackStart + playingMs);
-                  playingMs = 0;
-                  playingItem = item;
-                }
-                playingMs += pcm.length / 48;
+                playback.add(pcm.length / 48, item);
                 if (ws.bufferedAmount > 512_000) {
                   ws.close(1013);
                   return;
@@ -94,10 +88,7 @@ export function createBrowserVoiceServer({
               },
               clear() {
                 send({ type: 'clear' });
-                const played = Math.max(0, Math.min(playingMs, Date.now() - playbackStart));
-                playingMs = 0;
-                playbackStart = 0;
-                return Math.floor(played);
+                return playback.clear();
               },
               mark(name) {
                 send({ type: 'mark', name });
