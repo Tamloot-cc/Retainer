@@ -1619,7 +1619,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET` · `POST /v1/records/:id/comments`           | Comments on a record, newest first; adding needs a `user` actor (1.3)                                                                   |
 | `PATCH` · `DELETE /v1/comments/:id`               | Edit a comment (its author), or delete it (its author, or a `user` with `admin`)                                                        |
 | `DELETE /v1/facts/:id`                            | Retract a fact (soft delete)                                                                                                            |
-| `GET /v1/review`                                  | Pending assertions, suggested merges, participants matching deleted records                                                             |
+| `GET /v1/review`                                  | Pending assertions, suggested merges, deletion requests, participants matching deleted records                                          |
 | `POST /v1/review/merges/:id/dismiss`              | Dismiss a suggested merge (4.2)                                                                                                         |
 | `POST /v1/assertions/:id/accept` · `/reject`      | Decide a pending assertion                                                                                                              |
 | `POST /v1/events`                                 | Log an event: 201 when created, 200 for a retry; returns matched and unmatched participants (4.1)                                       |

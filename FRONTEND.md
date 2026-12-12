@@ -221,9 +221,9 @@ as the server words them.
 The dedicated destination for decisions that need a person. Source: `GET /v1/review`
 and `GET /v1/schema/changes?status=proposed`.
 
-Five category cards, each with a short explanation and a total count from
+Six category cards, each with a short explanation and a total count from
 the server, independent of the loaded page. They form a two-column grid on
-phones and a five-column row on large screens; no category hides offscreen.
+phones and a three-column grid on large screens; no category hides offscreen.
 The active category also explains what the person can do, with a concrete
 example for structure changes. These stay separate because accepting a value,
 approving a type/field change, comparing duplicates and checking a conversation
@@ -255,7 +255,7 @@ URL, so resolving the last item does not move the person to another category.
 Explicit category and assertion links take precedence. Suggested-merge reason
 badges (including **shared domain**) retain their yellow pending tone.
 
-The sidebar badge totals all four categories. Each category has its own cursor
+The sidebar badge totals every category. Each category has its own cursor
 and Next page and First page controls (9.1); no category may
 silently truncate outstanding items. Counts and pages reflect live data and
 are refreshed after decisions. A record links to a review item using its
@@ -319,7 +319,16 @@ Categories (existing `tab` URL values remain compatible):
    the merge dialog (5.4a) for the pair, which also offers "Not duplicates"
    (`POST /v1/review/merges/:id/dismiss`).
 
-4. **Participant issues** (`unresolvedParticipants`). Participants whose matching record was deleted. Handles from logged events that match only
+4. **Deletion requests** (`deletionRequests`). Records an agent or the CLI
+   asked to delete. One card per request: who asked and when, the reason, the
+   records, and the related records that would go with them (each card loads
+   `GET /v1/deletion-requests/:id`). Delete or Decline decides the whole
+   request. If anything changed since the request, the card says so; if it
+   changed since the page loaded, approval fails and asks for another look.
+   The direct link, `/app/deletion-requests/:workspaceId/:id`, shows the same
+   card.
+
+5. **Participant issues** (`unresolvedParticipants`). Participants whose matching record was deleted. Handles from logged events that match only
    a deleted record (1.2). Read-only in v1, with links to the event.
 
 ### 5.3 Object list — `/app/o/:object`

@@ -73,6 +73,7 @@ import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-ag
 import { customerLinkRoutes } from './routes/customer-links.js';
 import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
+import { deletionRequestRoutes } from './routes/deletion-requests.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
 import { runtimeRoutes } from './routes/extension-runtime.js';
 import { extensionRoutes } from './routes/extensions.js';
@@ -472,6 +473,7 @@ export function createApp(deps: AppDeps) {
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);
   recordActionRoutes(v1, deps.sql, publicOrigin);
+  deletionRequestRoutes(v1, deps.sql, publicOrigin);
   memoryRoutes(v1, deps.sql);
   commentRoutes(v1, deps.sql);
   retrievalRoutes(v1, deps.sql);

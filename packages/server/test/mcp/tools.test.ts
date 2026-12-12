@@ -91,6 +91,7 @@ const TOOLS = [
   'propose_schema_change',
   'query_records',
   'remember',
+  'request_deletion',
   'search',
   'upsert_record',
   'upsert_records',

@@ -15,6 +15,7 @@ import {
   type DashboardSummary,
   type DeleteImpact,
   type DeleteRecordResult,
+  type DeletionRequest,
   EVENT_COLUMNS,
   type EventContentPage,
   type EventDetails,
@@ -542,11 +543,21 @@ const mergeSuggestion = response<MergeSuggestion>()(
     createdAt: timestamp,
   }),
 );
+const deletionRequest = response<DeletionRequest>()(
+  z.object({
+    id,
+    records: z.array(recordReference),
+    reason: text,
+    requestedBy: actorSchema,
+    createdAt: timestamp,
+  }),
+);
 const reviewCollection = <T extends z.ZodType>(value: T) =>
   z.object({
     pendingAssertions: value,
     unresolvedParticipants: value,
     mergeSuggestions: value,
+    deletionRequests: value,
     agentQuestions: value,
     jobQuestions: value.optional(),
   });
@@ -1074,6 +1085,7 @@ const responses = {
       pendingAssertions: z.array(assertion),
       unresolvedParticipants: z.array(unresolvedParticipant),
       mergeSuggestions: z.array(mergeSuggestion),
+      deletionRequests: z.array(deletionRequest),
       agentQuestions: z.array(
         z.object({
           id,

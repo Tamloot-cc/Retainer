@@ -1786,6 +1786,20 @@
       "when": 1797004038778,
       "tag": "0254_pending_secret_release_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 255,
+      "version": "7",
+      "when": 1797068287841,
+      "tag": "0255_deletion_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1797068290208,
+      "tag": "0256_deletion_requests_access",
+      "breakpoints": true
     }
   ]
 }

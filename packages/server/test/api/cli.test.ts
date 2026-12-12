@@ -614,6 +614,33 @@ it('refuses another login and another person, and checks the expiry after waitin
   expect(await (await t.request(path)).json()).toMatchObject({ status: 'expired' });
 });
 
+it('files a deletion request without elevation and links to it', async () => {
+  const t = await fixture();
+  const created = await t.request(
+    '/v1/objects/company/records',
+    'POST',
+    { values: { name: 'Remove me' } },
+    { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id },
+  );
+  const { id: recordId } = (await created.json()) as { id: string };
+  const filed = await t.request('/v1/deletion-requests', 'POST', {
+    recordIds: [recordId],
+    reason: 'Test data',
+  });
+  expect(filed.status).toBe(201);
+  const request = (await filed.json()) as { id: string; reviewPath: string };
+  expect(request).toMatchObject({ status: 'pending', requestedBy: { type: 'agent' } });
+  expect(await (await t.request(`/v1/deletion-requests/${request.id}`)).json()).toMatchObject({
+    records: [{ id: recordId }],
+  });
+  const remote = await t.request('/account/cli/remote-links', 'POST', {
+    screen: { screen: 'record delete', target: request.id },
+    reason: 'Test data',
+  });
+  expect(await remote.json()).toEqual({ url: `${ORIGIN}${request.reviewPath}` });
+  await db.owner`delete from cli_mail where recipient=${t.email}`;
+});
+
 it('merges only the pending suggestion and records the CLI identity', async () => {
   const t = await fixture();
   const browser = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
@@ -810,6 +837,8 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', '/v1/schema/changes'],
     ['DELETE', `/v1/records/${id}`],
     ['POST', '/v1/record-actions/confirm'],
+    ['POST', `/v1/deletion-requests/${id}/approve`],
+    ['POST', `/v1/deletion-requests/${id}/decline`],
     ['POST', `/v1/routine-actions/${id}/confirm`],
     ['POST', '/v1/views'],
     ['POST', `${routine}/versions/${id}/approve`],

@@ -13,7 +13,8 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Write and check a routine | `get_routine_capabilities`, `validate_routine`, `preview_routine`, `get_routine_preview`, `propose_routine` |
 | Inspect routine activity | `list_routines`, `get_routine`, `get_routine_run`, `get_routine_job`, `list_enrollments`, `get_enrollment` |
 | Prepare approved routine work | `prepare_routine_run`, `prepare_enrollment` |
-| Preview destructive record changes | `preview_record_action`, `preview_bulk_delete` |
+| Preview a merge or a bulk delete | `preview_record_action`, `preview_bulk_delete` |
+| Ask a person to delete records | `request_deletion` |
 | Write records and their evidence | `upsert_record`, `upsert_records`, `log_event`, `remember` |
 | Correct a synced event | `correct_synced_event` (workspace admin with a user credential) |
 | Upload and download files | `create_file_upload`, `finalize_file`, `get_file`, `download_file` |
