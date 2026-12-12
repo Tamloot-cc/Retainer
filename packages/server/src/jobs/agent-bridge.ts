@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   AGENT_TASK_LIMITS,
+  calendarQuerySchema,
   JOB_RUNTIME_LIMITS,
   type JobEffectRequest,
   type JobRuntimeContext,
@@ -188,6 +189,17 @@ const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
     },
   },
 };
+/** `get_calendar`, with the MCP tool's name and inputs; offered when the job's grant has `calendar`. */
+const calendarTool = {
+  kind: 'retainer',
+  name: 'get_calendar',
+  operation: 'calendar.get' as const,
+  description:
+    'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
+  inputSchema: (({ $schema: _draft, ...schema }) => schema)(
+    z.toJSONSchema(calendarQuerySchema, { unrepresentable: 'any' }),
+  ),
+};
 const historyTool = {
   kind: 'retainer',
   name: 'job_history',
@@ -239,6 +251,7 @@ const recordMutationInput = {
 };
 const reservedToolNames = new Set([
   historyTool.name,
+  calendarTool.name,
   ...recordReadTools.map(({ name }) => name),
   ...mutations.map(({ name }) => name),
 ]);
@@ -306,6 +319,7 @@ function availableTools(
       description,
       inputSchema: readInputs[name],
     })),
+    ...(authority.calendar === true ? [calendarTool] : []),
     ...effects,
   ];
 }
@@ -484,7 +498,10 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
           guard,
         ),
       };
-    const read = recordReadTools.find((tool) => tool.name === name);
+    const read =
+      name === calendarTool.name
+        ? calendarTool
+        : recordReadTools.find((tool) => tool.name === name);
     if (read)
       return {
         ok: true,

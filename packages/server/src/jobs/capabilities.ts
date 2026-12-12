@@ -47,6 +47,7 @@ export function jobCapabilities(
         member: caller.person ? { id: caller.person.id, name: caller.person.name } : null,
         model: options.model,
         agent: options.agent,
+        calendar: true,
         tools: tools.filter(jobToolReady).map((tool) => {
           const connection = connections.find(
             (row) =>

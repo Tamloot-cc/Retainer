@@ -215,6 +215,7 @@ export const jobReadRequestSchema = z.strictObject({
     'records.context',
     'records.timeline',
     'events.content',
+    'calendar.get',
     'history',
   ]),
   args: jsonObject,
@@ -293,6 +294,8 @@ export const jobSdkDescriptionSchema = z.strictObject({
   input: inputSchema,
   model: z.boolean(),
   agent: z.boolean().optional(),
+  /** `retainer.calendar.get`: availability and meetings, as `get_calendar` reads them. */
+  calendar: z.boolean().optional(),
 });
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 

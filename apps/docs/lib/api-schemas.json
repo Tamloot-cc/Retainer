@@ -3788,6 +3788,11 @@
             "model": {
               "type": "boolean"
             },
+            "calendar": {
+              "description": "true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.",
+              "type": "boolean",
+              "const": true
+            },
             "tools": {
               "maxItems": 20,
               "type": "array",
@@ -4443,6 +4448,11 @@
                 },
                 "model": {
                   "type": "boolean"
+                },
+                "calendar": {
+                  "description": "true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.",
+                  "type": "boolean",
+                  "const": true
                 },
                 "tools": {
                   "maxItems": 20,

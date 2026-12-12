@@ -768,6 +768,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 | `retainer.records.timeline`                | A page of what `get_timeline` returns, newest first: events, field changes and facts                          | `records.get` on the object      |
 | `retainer.events.content`                  | An event's text, up to 16,000 characters: one delivered to the job, or any event linked to its focus record   | `records.get` on the event type  |
 | `retainer.records.get` on a calendar entry | The entry's fields, its `participants` and the records it is `about`                                          | `records.get` on the object      |
+| `retainer.calendar.get`                    | What `get_calendar` returns: busy intervals, meetings and availability coverage for members and calendars     | `calendar: true` in the grant    |
 | `retainer.records.remember`                | A fact on a record, with the job's agent as the actor. Returns `{ factId }`. Not on an event type             | `records.remember` on the object |
 
 - **The context pack fits a token budget:** 2,000 by default, 16,000 at
@@ -776,6 +777,22 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 - **The agent gets them as tools:** `records_context`, `records_timeline`
   and `records_remember`, beside `records_get`, `records_query` and
   `events_content`.
+- **The calendar read is `get_calendar`, not an extension tool.** The plan
+  asks for it with `calendar: true` in `grantCeiling`; without it the SDK
+  types have no `retainer.calendar` (so the check refuses code that calls it)
+  and the server refuses the read. The agent gets a
+  `get_calendar` tool with the MCP tool's inputs, only when the grant is
+  there. It reads as the member the job acts for (the member who started it,
+  or the one a shared plan names): their calendar by default, and any member
+  or resource calendar by name, since any member can read those (calendars
+  §6). Private and solo meetings come back as busy time only, and
+  `details` is not offered. Each call checks the grant, the member's access
+  and role again, so a member who lost access stops the job with
+  `job_authority_lost`. A time is free only when `availability` says
+  `complete` for every schedule asked about. The grant is a version field:
+  versions and jobs from before it have none, and a job moved to a new
+  version takes that version's value. Approval lists it as "Read calendar
+  availability and meetings".
 - **`job.previous` says what this plan already did for the record:** up to
   five ended jobs of the plan on this record, and up to twenty sends of the
   plan to it in any job, this one included, newest first. A send a plan rule

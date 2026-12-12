@@ -120,7 +120,14 @@ it('refreshes a live job and its history through the final background settlement
   expect(screen.queryByText('gmail_send_email')).toBeNull();
 }, 10_000);
 
-const capabilities = { objects: [], member: null, model: false, agent: false, tools: [] };
+const capabilities = {
+  objects: [],
+  member: null,
+  model: false,
+  agent: false,
+  calendar: true,
+  tools: [],
+};
 
 function renderJob() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

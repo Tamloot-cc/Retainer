@@ -86,6 +86,7 @@ beforeEach(() => {
     member: null,
     model: false,
     agent: false,
+    calendar: true,
     tools: [],
   });
 });

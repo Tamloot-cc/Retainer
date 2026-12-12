@@ -1,4 +1,5 @@
 import {
+  calendarQuerySchema,
   type JobActionResult,
   type JobEffectRequest,
   type JobEnding,
@@ -7,6 +8,7 @@ import {
   jobRuntimeContextSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -216,6 +218,29 @@ export class JobActionBroker {
           return history(tx, lease, cursor);
         }
         const schema = await getSchema(tx, lease.workspaceId);
+        if (operation === 'calendar.get') {
+          const query = calendarQuerySchema.parse(args);
+          const { authority, actor } = await admitJob(tx, lease, {
+            kind: 'calendar_read',
+            operation: 'calendar.get',
+          });
+          await guard?.(tx);
+          // The job reads as the member it acts for, whose own calendar is the default.
+          // A member reads every calendar of the workspace, so the job may name any of them.
+          return z.json().parse(
+            await queryCalendarInTransaction(
+              tx,
+              schema,
+              {
+                workspaceId: lease.workspaceId,
+                actor,
+                scopes: ['read'],
+                userId: authority.principalUserId,
+              },
+              query,
+            ),
+          );
+        }
         const object = requireObject(schema, z.string().min(1).parse(args.object));
         await admitJob(tx, lease, {
           kind: 'record_read',

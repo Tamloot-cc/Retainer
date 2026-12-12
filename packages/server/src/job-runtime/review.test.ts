@@ -23,4 +23,12 @@ describe('jobAccess', () => {
       'google_calendar_create_event',
     ]);
   });
+
+  it('says in plain words that a plan reads calendars, and names nothing for one that does not', () => {
+    const grant = { records: [], model: false, tools: [] };
+    expect(jobAccess({} as CompiledSchema, { ...grant, calendar: true })).toEqual([
+      'Read calendar availability and meetings',
+    ]);
+    expect(jobAccess({} as CompiledSchema, grant)).toEqual([]);
+  });
 });

@@ -61,6 +61,31 @@ type ContextPack = {
   omitted: { linkedRecords: number; facts: number; recentEvents: number };
   tokenEstimate: number;
 };
+type CalendarQuery = { from: string; to: string; members?: string[]; calendars?: string[]; busyOnly?: boolean };
+type CalendarInterval = { start: string; end: string };
+type CalendarAvailability = { kind: 'member' | 'calendar'; id: string } & (
+  | { coverage: 'complete' }
+  | { coverage: 'unknown'; reason: 'missing' | 'not_ready' | 'stale' | 'outside_window' }
+);
+type CalendarResult = {
+  availability: CalendarAvailability[];
+  calendars: {
+    id: string;
+    kind: 'member' | 'resource';
+    owner?: string;
+    name: string;
+    connected: boolean;
+    needsReconnect?: true;
+    timeZone: string | null;
+    freshness: 'fresh' | 'stale' | 'not_ready';
+    syncedAt: string | null;
+    coveredFrom: string | null;
+    coveredTo: string | null;
+    busy: CalendarInterval[];
+    busyBlocks?: CalendarInterval[];
+    entries?: { id: string; title: string; startsAt: string; endsAt: string; allDay: boolean; timeZone: string | null; status: string; response?: 'accepted' | 'declined' | 'tentative' | 'needs_action' }[];
+  }[];
+};
 type TimelineKind = 'event' | 'field_change' | 'fact' | 'entry';
 type TimelineItem = { kind: TimelineKind; at: string } & JsonObject;
 type TimelinePage = { items: TimelineItem[]; nextCursor: string | null };
@@ -169,6 +194,7 @@ type JobContext = {
   retainer: {
     records: { ${methods.join('\n')} };
     ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
+    ${description.calendar ? 'calendar: { get(query: CalendarQuery): Promise<CalendarResult> };' : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;
