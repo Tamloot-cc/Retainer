@@ -119,21 +119,27 @@ try {
       ws.terminate();
       reject(new Error('Voice did not close'));
     }, 10_000);
+    let goodbye = false;
+    let audioChunks = 0;
     ws.on('error', reject);
     ws.on('open', () =>
       ws.send(JSON.stringify({ type: 'start', id: voice.id, admission: voice.admission })),
     );
     ws.on('message', (raw, binary) => {
       if (binary) {
-        ws.send(Buffer.alloc(960));
+        if (++audioChunks === 1) ws.send(Buffer.alloc(960));
         return;
       }
       const { type, name } = JSON.parse(raw.toString());
-      if (type === 'mark') ws.send(JSON.stringify({ mark: name }));
+      if (type === 'mark') {
+        if (audioChunks >= 2 && /^goodbye-\d+$/.test(name)) goodbye = true;
+        ws.send(JSON.stringify({ mark: name }));
+      }
     });
     ws.on('close', () => {
       clearTimeout(timer);
-      done();
+      if (goodbye) done();
+      else reject(new Error('The browser stream closed before goodbye playback'));
     });
   });
   const request = `const r = await fetch('http://127.0.0.1:8788/customers/${text.id}/run', {
@@ -189,7 +195,7 @@ try {
       reject(new Error('Phone stream did not close'));
     }, 10_000);
     let goodbye = false;
-    let spoke = false;
+    let audioChunks = 0;
     const send = (event, fields) => ws.send(JSON.stringify({ event, streamSid, ...fields }));
     ws.on('error', reject);
     ws.on('open', () =>
@@ -205,14 +211,15 @@ try {
     );
     ws.on('message', (raw) => {
       const { event, mark } = JSON.parse(raw.toString());
-      if (event !== 'mark') return;
-      send('mark', { mark });
-      if (mark.name === 'goodbye') goodbye = true;
-      if (spoke) return;
-      spoke = true;
-      send('media', {
-        media: { track: 'inbound', payload: Buffer.alloc(160, 0xff).toString('base64') },
-      });
+      if (event === 'media' && ++audioChunks === 1) {
+        send('media', {
+          media: { track: 'inbound', payload: Buffer.alloc(160, 0xff).toString('base64') },
+        });
+      }
+      if (event === 'mark') {
+        if (audioChunks >= 2 && /^goodbye-\d+$/.test(mark.name)) goodbye = true;
+        send('mark', { mark });
+      }
     });
     ws.on('close', () => {
       clearTimeout(timer);
