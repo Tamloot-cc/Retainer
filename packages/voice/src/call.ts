@@ -39,7 +39,8 @@ export type VoiceModel = {
   results(results: { id: string; result: CustomerActionResult }[]): void;
   /** Reads the call so far without a word on the line. */
   review(transcript: CustomerTranscript, signal: AbortSignal): Promise<CallReview>;
-  close(): void;
+  /** Stop the session, allowing its last transcript and usage events to arrive. */
+  close(): Promise<void> | void;
 };
 
 export type VoiceTransport = {
@@ -51,6 +52,7 @@ export type VoiceTransport = {
 export type CallRecording = {
   input(pcm: Buffer): void;
   output(pcm: Buffer): void;
+  stop(): void;
   seal(): Promise<void>;
 };
 
@@ -131,17 +133,20 @@ export async function openCustomerCall({
   let spoke = false;
   let ending = false;
   let closed = false;
+  let drained = false;
   let wasLost = false;
   let running = 0;
   let activity = 0;
   let firstWords: number | undefined;
   let longHello = false;
   let loudMs = 0;
-  let spokenAt = 0;
+  let loudAt = -Infinity;
+  let spokenAt = -Infinity;
   let marks = 0;
   let finishPromise: Promise<void> | undefined;
   let limit: NodeJS.Timeout | undefined;
   let hardLimit: NodeJS.Timeout | undefined;
+  let greetingTimeout: NodeJS.Timeout | undefined;
   let opening: NodeJS.Timeout | undefined;
   let silence: NodeJS.Timeout | undefined;
   let idle: NodeJS.Timeout | undefined;
@@ -169,17 +174,19 @@ export async function openCustomerCall({
       state = (await review())?.state;
     }
     if (closed || ending || running) return;
-    if (state === 'mailbox' && outbound) void finish('voicemail');
-    if (state !== 'over' || activity !== turn) return;
+    const mailbox = state === 'mailbox' && outbound;
+    if (!mailbox && (state !== 'over' || activity !== turn)) return;
     // Speech reaches the transcript about a second after it is heard.
-    if (speaking()) active();
-    else void finish();
+    if (speechPending()) active();
+    else void finish(mailbox ? 'voicemail' : undefined);
   };
   const customerWords = () =>
     transcript
       .filter(({ role }) => role === 'customer')
       .reduce((n, { text }) => n + text.length, 0);
   const speaking = () => Date.now() - spokenAt < PAUSE_MS;
+  // At a greeting or hang-up boundary, give even the first syllable time to register.
+  const speechPending = () => speaking() || Date.now() - loudAt < SPEECH_MS;
   const lines = () =>
     transcript
       .map(({ role, text, at }) => ({ role, text: text.trim().slice(0, 8000), at }))
@@ -187,12 +194,15 @@ export async function openCustomerCall({
   const finish = (forced?: CustomerFinish['outcome'], disconnect = true) => {
     if (finishPromise) return finishPromise;
     closed = true;
-    for (const timer of [limit, hardLimit, opening, silence, idle, goodbye]) clearTimeout(timer);
-    let outcome = forced ?? (heard ? 'answered' : 'abandoned');
+    for (const timer of [limit, hardLimit, greetingTimeout, opening, silence, idle, goodbye])
+      clearTimeout(timer);
     finishPromise = (async () => {
       if (disconnect)
-        transport.close(outcome === 'failed' ? 'The call could not finish.' : undefined);
-      live?.close();
+        transport.close(forced === 'failed' ? 'The call could not finish.' : undefined);
+      recording?.stop();
+      await live?.close();
+      drained = true;
+      let outcome = forced ?? (heard ? 'answered' : 'abandoned');
       const result = outcome === 'answered' ? await review() : undefined;
       if (outbound && result?.state === 'mailbox') outcome = 'voicemail';
       const summary = outcome === 'answered' ? (result?.summary ?? '').slice(0, 1000) : '';
@@ -307,47 +317,51 @@ export async function openCustomerCall({
   };
 
   const event = (event: VoiceEvent) => {
+    if (drained) return;
     if (event.type === 'usage') {
       usage.inputTokens += event.inputTokens;
       usage.outputTokens += event.outputTokens;
     }
+    if (event.type === 'transcript') {
+      addWords(event);
+      if (event.role === 'customer') heard = true;
+    }
+    // While closing, only collect the final words and usage. No more actions or audio.
     if (closed) return;
     switch (event.type) {
       case 'ready':
         if (startedAt) break;
         startedAt = Date.now();
-        clearTimeout(opening);
         for (const pcm of early) listen(pcm);
         early = [];
         if (outbound) {
           // The model answers the person's first words by itself. If none come, it opens.
-          opening = setTimeout(() => {
+          const openIfQuiet = () => {
+            if (speechPending()) {
+              opening = setTimeout(openIfQuiet, PAUSE_MS);
+              return;
+            }
             live.say('Nobody has spoken yet. Open the call now with these words.', greeting);
-            opening = setTimeout(failGreeting, 10_000);
-          }, timeout.openingMs ?? 2000);
+          };
+          opening = setTimeout(openIfQuiet, timeout.openingMs ?? 2000);
           break;
         }
         live.say('The customer is on the line. Greet them now with these words.', greeting);
-        opening = setTimeout(failGreeting, 10_000);
         break;
       case 'audio':
         transport.play(event.pcm);
         recording?.output(event.pcm);
         if (!voiced(event.pcm)) break;
         spoke = true;
+        clearTimeout(greetingTimeout);
         clearTimeout(opening);
         if (ending) hangUpAfter(quietMs);
         else active();
         break;
       case 'transcript':
-        addWords(event);
         if (event.role === 'customer') {
-          heard = true;
           // The model answers by itself, or stays silent through a mailbox's greeting.
-          if (!spoke) {
-            clearTimeout(opening);
-            opening = setTimeout(failGreeting, 10_000);
-          }
+          clearTimeout(opening);
           firstWords ??= event.startMs;
           if (outbound && !spoke && !longHello && event.endMs - firstWords > LONG_HELLO_MS) {
             longHello = true;
@@ -367,7 +381,8 @@ export async function openCustomerCall({
   };
   const listen = (pcm: Buffer) => {
     loudMs = voiced(pcm, LINE_NOISE) ? loudMs + pcm.length / 48 : 0;
-    if (loudMs >= SPEECH_MS) spokenAt = Date.now();
+    if (loudMs) loudAt = Date.now();
+    if (loudMs >= SPEECH_MS) spokenAt = loudAt;
     recording?.input(pcm);
     live.audio(pcm);
   };
@@ -381,7 +396,7 @@ export async function openCustomerCall({
   );
   try {
     live = connect(session, (value) => queueMicrotask(() => event(value)));
-    opening = setTimeout(failGreeting, 10_000);
+    greetingTimeout = setTimeout(failGreeting, 10_000);
   } catch {
     await finish('failed');
     return;

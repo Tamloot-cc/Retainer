@@ -38,6 +38,7 @@ export function stereoRecording(
   let failure = false;
   let flush = Promise.resolve();
   let sealed = false;
+  let stoppedAt: number | undefined;
   const elapsed = () => Math.max(0, Math.floor(((now() - start) * sampleRate) / 1000));
 
   const send = (index: number, bytes: Buffer) => {
@@ -60,7 +61,7 @@ export function stereoRecording(
     }
   };
   const add = (channel: 0 | 1, pcm: Buffer) => {
-    if (sealed || failure) return;
+    if (stoppedAt !== undefined || sealed || failure) return;
     const time = elapsed();
     const frames = Math.floor(pcm.length / 2);
     // Input frames are delivered at the end of their capture, output frames
@@ -84,10 +85,13 @@ export function stereoRecording(
   return {
     input: (pcm) => add(0, pcm),
     output: (pcm) => add(1, pcm),
+    stop() {
+      stoppedAt ??= elapsed();
+    },
     async seal() {
       if (sealed) return;
       sealed = true;
-      const end = elapsed();
+      const end = stoppedAt ?? elapsed();
       if (end <= 0) return;
       flushThrough(end, true);
       send(0, waveHeader(end));

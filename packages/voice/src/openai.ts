@@ -4,6 +4,7 @@ import type { CallReview, VoiceAction, VoiceEvent, VoiceModel } from './call.js'
 
 /** Chooses and runs the actions a GPT-Live conversation asks for, and writes the summary. */
 const BACKEND_MODEL = 'gpt-6-luna';
+const DRAIN_MS = 2000;
 
 type Usage = { input_tokens?: number; output_tokens?: number };
 type Message = { content?: { text?: string }[] };
@@ -39,17 +40,23 @@ export function connectOpenAI(
   });
   let ready = false;
   let closed = false;
+  let closing: Promise<void> | undefined;
+  let completeClose: (() => void) | undefined;
   /** Actions each delegation has asked for, until its response completes. */
   const asked = new Map<string, VoiceAction[]>();
   const send = (event: object) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
   };
-  const lost = () => {
+  const finishSocket = (confirmed: boolean) => {
     if (closed) return;
     closed = true;
-    emit({ type: 'lost' });
+    if (completeClose) {
+      if (!confirmed) console.warn('GPT-Live session finalization was not confirmed');
+      completeClose();
+    } else emit({ type: 'lost' });
     socket.close();
   };
+  const lost = () => finishSocket(false);
   const end = session.tools.find((tool) => tool.end)?.name;
   const voicemail = session.tools.find((tool) => tool.voicemail)?.name;
   // The model only speaks and listens, so it must know what to hand over, and when.
@@ -136,6 +143,7 @@ export function connectOpenAI(
     if (event.type === 'response.failed' || event.type === 'response.incomplete') asked.delete(id);
   };
   socket.on('message', (raw) => {
+    if (closed) return;
     try {
       const event = JSON.parse(raw.toString()) as ServerEvent;
       switch (event.type) {
@@ -161,7 +169,7 @@ export function connectOpenAI(
           if (event.event) backend(event.delegation_id ?? '', event.event);
           break;
         case 'session.closed':
-          lost();
+          finishSocket(true);
           break;
         case 'error': {
           // The provider's error text can include customer data, so log only its code.
@@ -199,9 +207,21 @@ export function connectOpenAI(
     review: (transcript, signal) => review(key, transcript, signal),
     close() {
       if (closed) return;
-      closed = true;
-      send({ type: 'session.close' });
-      socket.close();
+      if (!ready) {
+        closed = true;
+        socket.close();
+        return;
+      }
+      // Leave the socket open for pending transcript and Responses events.
+      closing ??= new Promise<void>((resolve) => {
+        const timer = setTimeout(lost, DRAIN_MS);
+        completeClose = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        send({ type: 'session.close' });
+      });
+      return closing;
     },
   };
 }

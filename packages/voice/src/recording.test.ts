@@ -24,6 +24,9 @@ it('uploads speech from both sides on separate channels with the wave header fir
   recording.input(pcm([100, 200]));
   recording.output(pcm([300, 400]));
   time += 6000;
+  recording.stop();
+  // Waiting for the last transcript and review must not pad the WAV with silence.
+  time += 7000;
   await recording.seal();
   expect(bytes.get(0)?.toString('ascii', 0, 4)).toBe('RIFF');
   expect(bytes.get(0)?.readUInt16LE(22)).toBe(2);

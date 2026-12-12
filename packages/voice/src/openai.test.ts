@@ -26,7 +26,10 @@ vi.mock('ws', async () => {
   }
   return { WebSocket: Socket };
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 const parameters: CustomerSession['tools'][number]['parameters'] = {
   type: 'object',
@@ -58,8 +61,68 @@ function fixture(started = true) {
     receive({ type: 'session.started' });
     emit.mockClear();
   }
-  return { model, emit, sent: socket.sent, receive, start };
+  return { model, emit, sent: socket.sent, receive, start, socket };
 }
+
+it('keeps the socket open for final events until session.closed', async () => {
+  const { model, emit, sent, receive, socket } = fixture();
+  const close = vi.spyOn(socket, 'close');
+  const done = model.close();
+  expect(sent).toEqual([{ type: 'session.close' }]);
+  expect(close).not.toHaveBeenCalled();
+  receive({ type: 'session.input_transcript.delta', delta: ' Bye', start_ms: 10, end_ms: 300 });
+  receive({
+    type: 'response.event',
+    event: {
+      type: 'response.completed',
+      response: { usage: { input_tokens: 9, output_tokens: 3 } },
+    },
+  });
+  receive({ type: 'session.closed' });
+  await done;
+  expect(close).toHaveBeenCalledOnce();
+  expect(emit.mock.calls).toEqual([
+    [expect.objectContaining({ type: 'transcript', text: ' Bye' })],
+    [{ type: 'usage', inputTokens: 9, outputTokens: 3 }],
+  ]);
+});
+
+it('bounds the wait for a missing session.closed', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { model, socket, emit } = fixture();
+  const close = vi.spyOn(socket, 'close');
+  const done = model.close();
+  expect(close).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  await done;
+  expect(close).toHaveBeenCalledOnce();
+  expect(emit).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledOnce();
+});
+
+it('settles a pending close once if the connection drops during finalization', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { model, socket, emit, sent } = fixture();
+  const done = model.close();
+  expect(model.close()).toBe(done);
+  socket.emit('close');
+  await done;
+  expect(sent).toEqual([{ type: 'session.close' }]);
+  expect(emit).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('closes immediately when the caller leaves before session startup', async () => {
+  const { model, socket, emit, sent } = fixture(false);
+  const close = vi.spyOn(socket, 'close');
+  await model.close();
+  expect(close).toHaveBeenCalledOnce();
+  expect(sent).toEqual([]);
+  expect(emit).not.toHaveBeenCalled();
+});
 
 it('starts with the agent’s model and voice, and gives its actions to the backend', () => {
   const { start } = fixture();

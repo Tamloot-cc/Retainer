@@ -81,7 +81,7 @@ async function fixture({
     action: vi.fn().mockResolvedValue({ outcome: 'done' }),
     finish: vi.fn().mockResolvedValue({ outcome: 'answered', eventId: null }),
   };
-  const recording = { input: vi.fn(), output: vi.fn(), seal: vi.fn(async () => {}) };
+  const recording = { input: vi.fn(), output: vi.fn(), stop: vi.fn(), seal: vi.fn(async () => {}) };
   const call = await openCustomerCall({
     id: 'id',
     record: () => recording,
@@ -361,4 +361,86 @@ it('fails a placed call whose agent never answers the person', async () => {
   await words('customer', 'Hello?', 0, 400);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(finished()).toMatchObject({ outcome: 'failed' });
+});
+
+it.each([false, true])('keeps the first speech deadline fixed (outbound %s)', async (outbound) => {
+  const { words, finished } = await fixture({ outbound });
+  for (let n = 1; n <= 3; n++) {
+    await vi.advanceTimersByTimeAsync(3000);
+    await words('customer', 'Hello?', n * 3000 - 500, n * 3000);
+  }
+  expect(finished()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(finished()).toMatchObject({ outcome: 'failed' });
+});
+
+it.each([1, 30])('waits for the transcript of %i voiced frames at the opening', async (frames) => {
+  const { call, model, words } = await fixture({ outbound: true });
+  const start = 2000 - frames * 20;
+  await vi.advanceTimersByTimeAsync(start);
+  for (let i = 0; i < frames; i++) {
+    call?.audio(voice);
+    await vi.advanceTimersByTimeAsync(20);
+  }
+  expect(model.say).not.toHaveBeenCalled();
+  await words('customer', 'Hello?', start, 2300);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(model.say).not.toHaveBeenCalled();
+  await call?.stop();
+});
+
+it('still opens after a short noise when nobody answers', async () => {
+  const { call, model } = await fixture({ outbound: true });
+  await vi.advanceTimersByTimeAsync(1980);
+  call?.audio(voice);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(model.say).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    'Hello, this is the clinic',
+  );
+  await call?.stop();
+});
+
+it('waits for a person speaking over a mailbox before acting on the review', async () => {
+  const { call, model, words, transport, finished } = await fixture({ outbound: true });
+  let answer!: (result: CallReview) => void;
+  model.review.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await words('customer', 'Please hold while we connect you', 0, 2800);
+  for (let i = 0; i < 15; i++) call?.audio(voice);
+  answer(mailbox);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(transport.close).not.toHaveBeenCalled();
+  await words('customer', ' Dana here', 2800, 3100);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(model.review.mock.lastCall?.[0].at(-1)?.text).toContain('Dana here');
+  expect(transport.close).not.toHaveBeenCalled();
+  await call?.stop();
+  expect(finished().outcome).toBe('answered');
+});
+
+it('drains final words and usage without playing audio or running actions after disconnect', async () => {
+  const { call, model, recording, words, event, api, act, speak, transport, finished } =
+    await fixture({ outbound: true });
+  let drained!: () => void;
+  model.close.mockReturnValue(new Promise<void>((resolve) => (drained = resolve)));
+  const stopped = call?.stop();
+  expect(recording.stop).toHaveBeenCalledOnce();
+  await words('customer', 'Wrong number', 0, 500);
+  await event({ type: 'usage', inputTokens: 3, outputTokens: 1 });
+  await act('book');
+  await speak();
+  expect(transport.play).not.toHaveBeenCalled();
+  expect(api.action).not.toHaveBeenCalled();
+  expect(api.finish).not.toHaveBeenCalled();
+  expect(model.review).not.toHaveBeenCalled();
+  drained();
+  await stopped;
+  await call?.stop();
+  expect(api.finish).toHaveBeenCalledOnce();
+  expect(model.review.mock.calls[0]?.[0]).toMatchObject([{ text: 'Wrong number' }]);
+  expect(finished()).toMatchObject({
+    outcome: 'answered',
+    transcript: [{ text: 'Wrong number' }],
+    usage: { inputTokens: 8, outputTokens: 3 },
+  });
 });
