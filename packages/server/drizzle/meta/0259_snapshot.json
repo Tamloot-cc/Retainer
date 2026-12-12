@@ -1,6 +1,6 @@
 {
-  "id": "48c3c3e5-943e-4c4a-becf-cb50e0376a8b",
-  "prevId": "b085bada-b30c-4c85-bc7b-bb8b3b22ea7a",
+  "id": "342841fa-7893-401e-88d5-b3c58ece93e6",
+  "prevId": "74cf9ffd-e081-4334-a1a1-ee41f327c4c1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6090,8 +6090,8 @@
           "where": "\"customer_conversations\".\"direction\" = 'outbound'",
           "concurrently": false
         },
-        "customer_conversations_inbound_calls_idx": {
-          "name": "customer_conversations_inbound_calls_idx",
+        "customer_conversations_phone_budget_idx": {
+          "name": "customer_conversations_phone_budget_idx",
           "columns": [
             {
               "expression": "created_at",
@@ -6103,7 +6103,7 @@
           "isUnique": false,
           "with": {},
           "method": "btree",
-          "where": "\"customer_conversations\".\"provider_call_sid\" is not null",
+          "where": "\"customer_conversations\".\"provider_call_sid\" is not null or \"customer_conversations\".\"direction\" = 'outbound'",
           "concurrently": false
         },
         "customer_conversations_line_idx": {

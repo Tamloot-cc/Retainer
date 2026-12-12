@@ -5236,9 +5236,9 @@ export const customerConversations = pgTable(
       sql`(${t.direction} = 'outbound') = (${t.jobActionId} is not null) and (${t.direction} = 'inbound' or num_nonnulls(${t.calledRecordId}, ${t.fromNumberId}, ${t.goal}, ${t.jobId}, ${t.callerNumber}) = 5)`,
     ),
     check('customer_conversations_hangup', sql`${t.hangupReason} in ('machine','stopped')`),
-    index('customer_conversations_inbound_calls_idx')
+    index('customer_conversations_phone_budget_idx')
       .on(t.createdAt)
-      .where(sql`${t.providerCallSid} is not null`),
+      .where(sql`${t.providerCallSid} is not null or ${t.direction} = 'outbound'`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
     // One message conversation accepts new messages per sender on a line (spec §5.4).
     uniqueIndex('customer_conversations_line_sender_uq')

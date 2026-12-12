@@ -1,3 +1,4 @@
+import { twilioCallSid } from '@retainer/shared';
 import { z } from 'zod';
 import { verifyTurnstile } from '../customer-agents/links.js';
 import {
@@ -48,7 +49,7 @@ const eventSchema = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal('end_call'),
-      callSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/),
+      callSid: twilioCallSid,
     }),
   ]),
 });

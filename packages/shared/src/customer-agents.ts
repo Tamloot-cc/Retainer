@@ -105,6 +105,8 @@ export const customerTranscript = z
   )
   .max(250);
 /** How a call an agent placed ended when nobody spoke with it (outbound spec §8). */
+/** Twilio's ID for one phone call. */
+export const twilioCallSid = z.string().regex(/^CA[a-fA-F0-9]{32}$/);
 export const CUSTOMER_UNANSWERED = ['no_answer', 'busy', 'voicemail', 'canceled'] as const;
 export const customerOutcome = z.enum([
   'answered',

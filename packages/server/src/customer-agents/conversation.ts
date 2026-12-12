@@ -42,7 +42,9 @@ import {
   cutoffs,
   isLineText,
   lockConversation,
+  phoneBudgetLeft,
   recordUsage,
+  voiceModel,
 } from './row.js';
 import { customerNumber, prepareBrief, previousTurns, resolveScope } from './scope.js';
 import {
@@ -95,11 +97,8 @@ export class CustomerConversations {
     const admission = inputs.phone
       ? phoneAdmission(workspace, id, inputs.phone.callSid, inputs.phone.key)
       : mintAdmission(workspace, id);
-    let model = runtime.model;
-    const voice = definition.voice.voice;
-    if (channel === 'voice' && voice && this.agents.options.voice?.voices?.includes(voice)) {
-      model = { ...model, voice };
-    }
+    const { voice } = this.agents.options;
+    const model = channel === 'voice' && voice ? voiceModel(voice, definition) : runtime.model;
     await tx`insert into customer_conversations
       (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,tester_staff,
        channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)
@@ -309,16 +308,14 @@ export class CustomerConversations {
             where id = ${agent.id}`;
         }
         if (!invalid && runtime?.origin.startsWith('https://')) {
-          const [usage] = await tx<{ recent: number; reserved: string }[]>`
-            select (select count(*)::int from customer_conversations
+          const [usage] = await tx<{ recent: number }[]>`
+            select count(*)::int as recent from customer_conversations
               where provider_call_sid is not null and direction = 'inbound' and caller_number is not distinct from ${number}::text
-                and created_at >= now() - interval '1 hour') as recent,
-              retainer_customer_phone_seconds()::text as reserved`;
+                and created_at >= now() - interval '1 hour'`;
           if (
             usage &&
             usage.recent < 6 &&
-            Number(usage.reserved) + version.definition.voice.maxSeconds <=
-              (this.agents.options.limits?.deploymentCallMinutes ?? 1200) * 60
+            (await phoneBudgetLeft(tx, version.definition.voice.maxSeconds, this.agents.options))
           ) {
             try {
               return await this.admit(tx, workspace, 'voice', version.definition, {

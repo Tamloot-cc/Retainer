@@ -5,6 +5,7 @@ import {
   customerLineReply,
   recordingPartSchema,
   sealRecordingSchema,
+  twilioCallSid,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -56,10 +57,7 @@ export function customerRuntimeRoutes(
       c,
       z.strictObject({
         admission: z.string().max(200),
-        callSid: z
-          .string()
-          .regex(/^CA[a-fA-F0-9]{32}$/)
-          .optional(),
+        callSid: twilioCallSid.optional(),
       }),
       1024,
     );

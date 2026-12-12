@@ -22,22 +22,33 @@ export function twilioWhatsAppSender(accountSid: string, authToken: string): Cus
   };
 }
 
+/** Hands a call's audio to the voice service, which claims the conversation with the admission. */
+export function streamTwiml(stream: {
+  url: string;
+  id: string;
+  admission: string;
+  callSid?: string;
+}) {
+  const response = new twilio.twiml.VoiceResponse();
+  const media = response.connect().stream({ url: stream.url });
+  media.parameter({ name: 'id', value: stream.id });
+  media.parameter({ name: 'admission', value: stream.admission });
+  if (stream.callSid) media.parameter({ name: 'callSid', value: stream.callSid });
+  response.say('We could not finish this call. Please try again later.');
+  response.hangup();
+  return response.toString();
+}
+
 /** Places and ends calls on the operator's Twilio account (outbound spec §6). */
 export function twilioDialer(accountSid: string, authToken: string): CustomerDialer {
   const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });
   return {
     async place({ from, to, stream, callbacks, ringSeconds, maxSeconds }) {
-      const response = new twilio.twiml.VoiceResponse();
-      const media = response.connect().stream({ url: stream.url });
-      media.parameter({ name: 'id', value: stream.id });
-      media.parameter({ name: 'admission', value: stream.admission });
-      response.say('We could not finish this call. Please try again later.');
-      response.hangup();
       try {
         const { sid } = await client.calls.create({
           from,
           to,
-          twiml: response.toString(),
+          twiml: streamTwiml(stream),
           timeout: ringSeconds,
           timeLimit: maxSeconds,
           statusCallback: callbacks.status,

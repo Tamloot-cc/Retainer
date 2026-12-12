@@ -545,6 +545,8 @@ export type JobDetail = JobView & {
   limits: JobLimits;
   runsStarted: number;
   sendCount: number;
+  /** The job may call people, so its sends include calls. */
+  calls: boolean;
   canControl: boolean;
 };
 

@@ -111,7 +111,10 @@ export async function logCustomerEvent(
     );
   let id: string;
   try {
-    ({ id } = await tx.savepoint((savepoint) => write(savepoint as unknown as Tx)));
+    ({ id } =
+      row.direction === 'outbound'
+        ? await tx.savepoint((savepoint) => write(savepoint as unknown as Tx))
+        : await write(tx));
   } catch (error) {
     // The type changed under it, such as a new required field. A job waits for this call's
     // result, so it hears the outcome with no event. Other calls are tried again later.

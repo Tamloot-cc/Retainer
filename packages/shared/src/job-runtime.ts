@@ -261,7 +261,6 @@ export const jobCallRequestSchema = z.strictObject({
     .optional()
     .describe('Which of the record’s numbers to call. Needed only when it holds several.'),
 });
-export type JobCallRequest = z.infer<typeof jobCallRequestSchema>;
 
 export const jobModelRequestSchema = z.strictObject({
   instructions: boundedText,

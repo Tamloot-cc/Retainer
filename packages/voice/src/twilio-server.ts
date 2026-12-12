@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { CustomerRuntimeApi } from '@retainer/shared';
+import { type CustomerRuntimeApi, twilioCallSid } from '@retainer/shared';
 import twilio from 'twilio';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
@@ -14,14 +14,13 @@ export type TwilioVoice = {
   endCall(callSid: string): Promise<unknown>;
 };
 
-const callSid = z.string().regex(/^CA[a-fA-F0-9]{32}$/);
 const start = z.object({
   event: z.literal('start'),
   streamSid: z.string().regex(/^MZ[a-fA-F0-9]{32}$/),
   start: z.object({
     accountSid: z.string(),
     streamSid: z.string(),
-    callSid,
+    callSid: twilioCallSid,
     mediaFormat: z.object({
       encoding: z.literal('audio/x-mulaw'),
       sampleRate: z.literal(8000),
@@ -31,7 +30,7 @@ const start = z.object({
       id: z.uuid(),
       admission: z.string().max(200),
       // Only an incoming call's TwiML knows its call. Twilio names a placed call here.
-      callSid: callSid.optional(),
+      callSid: twilioCallSid.optional(),
     }),
   }),
 });

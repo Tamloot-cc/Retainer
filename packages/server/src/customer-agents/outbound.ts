@@ -8,20 +8,33 @@ import {
   jobCallRequestSchema,
 } from '@retainer/shared';
 import { mintAdmission } from '../customer-agent-runtime/credentials.js';
+import { lockPhoneBudget } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
-import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import {
+  refuseReservedSend,
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { confirmJobCall } from '../job-runtime/calls.js';
-import type { JobAction, JobLease, JobRules } from '../job-runtime/types.js';
+import type { JobAction, JobLease, JobRules, SendRefusal } from '../job-runtime/types.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { move } from '../recordings/moves.js';
 import { findLiveRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
-import { type ConversationRow, conversationVersion, customerActor, cutoffs } from './row.js';
+import {
+  type ConversationRow,
+  conversationVersion,
+  customerActor,
+  cutoffs,
+  phoneBudgetLeft,
+  voiceModel,
+} from './row.js';
 import { callableNumbers, customerNumber, scopeOfCall } from './scope.js';
 import {
   type CustomerAgents,
@@ -32,7 +45,8 @@ import {
 } from './service.js';
 
 /** Twilio's terminal call statuses (spec §6). */
-export type CallStatus = 'completed' | 'busy' | 'no-answer' | 'failed' | 'canceled';
+export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
+export type CallStatus = (typeof CALL_STATUSES)[number];
 
 export const callStatusPath = '/customer-agents/hooks/twilio/status';
 export const callDetectionPath = '/customer-agents/hooks/twilio/detection';
@@ -95,8 +109,6 @@ export async function jobStopped(tx: Tx, jobId: string) {
 
 /** How long an unanswered call keeps another call to that number waiting. */
 const RETRY_MINUTES = 60;
-/** Minutes of the day's budget outbound calls leave to people calling in. */
-const INBOUND_MINUTES = 30;
 
 const callOperation = { kind: 'call', operation: JOB_CALL_OPERATION } as const;
 
@@ -157,10 +169,7 @@ export class OutboundCalls {
       await admitted(action.id);
       return action;
     }
-    await tx`update jobs set send_count=greatest(send_count-1,0) where id=${lease.jobId}`;
-    const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
-      error_code=${admitted},finished_at=clock_timestamp() where id=${action.id} returning *`;
-    return refused ?? action;
+    return refuseReservedSend(tx, action, admitted);
   }
 
   /** The record a call names, checked against the job's live grant. */
@@ -193,44 +202,53 @@ export class OutboundCalls {
     tx: Tx,
     lease: JobLease,
     input: Awaited<ReturnType<OutboundCalls['callable']>>,
-  ): Promise<string | ((actionId: string) => Promise<unknown>)> {
+  ): Promise<SendRefusal | ((actionId: string) => Promise<unknown>)> {
     const { schema, grant, record } = input;
-    // Calls in and out take their places under one lock. Inbound calls wait
-    // for it at most a second, so nothing slow runs while it is held.
-    await tx`select pg_advisory_xact_lock(17236, 0)`;
+    const workspace = lease.workspaceId;
     const voice = this.agents.options.voice;
-    const agent = await loadAgent(tx, grant.agentId, true).catch((error: unknown) => {
-      if (error instanceof AppError && error.status === 404) return undefined;
-      throw error;
-    });
-    if (!voice || !agent?.active_version_id || agent.pause_reason) return 'call_agent_unavailable';
-    const version = await loadCustomerVersion(tx, agent.active_version_id);
+    const callable = async (locked: boolean) => {
+      const agent = await loadAgent(tx, grant.agentId, locked).catch((error: unknown) => {
+        if (error instanceof AppError && error.status === 404) return undefined;
+        throw error;
+      });
+      return agent?.pause_reason ? undefined : agent?.active_version_id;
+    };
+    const versionId = await callable(false);
+    if (!voice || !versionId) return 'call_agent_unavailable';
+    const version = await loadCustomerVersion(tx, versionId);
     const { definition } = version;
     if (
       !definition.voice.outboundGreeting ||
-      (await this.agents.invalidVersion(tx, lease.workspaceId, version))
+      (await this.agents.invalidVersion(tx, workspace, version))
     )
       return 'call_agent_unavailable';
+
+    const numbers = await callableNumbers(tx, workspace, schema, definition, record.id);
+    const asked = input.number === undefined ? undefined : customerNumber(input.number);
+    const matches =
+      input.number === undefined ? numbers : numbers.filter((number) => number === asked);
+    if (matches.length > 1) return 'call_number_ambiguous';
+    const [to] = matches;
+    if (!to) return 'call_no_number';
+    const [job] = await tx<{ focus: string | null }[]>`
+      select focus_record_id as focus from jobs where id=${lease.jobId}`;
+    const focus = job?.focus ?? null;
+    const scope = await scopeOfCall(tx, workspace, schema, definition, record.id, focus);
+
+    // Calls in and out take their places under one lock. Inbound calls wait for it
+    // at most a second, so the slow checks come first and only what may have changed
+    // is read again under it.
+    await lockPhoneBudget(tx);
+    if ((await callable(true)) !== versionId) return 'call_agent_unavailable';
     // The operator assigns and removes numbers under the lock held here.
     const [from] = await tx`select id from customer_numbers where id=${grant.numberId}
       and provider='twilio' and unassigned_at is null`;
     if (!from) return 'call_number_unavailable';
 
-    const numbers = await callableNumbers(tx, lease.workspaceId, schema, definition, record.id);
-    const asked = input.number === undefined ? null : customerNumber(input.number);
-    const to =
-      input.number === undefined
-        ? numbers.length === 1
-          ? numbers[0]
-          : undefined
-        : numbers.find((number) => number === asked);
-    if (!to)
-      return numbers.length > 1 && input.number === undefined
-        ? 'call_number_ambiguous'
-        : 'call_no_number';
-
+    // A call lasts minutes, so a day covers every live one and the wait after a miss.
     const [recent] = await tx`select 1 from customer_conversations
-      where workspace_id=${lease.workspaceId} and caller_number=${to} and channel='voice' and (
+      where workspace_id=${workspace} and caller_number=${to} and channel='voice'
+        and created_at>now()-interval '1 day' and (
         (status='open' and deadline>now())
         or (status='ringing' and least(deadline,admission_expires_at)>now())
         or (direction='outbound' and provider_call_sid is not null
@@ -240,47 +258,20 @@ export class OutboundCalls {
 
     const ring = this.outbound.ringSeconds + 30;
     const seconds = ring + definition.voice.maxSeconds;
-    const limits = this.agents.options.limits;
-    const [used] = await tx<{ seconds: string }[]>`
-      select retainer_customer_phone_seconds()::text as seconds`;
-    if (Number(used?.seconds ?? 0) + seconds > (limits?.deploymentCallMinutes ?? 1200) * 60)
-      return 'calls_busy';
-    const minutes = limits?.callMinutes ?? 120;
-    const places = limits?.simultaneousCalls ?? 3;
+    const { options } = this.agents;
+    if (!(await phoneBudgetLeft(tx, seconds, options))) return 'calls_busy';
     try {
-      // One place and part of the day stay free for people calling in.
-      await cutoffs(tx, lease.workspaceId, 'voice', seconds, {
-        limits: {
-          ...limits,
-          simultaneousCalls: Math.max(1, places - 1),
-          callMinutes: minutes - Math.min(INBOUND_MINUTES, minutes / 4),
-        },
-      });
+      await cutoffs(tx, workspace, 'voice', seconds, options, 'outbound');
     } catch (error) {
       if (error instanceof AppError && error.code === 'customer_call_limit') return 'calls_busy';
       throw error;
     }
-    const [job] = await tx<{ focus: string | null }[]>`
-      select focus_record_id as focus from jobs where id=${lease.jobId}`;
-    const scope = await scopeOfCall(
-      tx,
-      lease.workspaceId,
-      schema,
-      definition,
-      record.id,
-      job?.focus ?? null,
-    );
-    const voiceName = definition.voice.voice;
-    const model =
-      voiceName && voice.voices?.includes(voiceName)
-        ? { ...voice.model, voice: voiceName }
-        : voice.model;
     return (actionId: string) => tx`insert into customer_conversations
       (id,workspace_id,agent_id,version_id,channel,direction,caller_number,status,
        admission_expires_at,deadline,model,scope,called_record_id,from_number_id,goal,job_id,job_action_id)
-      values(${randomUUID()},${lease.workspaceId},${agent.id},${version.id},'voice','outbound',${to},'ringing',
+      values(${randomUUID()},${workspace},${grant.agentId},${version.id},'voice','outbound',${to},'ringing',
         now()+make_interval(secs=>${ring}),now()+make_interval(secs=>${seconds}),
-        ${tx.json(model)},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
+        ${tx.json(voiceModel(voice, definition))},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
         ${input.goal},${lease.jobId},${actionId})`;
   }
 

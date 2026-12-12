@@ -85,12 +85,36 @@ export const customerActor = (row: ConversationRow, name: string): Actor => ({
   via: `customer_agent:${row.version_id ?? 'preview'}:${row.id}`,
 });
 
+/** Minutes of the day's budget outbound calls leave to people calling in. */
+const INBOUND_MINUTES = 30;
+
+/** Whether the deployment's phone budget has room for a call. The caller holds its lock. */
+export async function phoneBudgetLeft(
+  tx: Tx,
+  seconds: number,
+  options: Pick<CustomerAgents['options'], 'limits'>,
+) {
+  const [used] = await tx<{ seconds: string }[]>`
+    select retainer_customer_phone_seconds()::text as seconds`;
+  const limit = (options.limits?.deploymentCallMinutes ?? 1200) * 60;
+  return Number(used?.seconds ?? 0) + seconds <= limit;
+}
+
+/** The runtime's model, with the agent's own voice when the runtime offers it. */
+export function voiceModel(
+  runtime: NonNullable<CustomerAgents['options']['voice']>,
+  { voice: { voice } }: CustomerAgentDefinition,
+) {
+  return voice && runtime.voices?.includes(voice) ? { ...runtime.model, voice } : runtime.model;
+}
+
 export async function cutoffs(
   tx: Tx,
   workspace: string,
   channel: CustomerChannel,
   seconds: number,
   options: Pick<CustomerAgents['options'], 'limits'>,
+  direction: 'inbound' | 'outbound' = 'inbound',
 ) {
   await tx`select pg_advisory_xact_lock(17235, hashtext(${workspace}))`;
   const [usage] = await tx<{ active: number; seconds: number; replies: number }[]>`
@@ -106,10 +130,16 @@ export async function cutoffs(
     from customer_conversations where workspace_id = ${workspace} and channel = ${channel}
       and created_at >= date_trunc('day', now(), 'UTC') - interval '1 day'
       and greatest(created_at, deadline, ended_at) >= date_trunc('day', now(), 'UTC')`;
+  let places = options.limits?.simultaneousCalls ?? 3;
+  let minutes = options.limits?.callMinutes ?? 120;
+  if (direction === 'outbound') {
+    // One place and part of the day stay free for people calling in.
+    places = Math.max(1, places - 1);
+    minutes -= Math.min(INBOUND_MINUTES, minutes / 4);
+  }
   if (
     channel === 'voice' &&
-    ((usage?.active ?? 0) >= (options.limits?.simultaneousCalls ?? 3) ||
-      (usage?.seconds ?? 0) + seconds > (options.limits?.callMinutes ?? 120) * 60)
+    ((usage?.active ?? 0) >= places || (usage?.seconds ?? 0) + seconds > minutes * 60)
   )
     throw new AppError(429, 'customer_call_limit', 'The workspace call limit has been reached');
   if (channel === 'text' && (usage?.replies ?? 0) >= (options.limits?.replies ?? 500))

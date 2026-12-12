@@ -158,7 +158,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           <dt className="font-medium">Usage</dt>
           <dd>
             {job.runsStarted} of {job.limits.maxRuns} runs
-            {noun ? `, ${job.sendCount} of ${job.limits.maxSends} messages` : ''}
+            {noun
+              ? `, ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? 'messages or calls' : 'messages'}`
+              : ''}
           </dd>
         </dl>
         <details className="text-sm">
@@ -398,10 +400,12 @@ function JobStory({
                     <li key={action.id} className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{actionText(action, tools)}</span>
-                        <ActionStatus action={action} />
+                        {/* A call that was placed says how it went, not that placing it is done. */}
                         {callText(action) ? (
                           <span className="text-muted-foreground">{callText(action)}</span>
-                        ) : null}
+                        ) : (
+                          <ActionStatus action={action} />
+                        )}
                         {action.call?.eventId ? (
                           <Link
                             className="underline"

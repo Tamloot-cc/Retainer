@@ -275,7 +275,7 @@ export type JobActionRequest = {
   extensionJobId?: string;
   account?: JobAccountBinding;
   /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
-  refuse?: () => Promise<string | null>;
+  refuse?: () => Promise<SendRefusal | null>;
 };
 /**
  * Why a send was refused before anything was dispatched. It is not charged,
@@ -290,7 +290,8 @@ export const SEND_REFUSALS = [
   'call_number_ambiguous',
   'call_agent_unavailable',
   'call_number_unavailable',
-];
+] as const;
+export type SendRefusal = (typeof SEND_REFUSALS)[number];
 export type JobDispatch = {
   providerIdempotencyKey?: string;
   providerDraftId?: string;

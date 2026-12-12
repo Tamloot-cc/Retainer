@@ -1,4 +1,4 @@
-import { CUSTOMER_UNANSWERED, type JobPlanRules, type JobPrevious } from '@retainer/shared';
+import type { JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { jobClock } from './state.js';
 import {
@@ -49,7 +49,7 @@ async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: 
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
       and a.effect_class='send' and a.status in ('pending','done','unknown')
       and not exists(select 1 from customer_conversations c where c.workspace_id=a.workspace_id
-        and c.job_action_id=a.id and c.outcome=any(${[...CUSTOMER_UNANSWERED, 'failed']}::text[]))`;
+        and c.job_action_id=a.id and c.outcome not in ('answered','abandoned'))`;
   return row?.at ?? null;
 }
 

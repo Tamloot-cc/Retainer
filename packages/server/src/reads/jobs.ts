@@ -558,6 +558,7 @@ export class JobReads {
         limits: job.limits,
         runsStarted: job.runs_started,
         sendCount: job.send_count,
+        calls: !!authority.calls,
         canControl,
       };
     });

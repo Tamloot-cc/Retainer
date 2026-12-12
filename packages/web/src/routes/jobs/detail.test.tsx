@@ -42,6 +42,7 @@ it('refreshes a live job and its history through the final background settlement
     notes: {},
     limits: { maxRuns: 4, maxDays: 2, maxSends: 1 },
     runsStarted: 1,
+    calls: false,
     sendCount: 0,
     canControl: true,
   };
@@ -172,6 +173,7 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
     notes: {},
     limits: { maxRuns: 40, maxDays: 45, maxSends: 10 },
     runsStarted: 2,
+    calls: false,
     sendCount: 2,
     canControl: false,
   });

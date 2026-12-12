@@ -52,6 +52,10 @@ export function createJobsApi(
   },
 ): JobsApi & JobDraftTools {
   const reads = new JobReads(sql);
+  /** Ends the calls of a plan's jobs that a person just stopped. */
+  const hangUp = async (caller: Caller, planId: string) => {
+    await options.calls?.hangUp(caller.workspaceId, { planId });
+  };
   async function getVersion(caller: Caller, planId: string, id: string) {
     const version = (await reads.plan(caller, planId)).versions.find((v) => v.id === id);
     if (!version) throw new AppError(404, 'not_found', 'job plan version not found');
@@ -188,6 +192,7 @@ export function createJobsApi(
     },
     archive: async (caller, plan) => {
       const archived = await service.archive(caller, plan);
+      await hangUp(caller, plan);
       if (caller.cli) return { id: archived.id, status: archived.status };
       return reads.plan(caller, plan);
     },
@@ -195,11 +200,16 @@ export function createJobsApi(
       await service.pause(caller, plan, version, paused);
       return reads.plan(caller, plan);
     },
-    held: (caller, plan, input) => service.held(caller, plan, input),
+    held: async (caller, plan, input) => {
+      const changed = await service.held(caller, plan, input);
+      await hangUp(caller, plan);
+      return changed;
+    },
     runNow: async (caller, plan, input, key) =>
       receipt(await service.runNow(caller, plan, input, key)),
     withdrawVersion: async (caller, plan, version) => {
       await service.withdrawVersion(caller, plan, version);
+      await hangUp(caller, plan);
       return getVersion(caller, plan, version);
     },
     addTrigger: async (caller, id, input) => {
@@ -216,7 +226,7 @@ export function createJobsApi(
     planSweeps: (caller, plan, page) => service.planSweeps(caller, plan, page),
     controlPlanJobs: async (caller, plan, version, control) => {
       const changed = await service.controlPlanJobs(caller, plan, version, control);
-      if (control === 'stop') await options.calls?.hangUp(caller.workspaceId, { planId: plan });
+      if (control === 'stop') await hangUp(caller, plan);
       return changed;
     },
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),

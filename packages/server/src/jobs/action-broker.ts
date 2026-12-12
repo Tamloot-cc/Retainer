@@ -12,7 +12,7 @@ import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { readAction } from '../job-runtime/actions.js';
+import { readAction, refuseReservedSend } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
@@ -408,10 +408,7 @@ export class JobActionBroker {
             ? await sendRefusal(tx, lease, jobRules)
             : null;
         if (refusal) {
-          await tx`update jobs set send_count=greatest(send_count-1,0) where id=${lease.jobId}`;
-          const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
-            error_code=${refusal},finished_at=clock_timestamp() where id=${action.id} returning *`;
-          return result(refused ?? action);
+          return result(await refuseReservedSend(tx, action, refusal));
         }
         call = action.kind === 'call';
         const adapter = call ? this.options.calls : this.options.tool;

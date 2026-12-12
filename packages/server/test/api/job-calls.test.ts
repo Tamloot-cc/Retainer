@@ -234,6 +234,7 @@ async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
 type World = Awaited<ReturnType<typeof clinicWorkspace>>;
 
 type PlanOptions = {
+  shared?: boolean;
   calls?: boolean;
   model?: boolean;
   records?: boolean;
@@ -245,7 +246,7 @@ type PlanOptions = {
 
 async function plan(world: World, options: PlanOptions = {}) {
   const { jobs, owner, sql, workspaceId } = world;
-  const created = await jobs.createPlan(owner, 'one_off');
+  const created = await jobs.createPlan(owner, options.shared ? 'shared' : 'one_off');
   const planSource = options.source ?? source;
   const version = await jobs.createVersion(owner, created.id, {
     name: 'Book a visit',
@@ -288,6 +289,7 @@ async function plan(world: World, options: PlanOptions = {}) {
       javascript: planSource,
     },
   });
+  if (options.shared) await world.api.approve(owner, created.id, version.id, null);
   return { planId: created.id, version, checked };
 }
 
@@ -977,4 +979,43 @@ it('gives a call back to the job whose call rang, not to a newer one Twilio refu
   });
   expect(await deliveries(rang.jobId)).toHaveLength(2);
   expect(await deliveries(refused.jobId)).toEqual([]);
+});
+
+it('gives the charge of an authorized retry back when the lost call turns out to have rung', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const lost = await place(world, j.lease, person);
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+  await sweepCustomerAgents(world.sql);
+  await wait(world, j.lease);
+  const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
+  const replacement = await world.jobs.authorizeActionRetry(
+    world.owner,
+    j.jobId,
+    lost.actionId,
+    { acknowledgeUnknown: true, expectedRequestHash: action?.request_hash },
+    'again',
+  );
+  const sends = async () =>
+    (await db.owner`select send_count from jobs where id=${j.jobId}`)[0]?.send_count;
+  expect(await sends()).toBe(2);
+  await world.hook('status', { CallSid: sid(), CallStatus: 'no-answer' });
+  const [retry] =
+    await db.owner`select status,error_code from job_actions where id=${replacement.id}`;
+  expect(retry).toEqual({ status: 'failed', error_code: 'original_send_confirmed' });
+  expect(await sends()).toBe(1);
+});
+
+it('hangs up when archiving a paused plan closes its jobs', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, { shared: true });
+  await place(world, j.lease, person);
+  await world.jobs.pause(world.owner, j.planId, j.version.id, true);
+  await world.api.archive(world.owner, j.planId);
+  expect(world.dialer.end).toHaveBeenCalledWith(callSid);
 });

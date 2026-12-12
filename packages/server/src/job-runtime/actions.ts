@@ -19,6 +19,7 @@ import {
   type Json,
   jobThreadAccount,
   SEND_REFUSALS,
+  type SendRefusal,
   stepSchema,
 } from './types.js';
 
@@ -113,8 +114,16 @@ function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispat
     action.status === 'failed' &&
     action.dispatch_state === 'reserved' &&
     !!action.error_code &&
-    SEND_REFUSALS.includes(action.error_code)
+    SEND_REFUSALS.some((code) => code === action.error_code)
   );
+}
+
+/** Refuses a send already charged and reserved, but never dispatched, and gives its charge back. */
+export async function refuseReservedSend(tx: Tx, action: JobAction, code: SendRefusal) {
+  await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
+  const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
+    error_code=${code},finished_at=clock_timestamp() where id=${action.id} returning *`;
+  return refused ?? action;
 }
 
 export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
@@ -232,9 +241,14 @@ export async function resolveJobAction(
     provider_thread_id=coalesce(provider_thread_id,${outcome.providerThreadId ?? null}),finished_at=clock_timestamp()
     where id=${actionId} returning *`;
   if (!saved) throw notFound('job action');
-  if (saved.status === 'done')
-    await tx`update job_actions set status='failed',error_code='original_send_confirmed',finished_at=clock_timestamp()
-    where workspace_id=${workspaceId} and job_id=${action.job_id} and retry_of=${action.id} and status='pending' and dispatch_state='reserved'`;
+  if (saved.status === 'done') {
+    // The first send arrived after all, so a retry not yet dispatched gives its charge back.
+    const [retry] =
+      await tx`update job_actions set status='failed',error_code='original_send_confirmed',finished_at=clock_timestamp()
+    where workspace_id=${workspaceId} and job_id=${action.job_id} and retry_of=${action.id} and status='pending' and dispatch_state='reserved' returning id`;
+    if (retry)
+      await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
+  }
   return saved;
 }
 
