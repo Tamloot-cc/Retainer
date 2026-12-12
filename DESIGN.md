@@ -32,6 +32,27 @@
   stack them deliberately at full width. Preserve readable labels and
   comfortable touch targets.
 
+## Keyboard shortcuts
+
+- Give frequent actions familiar shortcuts. Use the same keys for the same
+  intent across screens. Keep every action available by mouse and touch.
+- Use ⌘/Ctrl+Enter to submit multiline input. Enter adds a line in forms.
+  In chat, Enter also sends and Shift+Enter adds a line. Use ⌘/Ctrl+S
+  to save in an active editor with an explicit Save action.
+- Let Escape dismiss the innermost menu, dialog or edit first. Return
+  focus to the control that opened it and respect unsaved changes.
+- Show shortcuts beside menu items and in tooltips on hover and keyboard
+  focus. Show the action and keys for an icon, or just the keys when the
+  button already names the action. Use the platform's key labels.
+- Let ? open the searchable shortcuts dialog. Show the current screen's
+  shortcuts alongside workspace shortcuts. Only advertise available actions.
+- Scope shortcuts to the active screen, dialog or editor. Pause single-key
+  commands while typing. Respect text composition, native controls, browser
+  shortcuts and assistive technology.
+- Use the same validation, permissions and confirmations as the visible
+  action. Avoid shortcuts that directly delete, grant access or start work
+  with external consequences.
+
 ## Open questions
 
 ### Empty, loading and error states
