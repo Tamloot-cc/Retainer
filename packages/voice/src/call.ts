@@ -4,6 +4,7 @@ import type {
   CustomerRuntimeApi,
   CustomerSession,
 } from '@retainer/shared';
+import type { CutOff } from './playback.js';
 
 export type VoiceEvent =
   | { type: 'ready' }
@@ -23,14 +24,15 @@ export type VoiceModel = {
   audio(pcm: Buffer): void;
   say(instructions?: string, options?: { tools?: boolean; goodbye?: boolean }): void;
   toolResult(id: string, result: CustomerActionResult): void;
-  interrupt(item: string | undefined, playedMs: number): void;
+  interrupt(cut: CutOff): void;
   summarize(transcript: CustomerFinish['transcript']): void;
   close(): void;
 };
 
 export type VoiceTransport = {
   play(pcm: Buffer, item?: string): void;
-  clear(): number;
+  /** Stops the model's audio and returns the reply it cut off, if any. */
+  clear(): CutOff | undefined;
   mark(name: string): void;
   close(message?: string): void;
 };
@@ -98,7 +100,6 @@ export async function openCustomerCall({
   let ending = false;
   let closed = false;
   let wasLost = false;
-  let item: string | undefined;
   let summary = '';
   let finishPromise: Promise<void> | undefined;
   let completeSummary: (() => void) | undefined;
@@ -264,7 +265,6 @@ export async function openCustomerCall({
       case 'audio':
         if (clearingAudio) break;
         clearTimeout(greetingTimeout);
-        item = event.item;
         transport.play(event.pcm, event.item);
         recording?.output(event.pcm);
         break;
@@ -285,7 +285,8 @@ export async function openCustomerCall({
         stopSilence();
         if (!ending) {
           clearingAudio = true;
-          live.interrupt(item, transport.clear());
+          const cut = transport.clear();
+          if (cut) live.interrupt(cut);
           recording?.clear();
         }
         break;

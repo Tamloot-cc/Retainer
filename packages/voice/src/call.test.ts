@@ -1,6 +1,6 @@
 import type { CustomerSession } from '@retainer/shared';
 import { afterEach, expect, it, vi } from 'vitest';
-import { openCustomerCall, type VoiceEvent } from './call.js';
+import { openCustomerCall, type VoiceEvent, type VoiceTransport } from './call.js';
 
 const session = (seconds: number, silenceSeconds: number): CustomerSession => ({
   instructions: 'Test instructions',
@@ -68,7 +68,12 @@ async function fixture(
     summarize: vi.fn(),
     close: vi.fn(),
   };
-  const transport = { play: vi.fn(), clear: vi.fn(() => 0), mark: vi.fn(), close: vi.fn() };
+  const transport = {
+    play: vi.fn(),
+    clear: vi.fn<VoiceTransport['clear']>(),
+    mark: vi.fn(),
+    close: vi.fn(),
+  };
   const api = {
     claim: vi.fn().mockResolvedValue({
       token: 'conv',
@@ -143,6 +148,18 @@ it('greets first, processes an action, and waits for goodbye playback before clo
     'conv',
     expect.objectContaining({ outcome: 'answered' }),
   );
+});
+
+it('tells the model about an interruption only when a reply was cut off', async () => {
+  const { event, model, transport } = await fixture();
+  await event({ type: 'response', calls: [] });
+  await event({ type: 'speech' });
+  expect(transport.clear).toHaveBeenCalledTimes(1);
+  expect(model.interrupt).not.toHaveBeenCalled();
+  transport.clear.mockReturnValueOnce({ item: 'reply', playedMs: 300 });
+  await event({ type: 'speech' });
+  expect(model.interrupt).toHaveBeenCalledExactlyOnceWith({ item: 'reply', playedMs: 300 });
+  await event({ type: 'lost' });
 });
 
 it('returns unknown from a slow action without replaying it', async () => {
