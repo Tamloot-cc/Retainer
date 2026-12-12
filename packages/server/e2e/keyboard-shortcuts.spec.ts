@@ -65,6 +65,7 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await keys(page).press('c');
   await expect(page.getByRole('dialog', { name: 'New person' })).toHaveCount(0);
   await keys(page).press('?');
+  await expect(search).toBeFocused();
   await expect(help.getByText('Save field edit')).toBeVisible();
   await expect(help.getByText('New person')).toHaveCount(0);
   await keys(page).press('Escape');

@@ -44,9 +44,12 @@ test('comments on a company: posted once despite a lost response, edited, delete
   await page.getByRole('button', { name: 'Edit comment' }).click();
   const editor = page.getByRole('textbox', { name: 'Edit comment' });
   await editor.fill('Procurement is quick after all.');
-  const responseGate = Promise.withResolvers<void>();
+  let release = () => {};
+  const responseGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route('**/v1/comments/*', async (route) => {
-    if (route.request().method() === 'PATCH') await responseGate.promise;
+    if (route.request().method() === 'PATCH') await responseGate;
     await route.continue();
   });
   await editor.press('ControlOrMeta+s');
@@ -54,7 +57,7 @@ test('comments on a company: posted once despite a lost response, edited, delete
     await box.fill('Another update');
     await expect(box).toBeFocused();
   } finally {
-    responseGate.resolve();
+    release();
   }
   await expect(comments).toContainText('Procurement is quick after all.');
   await expect(box).toBeFocused();
