@@ -481,16 +481,17 @@ environment (retainer-cloud), as treg did.
 
 ## 9. Open questions
 
-1. **Retention.** Keeping the mailbox after uninstall (§3.3) means an
-   uninstalled address keeps accepting mail no one reads, and workspace
-   deletion relies on an operator step. Is that the promise we want, and
-   should workspace deletion delete the mailbox automatically later?
+None. Retention was decided on 2026-12-12: v1 keeps the mailbox after
+uninstall (§3.3), although an uninstalled address keeps accepting mail no one
+reads. After a workspace is permanently deleted, an operator deletes its
+mailbox by hand (§7). Deleting it automatically comes later (§10).
 
 ## 10. Later
 
 - A platform-side Resend proxy, like the model proxy, so runs hold a token for
   their own inbox and never the key.
 - Webhooks, once `serverRoute` can route by a body field (shared with Slack).
+- Deleting the mailbox automatically when its workspace is permanently deleted.
 - Attachments, CC and reply-all, rich HTML mail.
 
 ## Decisions
@@ -501,7 +502,7 @@ environment (retainer-cloud), as treg did.
 | 2 | Storage | Managed source importer, full content | Generic `log_event`, body in `summary` | Claude | The summary fills timelines and context; the importer stores content apart and applies Create people. Codex accepted. |
 | 3 | Import unit | One job per thread | One event per email | One sync job per email | The sync-job contract takes one `sourceItemId` (`index.ts`, `sources/service.ts`). Both accepted. |
 | 4 | Ownership check | Fetch email, check addresses / `inbox_id` | Page the inbox's thread list | Reply reference is the local source item; the server checks it belongs to this installation | Addresses prove nothing with two workspaces on one message; paging is O(inbox). `GET /source-items/:item` is open to any run of the installation and checks the account (`sources/service.ts` `get`, `usable`), so this needs no platform change. Claude thought it did; it doesn't. |
-| 5 | Uninstall | Delete the inbox | Keep the mailbox, resume on reinstall | Keep | Cleanup can't read KV (`queue.ts`), so the delete can't work; keeping also avoids slug reuse leaks. Deletion of the workspace becomes an operator step; open question 1. |
+| 5 | Uninstall | Delete the inbox | Keep the mailbox, resume on reinstall | Keep | Cleanup can't read KV (`queue.ts`), so the delete can't work; keeping also avoids slug reuse leaks. Deletion of the workspace becomes an operator step, confirmed 2026-12-12 (§9). |
 | 6 | 409 on create | Adopt on exact `retainer:<workspaceId>` name | Fail closed | Adopt on exact name | A lost create response would otherwise block the workspace for good. Codex accepted. |
 | 7 | Setup on rerun | Create, then compare KV | Read KV first | Read KV first | Avoids a second remote mailbox on re-enable or upgrade. Claude accepted. |
 | 8 | Slug source | `GET /v1/schema` | `sdk.me()` | `sdk.me()` | Returns exactly ID, name and slug. |
@@ -513,4 +514,4 @@ environment (retainer-cloud), as treg did.
 | 14 | Send retries | One key from `toolKey`/`runId` | Per-phase keys from the job ID, unknown outcome after 24 h | Codex | `toolKey` is Calendar's only; admin retries can outlive Resend's window. Claude accepted. |
 | 15 | Egress | Request helper + test | "Restrict to Resend's origin" | Bundle-local helper | A platform egress allowlist would be new machinery. Codex accepted. |
 | 16 | Reserved names | 8 names | postmaster, abuse | RFC 2142 roles + `mailer-daemon` | One line; both accepted. |
-| 17 | Open questions | Seven | One (retention) | One | Defaults settled in the spec; beta checks moved to release. |
+| 17 | Open questions | Seven | One (retention) | One | Defaults settled in the spec; beta checks moved to release. Retention decided 2026-12-12 (§9). |
