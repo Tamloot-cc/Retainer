@@ -1079,9 +1079,12 @@ For a customer agent, a verified ingress supplies the caller's number.
 Retainer matches the version's phone fields and follows its declared entity
 relations one hop. A conversation keeps up to 50 scoped records and passes
 only the configured fields and bounded recent context to the runtime. Action
-routes resolve short handles against that scope. Browser previews also apply
-the tester's read access. A browser session without a selected test number
-has an empty record scope.
+routes resolve handles against that scope. A successful published create
+action adds its new record and returns a handle for the rest of the
+conversation, within the conversation's create and write limits. Browser
+previews apply the tester's read access to existing records and simulate
+creates with handles of their own. A browser session without a selected test
+number starts with an empty record scope.
 
 The agent reads the conversation with its own model and decides what is
 worth keeping. Retainer only stores, validates and resolves. After a

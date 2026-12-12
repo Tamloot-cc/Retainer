@@ -4,6 +4,7 @@ import {
   type CustomerBinding,
   type CustomerTool,
   customerHandlePattern,
+  customerPhone,
   type ToolContract,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
@@ -82,7 +83,11 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
           binding.type === 'integer' || binding.type === 'number' || binding.type === 'boolean'
             ? binding.type
             : 'string',
-        ...(binding.type === 'string' ? { maxLength: 1500 } : {}),
+        ...(binding.type === 'string' || binding.type === 'full_name' ? { maxLength: 1500 } : {}),
+        ...(binding.type === 'phone' && {
+          pattern: customerPhone.source,
+          description: 'International phone number with +, country code and digits only.',
+        }),
       };
     }
   }
@@ -268,6 +273,8 @@ export async function checkDefinition(
           at(key, 'The fixed value does not match this input');
         }
       }
+      if (binding.source === 'caller' && binding.type === 'full_name')
+        at(key, 'Use full_name to write a full_name record field');
     }
     const outputFields = tool.outputSchema.properties ?? {};
     for (const key of action.outputs)

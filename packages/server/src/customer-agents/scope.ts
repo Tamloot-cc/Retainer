@@ -1,17 +1,30 @@
-import type { CustomerAgentDefinition, CustomerTranscript } from '@retainer/shared';
+import {
+  type CustomerAgentDefinition,
+  type CustomerTranscript,
+  customerPhone,
+} from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { activeField, relationEdge } from './definition.js';
 
-export type ScopedRecord = { handle: string; id: string; object: string; matched: boolean };
+export type ScopedRecord = {
+  handle: string;
+  id: string;
+  object: string;
+  matched: boolean;
+  created?: true;
+  createdContact?: true;
+  example?: Record<string, unknown>;
+};
 export type CustomerScope = ScopedRecord[];
 export const scopeLimit = 50;
 export const briefLimit = 3000;
 
 export function customerNumber(raw: string | undefined | null) {
   const number = normalizePhone(raw ?? '');
-  return /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
+  return customerPhone.test(number) ? number : null;
 }
 
 export async function resolveScope(
@@ -138,18 +151,25 @@ export async function prepareBrief(
   number: string | null,
   agent: string | null,
 ) {
-  const recordIds = scope.map(({ id }) => id);
+  const recordIds = scope.filter(({ example }) => !example).map(({ id }) => id);
+  const createdIds = scope.filter(({ created }) => created).map(({ id }) => id);
+  // Check the merge in the same snapshot as each read.
+  const notMergedInto = (id: Fragment) => tx`not exists (select 1 from records m
+    where m.merged_into_id = ${id} and m.merged_into_id = any(${createdIds}::uuid[]))`;
   const [records, events] = await Promise.all([
     recordIds.length
       ? tx<{ id: string; data: Record<string, unknown> }[]>`
-          select id, data from records where id = any(${recordIds}::uuid[]) and deleted_at is null`
+          select id, data from records r where id = any(${recordIds}::uuid[]) and deleted_at is null
+          and ${notMergedInto(tx`r.id`)}`
       : [],
     recordIds.length || (number && agent)
       ? tx<{ object_type_id: string; occurred_at: Date; data: Record<string, unknown> }[]>`
           select r.object_type_id, e.occurred_at, r.data
           from event_records e join records r on r.id = e.record_id and r.deleted_at is null
           where r.object_type_id = any(${schema.eventTypeIds}::uuid[]) and (
-            exists (select 1 from event_links l where l.event_id = e.record_id and l.record_id = any(${recordIds}::uuid[]))
+            exists (select 1 from event_links l where l.event_id = e.record_id
+              and l.record_id = any(${recordIds}::uuid[])
+              and ${notMergedInto(tx`l.record_id`)})
             or (${agent}::uuid is not null and ${number}::text is not null and e.channel = 'customer_agent'
               and exists (select 1 from customer_conversations c where c.event_id = e.record_id
                 and c.agent_id = ${agent} and c.caller_number = ${number})))
@@ -157,13 +177,15 @@ export async function prepareBrief(
       : [],
   ]);
   const data = new Map(records.map((row) => [row.id, row.data]));
-  const entries = scope.flatMap(({ id, handle, object }) => {
-    const values = data.get(id);
+  const entries = scope.flatMap(({ id, handle, object, created, example }) => {
+    const values = example ?? data.get(id);
     if (!values) return [];
     return [
       {
         record: handle,
         type: schema.objectsById.get(object)?.name,
+        created,
+        ...(example && { example: true }),
         fields: Object.fromEntries(
           definition.records.brief.flatMap((id) => {
             const info = activeField(schema, id);
@@ -183,11 +205,21 @@ export async function prepareBrief(
       : [];
   });
   // Handles take precedence over field values and history when the brief is full.
-  const handles = entries.map(({ record, type }) => ({ record, type: type?.slice(0, 40) }));
+  const handles = entries.map(({ record, type, created, example }) => ({
+    record,
+    type: type?.slice(0, 40),
+    created,
+    example,
+  }));
   const fields = entries
     .filter(({ fields }) => Object.keys(fields).length)
     .map(({ record, fields }) => ({ record, fields }));
-  return boundedBrief([...handles, ...fields, ...history]);
+  return boundedBrief([
+    ...handles.filter(({ created }) => created),
+    ...handles.filter(({ created }) => !created),
+    ...fields,
+    ...history,
+  ]);
 }
 
 export async function previousTurns(

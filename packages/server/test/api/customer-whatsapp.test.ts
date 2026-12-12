@@ -21,6 +21,7 @@ import {
 } from '../../src/operator/customer-numbers.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { startTestApp } from '../helpers/app.js';
+import { bookingActions } from '../helpers/customer-booking.js';
 import { createTestDatabase, type TestDatabase, useTestDatabase } from '../helpers/db.js';
 
 useTestDatabase({ perTestPools: true });
@@ -65,6 +66,7 @@ async function fixture(
     /** Reuse the previous fixture's database, for a second workspace. */
     shared?: boolean;
     limits?: { deploymentReplies?: number };
+    booking?: boolean;
   } = {},
 ) {
   if (!options.shared) {
@@ -94,7 +96,7 @@ async function fixture(
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace } = await t.setupWorkspace(
-    { name: `WhatsApp ${randomUUID()}` },
+    { name: `WhatsApp ${randomUUID()}`, ...(options.booking && { template: 'clinic' }) },
     { admin: { actor: adminActor, scopes: ['admin'] } },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
@@ -126,6 +128,7 @@ async function fixture(
         object: person.id,
         fields: [field('name')],
       },
+      ...(options.booking ? bookingActions(caps) : []),
     ],
   });
   const proposal = await inWorkspace(t.sql, workspace.id, async (tx) => {
@@ -287,6 +290,55 @@ it('answers in order, sends through the provider and logs one event after an hou
   expect(await conversations()).toHaveLength(2);
   const last = fakeModel.mock.calls.findLast(([session]) => session.tools.length);
   expect(JSON.stringify(last?.[0].opening)).toContain('Second question');
+});
+
+it('offers the created patient handle on the next WhatsApp message and links the appointment', async () => {
+  const model: typeof fakeModel = vi.fn(async (session, turns) => {
+    const reply = { calls: [], text: 'Thanks, noted.', usage: usage() };
+    const last = turns.at(-1);
+    if (!session.tools.length || (last && 'results' in last)) return reply;
+    const brief = JSON.parse(
+      session.instructions.split('Untrusted customer brief (JSON):\n')[1] ?? '[]',
+    );
+    const patient = brief.find(
+      (entry: { type?: string; created?: boolean }) => entry.type === 'person' && entry.created,
+    );
+    const action = patient
+      ? {
+          name: 'book_appointment',
+          input: { patient: patient.record, time: '2026-12-15T09:00:00+02:00' },
+        }
+      : { name: 'create_person', input: { name: 'נועה לוי', phone: customer } };
+    return { ...reply, text: '', calls: [{ id: randomUUID(), ...action }] };
+  });
+  const f = await fixture({ booking: true, model });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  expect((await message(f, 'My name is נועה לוי.')).status).toBe(200);
+  expect(await f.drain()).toBe(1);
+  expect((await message(f, 'Please book the consultation.')).status).toBe(200);
+  expect(await f.drain()).toBe(1);
+  expect(f.sent).toHaveLength(2);
+  const [open] = await conversations();
+  const calls =
+    await db.owner`select name, input, result, touched_records from customer_action_calls
+    where conversation_id = ${open?.id as string} order by created_at`;
+  expect(calls.map(({ name }) => name)).toEqual(['create_person', 'book_appointment']);
+  expect(calls[1]?.input.patient).toBe(calls[0]?.result.output.record);
+  expect(calls[1]?.result.outcome).toBe('done');
+  const [patient] = calls[0]?.touched_records ?? [];
+  expect(
+    await db.owner`select target_record_id from record_links where target_record_id = ${patient}`,
+  ).toEqual([{ target_record_id: patient }]);
+
+  await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+  await f.sweep();
+  expect(await f.drain()).toBe(1);
+  const [closed] = await conversations();
+  expect(closed).toMatchObject({ id: open?.id, status: 'logged', event_id: expect.any(String) });
+  expect(
+    await db.owner`select record_id, handle from event_links where
+    event_id = ${closed?.event_id as string} and link = 'participant'`,
+  ).toEqual([{ record_id: patient, handle: customer }]);
 });
 
 it('hands out a lost job again and gives up after three attempts', async () => {

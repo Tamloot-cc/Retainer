@@ -23,7 +23,7 @@ export type CustomerEventRow = CallForJobs & {
   started_at: Date | null;
   created_at: Date;
   finish: CustomerFinish | null;
-  scope: { matched: boolean; id: string }[] | null;
+  scope: { matched: boolean; id: string; createdContact?: true }[] | null;
 };
 
 export function transcriptText(transcript: CustomerFinish['transcript']) {
@@ -60,27 +60,44 @@ export async function logCustomerEvent(
     { workspaceId: workspace, actor, scopes: ['write'] },
     schema,
   );
-  const touched = await tx<{ id: string }[]>`
-    select distinct r.id from customer_action_calls a
+  // Merges flatten the chain to the surviving record. Follow that link for
+  // the finished event only, without changing the conversation's scope.
+  const touched = await tx<{ original_id: string; id: string }[]>`
+    select distinct source.id as original_id, r.id from customer_action_calls a
       cross join lateral jsonb_array_elements_text(a.touched_records) t(id)
-      join records r on r.id = t.id::uuid and r.workspace_id = a.workspace_id
+      join records source on source.id = t.id::uuid and source.workspace_id = a.workspace_id
+      join records r on r.id = coalesce(source.merged_into_id, source.id)
+        and r.workspace_id = source.workspace_id
     where a.conversation_id = ${row.id} and r.deleted_at is null and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
-    order by r.id limit 200`;
+    order by r.id, source.id limit 200`;
   // A job chose whom to call, so that person is the participant, and its focus is linked too.
   const [call] =
     row.direction === 'outbound'
       ? await tx<{ called: string | null; focus: string | null }[]>`select
-          (select id from records where workspace_id=${workspace} and id=${row.called_record_id}
-            and deleted_at is null and merged_into_id is null and private_to_user is null) as called,
-          (select r.id from jobs j join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
+          (select r.id from records source join records r on r.workspace_id=source.workspace_id
+              and r.id=coalesce(source.merged_into_id,source.id)
+            where source.workspace_id=${workspace} and source.id=${row.called_record_id}
+              and r.deleted_at is null and r.private_to_user is null) as called,
+          (select r.id from jobs j join records source on source.workspace_id=j.workspace_id and source.id=j.focus_record_id
+              join records r on r.workspace_id=source.workspace_id and r.id=coalesce(source.merged_into_id,source.id)
             where j.workspace_id=${workspace} and j.id=${row.job_id} and r.deleted_at is null
               and r.private_to_user is null and r.object_type_id=any(${schema.entityTypeIds}::uuid[])) as focus`
       : [];
   const about = [
     ...new Set([...touched.map(({ id }) => id), ...(call?.focus ? [call.focus] : [])]),
   ];
-  const participant = (row.scope ?? []).filter(({ matched, id }) => matched && about.includes(id));
-  const recordId = call?.called ?? (participant.length === 1 ? participant[0]?.id : undefined);
+  const survivors = new Map(touched.map(({ original_id, id }) => [original_id, id]));
+  const matched = new Set<string>();
+  const createdContacts = new Set<string>();
+  for (const entry of row.scope ?? []) {
+    const id = survivors.get(entry.id);
+    if (!id) continue;
+    if (entry.matched) matched.add(id);
+    if (entry.createdContact) createdContacts.add(id);
+  }
+  const participants = matched.size ? matched : createdContacts;
+  const recordId =
+    call?.called ?? (participants.size === 1 ? participants.values().next().value : undefined);
   const occurredAt = row.started_at ?? row.created_at;
   const medium = row.channel === 'voice' ? 'call' : 'message';
   const fields = mediumFields(object, medium);
@@ -102,9 +119,10 @@ export async function logCustomerEvent(
         summary: finish.summary,
         occurredAt: occurredAt.toISOString(),
         fields,
-        participants: row.caller_number
-          ? [{ handle: row.caller_number, recordId, role: 'customer' }]
-          : [],
+        participants:
+          row.caller_number || recordId
+            ? [{ handle: row.caller_number ?? undefined, recordId, role: 'customer' }]
+            : [],
         about,
       },
       { resolveHandles: false },

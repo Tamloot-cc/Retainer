@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
-const handle = /^r[1-9][0-9]?$/;
+const handle = /^(?:r[1-9][0-9]?|c-[a-f0-9]{24})$/;
+export const customerPhone = /^\+[1-9]\d{7,14}$/;
 export const customerChannel = z.enum(['voice', 'text']);
 export const customerCallerValue = z.enum([
   'string',
@@ -12,6 +13,7 @@ export const customerCallerValue = z.enum([
   'datetime',
   'date',
   'phone',
+  'full_name',
 ]);
 export const customerBinding = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('fixed'), value: z.json() }),
@@ -152,7 +154,12 @@ export type CustomerTool = {
     type: 'object';
     properties: Record<
       string,
-      { type: 'string' | 'number' | 'integer' | 'boolean'; pattern?: string; maxLength?: number }
+      {
+        type: 'string' | 'number' | 'integer' | 'boolean';
+        description?: string;
+        pattern?: string;
+        maxLength?: number;
+      }
     >;
     required: string[];
     additionalProperties: false;
