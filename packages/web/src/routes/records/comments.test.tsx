@@ -33,11 +33,13 @@ const page = (items: PresentedComment[], nextCursor: string | null = null) => ({
   nextCursor,
 });
 
-function show(as: Session = session(), recordId = 'r1') {
+function show(
+  as: Session = session(),
+  recordId = 'r1',
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <WorkspaceContext.Provider value={{ session: as, schema: { objects: [] } } as never}>
         <CommentsPanel recordId={recordId} />
       </WorkspaceContext.Provider>
@@ -150,7 +152,8 @@ describe('comments panel', () => {
 
   it('keeps a draft for the visit, per record, and refuses blank or overlong text', async () => {
     vi.spyOn(api, 'listComments').mockResolvedValue(page([]) as never);
-    const view = show(session(dana), 'draft-a');
+    const client = new QueryClient();
+    const view = show(session(dana), 'draft-a', client);
     const post = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post comment' });
     const box = await screen.findByLabelText<HTMLTextAreaElement>('Add a comment');
     expect(post().disabled).toBe(true);
@@ -159,15 +162,15 @@ describe('comments panel', () => {
     await userEvent.type(box, 'half written');
     view.unmount();
 
-    show(session(dana), 'draft-b');
+    show(session(dana), 'draft-b', client);
     expect((await screen.findByLabelText<HTMLTextAreaElement>('Add a comment')).value).toBe('');
     cleanup();
-    show(session(dana), 'draft-a');
+    show(session(dana), 'draft-a', client);
     expect((await screen.findByLabelText<HTMLTextAreaElement>('Add a comment')).value).toBe(
       '   half written',
     );
     cleanup();
-    show(session(noa), 'draft-a');
+    show(session(noa), 'draft-a', client);
     expect((await screen.findByLabelText<HTMLTextAreaElement>('Add a comment')).value).toBe('');
   });
 

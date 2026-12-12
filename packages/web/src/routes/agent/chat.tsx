@@ -6,21 +6,13 @@ import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/
 import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import {
-  Button,
-  Dialog,
-  Empty,
-  Loading,
-  LogoMark,
-  Notice,
-  Page,
-  RelativeTime,
-} from '../../ui/index.js';
+import { Button, Dialog, Loading, LogoMark, Notice, Page, RelativeTime } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
 import type { ChatsSearch } from './chats-search.js';
-import { Composer } from './composer.js';
+import { type ChatDraft, Composer } from './composer.js';
 import { firstMessages, newChat } from './first-message.js';
 import { ChatMessages } from './messages.js';
 import {
@@ -87,19 +79,34 @@ export function ChatsPage() {
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
   });
+  const calendar = useLocation({
+    select: ({ state }) => ({
+      draft:
+        'calendarDraft' in state && typeof state.calendarDraft === 'string'
+          ? state.calendarDraft
+          : undefined,
+      id:
+        'calendarDraftId' in state && typeof state.calendarDraftId === 'string'
+          ? state.calendarDraftId
+          : '',
+    }),
+  });
+  const { draft, write, clear, restore } = useDraft<ChatDraft>(
+    'new-chat',
+    search.new ?? '',
+    search.object ?? '',
+    calendar.id,
+  );
   const start = useMutation({
-    mutationFn: (text: string | undefined) => newChat(text),
-    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
+    mutationFn: ({ text }: { text?: string; revision?: string }) => newChat(text),
+    onSuccess: (chat, { revision }) => {
+      if (revision) clear(revision);
+      void navigate({ to: '/chat/$id', params: { id: chat.id } });
+    },
   });
-  const calendarDraft = useLocation({
-    select: ({ state }) =>
-      'calendarDraft' in state && typeof state.calendarDraft === 'string'
-        ? state.calendarDraft
-        : '',
-  });
-  const [draft, setDraft] = useState(calendarDraft);
   useEffect(() => {
-    if (!calendarDraft) return;
+    if (!calendar.draft) return;
+    restore({ text: calendar.draft, mentions: [] });
     // The composer now owns the draft. Back should reopen an empty composer after sending.
     void navigate({
       to: '/chat',
@@ -108,8 +115,7 @@ export function ChatsPage() {
       resetScroll: false,
       state: (previous) => ({ ...previous, calendarDraft: undefined }),
     });
-  }, [calendarDraft, navigate]);
-  const startChat = (text: string) => start.mutate(text);
+  }, [calendar.draft, navigate, restore]);
   const list = [...(chats.data?.chats ?? [])].sort((a, b) =>
     (b.lastActiveAt ?? b.createdAt).localeCompare(a.lastActiveAt ?? a.createdAt),
   );
@@ -118,21 +124,26 @@ export function ChatsPage() {
       title="Chat"
       description={starter?.about ?? ABOUT}
       actions={
-        <Button onClick={() => start.mutate(undefined)} disabled={start.isPending}>
+        <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
           <MessageSquarePlus size={14} /> New chat
         </Button>
       }
     >
       <div className="flex flex-col gap-3">
         <Composer
-          text={draft}
-          onText={setDraft}
+          draft={
+            draft?.value ?? (calendar.draft ? { text: calendar.draft, mentions: [] } : undefined)
+          }
+          onDraft={write}
           busy={start.isPending}
-          onSend={startChat}
+          onSend={(text) => start.mutate({ text, revision: draft?.revision })}
           initialSkill={starter?.skill}
           startingChat
         />
-        {!starter && <Suggestions disabled={start.isPending} onSend={startChat} />}
+        <p className="text-xs text-muted-foreground">Only you can see your chats.</p>
+        {!starter && (
+          <Suggestions disabled={start.isPending} onSend={(text) => start.mutate({ text })} />
+        )}
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
       {failedToLoad(chats) ? (
@@ -144,12 +155,7 @@ export function ChatsPage() {
         />
       ) : !chats.data ? (
         <Loading>Loading your chats…</Loading>
-      ) : list.length === 0 ? (
-        <Empty
-          title="No chats yet"
-          description="Ask a question above to start one. Only you can see your chats."
-        />
-      ) : (
+      ) : list.length ? (
         <section aria-label="Your chats" className="flex flex-col">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Your chats</h2>
           <ul className="divide-y divide-border rounded-lg border border-border">
@@ -177,6 +183,8 @@ export function ChatsPage() {
             ))}
           </ul>
         </section>
+      ) : (
+        <p className="text-sm text-muted-foreground">No chats yet</p>
       )}
     </Page>
   );
@@ -222,18 +230,22 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const client = useQueryClient();
   const navigate = useNavigate();
   const transport = useMemo(() => chatTransport(chat.id), [chat.id]);
-  const [draft, setDraft] = useState('');
+  const { draft, write, clear, restore } = useDraft<ChatDraft>('chat', chat.id);
+  const submittedDraft = useRef<ChatDraft>(undefined);
   const [outcome, setOutcome] = useState<'done' | 'error' | null>(null);
-  const typing = draft.trim() !== '';
+  const typing = !!draft?.value.text.trim();
   const field = useRef<HTMLTextAreaElement>(null);
-  const updateDraft = useCallback((text: string) => {
-    setDraft(text);
-    setOutcome((current) => (current === 'error' ? null : current));
-  }, []);
+  const updateDraft = useCallback(
+    (draft: ChatDraft) => {
+      write(draft);
+      setOutcome((current) => (current === 'error' ? null : current));
+    },
+    [write],
+  );
   // Puts one of the person's messages back in the box, focused with the cursor at its end.
   const edit = useCallback(
     (text: string) => {
-      updateDraft(text);
+      updateDraft({ text, mentions: [] });
       requestAnimationFrame(() => {
         field.current?.focus();
         field.current?.setSelectionRange(text.length, text.length);
@@ -276,6 +288,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
           typeof part.data.messageId === 'string'
         ) {
           received.current = part.data.messageId;
+          submittedDraft.current = undefined;
         } else if (part.type === 'data-suggested-replies') {
           streamedReplies.current = suggestedReplies(part.data);
         }
@@ -305,10 +318,12 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         }
         streamedReplies.current = [];
         // Moved, not copied: until the saved copy lands it would show twice.
-        if (isError && !received.current && last?.role === 'user') {
+        if (isError && !isAbort && !received.current && last?.role === 'user') {
+          if (submittedDraft.current) restore(submittedDraft.current);
           setMessages(shown.slice(0, -1));
           setRefused((before) => [...before, last]);
         }
+        submittedDraft.current = undefined;
         void turnSettled();
       },
     });
@@ -341,6 +356,11 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
     setStopError(null);
     void sendMessage({ text });
   };
+  const sendDraft = (text: string) => {
+    submittedDraft.current = draft?.value;
+    if (draft) clear(draft.revision);
+    send(text);
+  };
   const first = useRef(firstMessages.get(chat.id));
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends the handed-over message once.
   useEffect(() => {
@@ -366,6 +386,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const remove = useMutation({
     mutationFn: () => api.deleteAgentChat(chat.id),
     onSuccess: () => {
+      if (draft) clear(draft.revision);
       void refresh();
       void navigate({ to: '/chat' });
     },
@@ -421,7 +442,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
       title={chat.title || 'New chat'}
       actions={
         <>
-          <Button size="small" asChild>
+          <Button size="small" asChild touch>
             <Link to="/chat">
               <MessageSquarePlus size={14} /> New chat
             </Link>
@@ -429,6 +450,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
           <Button
             size="iconSmall"
             variant="ghost"
+            touch
             aria-label="Delete chat"
             title="Delete chat"
             onClick={() => setDeleting(true)}
@@ -527,10 +549,10 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
           ) : (
             <Composer
               field={field}
-              text={draft}
-              onText={updateDraft}
+              draft={draft?.value}
+              onDraft={updateDraft}
               busy={working}
-              onSend={send}
+              onSend={sendDraft}
               onStop={working ? onStop : undefined}
             />
           )}
@@ -544,8 +566,15 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
       >
         {remove.error ? <Notice error>The chat couldn’t be deleted. Try again.</Notice> : null}
         <div className="flex justify-end gap-2">
-          <Button onClick={() => setDeleting(false)}>Cancel</Button>
-          <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
+          <Button touch onClick={() => setDeleting(false)}>
+            Cancel
+          </Button>
+          <Button
+            touch
+            variant="destructive"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate()}
+          >
             Delete chat
           </Button>
         </div>

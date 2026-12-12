@@ -49,7 +49,7 @@ export function DashboardsPage() {
       icon={<LayoutDashboard size={16} />}
       actions={
         canBuild ? (
-          <Button asChild>
+          <Button asChild touch>
             <Link to="/chat" search={{ new: 'dashboard' }}>
               <MessageSquarePlus size={14} /> New dashboard
             </Link>
@@ -97,22 +97,21 @@ export function DashboardsPage() {
             ))}
           </ul>
         ) : list.isSuccess ? (
-          <div className="flex flex-col items-center gap-3">
-            <Empty
-              title="No dashboards yet"
-              description="Ask the agent for one, such as ‘deals by stage this quarter’, then pin it."
-            />
-            <Button asChild>
-              {/* A reader can still ask about dashboards, in a plain chat. */}
-              {canBuild ? (
-                <Link to="/chat" search={{ new: 'dashboard' }}>
-                  Open chat
-                </Link>
-              ) : (
-                <Link to="/chat">Open chat</Link>
-              )}
-            </Button>
-          </div>
+          <Empty
+            title="No dashboards yet"
+            description={
+              canBuild
+                ? 'Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it.'
+                : 'Dashboards shared with you will appear here.'
+            }
+            action={
+              canBuild ? undefined : (
+                <Button asChild touch>
+                  <Link to="/chat">Open chat</Link>
+                </Button>
+              )
+            }
+          />
         ) : null}
       </div>
     </Page>

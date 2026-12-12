@@ -1,7 +1,9 @@
+import { RetainerApiError } from '@retainer/sdk';
 import { isInverseRelation } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Ellipsis } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
@@ -19,13 +21,14 @@ import {
   RecordAvatar,
   Stack,
 } from '../../ui/index.js';
-import { SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
+import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
+import { Menu, MenuAction } from '../../ui/menu.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
 import { classLabel, eventTitle, failedToLoad, objectByName, QueryError } from '../state.js';
-import { EventDetailsView } from './event-details.js';
+import { EventDetailsView, EventTime } from './event-details.js';
 
 /**
  * One event (`GET /v1/events/:id`): its type, time, channel, participants and
@@ -34,6 +37,10 @@ import { EventDetailsView } from './event-details.js';
  */
 export function EventPage() {
   const { id } = useParams({ strict: false }) as { id: string };
+  return <EventView key={id} id={id} />;
+}
+
+function EventView({ id }: { id: string }) {
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     nav = useMemoryNav(),
@@ -43,35 +50,89 @@ export function EventPage() {
   const query = useRecord(id);
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [deleted, setDeleted] = useState(false);
+    [deletedMessage, setDeletedMessage] = useState('');
+  const [recovery, setRecovery] = useState<{ text: string; uncertain: boolean; error: boolean }>();
+  const safe = useRef<HTMLButtonElement>(null);
+  const desktopDelete = useRef<HTMLButtonElement>(null);
+  const eventMenu = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirm && !busy && recovery) safe.current?.focus();
+  }, [confirm, busy, recovery]);
   const canWrite = canMutate(session);
   usePageShortcuts(
-    canWrite && query.data?.event && !deleted
+    canWrite && query.data?.event && !deletedMessage
       ? { label: 'Event', entries: [['Post a comment in Comments', SUBMIT_SHORTCUT]] }
       : undefined,
   );
+  async function finishDeletion(text: string) {
+    setDeletedMessage(text);
+    setConfirm(false);
+    client.removeQueries({ queryKey: [session.workspace.id, 'record', id] });
+    await client.invalidateQueries({ queryKey: [session.workspace.id] });
+  }
   async function remove() {
+    if (busy || recovery?.uncertain) return;
     setBusy(true);
+    setRecovery(undefined);
     try {
       const result = await api.deleteEvent(id);
-      setMessage(
+      await finishDeletion(
         `Event deleted: ${result.retractedAssertions} assertions retracted, ${result.recomputedRecordIds.length} records recomputed, ${result.hiddenFactIds.length} facts hidden.`,
       );
-      setDeleted(true);
-      setConfirm(false);
-      client.removeQueries({ queryKey: [session.workspace.id, 'record', id] });
-      await client.invalidateQueries({ queryKey: [session.workspace.id] });
-    } catch (e) {
-      setMessage((e as Error).message);
+    } catch (error) {
+      if (error instanceof RetainerApiError && error.code === 'record_deleted') {
+        await finishDeletion('The event has been deleted.');
+      } else {
+        const uncertain =
+          !(error instanceof RetainerApiError) || error.status === 408 || error.status >= 500;
+        setRecovery({
+          uncertain,
+          error: true,
+          text: uncertain
+            ? 'We couldn’t confirm whether the event was deleted.'
+            : (error as Error).message,
+        });
+      }
     } finally {
       setBusy(false);
     }
   }
-  if (deleted)
+  async function checkStatus() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const current = await api.event(id);
+      if (current.id !== id) {
+        setRecovery({
+          uncertain: true,
+          error: true,
+          text: 'The original event is no longer available.',
+        });
+      } else {
+        setRecovery({
+          uncertain: false,
+          error: false,
+          text: 'The event still exists. You can try deleting it again.',
+        });
+      }
+    } catch (error) {
+      if (error instanceof RetainerApiError && error.code === 'record_deleted') {
+        await finishDeletion('The event has been deleted.');
+      } else {
+        setRecovery({
+          uncertain: true,
+          error: true,
+          text: 'We couldn’t check the event. Check your connection and try again.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (deletedMessage)
     return (
       <Page title="Event deleted">
-        <Notice>{message}</Notice>
+        <Notice>{deletedMessage}</Notice>
       </Page>
     );
   const r = query.data;
@@ -93,6 +154,7 @@ export function EventPage() {
       </Page>
     );
   const e = r.event;
+  const title = eventTitle(e);
   const type = objectByName(schema, r.object);
   const summaryField = type?.fields.find((field) => field.coreRole === 'summary');
   // Title and summary show above; the type's other fields are listed here.
@@ -101,30 +163,66 @@ export function EventPage() {
     <Page
       eyebrow={classLabel(type) ?? r.object}
       eyebrowLink={{ to: '/o/$object', params: { object: r.object } }}
-      title={eventTitle(e)}
+      title={<bdi>{title}</bdi>}
       icon={<ObjectIcon name={r.object} objectClass="event" />}
-      avatar={
-        <RecordAvatar id={r.id} name={eventTitle(e)} object={r.object} objectClass="event" large />
+      avatar={<RecordAvatar id={r.id} name={title} object={r.object} objectClass="event" large />}
+      description={
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <bdi>{type?.labelSingular ?? r.object}</bdi>{' '}
+          {e.channel ? (
+            <span className="inline-flex items-baseline gap-2">
+              <span aria-hidden>·</span>{' '}
+              <bdi>
+                Source: <bdi>{e.channel}</bdi>
+              </bdi>
+            </span>
+          ) : null}{' '}
+          <span className="inline-flex items-baseline gap-2">
+            <span aria-hidden>·</span> <EventTime at={e.occurredAt} />
+          </span>
+        </span>
       }
-      description={[
-        type?.labelSingular ?? r.object,
-        e.channel ? `Source: ${e.channel}` : null,
-        new Date(e.occurredAt).toLocaleString(),
-      ]
-        .filter(Boolean)
-        .join(' · ')}
       actions={
         <>
-          <Button asChild variant="ghost" size="small">
+          <Button asChild variant="ghost" size="small" touch>
             <Link to="/r/$id" params={{ id: r.id }}>
               {canWrite && !e.source ? 'Edit fields' : 'Open as record'}
             </Link>
           </Button>
-          {canWrite ? <Button onClick={() => setConfirm(true)}>Delete event</Button> : null}
+          {canWrite ? (
+            <>
+              <Button
+                ref={desktopDelete}
+                touch
+                className="hidden sm:inline-flex"
+                onClick={() => setConfirm(true)}
+              >
+                Delete event
+              </Button>
+              <Menu
+                align="end"
+                label="Event actions"
+                trigger={
+                  <Button
+                    ref={eventMenu}
+                    size="icon"
+                    touch
+                    aria-label="Event actions"
+                    className="sm:hidden"
+                  >
+                    <Ellipsis size={16} />
+                  </Button>
+                }
+              >
+                <MenuAction destructive onSelect={() => setConfirm(true)}>
+                  Delete event
+                </MenuAction>
+              </Menu>
+            </>
+          ) : null}
         </>
       }
     >
-      {message ? <Notice>{message}</Notice> : null}
       <DeveloperFacts record={r} object={type} />
       <Panel title="Summary">
         <Stack>
@@ -174,15 +272,48 @@ export function EventPage() {
           if (!busy) setConfirm(open);
         }}
         title={e.linkedInSync ? 'Delete this LinkedIn conversation?' : 'Delete this event?'}
+        closeDisabled={busy}
+        showClose={false}
+        layout="compact"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = eventMenu.current?.getClientRects().length
+            ? eventMenu.current
+            : desktopDelete.current;
+          trigger?.focus();
+        }}
         description={
-          e.linkedInSync
-            ? 'This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed.'
-            : 'The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden.'
+          <>
+            <span dir="auto" className="mb-3 block font-medium wrap-anywhere text-foreground">
+              {title}
+            </span>
+            {e.linkedInSync
+              ? 'This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed.'
+              : 'Deleting this event removes its contributions to linked records. Facts without another source will be hidden.'}
+          </>
         }
       >
-        <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-          Delete event
-        </Button>
+        {recovery ? <Notice error={recovery.error}>{recovery.text}</Notice> : null}
+        <div className="flex flex-wrap justify-between gap-2">
+          <Button
+            ref={safe}
+            touch
+            onClick={() => setConfirm(false)}
+            disabled={busy}
+            shortcut={DISMISS_SHORTCUT}
+          >
+            Close
+          </Button>
+          {recovery?.uncertain ? (
+            <Button touch variant="primary" disabled={busy} onClick={() => void checkStatus()}>
+              {busy ? 'Checking…' : 'Check status'}
+            </Button>
+          ) : (
+            <Button touch variant="destructive" disabled={busy} onClick={() => void remove()}>
+              {busy ? 'Deleting…' : 'Delete event'}
+            </Button>
+          )}
+        </div>
       </Dialog>
     </Page>
   );

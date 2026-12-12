@@ -1,7 +1,7 @@
 import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
 import { isInverseRelation, relationTargets } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { type NavigateOptions, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   createContext,
   type ReactNode,
@@ -121,7 +121,7 @@ export function useView() {
   // Stable, so it can be a dependency of memoized callbacks.
   // `replace` changes the address without a new history entry.
   const setSearch = useCallback(
-    (change: Partial<ViewSearch>, options: { replace?: boolean } = {}) =>
+    (change: Partial<ViewSearch>, options: Pick<NavigateOptions, 'replace' | 'state'> = {}) =>
       navigate({ search: (prev) => ({ ...prev, ...change }) as never, ...options }),
     [navigate],
   );

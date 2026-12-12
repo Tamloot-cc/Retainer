@@ -1,6 +1,6 @@
 import { GOOGLE_CALENDAR_REGISTRATION_ID, isIanaTimeZone } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   CalendarClock,
   CalendarDays,
@@ -73,15 +73,39 @@ function syncLabel(item: Calendar, member: string | undefined, zone: string) {
 
 const emptyCalendars: Calendar[] = [];
 
+type CalendarPosition = { date: string; period: CalendarPeriod; zone: string };
+
 export function CalendarsPage() {
   const { session } = useWorkspace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [period, setPeriod] = useState<CalendarPeriod>(() =>
+  const search = useSearch({ strict: false }) as Partial<CalendarPosition>;
+  const [defaultPeriod] = useState<CalendarPeriod>(() =>
     window.matchMedia?.(PHONE_QUERY).matches ? 'agenda' : 'week',
   );
-  const [zone, setZone] = useState(browserZone);
-  const [selected, setSelected] = useState(() => civil(new Date(), browserZone));
+  const period = search.period ?? defaultPeriod;
+  const zone = search.zone ?? browserZone;
+  const [openedAt] = useState(() => new Date());
+  const selected = search.date ?? civil(openedAt, zone);
+  // Resolve every action against the pending route as well as the rendered one.
+  // A quick M then J should move a month even if React has not rendered Month yet.
+  const move = (update: (current: CalendarPosition) => CalendarPosition) =>
+    void navigate({
+      to: '/calendar',
+      search: (current: Partial<CalendarPosition>) => {
+        const currentZone = current.zone ?? browserZone;
+        const next = update({
+          date: current.date ?? civil(openedAt, currentZone),
+          period: current.period ?? defaultPeriod,
+          zone: currentZone,
+        });
+        return { ...next, zone: next.zone === browserZone ? undefined : next.zone };
+      },
+      replace: true,
+      resetScroll: false,
+    });
+  const setPeriod = (period: CalendarPeriod) => move((current) => ({ ...current, period }));
+  const setSelected = (date: string) => move((current) => ({ ...current, date }));
   const [now, setNow] = useState(() => new Date());
   const [teammates, setTeammates] = useState<string[]>([]);
   const [entry, setEntry] = useState<string>();
@@ -148,10 +172,7 @@ export function CalendarsPage() {
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const items = useMemo(() => calendarItems(calendars, member), [calendars, member]);
   const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
-  const showDay = (date: string) => {
-    setSelected(date);
-    setPeriod('day');
-  };
+  const showDay = (date: string) => move((current) => ({ ...current, date, period: 'day' }));
   const days = useMemo(() => calendarDays(dates, zone, items), [dates, zone, items]);
   const others = team.data?.members.filter((item) => item.userId !== member) ?? [];
   const addable = others.filter((item) => !teammates.includes(item.userId));
@@ -189,9 +210,14 @@ export function CalendarsPage() {
     .join(', ');
 
   const periodLabel = periods.find(({ id }) => id === period)?.label;
-  const previous = () => setSelected((date) => moveDate(date, period, -1));
-  const next = () => setSelected((date) => moveDate(date, period, 1));
-  const goToday = () => setSelected(civil(new Date(), zone));
+  const step = (direction: number) =>
+    move((current) => ({
+      ...current,
+      date: moveDate(current.date, current.period, direction),
+    }));
+  const previous = () => step(-1);
+  const next = () => step(1);
+  const goToday = () => move((current) => ({ ...current, date: civil(new Date(), current.zone) }));
   const navigation = [
     { label: 'Today', key: navigationKeys.today, action: goToday, icon: Clock },
     {
@@ -355,8 +381,12 @@ export function CalendarsPage() {
                 className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
                 onChange={(event) => {
                   const next = event.currentTarget.value;
-                  if (selected === today) setSelected(civil(now, next));
-                  setZone(next);
+                  move((current) => ({
+                    ...current,
+                    date:
+                      current.date === civil(now, current.zone) ? civil(now, next) : current.date,
+                    zone: next,
+                  }));
                 }}
               >
                 {zones.map((item) => (
@@ -481,7 +511,11 @@ export function CalendarsPage() {
           onDraft={(text) => {
             void navigate({
               to: '/chat',
-              state: (previous) => ({ ...previous, calendarDraft: text }),
+              state: (previous) => ({
+                ...previous,
+                calendarDraft: text,
+                calendarDraftId: crypto.randomUUID(),
+              }),
             });
           }}
         />

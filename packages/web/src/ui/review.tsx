@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  ChevronDown,
   Copy,
   type LucideIcon,
   MessageSquareText,
@@ -77,8 +78,8 @@ export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'jobQ
 
 export function ReviewScroll({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10 pt-7 md:px-8">
+    <div data-review-scroll className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pb-10 pt-4 sm:gap-6 sm:pt-7 md:px-8">
         {children}
       </div>
     </div>
@@ -87,7 +88,7 @@ export function ReviewScroll({ children }: { children: ReactNode }) {
 
 export function ReviewWelcome() {
   return (
-    <div>
+    <div className="hidden sm:block">
       <h2 className="text-2xl font-semibold tracking-tight">Keep the details right.</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         Review suggestions and check anything that needs your attention.
@@ -96,7 +97,7 @@ export function ReviewWelcome() {
   );
 }
 
-/** All explanations stay visible on phones; no category is hidden offscreen. */
+/** Keep all queues reachable while leaving room for the decision on a phone. */
 export function ReviewCategories({
   value,
   counts,
@@ -108,45 +109,84 @@ export function ReviewCategories({
   onChange: (value: ReviewCategory) => void;
   jobsAvailable?: boolean;
 }) {
+  const queueId = useId();
+  const categories = reviewCategories(jobsAvailable);
+  const other = categories.filter((item) => item.value !== value);
+  const pending = other.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   return (
-    <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-      {reviewCategories(jobsAvailable).map(({ value: id, label, description, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={value === id}
-          aria-label={`${label}${counts[id] === undefined ? '' : ` (${counts[id]})`}`}
-          aria-describedby={`review-category-${id}`}
-          onClick={() => onChange(id)}
-          className={cn(
-            'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4',
-            value === id ? 'border-accent bg-selection' : 'border-border bg-card hover:bg-hover',
-          )}
-        >
-          <span className="flex w-full items-center justify-between gap-2">
-            <Icon
-              size={17}
-              aria-hidden
-              className={value === id ? 'text-accent' : 'text-muted-foreground'}
-            />
-            <span
-              className={cn(
-                'min-w-6 rounded-full px-1.5 py-px text-center text-xs font-medium tabular-nums',
-                counts[id] ? 'bg-accent/10 text-accent' : 'text-muted-foreground',
-              )}
-            >
-              {counts[id] ?? '—'}
-            </span>
-          </span>
-          <span className="text-sm font-medium leading-snug">{label}</span>
-          <span
-            id={`review-category-${id}`}
-            className="text-xs leading-relaxed text-muted-foreground"
+    <nav aria-label="Review categories">
+      <div className="space-y-2 sm:hidden">
+        <div className="relative">
+          <label htmlFor={queueId} className="sr-only">
+            Review queue
+          </label>
+          <select
+            id={queueId}
+            name="queue"
+            value={value}
+            onChange={(event) => {
+              const next = categories.find((item) => item.value === event.target.value);
+              if (next) onChange(next.value);
+            }}
+            className="min-h-11 w-full appearance-none rounded-lg border border-border bg-card py-2 ps-3 pe-9 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            {description}
-          </span>
-        </button>
-      ))}
+            {categories.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} ({counts[item.value] ?? '—'})
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden
+            size={16}
+            className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2"
+          />
+        </div>
+        {pending || other.every((item) => counts[item.value] !== undefined) ? (
+          <p className="text-xs text-muted-foreground">
+            {pending ? `${pending} pending in other queues` : 'No other queues need attention.'}
+          </p>
+        ) : null}
+      </div>
+      <div className="hidden grid-cols-2 gap-2 sm:grid lg:grid-cols-3">
+        {categories.map(({ value: id, label, description, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={value === id}
+            aria-label={`${label}${counts[id] === undefined ? '' : ` (${counts[id]})`}`}
+            aria-describedby={`review-category-${id}`}
+            onClick={() => onChange(id)}
+            className={cn(
+              'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4',
+              value === id ? 'border-accent bg-selection' : 'border-border bg-card hover:bg-hover',
+            )}
+          >
+            <span className="flex w-full items-center justify-between gap-2">
+              <Icon
+                size={17}
+                aria-hidden
+                className={value === id ? 'text-accent' : 'text-muted-foreground'}
+              />
+              <span
+                className={cn(
+                  'min-w-6 rounded-full px-1.5 py-px text-center text-xs font-medium tabular-nums',
+                  counts[id] ? 'bg-accent/10 text-accent' : 'text-muted-foreground',
+                )}
+              >
+                {counts[id] ?? '—'}
+              </span>
+            </span>
+            <span className="text-sm font-medium leading-snug">{label}</span>
+            <span
+              id={`review-category-${id}`}
+              className="text-xs leading-relaxed text-muted-foreground"
+            >
+              {description}
+            </span>
+          </button>
+        ))}
+      </div>
     </nav>
   );
 }
@@ -164,7 +204,12 @@ export function ReviewIntroduction({
       : (REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0]);
   const question = category === 'jobQuestions' || category === 'agentQuestions';
   return (
-    <div className="space-y-1.5">
+    <div
+      className={cn(
+        'space-y-1.5',
+        category === 'pendingAssertions' && !readOnly && 'hidden sm:block',
+      )}
+    >
       <h2 className="text-base font-semibold">{item.label}</h2>
       <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{item.explanation}</p>
       {readOnly && category !== 'unresolvedParticipants' ? (

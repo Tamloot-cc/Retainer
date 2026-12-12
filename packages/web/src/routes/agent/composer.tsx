@@ -39,9 +39,11 @@ type ComposerOption = {
   pick: () => void;
 };
 
+export type ChatDraft = { text: string; mentions: DraftMention[]; skill?: SkillSelection | null };
+
 export function Composer({
-  text,
-  onText,
+  draft,
+  onDraft,
   onSend,
   onStop,
   busy,
@@ -51,8 +53,8 @@ export function Composer({
 }: {
   /** The text box, for a parent that puts a message back to edit. */
   field?: RefObject<HTMLTextAreaElement | null>;
-  text: string;
-  onText: (text: string) => void;
+  draft?: ChatDraft;
+  onDraft: (draft: ChatDraft) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
   busy: boolean;
@@ -65,21 +67,14 @@ export function Composer({
   const input = field ?? localField;
   const listId = useId();
   const badgeId = `${listId}-badge`;
-  const starterKey = `${initialSkill?.kind ?? ''}:${initialSkill?.object?.name ?? ''}`;
-  const [lastStarter, setLastStarter] = useState(starterKey);
-  const [selection, setSelection] = useState(initialSkill);
+  const text = draft?.text ?? '';
+  const mentions = draft?.mentions ?? NO_MENTIONS;
+  const selection = draft?.skill === undefined ? initialSkill : draft.skill;
   const [routineSearch, setRoutineSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [caret, setCaret] = useState(0);
-  const [draftMentions, setDraftMentions] = useState<{ text: string; items: DraftMention[] }>();
   const pendingCaret = useRef<number | null>(null);
-  const mentions = draftMentions?.text === text ? draftMentions.items : NO_MENTIONS;
   const [dismissedMention, setDismissedMention] = useState<number>();
-  // A different starter changes the skill, while the draft and its selected contacts stay together.
-  if (lastStarter !== starterKey) {
-    setLastStarter(starterKey);
-    setSelection(initialSkill);
-  }
   const [active, setActive] = useState(0);
   const available = SKILL_KINDS.filter((kind) => canStart(kind, session));
   const skill = selection && available.includes(selection.kind) ? selection : undefined;
@@ -147,7 +142,11 @@ export function Composer({
           detail: routine.description,
           icon: Play,
           pick: () => {
-            setSelection({ kind: 'run_routine', routine: { id: routine.id, name: routine.name } });
+            onDraft({
+              text,
+              mentions,
+              skill: { kind: 'run_routine', routine: { id: routine.id, name: routine.name } },
+            });
             setOpen(false);
             pendingCaret.current = caret;
             input.current?.focus();
@@ -184,11 +183,15 @@ export function Composer({
     pendingCaret.current = null;
   });
 
-  function replaceDraft(next: string, nextCaret: number, items: DraftMention[]) {
-    setDraftMentions({ text: next, items });
+  function replaceDraft(
+    next: string,
+    nextCaret: number,
+    items: DraftMention[],
+    nextSkill = selection,
+  ) {
     setCaret(nextCaret);
     pendingCaret.current = nextCaret;
-    onText(next);
+    onDraft({ text: next, mentions: items, skill: nextSkill });
     input.current?.focus();
   }
 
@@ -198,11 +201,10 @@ export function Composer({
     position = rest.length,
     items: DraftMention[] = [],
   ) {
-    setSelection({ kind });
     setOpen(kind === 'run_routine');
     setRoutineSearch('');
     setActive(0);
-    replaceDraft(rest, position, items);
+    replaceDraft(rest, position, items, { kind });
   }
 
   function pickContact(range: MentionQuery, contact: { id: string; label: string }) {
@@ -242,8 +244,7 @@ export function Composer({
       const position = Math.max(0, nextCaret - length);
       return pickSkill(kind, rest, position, updateMentions(items, next, rest, 0));
     }
-    setDraftMentions({ text: next, items });
-    onText(next);
+    onDraft({ text: next, mentions: items, skill: selection });
   }
 
   function move(index: number) {
@@ -286,11 +287,8 @@ export function Composer({
     onSend(skill ? skillMessage(skill, request) : request);
     // Starting a chat can fail before its first message is handed off.
     if (!startingChat) {
-      setSelection(undefined);
-      setDraftMentions(undefined);
       setDismissedMention(undefined);
       setCaret(0);
-      onText('');
     }
   }
 
@@ -307,7 +305,7 @@ export function Composer({
                 type="button"
                 aria-label={`Remove ${badge} skill`}
                 onClick={() => {
-                  setSelection(undefined);
+                  onDraft({ text, mentions, skill: null });
                   if (choosingRoutine) pendingCaret.current = caret;
                   input.current?.focus();
                 }}
@@ -367,6 +365,7 @@ export function Composer({
                 variant="outline"
                 size="icon"
                 className="ms-auto rounded-full"
+                touch
                 aria-label="Stop"
                 title="Stop"
                 onClick={onStop}
@@ -379,6 +378,7 @@ export function Composer({
                 variant="primary"
                 size="icon"
                 className="ms-auto rounded-full"
+                touch
                 aria-label="Send"
                 tooltip="Send message"
                 tooltipSide="top"

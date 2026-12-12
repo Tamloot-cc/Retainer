@@ -425,14 +425,14 @@ export function Page({
   eyebrow?: string;
   /** Where the eyebrow crumb leads; without it the crumb is plain text. */
   eyebrowLink?: LinkProps;
-  title: string;
+  title: ReactNode;
   icon?: ReactNode;
   avatar?: ReactNode;
   /** Developer view: the API name, shown beside the title. */
   apiName?: string;
   actions?: ReactNode;
   children: ReactNode;
-} & ({ layout?: 'default'; description?: string } | { layout: 'fill'; description?: never })) {
+} & ({ layout?: 'default'; description?: ReactNode } | { layout: 'fill'; description?: never })) {
   const hasNavigation = useContext(NavigationContext);
   const fill = layout === 'fill';
   return (
@@ -773,6 +773,7 @@ export function Dialog({
   layout = 'default',
   icon,
   closeDisabled,
+  showClose = true,
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -781,10 +782,11 @@ export function Dialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
-  description?: string;
+  description?: ReactNode;
   layout?: 'default' | 'compact' | 'composer' | 'reference';
   icon?: ReactNode;
   closeDisabled?: boolean;
+  showClose?: boolean;
   onEscapeKeyDown?: ComponentProps<typeof DialogPrimitive.Content>['onEscapeKeyDown'];
   onOpenAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onOpenAutoFocus'];
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
@@ -827,19 +829,21 @@ export function Dialog({
           >
             {description ?? title}
           </DialogPrimitive.Description>
-          <DialogPrimitive.Close asChild>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Close"
-              shortcut={closeDisabled ? null : DISMISS_SHORTCUT}
-              disabled={closeDisabled}
-              touch
-              className={cn('absolute end-2 top-2', composer && 'size-9 sm:end-4 sm:top-3')}
-            >
-              <X size={16} />
-            </Button>
-          </DialogPrimitive.Close>
+          {showClose ? (
+            <DialogPrimitive.Close asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Close"
+                shortcut={closeDisabled ? null : DISMISS_SHORTCUT}
+                disabled={closeDisabled}
+                touch
+                className={cn('absolute end-2 top-2', composer && 'size-9 sm:end-4 sm:top-3')}
+              >
+                <X size={16} />
+              </Button>
+            </DialogPrimitive.Close>
+          ) : null}
           {children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

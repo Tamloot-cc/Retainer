@@ -6,6 +6,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
+  type UIEventHandler,
   useRef,
   useState,
 } from 'react';
@@ -53,6 +55,8 @@ export const clampWidth = (w: number) =>
  */
 export function DataGrid({
   label,
+  ref,
+  onScroll,
   columns,
   rows,
   sort,
@@ -66,6 +70,8 @@ export function DataGrid({
   keyboardRows = false,
 }: {
   label: string;
+  ref?: Ref<HTMLElement>;
+  onScroll?: UIEventHandler<HTMLElement>;
   /** Two-line rows; cell renderers decide which values wrap. */
   expanded?: boolean;
   keyboardRows?: boolean;
@@ -133,6 +139,8 @@ export function DataGrid({
   }
   return (
     <section
+      ref={ref}
+      onScroll={onScroll}
       aria-label={label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: lets keyboard users scroll a wide grid.
       tabIndex={0}

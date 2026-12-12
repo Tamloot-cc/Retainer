@@ -33,11 +33,10 @@ function show(scopes: string[]) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Dashboards page entries (chat-builds.md §5.2)', () => {
-  it('links New dashboard and the empty state to the starter for a writer', async () => {
+  it('offers one dashboard starter for a writer', async () => {
     show(['read', 'write']);
-    expect((await screen.findByRole('link', { name: 'Open chat' })).getAttribute('href')).toBe(
-      '/chat?new=dashboard',
-    );
+    await screen.findByRole('heading', { name: 'No dashboards yet' });
+    expect(screen.queryByRole('link', { name: 'Open chat' })).toBeNull();
     expect(screen.getByRole('link', { name: 'New dashboard' }).getAttribute('href')).toBe(
       '/chat?new=dashboard',
     );

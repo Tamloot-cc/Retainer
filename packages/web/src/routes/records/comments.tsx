@@ -33,6 +33,7 @@ import {
   SUBMIT_SHORTCUT,
 } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
+import { useDraft } from '../draft.js';
 import { byCursor, QueryError } from '../state.js';
 
 /** Near the limit, the box says how much is left. */
@@ -54,42 +55,6 @@ export function commentPermissions(comment: Pick<PresentedComment, 'author'>, se
  */
 export const conversationOrder = (pages: { items: PresentedComment[] }[]) =>
   pages.flatMap((p) => p.items).reverse();
-
-type CommentDraft = { body: string; key: string };
-
-/**
- * Drafts outlive the tab and the sheet, kept here for the visit and only in
- * memory: a person's half-written remark is never written to the browser's
- * storage. Each is per workspace, person and record.
- */
-const drafts = new Map<string, CommentDraft>();
-const draftId = (workspace: string, actor: Actor, record: string) =>
-  JSON.stringify([workspace, actor.type, actor.id, record]);
-
-/**
- * A draft's text and its idempotency key. The key changes with the text, so a
- * retry after a lost response posts once, and an edited retry is a new comment
- * rather than a refused reuse of the key.
- */
-function useCommentDraft(recordId: string) {
-  const { session } = useWorkspace();
-  const id = draftId(session.workspace.id, session.actor, recordId);
-  const [draft, setDraft] = useState<CommentDraft>(
-    () => drafts.get(id) ?? { body: '', key: crypto.randomUUID() },
-  );
-  return {
-    draft,
-    setBody(body: string) {
-      const next = { body, key: crypto.randomUUID() };
-      drafts.set(id, next);
-      setDraft(next);
-    },
-    clear() {
-      drafts.delete(id);
-      setDraft({ body: '', key: crypto.randomUUID() });
-    },
-  };
-}
 
 const lengthProblem = (body: string) => body.length > MAX_COMMENT_LENGTH;
 
@@ -341,18 +306,20 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
 function CommentBox({ recordId }: { recordId: string }) {
   const { session } = useWorkspace(),
     client = useQueryClient();
-  const { draft, setBody, clear } = useCommentDraft(recordId);
+  const { draft, write, clear } = useDraft<string>('comment', recordId);
+  const body = draft?.value ?? '';
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const empty = !draft.body.trim();
-  const tooLong = lengthProblem(draft.body);
+  const empty = !body.trim();
+  const tooLong = lengthProblem(body);
   async function post() {
-    if (busy || empty || tooLong) return;
+    if (busy || !draft || empty || tooLong) return;
     setBusy(true);
     setError('');
     try {
-      await api.addComment(recordId, { body: draft.body }, draft.key);
-      clear();
+      // An unchanged retry uses the same idempotency key even after remounting.
+      await api.addComment(recordId, { body: draft.value }, draft.revision);
+      clear(draft.revision);
       await refreshComments(client, session.workspace.id, recordId);
     } catch (e) {
       setError(`Your comment was not posted: ${(e as Error).message}. Try again; it posts once.`);
@@ -375,16 +342,16 @@ function CommentBox({ recordId }: { recordId: string }) {
             prose
             aria-label="Add a comment"
             placeholder="Add a comment…"
-            value={draft.body}
-            onChange={(e) => setBody(e.target.value)}
+            value={body}
+            onChange={(e) => write(e.target.value)}
             onKeyDown={onKeyDown}
           />
         </>
       }
       hint={
-        draft.body.length >= SHOW_LENGTH_FROM ? (
+        body.length >= SHOW_LENGTH_FROM ? (
           <Badge tone={tooLong ? 'error' : 'neutral'}>
-            {draft.body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
+            {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
           </Badge>
         ) : (
           <span className="hidden md:inline">
