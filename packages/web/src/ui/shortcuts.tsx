@@ -1,8 +1,14 @@
 import { Keyboard, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ShortcutKeys } from './core.js';
 import { Dialog, Input } from './index.js';
-import { HELP_SHORTCUT, matchesModifier, SEARCH_SHORTCUT, SIDEBAR_SHORTCUT } from './keyboard.js';
+import {
+  composing,
+  HELP_SHORTCUT,
+  matchesModifier,
+  SEARCH_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+} from './keyboard.js';
 import type { ShortcutPage } from './shortcut-page.js';
 import { MODIFIER, VIEW_SHORTCUT } from './view-level.js';
 
@@ -29,6 +35,24 @@ export function ShortcutsDialog({
   returnFocus: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  // The reference can open over a non-modal record sheet. Handle Escape
+  // before the sheet's document listener while focus is in the reference.
+  useLayoutEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        !(event.target instanceof Node) ||
+        !search.current?.closest('[role="dialog"]')?.contains(event.target)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !composing(event)) onClose();
+    }
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [onClose]);
   const workspace: ShortcutPage = {
     label: 'Workspace',
     entries: [
@@ -59,15 +83,13 @@ export function ShortcutsDialog({
       title="Keyboard shortcuts"
       icon={<Keyboard size={18} aria-hidden />}
       onOpenAutoFocus={(e) => {
-        const field = e.target instanceof Element ? e.target.querySelector('input') : null;
-        if (field) {
-          e.preventDefault();
-          field.focus();
-        }
+        e.preventDefault();
+        search.current?.focus();
       }}
       onCloseAutoFocus={(e) => {
         e.preventDefault();
-        returnFocus();
+        // Another dialog may already have taken focus during the close.
+        if (document.activeElement === document.body) returnFocus();
       }}
     >
       <div className="relative [&_input]:h-10 [&_input]:ps-9">
@@ -77,6 +99,7 @@ export function ShortcutsDialog({
           className="pointer-events-none absolute start-3 top-3 text-muted-foreground"
         />
         <Input
+          ref={search}
           type="search"
           aria-label="Search shortcuts"
           placeholder="Search shortcuts…"
