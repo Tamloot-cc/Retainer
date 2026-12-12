@@ -6,16 +6,10 @@ import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { retractEventClaims } from '../memory/events.js';
-import { lockLinkedInThreadsOf } from '../memory/linkedin-threads.js';
 import { recheckBrowserWrite } from '../memory/profiles.js';
 import { references } from '../records/references.js';
 import { deletionCounts, eventsAmong, withRead, withWrite } from '../records/service.js';
-import {
-  deletionPlan,
-  lockRecordsForUpdate,
-  markDeleted,
-  refuseOwnedRecordChange,
-} from '../records/write.js';
+import { deleteLocked, deletionPlan, lockDeletion } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
 export const deletionRequestInput = z.strictObject({
@@ -66,30 +60,22 @@ async function impactOf(tx: Tx, workspaceId: string, schema: CompiledSchema, rec
   };
 }
 
-async function detail(
-  tx: Tx,
+const present = (
   caller: Caller,
-  schema: CompiledSchema,
   row: RequestRow,
-): Promise<DeletionRequestDetail> {
-  const { records, related, fingerprint } = await impactOf(
-    tx,
-    caller.workspaceId,
-    schema,
-    row.record_ids,
-  );
-  return {
-    id: row.id,
-    status: row.status,
-    records,
-    related,
-    reason: row.reason,
-    requestedBy: row.requested_by,
-    createdAt: row.created_at.toISOString(),
-    fingerprint,
-    changed: fingerprint !== row.fingerprint,
-  };
-}
+  { records, related, fingerprint }: Awaited<ReturnType<typeof impactOf>>,
+): DeletionRequestDetail => ({
+  id: row.id,
+  status: row.status,
+  records,
+  related,
+  reason: row.reason,
+  requestedBy: row.requested_by,
+  createdAt: row.created_at.toISOString(),
+  fingerprint,
+  changed: fingerprint !== row.fingerprint,
+  reviewPath: `/app${caller.staff ? '/staff' : ''}/deletion-requests/${caller.workspaceId}/${row.id}`,
+});
 
 /** Files a request for a person to decide. It changes no record, so read access is enough. */
 export function requestDeletion(
@@ -102,22 +88,21 @@ export function requestDeletion(
     throw forbidden('This connection cannot request a deletion');
   return withRead(sql, caller, async (tx, schema) => {
     const recordIds = [...new Set(input.recordIds)];
-    const { records, fingerprint } = await impactOf(tx, caller.workspaceId, schema, recordIds);
-    if (records.length !== recordIds.length) {
-      const live = new Set(records.map(({ id }) => id));
+    const impact = await impactOf(tx, caller.workspaceId, schema, recordIds);
+    if (impact.records.length !== recordIds.length) {
+      const live = new Set(impact.records.map(({ id }) => id));
       throw notFound('record', { ids: recordIds.filter((id) => !live.has(id)) });
     }
     const [row] = await tx<RequestRow[]>`
       insert into deletion_requests (workspace_id, record_ids, reason, fingerprint, requested_by)
-      values (${caller.workspaceId}, ${recordIds}::uuid[], ${input.reason}, ${fingerprint},
+      values (${caller.workspaceId}, ${recordIds}::uuid[], ${input.reason}, ${impact.fingerprint},
         ${tx.json(caller.actor)})
       returning *`;
     if (!row) throw new Error('the deletion request was not saved');
-    const reviewPath = `/app${caller.staff ? '/staff' : ''}/deletion-requests/${caller.workspaceId}/${row.id}`;
+    const request = present(caller, row, impact);
     return {
-      ...(await detail(tx, caller, schema, row)),
-      reviewPath,
-      ...(publicOrigin ? { reviewUrl: new URL(reviewPath, publicOrigin).href } : {}),
+      ...request,
+      ...(publicOrigin ? { reviewUrl: new URL(request.reviewPath, publicOrigin).href } : {}),
     };
   });
 }
@@ -126,7 +111,7 @@ export function deletionRequest(sql: Sql, caller: Caller, id: string) {
   return withRead(sql, caller, async (tx, schema) => {
     const [row] = await tx<RequestRow[]>`select * from deletion_requests where id = ${id}`;
     if (!row) throw notFound('deletion request');
-    return detail(tx, caller, schema, row);
+    return present(caller, row, await impactOf(tx, caller.workspaceId, schema, row.record_ids));
   });
 }
 
@@ -152,21 +137,25 @@ export function decideDeletion(
     let deletedRecordIds: string[] = [];
     if (decision.status === 'approved') {
       const impact = () => impactOf(tx, context.workspaceId, context.schema, row.record_ids);
-      await lockLinkedInThreadsOf(tx, context.workspaceId, (await impact()).plan);
-      const reviewed = await impact();
-      const locked = await lockRecordsForUpdate(tx, context.workspaceId, reviewed.plan);
-      // Checked again under the locks: nothing can join or leave the set from here on.
-      for (const { fingerprint } of [reviewed, await impact()])
-        if (fingerprint !== decision.fingerprint)
-          throw new AppError(
-            409,
-            'record_changed',
-            'The records changed since you opened this request. Look at them again before approving.',
-          );
-      await refuseOwnedRecordChange(tx, context, locked, 'delete');
+      const deletion = await lockDeletion(
+        tx,
+        context,
+        (await impact()).records.map((record) => record.id),
+      );
+      // Read again under the locks, which must cover exactly what the person saw.
+      const { plan, fingerprint } = await impact();
+      if (
+        fingerprint !== decision.fingerprint ||
+        requestHash(plan) !== requestHash(deletion.sorted)
+      )
+        throw new AppError(
+          409,
+          'record_changed',
+          'The records changed since you opened this request. Look at them again before approving.',
+        );
       // The whole set goes at once. Deleting record by record would plan each
       // one again, and retracting an event's claims can change what cascades.
-      deletedRecordIds = await markDeleted(tx, context, reviewed.plan);
+      deletedRecordIds = await deleteLocked(tx, context, deletion);
       const events = await eventsAmong(tx, context.schema, deletedRecordIds);
       if (events.length) await retractEventClaims(tx, context, events);
     }

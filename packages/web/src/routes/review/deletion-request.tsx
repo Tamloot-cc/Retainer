@@ -21,8 +21,12 @@ import {
   ReviewReason,
   ReviewText,
 } from '../../ui/review.js';
-import { plural } from '../records/record-actions.js';
-import { objectByName, QueryError, recordTitle } from '../state.js';
+import { dropRecords, plural } from '../records/record-actions.js';
+import { describeImpact } from '../records/write-model.js';
+import { QueryError, recordTitle } from '../state.js';
+
+/** Why a request takes no decision. One still pending has no records left. */
+const closedLabel = { pending: 'Already deleted', approved: 'Approved', declined: 'Declined' };
 
 /** An agent's request to delete records, decided as a whole. */
 export function DeletionRequestCard({
@@ -47,7 +51,7 @@ export function DeletionRequestCard({
           ? `Deleted ${plural(result.deletedRecordIds.length, 'record', 'records')}.`
           : 'Deletion request declined.',
       );
-      return client.invalidateQueries({ queryKey: [session.workspace.id] });
+      dropRecords(client, session.workspace.id, result.deletedRecordIds);
     },
   });
   if (request.isPending) return <Notice>Loading the deletion request…</Notice>;
@@ -74,13 +78,7 @@ export function DeletionRequestCard({
         }
         status={
           <Badge tone={pending ? 'pending' : 'neutral'}>
-            {pending
-              ? 'Needs approval'
-              : status === 'pending'
-                ? 'Already deleted'
-                : status === 'approved'
-                  ? 'Approved'
-                  : 'Declined'}
+            {pending ? 'Needs approval' : closedLabel[status]}
           </Badge>
         }
       />
@@ -125,19 +123,9 @@ export function DeletionRequestCard({
           </ul>
         ) : null}
         {pending && related.length ? (
-          <>
-            <ReviewText>Approving also deletes these related records:</ReviewText>
-            <ul aria-label="Related records to delete" className="text-sm">
-              {related.map(({ object, count }) => {
-                const type = objectByName(schema, object);
-                return (
-                  <li key={object}>
-                    {plural(count, type?.labelSingular ?? object, type?.labelPlural ?? object)}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+          <ReviewText>
+            Approving also deletes {describeImpact(related, schema.objects)} linked to them.
+          </ReviewText>
         ) : null}
       </ReviewCardBody>
       {pending && canMutate(session) && session.actor.type === 'user' ? (

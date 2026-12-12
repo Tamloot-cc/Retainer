@@ -754,7 +754,7 @@ export class RetainerClient {
   }
   /** Asks a person to delete records; the request waits in the review inbox. */
   requestDeletion(input: { recordIds: string[]; reason: string }) {
-    return this.post<DeletionRequestDetail & { reviewPath: string; reviewUrl?: string }>(
+    return this.post<DeletionRequestDetail & { reviewUrl?: string }>(
       '/v1/deletion-requests',
       input,
     );

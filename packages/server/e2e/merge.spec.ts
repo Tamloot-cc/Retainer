@@ -187,13 +187,6 @@ test('decides a deletion request from the review inbox and its direct link', asy
   const card = page.getByRole('region', { name: 'Delete 2 records' });
   await expect(card.getByText('Left over from a test import.')).toBeVisible();
   await expect(card.getByRole('list', { name: 'Records to delete' })).toContainText('Test Beta');
-  if (process.env.RETAINER_CAPTURE_REVIEW) {
-    await page.screenshot({ path: `${process.env.RETAINER_CAPTURE_REVIEW}/desktop.png` });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await card.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${process.env.RETAINER_CAPTURE_REVIEW}/phone.png` });
-    await page.setViewportSize({ width: 1280, height: 800 });
-  }
 
   // A change after the page loaded sends the person back for another look.
   await r.request(

@@ -440,10 +440,7 @@ async function getReview(ctx: CommandContext, id?: string) {
               screen: 'record delete',
               target: deletionRequest.id,
             })
-          : new URL(
-              `/app/deletion-requests/${workspace.id}/${deletionRequest.id}`,
-              ctx.server,
-            ).toString(),
+          : new URL(deletionRequest.reviewPath, ctx.server).toString(),
       };
     if (schemaChange || routine || extension)
       return { workspace, schemaChange, routine, extension };

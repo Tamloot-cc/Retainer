@@ -431,6 +431,8 @@ export type DeletionRequestDetail = DeletionRequest & {
   fingerprint: string;
   /** Whether the records, or what goes with them, changed since the request. */
   changed: boolean;
+  /** Where a person decides it in the web app. */
+  reviewPath: string;
 };
 /** `POST /v1/deletion-requests/:id/approve` and `/decline`. */
 export type DeletionDecision = {
