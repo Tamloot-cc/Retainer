@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { type Actor, customerAgentDefinition, sameActor } from '@retainer/shared';
+import {
+  type Actor,
+  customerAgentDefinition,
+  sameActor,
+  WORKSPACE_ROLE_SCOPES,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
@@ -16,6 +21,7 @@ import {
   updateDashboardInTransaction,
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
+import { currentCliRole } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -427,7 +433,13 @@ export class FeatureBuilds {
           };
           summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
         } else if (input.feature === 'customer_agent') {
-          requireCustomerWrite(caller);
+          // A CLI login holds only `read`. Storing a draft changes nothing until a person
+          // keeps it, so its person's current role decides and no elevation is needed.
+          const role =
+            surface === 'rest' && caller.cli
+              ? await currentCliRole(tx, caller.workspaceId, caller.cli)
+              : undefined;
+          requireCustomerWrite(role ? { ...caller, scopes: WORKSPACE_ROLE_SCOPES[role] } : caller);
           definition = input.definition;
           const checked = requireDefinition(
             await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),

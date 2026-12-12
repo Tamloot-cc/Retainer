@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
+import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { deliverMail } from '../../src/worker/mail.js';
@@ -40,7 +41,7 @@ beforeAll(async () => {
 });
 
 const redir = 'http://127.0.0.1:58374/callback';
-async function fixture(role: 'owner' | 'editor' = 'owner') {
+async function fixture(role: 'owner' | 'editor' | 'viewer' = 'owner') {
   const person = await app.signIn();
   const [user] = await db.owner<
     { email: string }[]
@@ -48,7 +49,7 @@ async function fixture(role: 'owner' | 'editor' = 'owner') {
   if (!user) throw new Error('missing test account');
   const { email } = user;
   const organization = await createOrganization(db.owner, { name: 'CLI tests' });
-  if (role === 'editor') {
+  if (role !== 'owner') {
     const owner = await app.signIn();
     const [account] = await db.owner<
       { email: string }[]
@@ -71,7 +72,7 @@ async function fixture(role: 'owner' | 'editor' = 'owner') {
     organization: organization.id,
     template: 'sales',
   });
-  if (role === 'editor')
+  if (role !== 'owner')
     await setWorkspaceMember(db.owner, { workspace: workspace.id, email, role });
   const signIn = () =>
     connect(app.accounts, {
@@ -143,6 +144,128 @@ it('lets CLI logins prepare and poll builds and requires the owner’s browser t
     status: 'kept',
     receipt: { draftId, action: 'save_view' },
   });
+});
+
+const customerAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
+  const agents = new CustomerAgents(db.connect({ role: 'retainer_app' }), {
+    accounts: true,
+    catalog: new ExtensionCatalog().runtime,
+  });
+  const { objects } = await agents.capabilities({
+    workspaceId: t.workspace.id,
+    actor: { type: 'user', id: t.person.userId },
+    scopes: ['read'],
+  });
+  const object = (name: string) => {
+    const found = objects.find((item) => item.name === name);
+    if (!found) throw new Error(`missing object ${name}`);
+    return found;
+  };
+  const phones = object('person').fields.find(({ name }) => name === 'phones');
+  return {
+    feature: 'customer_agent',
+    definition: {
+      name: 'Front desk',
+      instructions: 'Ask what the customer needs.',
+      language: 'English',
+      knowledge: 'Open Monday through Friday.',
+      event: object('conversation').id,
+      voice: { greeting: 'Hello, how can I help?', style: 'Calm and brief.' },
+      records: { match: [phones?.id], brief: [] },
+      actions: [{ kind: 'end', name: 'end', description: 'End the call', channels: ['voice'] }],
+    },
+  };
+};
+
+it.each(['owner', 'editor'] as const)(
+  'lets an unelevated CLI login of an %s prepare a customer agent that only the browser can keep',
+  async (role) => {
+    const t = await fixture(role);
+    const res = await t.request('/v1/builds', 'POST', await customerAgentBuild(t));
+    const prepared = (await res.json()) as { draftId: string };
+    expect(res.status, JSON.stringify(prepared)).toBe(200);
+    expect(prepared).toMatchObject({ ok: true, feature: 'customer_agent' });
+    const review = `/v1/builds/${prepared.draftId}`;
+    expect(await (await t.request(`${review}/status`)).json()).toEqual({ status: 'pending' });
+
+    // Elevation opens neither route.
+    const approval = await t.request('/account/cli/approvals', 'POST', {
+      workspaceId: t.workspace.id,
+    });
+    const { id } = (await approval.json()) as { id: string };
+    const decided = await t.request(
+      `/account/cli/approvals/${id}/decide`,
+      'POST',
+      { allow: true },
+      t.userHeaders,
+    );
+    expect(decided.status).toBe(200);
+    const keep = { action: 'propose' };
+    expect((await t.request(`${review}/keep`, 'POST', keep)).status).toBe(403);
+    expect(
+      await db.owner`select id from customer_agents
+      where workspace_id = ${t.workspace.id}`,
+    ).toHaveLength(0);
+
+    const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
+    const kept = await t.request(`${review}/keep`, 'POST', keep, userHeaders);
+    expect(kept.status).toBe(200);
+    const { savedId, revision } = (await kept.json()) as { savedId: string; revision: string };
+    expect(await (await t.request(`${review}/status`)).json()).toMatchObject({
+      status: 'kept',
+      receipt: { draftId: prepared.draftId, action: 'propose', savedId },
+    });
+    const publish = await t.request(`/v1/customer-agents/${savedId}/publish`, 'POST', {
+      proposalId: revision,
+    });
+    expect(publish.status).toBe(403);
+    expect(
+      await db.owner`select id from customer_agents
+      where id = ${savedId} and active_version_id is null`,
+    ).toHaveLength(1);
+  },
+);
+
+it('refuses a customer agent prepared through the CLI login of a viewer', async () => {
+  const t = await fixture('viewer');
+  const res = await t.request('/v1/builds', 'POST', await customerAgentBuild(t));
+  expect(res.status).toBe(403);
+  expect(await res.json()).toMatchObject({
+    error: { code: 'forbidden', message: 'Customer agents require workspace write access' },
+  });
+  expect(
+    await db.owner`select id from feature_build_drafts
+    where workspace_id = ${t.workspace.id}`,
+  ).toHaveLength(0);
+});
+
+it('refuses a customer agent when its editor becomes a viewer before the revision is stored', async () => {
+  const t = await fixture('editor');
+  const build = await customerAgentBuild(t);
+  const first = await t.request('/v1/builds', 'POST', build);
+  const { draftId } = (await first.json()) as { draftId: string };
+  const held = await holdLock(
+    db,
+    (tx) => tx`select id from feature_build_drafts where id = ${draftId} for update`,
+  );
+  const pending = Promise.resolve(
+    t.request('/v1/builds', 'POST', { ...build, revisesDraftId: draftId }),
+  );
+  try {
+    await lockWaiters(db, 1);
+    await setWorkspaceMember(db.owner, {
+      workspace: t.workspace.id,
+      email: t.email,
+      role: 'viewer',
+    });
+  } finally {
+    await held.release();
+  }
+  expect((await pending).status).toBe(403);
+  expect(
+    await db.owner`select id from feature_build_drafts
+    where workspace_id = ${t.workspace.id}`,
+  ).toHaveLength(1);
 });
 
 it('enables build tools in new CLI chats and keeps the tools on legacy chats pinned', async () => {
