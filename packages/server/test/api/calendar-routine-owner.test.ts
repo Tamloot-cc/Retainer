@@ -319,6 +319,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     customerProposal.id,
     'voice',
   );
+  await db.owner`update workspaces set settings=settings||'{"timeZone":"Asia/Jerusalem"}' where id=${workspace.id}`;
   const call = await customerConversations.claim(admitted.id, admitted.admission, RUNTIME_SECRET);
   await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,
     connection_id,source_account_id,state,sync_interval,synced_at,covered_from,covered_to)
@@ -343,6 +344,19 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
       ]),
     },
   });
+
+  // The hours are set in UTC; the agent says the workspace's local time.
+  const [stored] = await db.owner<{ slots: Record<string, { start: string }> }[]>`
+    select slots from customer_conversations where id=${admitted.id}`;
+  const [offered] = (availability.output as { slots: { slot: string; start: string }[] }).slots;
+  const booked = new Date(stored?.slots[offered?.slot ?? '']?.start ?? 0);
+  expect(offered?.start.slice(-5)).toBe(
+    booked.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Jerusalem',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+  );
 
   const run = await inWorkspace(sql, workspace.id, (tx) =>
     queueRun(tx, workspace.id, {

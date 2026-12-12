@@ -1,6 +1,6 @@
 import type { CustomerSession } from '@retainer/shared';
 import { afterEach, expect, it, vi } from 'vitest';
-import { openCustomerCall, type VoiceEvent, type VoiceModel } from './call.js';
+import { type CallReview, openCustomerCall, type VoiceEvent, type VoiceModel } from './call.js';
 
 const session = (seconds: number, silenceSeconds: number): CustomerSession => ({
   instructions: 'Test instructions',
@@ -111,6 +111,12 @@ async function fixture({
 
 const voice = Buffer.alloc(960, 0x20);
 const quiet = Buffer.alloc(960);
+const mailbox = {
+  state: 'mailbox' as CallReview['state'],
+  summary: 'A mailbox answered.',
+  inputTokens: 1,
+  outputTokens: 1,
+};
 
 afterEach(() => vi.useRealTimers());
 
@@ -131,9 +137,16 @@ it('greets first, runs an action, and hangs up once its goodbye has been heard',
   await vi.advanceTimersByTimeAsync(150);
   expect(transport.mark).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(60);
-  expect(transport.mark).toHaveBeenCalledExactlyOnceWith('goodbye');
+  expect(transport.mark).toHaveBeenCalledTimes(1);
+  // The agent goes on before the mark comes back, so that mark ends nothing.
+  const early = transport.mark.mock.lastCall?.[0];
+  await speak();
+  call?.played(early);
+  await vi.advanceTimersByTimeAsync(0);
   expect(transport.close).not.toHaveBeenCalled();
-  call?.played('goodbye');
+  await vi.advanceTimersByTimeAsync(210);
+  expect(transport.mark).toHaveBeenCalledTimes(2);
+  call?.played(transport.mark.mock.lastCall?.[0]);
   await vi.advanceTimersByTimeAsync(0);
   expect(transport.close).toHaveBeenCalledTimes(1);
   expect(api.action).toHaveBeenCalledTimes(1);
@@ -283,15 +296,51 @@ it('hangs up on a mailbox in silence, with no summary and no saved audio', async
 
 it('checks a long first line for a mailbox before the agent speaks', async () => {
   const { model, words, recording, finished } = await fixture({ outbound: true });
-  model.review.mockResolvedValue({
-    state: 'mailbox',
-    summary: 'A mailbox answered.',
-    inputTokens: 1,
-    outputTokens: 1,
-  });
+  model.review.mockResolvedValue(mailbox);
   await words('customer', 'Hello, you have', 0, 900);
   expect(model.review).not.toHaveBeenCalled();
   await words('customer', ' reached the mailbox of', 900, 2700);
   expect(recording.seal).not.toHaveBeenCalled();
   expect(finished()).toMatchObject({ outcome: 'voicemail', summary: '' });
+});
+
+it('does not act on a review while the customer speaks or an action runs', async () => {
+  const { api, act, call, model, transport, speak, words } = await fixture({ actionMs: 9000 });
+  model.review.mockResolvedValue({ ...mailbox, state: 'over' });
+  await speak();
+  await words('customer', 'Bye', 1000, 1300);
+  await vi.advanceTimersByTimeAsync(2800);
+  // Heard on the line, and not in the transcript yet.
+  for (let frame = 0; frame < 12; frame++) call?.audio(Buffer.alloc(960, 0x20));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(model.review).toHaveBeenCalledTimes(1);
+  expect(transport.close).not.toHaveBeenCalled();
+  let answer: (value: typeof mailbox) => void = () => undefined;
+  model.review.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(model.review).toHaveBeenCalledTimes(2);
+  api.action.mockReturnValueOnce(new Promise(() => {}));
+  await act('lookup');
+  answer({ ...mailbox, state: 'over' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(transport.close).not.toHaveBeenCalled();
+});
+
+it('keeps a person who picks up over a recording', async () => {
+  const { model, transport, words } = await fixture({ outbound: true });
+  let answer: (value: typeof mailbox) => void = () => undefined;
+  model.review.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await words('customer', 'Please hold while we connect your call', 0, 2700);
+  await words('customer', ' Hi, Dana here', 2800, 3400);
+  answer(mailbox);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(model.review).toHaveBeenCalledTimes(2);
+  expect(transport.close).not.toHaveBeenCalled();
+});
+
+it('fails a placed call whose agent never answers the person', async () => {
+  const { words, finished } = await fixture({ outbound: true });
+  await words('customer', 'Hello?', 0, 400);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(finished()).toMatchObject({ outcome: 'failed' });
 });

@@ -169,7 +169,7 @@ it('streams both audio directions, and hangs up after the goodbye mark', async (
       expect(notices).toContainEqual({
         event: 'mark',
         streamSid: stream,
-        mark: { name: 'goodbye' },
+        mark: { name: expect.stringMatching(/^goodbye-/) },
       }),
     { timeout: 3000 },
   );
@@ -178,7 +178,10 @@ it('streams both audio directions, and hangs up after the goodbye mark', async (
   expect(f.endCall).not.toHaveBeenCalled();
   expect(ws.readyState).toBe(WebSocket.OPEN);
   const closed = once(ws, 'close');
-  send('mark', { mark: { name: 'goodbye' } });
+  send(
+    'mark',
+    notices.findLast((notice) => (notice as { event: string }).event === 'mark') as object,
+  );
   await closed;
   expect(f.endCall).toHaveBeenCalledExactlyOnceWith(call);
   await vi.waitFor(() =>

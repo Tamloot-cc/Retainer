@@ -397,14 +397,16 @@ export class CustomerActions {
       const slots = await findCustomerTimes(tx, schema, caller, action);
       if (!slots) return refused('Calendar coverage is unavailable');
       await tx`update customer_conversations set slots = slots || ${tx.json(jsonValue(slots))}::jsonb where id = ${row.id}`;
+      // Every time an agent is given is in the workspace's zone, whatever zone the hours use.
+      const timeZone = await workspaceZone(tx, row.workspace_id);
       return {
         result: {
           outcome: 'done',
           output: {
             slots: Object.entries(slots).map(([slot, { start, end }]) => ({
               slot,
-              start: localTime(start, action.timeZone),
-              end: localTime(end, action.timeZone),
+              start: localTime(start, timeZone),
+              end: localTime(end, timeZone),
             })),
           },
         },

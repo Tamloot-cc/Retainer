@@ -57,6 +57,7 @@ export function connectOpenAI(
     'Your actions run in the backend. Delegate to it only to run one of these:',
     ...session.tools.map(({ name, description }) => `- ${name}: ${description}`),
     'Never delegate to think or to look up what you already know. Never say aloud that you are checking, thinking or using an action.',
+    'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call.',
     end &&
       `The line stays open until ${end} runs. As soon as the conversation is over, or the other person says goodbye, say one short goodbye and delegate ${end} in that same turn.`,
     voicemail &&
