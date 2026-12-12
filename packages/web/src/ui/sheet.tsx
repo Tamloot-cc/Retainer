@@ -2,7 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
 import { Button } from './index.js';
-import { composing, DISMISS_SHORTCUT } from './keyboard.js';
+import { composing, DISMISS_SHORTCUT, SHORTCUT_LAYER } from './keyboard.js';
 import { ShortcutSheetContext } from './shortcut-page.js';
 
 /**
@@ -69,7 +69,7 @@ export function Sheet({
             if (
               e.detail.originalEvent.type === 'focusin' &&
               e.target instanceof Element &&
-              !e.target.closest('[role="dialog"], [role="menu"], [data-shortcut-layer]')
+              !e.target.closest(SHORTCUT_LAYER)
             )
               opener.current = document.activeElement;
             e.preventDefault();

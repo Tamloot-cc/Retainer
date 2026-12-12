@@ -21,7 +21,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Notice, Page, Truncate } from '../../ui/index.js';
-import { hasShortcutLayer, isPageKey } from '../../ui/keyboard.js';
+import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
@@ -188,6 +188,7 @@ export function CalendarsPage() {
     })
     .join(', ');
 
+  const periodLabel = periods.find(({ id }) => id === period)?.label;
   const previous = () => setSelected((date) => moveDate(date, period, -1));
   const next = () => setSelected((date) => moveDate(date, period, 1));
   const goToday = () => setSelected(civil(new Date(), zone));
@@ -223,12 +224,8 @@ export function CalendarsPage() {
     else return false;
     return true;
   }
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (!hasShortcutLayer() && calendarKey(event)) event.preventDefault();
-    };
-    window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
+  usePageKeys((event) => {
+    if (calendarKey(event)) event.preventDefault();
   });
 
   return (
@@ -270,12 +267,8 @@ export function CalendarsPage() {
               align="end"
               onKeyDown={(event) => calendarKey(event.nativeEvent)}
               trigger={
-                <Button
-                  size="small"
-                  touch
-                  aria-label={`Calendar view: ${periods.find(({ id }) => id === period)?.label}`}
-                >
-                  {periods.find(({ id }) => id === period)?.label}
+                <Button size="small" touch aria-label={`Calendar view: ${periodLabel}`}>
+                  {periodLabel}
                   <ChevronDown size={14} aria-hidden />
                 </Button>
               }

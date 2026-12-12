@@ -88,6 +88,8 @@ import {
   type ViewLevel,
 } from './view-level.js';
 
+/** The md breakpoint, where the desktop sidebar takes over from the drawer. */
+const DESKTOP_QUERY = '(min-width: 48rem)';
 const COLLAPSED_KEY = 'retainer:sidebar:collapsed';
 const WIDTH_KEY = 'retainer:sidebar:width';
 const MIN_WIDTH = 192;
@@ -190,6 +192,11 @@ const OBJECT_ANIMATIONS: Record<ObjectIconName, Animation> = {
   UserRound: userAnimation,
 };
 
+/** The drawer's opener lives in the page header, outside this file. */
+function navigationButton() {
+  return document.querySelector<HTMLElement>('button[aria-label="Open navigation"]');
+}
+
 export function Shell({ children, searchAvailable = true, ...props }: ShellProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed),
     [drawer, setDrawer] = useState(false);
@@ -251,17 +258,18 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
   }, [collapsed]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (hasShortcutLayer('[data-shortcut-sheet]')) return;
-      if (e.key === HELP_SHORTCUT && !e.repeat && isPageKey(e)) {
+      const help = e.key === HELP_SHORTCUT && !e.repeat && isPageKey(e);
+      const theme = matchesThemeShortcut(e);
+      const sidebar = matchesModifier(e, '\\');
+      // Match the key before looking for open layers, so typing doesn't scan the page.
+      if (!(help || theme || sidebar) || hasShortcutLayer('[data-shortcut-sheet]')) return;
+      if (help) {
         e.preventDefault();
         openShortcuts(e.target instanceof HTMLElement ? e.target : null);
-        return;
-      }
-      if (matchesThemeShortcut(e)) {
+      } else if (theme) {
         e.preventDefault();
         cycleTheme();
-      }
-      if (matchesModifier(e, '\\') && window.matchMedia('(min-width: 48rem)').matches) {
+      } else if (window.matchMedia(DESKTOP_QUERY).matches) {
         e.preventDefault();
         setCollapsed((c) => !c);
       }
@@ -272,7 +280,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
   useEffect(() => {
     if (!drawer) return;
     // Match the md breakpoint where the desktop sidebar takes over.
-    const desktop = window.matchMedia('(min-width: 48rem)');
+    const desktop = window.matchMedia(DESKTOP_QUERY);
     const dismiss = () => {
       if (desktop.matches) setDrawer(false);
     };
@@ -322,7 +330,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
                 searchAvailable={searchAvailable}
                 onShortcuts={() => {
                   setDrawer(false);
-                  openShortcuts(document.querySelector('button[aria-label="Open navigation"]'));
+                  openShortcuts(navigationButton());
                 }}
                 collapsed={false}
                 headerAction={
@@ -343,7 +351,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
                 onNavigate={() => setDrawer(false)}
                 onSearch={() => {
                   setDrawer(false);
-                  props.onSearch(document.querySelector('button[aria-label="Open navigation"]'));
+                  props.onSearch(navigationButton());
                 }}
               />
             </DialogPrimitive.Content>
@@ -358,7 +366,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
       {shortcutPages ? (
         <ShortcutsDialog
           pages={shortcutPages}
-          desktop={window.matchMedia('(min-width: 48rem)').matches}
+          desktop={window.matchMedia(DESKTOP_QUERY).matches}
           searchAvailable={searchAvailable}
           onClose={() => setShortcutPages(undefined)}
           returnFocus={() => {

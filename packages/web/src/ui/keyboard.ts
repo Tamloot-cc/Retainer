@@ -1,18 +1,20 @@
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect } from 'react';
 import { MODIFIER } from './view-level.js';
 
 export const SUBMIT_SHORTCUT = `${MODIFIER}Enter`;
 export const SAVE_SHORTCUT = `${MODIFIER}S`;
+export const SAVE_OR_SUBMIT_SHORTCUT = `${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`;
 export const SEARCH_SHORTCUT = `${MODIFIER}K`;
 export const SIDEBAR_SHORTCUT = `${MODIFIER}\\`;
 export const HELP_SHORTCUT = '?';
 export const DISMISS_SHORTCUT = 'Esc';
 
-const layerSelector =
+/** Surfaces that own the keyboard while they are open. */
+export const SHORTCUT_LAYER =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [data-shortcut-layer], dialog[open]';
 
 export function hasShortcutLayer(except = '') {
-  return Array.from(document.querySelectorAll(layerSelector)).some(
+  return Array.from(document.querySelectorAll(SHORTCUT_LAYER)).some(
     (layer) =>
       (!except || !layer.matches(except)) && !layer.closest('[hidden], [data-state="closed"]'),
   );
@@ -52,6 +54,24 @@ export function isPageKey(event: KeyboardEvent) {
   );
 }
 
+/** Single-key commands for the active screen. They pause while the person types
+ * and while a dialog, menu or editor is open above the screen. */
+export function usePageKeys(onKey: (event: KeyboardEvent) => void) {
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (isPageKey(event) && !hasShortcutLayer()) onKey(event);
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+}
+
+/** Where J or K moves in a list. With no current item, J starts at the top and K at the end. */
+export function nextIndex(key: 'j' | 'k', current: number, length: number) {
+  if (current < 0) return key === 'j' ? 0 : length - 1;
+  return Math.max(0, Math.min(length - 1, current + (key === 'j' ? 1 : -1)));
+}
+
 /** Use the same submitter and native validation as a click. A portaled control
  * can bubble through a form in React, even though it belongs to another layer. */
 export function submitOnShortcut(
@@ -60,11 +80,8 @@ export function submitOnShortcut(
   alternateKey?: string,
 ) {
   if (
-    event.defaultPrevented ||
-    !(
-      matchesModifier(event.nativeEvent, key, true) ||
-      (alternateKey && matchesModifier(event.nativeEvent, alternateKey, true))
-    )
+    !matchesModifier(event.nativeEvent, key, true) &&
+    !(alternateKey && matchesModifier(event.nativeEvent, alternateKey, true))
   )
     return;
   const control = event.currentTarget;

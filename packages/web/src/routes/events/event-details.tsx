@@ -28,7 +28,7 @@ import {
   Stack,
   Textarea,
 } from '../../ui/index.js';
-import { SAVE_SHORTCUT, SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
+import { SAVE_OR_SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
@@ -476,7 +476,7 @@ function SyncedEventCorrection({
       ? undefined
       : {
           label: 'Event',
-          entries: [['Save an event correction', `${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`]],
+          entries: [['Save an event correction', SAVE_OR_SUBMIT_SHORTCUT]],
         },
   );
 
@@ -555,11 +555,7 @@ function SyncedEventCorrection({
               </label>
               {save.error ? <Notice error>{save.error.message}</Notice> : null}
               <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  shortcut={`${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`}
-                  disabled={save.isPending}
-                >
+                <Button type="submit" shortcut={SAVE_OR_SUBMIT_SHORTCUT} disabled={save.isPending}>
                   {save.isPending ? 'Saving…' : 'Save correction'}
                 </Button>
               </div>

@@ -176,10 +176,7 @@ export function PropertyEditor({
     if (e.defaultPrevented || composing(e.nativeEvent)) return;
     // React bubbles keys from portals (a picker opened inside) through here.
     if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-    if (matchesModifier(e.nativeEvent, 's', true)) {
-      submitOnShortcut(e, 's');
-      return;
-    }
+    submitOnShortcut(e, 's');
     if (e.key !== 'Enter') return;
     const inTextBox =
       e.target instanceof HTMLInputElement && !['checkbox', 'radio'].includes(e.target.type);

@@ -37,7 +37,7 @@ import {
   Sheet,
   Stack,
 } from '../../ui/index.js';
-import { DISMISS_SHORTCUT, SAVE_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
+import { DISMISS_SHORTCUT, SAVE_OR_SUBMIT_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
@@ -232,7 +232,7 @@ export function RecordView({
           entries: [
             ['Post a comment in Comments', SUBMIT_SHORTCUT],
             ...(canWrite && own.some(isWritable)
-              ? [['Save field edit', `${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`] as const]
+              ? [['Save field edit', SAVE_OR_SUBMIT_SHORTCUT] as const]
               : []),
           ],
         }
@@ -604,7 +604,7 @@ export function InlineEditor({
               variant="primary"
               size="small"
               disabled={busy}
-              shortcut={`${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`}
+              shortcut={SAVE_OR_SUBMIT_SHORTCUT}
             >
               {saveLabel}
             </Button>

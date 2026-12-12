@@ -330,6 +330,8 @@ export function ViewDialog({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const ownsIt = !view || sameActor(view.createdBy, session.actor);
+  // Creating a view or changing who can see it takes the visible button.
+  const savesByKey = !!view && (!ownsIt || visibility === view.visibility);
   const fieldKind = kind === 'table' ? undefined : kind;
   const layout = fieldKind && LAYOUT_FIELDS[fieldKind];
   const candidates = fieldKind ? layoutFields(object, fieldKind) : [];
@@ -393,11 +395,7 @@ export function ViewDialog({
           : 'Saves the filter, sort and columns on screen now, so anyone can come back to them.'
       }
     >
-      <Form
-        onSubmit={() => void save()}
-        autoFocus
-        shortcut={view && (!ownsIt || visibility === view.visibility) ? 's' : undefined}
-      >
+      <Form onSubmit={() => void save()} autoFocus shortcut={savesByKey ? 's' : undefined}>
         <FormField label="Name">
           <Input
             aria-label="Name"
@@ -467,7 +465,7 @@ export function ViewDialog({
           <Button
             type="submit"
             variant="primary"
-            shortcut={view && (!ownsIt || visibility === view.visibility) ? SAVE_SHORTCUT : null}
+            shortcut={savesByKey ? SAVE_SHORTCUT : null}
             disabled={busy || !!missing || !name.trim()}
           >
             {busy ? 'Saving…' : view ? 'Save' : 'Create view'}

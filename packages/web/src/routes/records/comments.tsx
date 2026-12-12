@@ -29,7 +29,7 @@ import {
 import {
   DISMISS_SHORTCUT,
   matchesModifier,
-  SAVE_SHORTCUT,
+  SAVE_OR_SUBMIT_SHORTCUT,
   SUBMIT_SHORTCUT,
 } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
@@ -314,7 +314,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
             size="small"
             variant="primary"
             disabled={busy || empty || lengthProblem(body)}
-            shortcut={`${SAVE_SHORTCUT} or ${SUBMIT_SHORTCUT}`}
+            shortcut={SAVE_OR_SUBMIT_SHORTCUT}
           >
             {busy ? 'Saving…' : 'Save'}
           </Button>
@@ -356,7 +356,7 @@ function CommentBox({ recordId }: { recordId: string }) {
     }
   }
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!e.defaultPrevented && matchesModifier(e.nativeEvent, 'Enter')) {
+    if (matchesModifier(e.nativeEvent, 'Enter')) {
       e.preventDefault();
       void post();
     }
