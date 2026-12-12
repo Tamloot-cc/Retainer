@@ -335,6 +335,21 @@ describe('extension pages and human approval', () => {
     expect(setup.getAttribute('href')).toBe(`/extensions/new/${exa}`);
     expect(setup.closest('li')?.querySelector('img[alt=""]')?.getAttribute('src')).toContain('exa');
   });
+  it.each([
+    ['0ced3312-0fca-40da-aad8-3c0e43e764a7', 'resend-inbox', 'Resend Inbox', 'resend'],
+    ['dc2031d7-eea9-49c8-9996-fe5b2721f8c6', 'treg', 'treg', 'treg'],
+  ])('brands %s (%s) as %s with its logo', async (universalId, manifestName, name, logo) => {
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({
+      releases: [
+        { ...release, manifest: { ...release.manifest, universalId, name: manifestName } },
+      ],
+    });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });
+    mount(<ExtensionsPage />);
+    const setup = await screen.findByRole('link', { name: `Set up ${name}` });
+    const icon = setup.closest('li')?.querySelector('img[alt=""]');
+    expect(icon?.getAttribute('src')).toContain(logo);
+  });
 
   it('says on the catalog card, before setup, that imported content is shared with the workspace', async () => {
     const source = {

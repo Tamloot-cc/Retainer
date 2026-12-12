@@ -169,7 +169,7 @@ export function ExtensionSetup({
         ) : null}
         {mode === 'install' && userBindings.length ? (
           <BindingFields
-            extension={manifest.name}
+            extension={extensionName(manifest.universalId, manifest.name)}
             declarations={userBindings}
             choices={bound}
             objects={schema.objects}
