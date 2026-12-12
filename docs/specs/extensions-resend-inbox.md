@@ -215,10 +215,10 @@ or migration.
 3. Read the workspace's ID, `slug` and `name` from `sdk.me()` (`GET /v1/me`,
    `packages/server/src/auth/session.ts`). The run envelope has no slug.
 4. Check the local part: at most 64 characters, not reserved (§3.1).
-5. `GET /domains`, keep the verified ones with receiving on. If there are
-   several, keep only those named `inbox.…`, so the bundle can share a team
-   that receives other mail. Exactly one must remain, or fail
-   `domain_not_configured`. The domain comes from the team, never from
+5. `GET /domains`. If the team has more than one domain, of any status, only
+   those named `inbox.…` count, so setup never puts a workspace on a domain
+   with the team's own mail. Exactly one must be verified with receiving on, or
+   fail `domain_not_configured`. The domain comes from the team, never from
    configuration.
 6. `POST /inboxes` with the address, `from_name` (the workspace name with
    `: < >` and line breaks removed, cut to 78 characters) and
@@ -352,7 +352,7 @@ every reply. An email never changes, so its event and citations hold.
 ### 4.7 Configuration and self-hosting
 
 One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
-one receiving domain, or one named `inbox.…` among several, and verified MX,
+one receiving domain, named `inbox.…` if the team has others, and verified MX,
 SPF and DKIM. The domain comes from the
 team (§4.2, step 5), so a self-hoster brings their own team, domain and key
 and changes no code. Without the key, setup and the send tools fail

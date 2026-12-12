@@ -181,17 +181,19 @@ export class Resend {
     return result.data;
   }
   /**
-   * The team's verified domain with receiving on (spec §4.2, step 5). In a team with
-   * several, the one named `inbox.…`, so it can share a team with other mail.
+   * The domain workspace addresses go on (spec §4.2, step 5). A team with other domains
+   * must name it `inbox.…`, so setup never falls back to a domain with the team's own mail.
    */
   async receivingDomain(): Promise<string> {
     const page = await this.request('GET', ['domains'], domainList, { query: { limit: '100' } });
-    const receiving = page.data.filter(
-      (d) => d.status === 'verified' && d.capabilities?.receiving === 'enabled',
+    const domains = page.data.map((d) => ({ ...d, name: d.name.toLowerCase() }));
+    const usable = domains.filter(
+      (d) =>
+        (domains.length === 1 || d.name.startsWith('inbox.')) &&
+        d.status === 'verified' &&
+        d.capabilities?.receiving === 'enabled',
     );
-    const names = receiving.map((d) => d.name.toLowerCase());
-    const usable = names.length > 1 ? names.filter((name) => name.startsWith('inbox.')) : names;
-    const [domain] = usable;
+    const domain = usable[0]?.name;
     if (page.has_more || usable.length !== 1 || !domain || !/^[a-z0-9.-]+$/.test(domain))
       throw new Refusal('domain_not_configured');
     return domain;
