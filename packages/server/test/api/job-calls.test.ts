@@ -24,6 +24,7 @@ import {
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { readAction } from '../../src/job-runtime/actions.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { JobLease } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
@@ -1068,4 +1069,46 @@ it('lets a person authorize the retry again after the lines were busy', async ()
   expect(world.dialer.place).toHaveBeenCalledTimes(2);
   const [sends] = await db.owner`select send_count from jobs where id=${j.jobId}`;
   expect(sends).toEqual({ send_count: 2 });
+});
+
+it('frees the line of a call canceled before it was dialed, and reports nothing', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const lost = await place(world, j.lease, person);
+  const lostRow = await world.row();
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+  await wait(world, j.lease);
+  const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
+  const replacement = await world.jobs.authorizeActionRetry(
+    world.owner,
+    j.jobId,
+    lost.actionId,
+    { acknowledgeUnknown: true, expectedRequestHash: action?.request_hash },
+    'again',
+  );
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+  const reserve = async () =>
+    inWorkspace(world.sql, world.workspaceId, async (tx) => {
+      const pending = await readAction(tx, world.workspaceId, j.jobId, replacement.id);
+      return world.calls.retry(tx, next.lease, pending);
+    });
+  await reserve();
+  // The first call is confirmed between the reservation and the dial.
+  await db.owner`update job_actions set status='failed',error_code='original_send_confirmed',
+    finished_at=now() where id=${replacement.id}`;
+  expect(await world.calls.dispatch(next.lease, replacement.id)).toBe('failed');
+  const replaced = () => db.owner`select status,event_id from customer_conversations
+    where job_action_id=${replacement.id}`;
+  expect(await replaced()).toEqual([{ status: 'ended', event_id: null }]);
+
+  // The same when the process dies before it dials: the sweep frees it in silence.
+  await db.owner`update customer_conversations set status='ringing',ended_at=null,outcome=null,
+    admission_expires_at=now()-interval '1 second' where job_action_id=${replacement.id}`;
+  await sweepCustomerAgents(world.sql);
+  expect(await replaced()).toEqual([{ status: 'ended', event_id: null }]);
+  expect(world.dialer.place).toHaveBeenCalledTimes(1);
+  const sent = await deliveries(j.jobId);
+  expect(sent.map(({ payload }) => payload.conversationId)).toEqual([lostRow.id]);
 });

@@ -81,11 +81,22 @@ export async function discardCallAudio(tx: Tx, id: string) {
 /** Retainer's own reason for hanging up says more than Twilio's status. */
 const hangupOutcome = { machine: 'voicemail', stopped: 'canceled' } as const;
 
+/** Gives up the place of a call that never left Retainer. No phone rang, so nothing is logged. */
+const releaseCall = (tx: Tx, id: string | null) =>
+  tx`update customer_conversations set status='ended',outcome='failed',ended_at=now(),admission_hash=null
+    where id=${id} and status='ringing'`;
+
 /**
  * Ends a call no runtime is in: nobody answered, or its runtime was lost. The
  * caller holds the conversation row. Logs the event, which wakes the job.
  */
 export async function endOutboundCall(tx: Tx, row: ConversationRow, reported: CustomerOutcome) {
+  const [undialed] = await tx`select 1 from job_actions
+    where id=${row.job_action_id} and dispatch_state='reserved'`;
+  if (undialed) {
+    await releaseCall(tx, row.id);
+    return;
+  }
   const outcome = row.hangup_reason ? hangupOutcome[row.hangup_reason] : reported;
   const finish = {
     outcome,
@@ -288,15 +299,19 @@ export class OutboundCalls {
       // The conversation is locked before the job, as the end of a call locks them.
       const row = await this.lockCall(tx, actionId);
       const action = await submitJobAction(tx, lease, actionId);
-      if (!action.dispatchGranted || !action.dispatch_nonce) return action.status;
+      if (!action.dispatchGranted || !action.dispatch_nonce) {
+        // The action was canceled first, as when the call it replaces turned out to have rung.
+        if (action.status === 'failed' && action.dispatch_state === 'reserved')
+          await releaseCall(tx, row?.id ?? null);
+        return action.status;
+      }
       // A reservation left too long gave up its place, and another call may have it.
       const [number] = await tx<{ number: string }[]>`select n.number from customer_numbers n
         join customer_conversations c on c.workspace_id=n.workspace_id and c.from_number_id=n.id
         where c.id=${row?.id ?? null} and c.status='ringing' and c.admission_expires_at>clock_timestamp()
           and n.unassigned_at is null`;
       if (!voice || !number || !row?.caller_number) {
-        await tx`update customer_conversations set status='ended',outcome='failed',ended_at=now()
-          where id=${row?.id ?? null} and status='ringing'`;
+        await releaseCall(tx, row?.id ?? null);
         await resolveJobAction(tx, lease.workspaceId, actionId, action.dispatch_nonce, {
           status: 'failed',
           errorCode: 'call_expired',
@@ -343,8 +358,7 @@ export class OutboundCalls {
       const current = await this.lockCall(tx, actionId);
       if (answer instanceof CustomerSendRefused) {
         // No phone rang, so there is no event and the run hears of it now.
-        await tx`update customer_conversations set status='ended',outcome='failed',ended_at=now(),
-          admission_hash=null where id=${row.id} and status='ringing'`;
+        await releaseCall(tx, row.id);
         const action = await resolveJobAction(tx, lease.workspaceId, actionId, nonce, {
           status: 'failed',
           errorCode: answer.code ? `twilio_${answer.code}` : 'call_refused',
