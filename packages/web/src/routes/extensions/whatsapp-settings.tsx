@@ -78,7 +78,14 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   }, [admin, settings.data?.available, state, queryClient, session.workspace.id]);
 
   if (review && settings.error)
-    return <QueryError error={settings.error} retry={() => void settings.refetch()} />;
+    return (
+      <QueryError
+        error={settings.error}
+        title="Couldn’t load WhatsApp settings"
+        retry={() => void settings.refetch()}
+        retrying={settings.isFetching}
+      />
+    );
   if (review && settings.isPending) return <Loading>Loading WhatsApp setup…</Loading>;
   if (!settings.data?.available && !settings.data?.connection)
     return review ? <Notice>WhatsApp setup is currently unavailable.</Notice> : null;

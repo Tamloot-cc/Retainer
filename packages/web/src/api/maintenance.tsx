@@ -1,6 +1,7 @@
 import { isMaintenance, isMaintenanceRead, retryAfterMs, waitForRetry } from '@retainer/sdk';
 import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { NetworkError } from './read-errors.js';
 
 const messages = {
   writes: 'Saving is paused while Retainer updates. Your work is still here.',
@@ -24,7 +25,11 @@ export async function updatingFetch(
   try {
     for (;;) {
       init?.signal?.throwIfAborted();
-      const response = await window.fetch(input, init);
+      const response = await window.fetch(input, init).catch((error: unknown) => {
+        init?.signal?.throwIfAborted();
+        if (error instanceof TypeError) throw new NetworkError(error);
+        throw error;
+      });
       if (!(await isMaintenance(response))) return response;
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
       const path = new URL(input instanceof Request ? input.url : input, window.location.origin)

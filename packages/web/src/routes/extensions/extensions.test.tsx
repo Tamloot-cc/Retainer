@@ -1,13 +1,16 @@
+import { RetainerApiError } from '@retainer/sdk';
 import { type SchemaDescription, type Session, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { NetworkError } from '../../api/read-errors.js';
 import { exaRegistrationId } from './branding.js';
 import { navigation } from './connect-return.js';
 import { ExtensionPage, InstallationCredentials, SourceSyncStatus } from './detail.js';
 import { ExtensionsPage } from './list.js';
+import { queryKey } from './model.js';
 import { ExtensionInstallPage, ExtensionSetup } from './setup.js';
 import { router } from './test-router.js';
 
@@ -69,11 +72,14 @@ const whatsAppRelease: Release = {
     settings: {},
   },
 };
-function mount(element: React.ReactNode, admin = true, person = false) {
+function mount(
+  element: React.ReactNode,
+  admin = true,
+  person = false,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
           session: {
@@ -96,6 +102,88 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 describe('extension pages and human approval', () => {
+  it('retains an already verified setup draft and blocks submission while verification fails', async () => {
+    router.params = { registration: release.manifest.universalId };
+    const catalog = vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });
+    const install = vi.spyOn(api, 'installExtension');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(<ExtensionInstallPage />, true, true, client);
+    const field = await screen.findByLabelText('API key (required)');
+    await userEvent.type(field, 'local-fixture-value');
+    catalog.mockRejectedValueOnce(new NetworkError(new TypeError('Failed to fetch')));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey });
+    });
+    expect(await screen.findByText('Couldn’t verify extension availability')).toBeTruthy();
+    expect((screen.getByLabelText('API key (required)') as HTMLInputElement).value).toBe(
+      'local-fixture-value',
+    );
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: /^Install$/ });
+    expect(submit.disabled).toBe(true);
+    expect(install).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    expect((screen.getByLabelText('API key (required)') as HTMLInputElement).value).toBe(
+      'local-fixture-value',
+    );
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('clears a protected snapshot on access loss and keys retained content to the workspace and scopes', async () => {
+    const catalog = vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const app = (id: string, scopes: Session['scopes']) => (
+      <QueryClientProvider client={client}>
+        <WorkspaceContext.Provider
+          value={{
+            session: {
+              actor: { type: 'user', id: 'same-person' },
+              workspace: { id, name: id, slug: id },
+              person: true,
+              scopes,
+            },
+            schema: { objects: [] } as unknown as SchemaDescription,
+          }}
+        >
+          <ExtensionsPage />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    );
+    const refresh = () =>
+      act(async () => {
+        await client.invalidateQueries({ queryKey });
+      });
+    const name = 'Fixture';
+    const { rerender } = render(app('first', ['admin']));
+    expect(await screen.findByText(name)).toBeTruthy();
+
+    const offline = new NetworkError(new TypeError('Failed to fetch'));
+    catalog.mockRejectedValue(offline);
+    await refresh();
+    expect(await screen.findByText('Couldn’t refresh extensions')).toBeTruthy();
+    expect(screen.getByText(name)).toBeTruthy();
+    rerender(app('second', ['admin']));
+    expect(await screen.findByText('Couldn’t load extensions')).toBeTruthy();
+    expect(screen.queryByText(name)).toBeNull();
+    rerender(app('first', ['read']));
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(4));
+    expect(screen.queryByText(name)).toBeNull();
+
+    rerender(app('first', ['admin']));
+    expect(await screen.findByText(name)).toBeTruthy();
+    catalog.mockRejectedValue(new RetainerApiError(403, 'forbidden', 'Access revoked'));
+    await refresh();
+    expect(await screen.findByText('You don’t have access to this information.')).toBeTruthy();
+    expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    catalog.mockRejectedValue(offline);
+    await refresh();
+    expect(await screen.findByText('Couldn’t reach Retainer. Check your connection.')).toBeTruthy();
+    expect(screen.queryByText(name)).toBeNull();
+  });
+
   it('shows WhatsApp alongside the available extension cards without the signup form', async () => {
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release, whatsAppRelease] });
     vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });

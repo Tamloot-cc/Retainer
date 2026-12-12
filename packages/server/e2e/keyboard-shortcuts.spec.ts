@@ -80,7 +80,7 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(listSearch).toHaveValue('cjk?');
   await expect(help).toHaveCount(0);
   await listSearch.fill('No matching name');
-  await expect(page.getByText('No records match this search.')).toBeVisible();
+  await expect(page.getByText('No people match “No matching name”')).toBeVisible();
   await listSearch.fill('Dana');
   await expect(second).toBeVisible();
   await expect(first).toHaveCount(0);

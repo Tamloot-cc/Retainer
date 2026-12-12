@@ -6,7 +6,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
 import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
-import { byCursor, failedToLoad, QueryError } from '../state.js';
+import { byCursor, QueryError } from '../state.js';
 import { jobsKey } from './model.js';
 import { endedTotal, JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
 
@@ -49,6 +49,13 @@ export function JobsPage() {
   const shared = attentionFirst(plans.data?.pages.flatMap(({ items }) => items) ?? []);
   const otherJobs = otherLive.data?.pages.flatMap(({ items }) => items) ?? [];
   const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
+  const empty =
+    plans.isSuccess &&
+    otherLive.isSuccess &&
+    oneOff.isSuccess &&
+    !shared.length &&
+    !otherJobs.length &&
+    !oneOffJobs.length;
   const inChat = canStart('job', session);
   return (
     <Page
@@ -56,12 +63,15 @@ export function JobsPage() {
       actions={
         <>
           {session.routinesAvailable ? (
-            <Button asChild variant="outline">
-              <Link to="/routines">Existing routines</Link>
+            <Button asChild variant="outline" touch>
+              <Link to="/routines" aria-label="Existing routines">
+                <span className="max-[360px]:hidden">Existing routines</span>
+                <span className="min-[361px]:hidden">Routines</span>
+              </Link>
             </Button>
           ) : null}
           {inChat ? (
-            <Button variant="primary" asChild>
+            <Button variant="primary" asChild touch>
               <Link to="/chat" search={{ new: 'job' }}>
                 <MessageSquarePlus size={14} /> New job
               </Link>
@@ -71,16 +81,40 @@ export function JobsPage() {
       }
     >
       <Stack>
-        {failedToLoad(plans) ? (
-          <QueryError error={plans.error} retry={() => void plans.refetch()} />
-        ) : !plans.data || (!oneOff.data && !failedToLoad(oneOff)) ? (
-          <Loading>Loading jobs…</Loading>
-        ) : !shared.length && !oneOffJobs.length && !otherJobs.length ? (
+        {empty ? (
           <Empty
             title="No jobs yet"
             description={inChat ? 'Describe work you want to hand off in a new chat.' : undefined}
           />
         ) : null}
+        {(
+          [
+            ['shared plans', plans],
+            ['other live jobs', otherLive],
+            ['one-off jobs', oneOff],
+          ] as const
+        ).map(([label, query]) =>
+          query.isFetchNextPageError ? (
+            <QueryError
+              key={label}
+              error={query.error}
+              title={`Couldn’t load more ${label}`}
+              retry={() => void query.fetchNextPage()}
+              retrying={query.isFetching}
+            />
+          ) : query.error ? (
+            <QueryError
+              key={label}
+              error={query.error}
+              title={query.data ? `Couldn’t refresh ${label}` : `Couldn’t load ${label}`}
+              stale={query.data ? 'Showing the last loaded results.' : undefined}
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
+          ) : query.isPending ? (
+            <Loading key={label}>Loading {label}…</Loading>
+          ) : null,
+        )}
         {shared.length ? (
           <Section title="Plans">
             <div className="divide-y divide-border rounded-xl border border-border">
@@ -90,9 +124,9 @@ export function JobsPage() {
             </div>
           </Section>
         ) : null}
-        {plans.hasNextPage ? (
-          <Button disabled={plans.isFetchingNextPage} onClick={() => void plans.fetchNextPage()}>
-            More plans
+        {plans.hasNextPage && !plans.isFetchNextPageError ? (
+          <Button disabled={plans.isFetching} onClick={() => void plans.fetchNextPage()}>
+            {plans.isFetchingNextPage ? 'Loading…' : 'More plans'}
           </Button>
         ) : null}
         {otherJobs.length ? (
@@ -107,16 +141,10 @@ export function JobsPage() {
             </EntryList>
           </Section>
         ) : null}
-        {otherLive.hasNextPage ? (
-          <Button
-            disabled={otherLive.isFetchingNextPage}
-            onClick={() => void otherLive.fetchNextPage()}
-          >
-            More live jobs
+        {otherLive.hasNextPage && !otherLive.isFetchNextPageError ? (
+          <Button disabled={otherLive.isFetching} onClick={() => void otherLive.fetchNextPage()}>
+            {otherLive.isFetchingNextPage ? 'Loading…' : 'More live jobs'}
           </Button>
-        ) : null}
-        {failedToLoad(oneOff) ? (
-          <QueryError error={oneOff.error} retry={() => void oneOff.refetch()} />
         ) : null}
         {oneOffJobs.length ? (
           <Section title="One-off jobs">
@@ -127,9 +155,9 @@ export function JobsPage() {
             </EntryList>
           </Section>
         ) : null}
-        {oneOff.hasNextPage ? (
-          <Button disabled={oneOff.isFetchingNextPage} onClick={() => void oneOff.fetchNextPage()}>
-            More one-off jobs
+        {oneOff.hasNextPage && !oneOff.isFetchNextPageError ? (
+          <Button disabled={oneOff.isFetching} onClick={() => void oneOff.fetchNextPage()}>
+            {oneOff.isFetchingNextPage ? 'Loading…' : 'More one-off jobs'}
           </Button>
         ) : null}
       </Stack>

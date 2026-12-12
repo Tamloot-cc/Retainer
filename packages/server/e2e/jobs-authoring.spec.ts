@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +22,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { captureState } from './state-audit-capture.js';
 
 test.use({ withMicrosoft: false, jobsAuthoring: true });
 
@@ -60,15 +62,173 @@ test.beforeEach(async ({ accounts, context }) => {
 });
 
 function workspaceRequest(context: BrowserContext, url: string, workspaceId: string) {
-  return async <T>(path: string, data?: unknown) => {
+  return async <T>(path: string, data?: unknown, headers: Record<string, string> = {}) => {
     const response = await context.request.fetch(`${url}${path}`, {
-      headers: { origin: url, 'x-retainer-client': 'web', 'x-retainer-workspace': workspaceId },
+      headers: {
+        origin: url,
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspaceId,
+        ...headers,
+      },
       ...(data !== undefined ? { method: 'POST', data } : {}),
     });
     expect(response.ok(), await response.text()).toBe(true);
     return (await response.json()) as T;
   };
 }
+
+test('Jobs waits for all three sources and retries each without reloading healthy sections', async ({
+  accounts,
+  browser,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const [workspace] = await accounts.owner<{ id: string; organization_id: string }[]>`
+    select id, organization_id from workspaces where slug='browser-jobs'`;
+  if (!workspace) throw new Error('Missing the browser workspace');
+  const member = await browser.newContext({ hasTouch: true });
+  try {
+    await accounts.signIn(member, named);
+    await setOrganizationMember(accounts.owner, {
+      organization: workspace.organization_id,
+      email: named.email,
+      role: 'member',
+    });
+    await setWorkspaceMember(accounts.owner, {
+      workspace: workspace.id,
+      email: named.email,
+      role: 'editor',
+    });
+    const page = await member.newPage();
+    const app = `${accounts.url}/app/w/browser-jobs`;
+    const sources = [
+      {
+        label: 'shared plans',
+        row: 'Visible shared plan',
+        matches: (url: URL) => url.pathname.endsWith('/job-plans'),
+      },
+      {
+        label: 'other live jobs',
+        row: 'Archived shared plan',
+        matches: (url: URL) => url.searchParams.has('planHidden'),
+      },
+      {
+        label: 'one-off jobs',
+        row: 'Visible one-off job',
+        matches: (url: URL) => url.searchParams.has('planKind'),
+      },
+    ];
+    const endpoint = /\/v1\/(?:job-plans|jobs)\?/;
+    const empty = page.getByRole('heading', { name: 'No jobs yet' });
+    async function checkSources(populated: boolean) {
+      for (const source of sources) {
+        const reads: string[] = [];
+        let fail = true;
+        let release!: () => void;
+        const delayed = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(endpoint, async (route) => {
+          const url = new URL(route.request().url());
+          const match = sources.find((candidate) => candidate.matches(url));
+          if (match) reads.push(match.label);
+          if (match === source && fail) {
+            await delayed;
+            await route.abort();
+          } else await route.continue();
+        });
+        try {
+          const siblingReads = sources
+            .filter((candidate) => candidate !== source)
+            .map((candidate) =>
+              page.waitForResponse(
+                (response) =>
+                  response.ok() &&
+                  endpoint.test(response.url()) &&
+                  candidate.matches(new URL(response.url())),
+              ),
+            );
+          await page.goto(`${app}/jobs`);
+          await Promise.all(siblingReads);
+          const loading = page.getByRole('status').filter({ hasText: `Loading ${source.label}…` });
+          await expect(loading).toBeVisible();
+          await expect(empty).toHaveCount(0);
+          for (const sibling of sources.filter((candidate) => candidate !== source)) {
+            if (populated)
+              await expect(page.getByRole('link', { name: sibling.row })).toBeVisible();
+          }
+          if (!populated && source === sources[1]) await captureState(page, 'jobs-live-loading');
+
+          release();
+          const error = page
+            .getByRole('alert')
+            .filter({ hasText: `Couldn’t load ${source.label}` });
+          await expect(error).toBeVisible();
+          await expect(empty).toHaveCount(0);
+          for (const sibling of sources.filter((candidate) => candidate !== source)) {
+            if (populated)
+              await expect(page.getByRole('link', { name: sibling.row })).toBeVisible();
+          }
+          if (source === sources[2]) {
+            await captureState(page, populated ? 'jobs-partial' : 'jobs-source-error');
+          }
+
+          reads.length = 0;
+          fail = false;
+          await error.getByRole('button', { name: 'Try again' }).click();
+          if (populated) await expect(page.getByRole('link', { name: source.row })).toBeVisible();
+          else await expect(empty).toBeVisible();
+          await expect(error).toHaveCount(0);
+          expect(reads).toEqual([source.label]);
+        } finally {
+          release();
+          await page.unroute(endpoint);
+        }
+      }
+    }
+    await checkSources(false);
+
+    const adminRequest = workspaceRequest(context, accounts.url, workspace.id);
+    const memberRequest = workspaceRequest(member, accounts.url, workspace.id);
+    const { record } = await memberRequest<{ record: { id: string } }>('/v1/objects/task/records', {
+      values: { title: 'Customer handoff' },
+    });
+    const shared = await Promise.all(
+      sources.slice(0, 2).map(({ row }) =>
+        adminRequest<JobDraftReference>('/v1/job-drafts', {
+          kind: 'shared',
+          version: { ...version, name: row },
+        }),
+      ),
+    );
+    const oneOff = await memberRequest<JobDraftReference>('/v1/job-drafts', {
+      kind: 'one_off',
+      version: { ...version, name: 'Visible one-off job' },
+      focusRecordId: record.id,
+      input: {},
+    });
+    await accounts.checkJobDrafts(workspace.id);
+    for (const draft of shared) await adminRequest(`/v1/job-drafts/${draft.draftId}/approve`, {});
+    const [, archived] = shared;
+    if (!archived) throw new Error('Missing the plan to archive');
+    await memberRequest(
+      `/v1/job-plans/${archived.planId}/jobs`,
+      {
+        expectedVersionId: archived.versionId,
+        focusRecordId: record.id,
+        input: {},
+      },
+      { 'idempotency-key': randomUUID() },
+    );
+    await adminRequest(`/v1/job-plans/${archived.planId}/archive`, {});
+    await page.goto(new URL(oneOff.reviewPath, accounts.url).href);
+    await page.getByRole('button', { name: 'Start job' }).click();
+    await expect(page.getByText('Job started', { exact: true })).toBeVisible();
+    await checkSources(true);
+  } finally {
+    await member.close();
+  }
+});
 
 async function send(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);

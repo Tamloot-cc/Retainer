@@ -3,10 +3,12 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
+import { isTransientReadError } from '../../api/read-errors.js';
 import {
   ActionGroup,
   Badge,
   Button,
+  Loading,
   Muted,
   Notice,
   PanelBody,
@@ -16,6 +18,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import type { ShellRecorder } from '../../ui/shell.js';
+import { QueryError } from '../state.js';
 import {
   clock,
   ERROR_WORDS,
@@ -84,7 +87,7 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
       open || recordingsMark(query.state.data?.recordings ?? []) === 'busy' ? 5000 : 60_000,
   });
   const list = useInfiniteQuery({
-    queryKey: listKey(workspace),
+    queryKey: [...listKey(workspace), owner, admin],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       api.recordings(
@@ -92,10 +95,14 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
         signal,
       ),
     getNextPageParam: (page) => page.nextBefore ?? undefined,
-    enabled: !!recorder && open,
+    enabled: allowed && !!recorder && open,
     refetchInterval: open ? 5000 : false,
   });
   if (!recorder) return undefined;
+  const recordings =
+    allowed && (!list.error || isTransientReadError(list.error))
+      ? list.data?.pages.flatMap((page) => page.recordings)
+      : undefined;
   const mark =
     live.phase === 'recording' || live.phase === 'stopping'
       ? 'recording'
@@ -109,13 +116,36 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
         recorder={recorder}
         config={usable ? config.data : undefined}
         workspaceName={session.workspace.name}
-        recordings={list.data?.pages.flatMap((page) => page.recordings)}
+        recordings={recordings}
         more={
-          list.hasNextPage
+          recordings && list.hasNextPage && !list.isFetchNextPageError
             ? { loading: list.isFetchingNextPage, load: () => void list.fetchNextPage() }
             : undefined
         }
-        loadError={list.error}
+        listStatus={
+          !allowed ? null : list.error ? (
+            <QueryError
+              error={list.error}
+              title={
+                list.isFetchNextPageError
+                  ? 'Couldn’t load more recordings'
+                  : recordings
+                    ? 'Couldn’t refresh recordings'
+                    : 'Couldn’t load recordings'
+              }
+              stale={
+                recordings && !list.isFetchNextPageError
+                  ? 'Showing the last loaded recording statuses.'
+                  : undefined
+              }
+              retry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+              retrying={list.isFetching}
+            />
+          ) : list.isPending ? (
+            <Loading>Loading recordings…</Loading>
+          ) : null
+        }
+        listStale={!!list.error && !list.isFetchNextPageError}
       />
     ),
   };
@@ -133,7 +163,8 @@ function RecorderPanel({
   workspaceName,
   recordings,
   more,
-  loadError,
+  listStatus,
+  listStale,
 }: {
   recorder: Recorder;
   /** Undefined once Recording is turned off: no new start. */
@@ -141,7 +172,8 @@ function RecorderPanel({
   workspaceName: string;
   recordings: RecordingView[] | undefined;
   more: { loading: boolean; load: () => void } | undefined;
-  loadError: Error | null;
+  listStatus: React.ReactNode;
+  listStale: boolean;
 }) {
   const client = useQueryClient();
   const live = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
@@ -203,10 +235,11 @@ function RecorderPanel({
               {recorder.error ? <Muted small>Trying again: {recorder.error}</Muted> : null}
             </Stack>
           ) : null}
+          {listStatus}
           <RecordingList
             recordings={recordings?.filter((r) => !waiting.some((s) => s.id === r.id))}
             more={more}
-            loadError={loadError}
+            stale={listStale}
             busy={busy}
             act={act}
           />
@@ -454,18 +487,17 @@ function Waiting({
 function RecordingList({
   recordings,
   more,
-  loadError,
+  stale,
   busy,
   act,
 }: {
   recordings: RecordingView[] | undefined;
   more: { loading: boolean; load: () => void } | undefined;
-  loadError: Error | null;
+  stale: boolean;
   busy: boolean;
   act: (run: () => Promise<unknown>) => Promise<void>;
 }) {
-  if (loadError) return <Notice error>{loadError.message}</Notice>;
-  if (!recordings) return <Muted small>Loading recordings…</Muted>;
+  if (!recordings || (stale && !recordings.length)) return null;
   const shown = recordings.filter((r) => r.status !== 'discarded');
   return (
     <Stack gap="small">
@@ -507,7 +539,7 @@ function RecordingList({
               {r.partial ? ' · Part of the audio' : ''}
             </Muted>
             {r.error ? <Muted small>{ERROR_WORDS[r.error]}</Muted> : null}
-            <Actions recording={r} busy={busy} act={act} />
+            {stale ? null : <Actions recording={r} busy={busy} act={act} />}
           </li>
         ))}
       </ul>

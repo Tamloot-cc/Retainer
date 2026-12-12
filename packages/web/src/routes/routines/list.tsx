@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { MessageSquarePlus } from 'lucide-react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError } from '../../api/read-errors.js';
 import {
   Badge,
   Button,
@@ -15,7 +16,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
-import { failedToLoad, QueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { routineStatus, useRoutines } from './model.js';
 import { RoutineTriggerIcon } from './trigger-icon.js';
 
@@ -29,7 +30,8 @@ export function RoutinesPage() {
   const canBuild = session.routinesAvailable === true && canMutate(session);
   const inChat = canStart('routine', session);
   const jobsAvailable = session.jobsAvailable === true;
-  const all = routines.data?.routines ?? [];
+  const data = !routines.error || isTransientReadError(routines.error) ? routines.data : undefined;
+  const all = data?.routines ?? [];
   const live = all.filter((r) => r.status !== 'archived');
   const archived = all.filter((r) => r.status === 'archived');
   return (
@@ -62,11 +64,18 @@ export function RoutinesPage() {
           </Muted>
         ) : null}
         <TimeZoneLine />
-        {failedToLoad(routines) ? (
-          <QueryError error={routines.error} retry={() => void routines.refetch()} />
-        ) : !routines.data ? (
+        {routines.error ? (
+          <QueryError
+            error={routines.error}
+            title={data ? 'Couldn’t refresh routines' : 'Couldn’t load routines'}
+            stale={data ? 'Showing the last loaded routine statuses.' : undefined}
+            retry={() => void routines.refetch()}
+            retrying={routines.isFetching}
+          />
+        ) : null}
+        {routines.isPending ? (
           <Loading>Loading routines…</Loading>
-        ) : !all.length ? (
+        ) : routines.isSuccess && !all.length ? (
           <Empty
             title="No routines yet"
             description={
@@ -97,7 +106,7 @@ export function RoutinesPage() {
             ) : null}
           </>
         )}
-        {routines.data && all.some((r) => r.proposals) && !canMutate(session, 'admin') ? (
+        {all.some((r) => r.proposals) && !canMutate(session, 'admin') ? (
           <Muted>A workspace admin reviews and approves routines.</Muted>
         ) : null}
       </Stack>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { QueryError } from '../state.js';
 import { useRecordingConfig } from './panel.js';
 import { clock, speakerLabel, speakerName } from './parts.js';
 
@@ -104,7 +105,15 @@ function Player({
   const renewIfDue = () => {
     if (playback.data && addressExpired(playback.data.expiresAt)) void playback.refetch();
   };
-  if (playback.error) return <Notice error>{playback.error.message}</Notice>;
+  if (playback.error)
+    return (
+      <QueryError
+        error={playback.error}
+        title="Couldn’t load recording audio"
+        retry={() => void playback.refetch()}
+        retrying={playback.isFetching}
+      />
+    );
   if (!playback.data) return <Muted>Loading the audio…</Muted>;
   const length = durationMs ?? playback.data.durationMs;
   // An uploaded file in a format this browser does not play is offered as a download.
@@ -205,8 +214,19 @@ function Transcript({
         {transcribe.error ? <Notice error>{transcribe.error.message}</Notice> : null}
       </Stack>
     );
-  if (pages.error) return <Notice error>{pages.error.message}</Notice>;
-  if (!pages.data) return <Muted>Loading the text…</Muted>;
+  const failure = pages.error ? (
+    <QueryError
+      error={pages.error}
+      title={
+        pages.isFetchNextPageError
+          ? 'Couldn’t load more of the transcript'
+          : 'Couldn’t load the transcript'
+      }
+      retry={pages.isFetchNextPageError ? undefined : () => void pages.refetch()}
+      retrying={pages.isFetching}
+    />
+  ) : null;
+  if (!pages.data) return failure ?? <Muted>Loading the text…</Muted>;
   const turns = pages.data.pages.flatMap((page) => page.turns);
   const speakers = pages.data.pages.at(-1)?.speakers ?? {};
   // The line playing now: the last one that started before the player's time.
@@ -214,6 +234,7 @@ function Transcript({
     playing === null ? -1 : turns.findLastIndex((turn) => turn.startMs <= playing + 250);
   return (
     <Stack>
+      {failure}
       <Speakers id={recording.id} turns={turns} speakers={speakers} canEdit={canEdit} />
       <ol aria-label="Transcript" className="flex flex-col gap-1">
         {turns.map((turn, i) => (

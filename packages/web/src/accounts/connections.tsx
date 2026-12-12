@@ -41,7 +41,12 @@ export function ConnectedApps({
   });
   if (!list.data)
     return failedToLoad(list) ? (
-      <QueryError error={list.error} retry={() => void list.refetch()} />
+      <QueryError
+        error={list.error}
+        title="Couldn’t load connected accounts"
+        retry={() => void list.refetch()}
+        retrying={list.isFetching}
+      />
     ) : (
       <Notice>Loading connected apps…</Notice>
     );

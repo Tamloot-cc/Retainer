@@ -192,7 +192,12 @@ export function RecordSheet({
           nav={{ ...nav, set: (change) => setMemory({ ...nav, ...change }) }}
         />
       ) : failedToLoad(record) ? (
-        <QueryError error={record.error} retry={() => void record.refetch()} />
+        <QueryError
+          error={record.error}
+          title="Couldn’t load this record"
+          retry={() => void record.refetch()}
+          retrying={record.isFetching}
+        />
       ) : (
         <Notice>Loading record…</Notice>
       )}
@@ -357,7 +362,7 @@ export function FieldHistoryDialog({
       title={`History of ${field.label}`}
     >
       <Stack>
-        {hist.error ? <QueryError error={hist.error} /> : null}
+        {hist.error ? <QueryError error={hist.error} title="Couldn’t load record history" /> : null}
         {hist.isPending ? <Notice>Loading history…</Notice> : null}
         {hist.data?.items.map((a) => (
           <AssertionCard key={a.id} assertion={a} />

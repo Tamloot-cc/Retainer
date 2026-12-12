@@ -288,7 +288,11 @@ function BriefingSection({
 
 function BriefingState({ query }: { query: { error: Error | null; refetch: () => unknown } }) {
   return query.error ? (
-    <QueryError error={query.error} retry={() => void query.refetch()} />
+    <QueryError
+      error={query.error}
+      title="Couldn’t load the briefing"
+      retry={() => void query.refetch()}
+    />
   ) : (
     <Muted small>Loading…</Muted>
   );

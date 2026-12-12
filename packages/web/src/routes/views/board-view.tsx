@@ -140,7 +140,12 @@ export function BoardView({
       {moves.notice ? <MoveNoticeBar notice={moves.notice} onDismiss={moves.dismiss} /> : null}
       {totals.error ? (
         <Inset>
-          <QueryError error={totals.error} retry={() => void totals.refetch()} />
+          <QueryError
+            error={totals.error}
+            title="Couldn’t load board totals"
+            retry={() => void totals.refetch()}
+            retrying={totals.isFetching}
+          />
         </Inset>
       ) : null}
       {!totals.data && field.type === 'relation' && !totals.error && (
@@ -278,7 +283,7 @@ function Column({
       meta={meta}
       locked={locked || !draggable}
       footer={
-        query.hasNextPage ? (
+        query.hasNextPage && !query.isFetchNextPageError ? (
           <ColumnMore loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
             {query.isFetchingNextPage ? 'Loading…' : 'Show more'}
           </ColumnMore>
@@ -286,8 +291,21 @@ function Column({
       }
     >
       {query.error ? (
-        <ColumnNote>{query.error.message}</ColumnNote>
-      ) : query.isPending ? (
+        <QueryError
+          error={query.error}
+          title={
+            query.isFetchNextPageError ? 'Couldn’t load more cards' : 'Couldn’t load this column'
+          }
+          stale={
+            query.isRefetchError && !query.isFetchNextPageError
+              ? 'Showing the last loaded cards.'
+              : undefined
+          }
+          retry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}
+          retrying={query.isFetching}
+        />
+      ) : null}
+      {query.isPending ? (
         <ColumnNote>Loading…</ColumnNote>
       ) : shown.length ? (
         shown.map((card) => (
@@ -304,9 +322,9 @@ function Column({
             onOpen={() => onOpen(card.record.id)}
           />
         ))
-      ) : (
+      ) : !query.error ? (
         <ColumnNote>No {object.labelPlural.toLowerCase()}</ColumnNote>
-      )}
+      ) : null}
     </BoardColumn>
   );
 }

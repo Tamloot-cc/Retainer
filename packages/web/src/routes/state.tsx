@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import { Button, Notice, Row } from '../ui/index.js';
+import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read-errors.js';
+import { Button, Notice } from '../ui/index.js';
 export type ViewSearch = {
   tab?: string;
   /** Home feed search. */
@@ -138,13 +139,37 @@ export function failedToLoad<T extends { error: unknown; data: unknown }>(
 ): query is T & { error: NonNullable<T['error']> } {
   return query.error != null && query.data === undefined;
 }
-export function QueryError({ error, retry }: { error: Error; retry?: () => void }) {
+export function QueryError({
+  error,
+  title,
+  stale,
+  retry,
+  retrying,
+  children,
+}: {
+  error: Error;
+  title: string;
+  stale?: string;
+  retry?: () => void;
+  retrying?: boolean;
+  children?: ReactNode;
+}) {
+  const canRetry = retry && canRetryRead(error);
+  const warning = !!stale && isTransientReadError(error);
   return (
-    <Notice error>
-      <Row>
-        {error.message}
-        {retry ? <Button onClick={retry}>Try again</Button> : null}
-      </Row>
+    <Notice error={!warning} warning={warning}>
+      <p className="font-semibold text-foreground">{title}</p>
+      <p className="mt-1 text-muted-foreground">{warning ? stale : readErrorDetail(error)}</p>
+      {canRetry || children ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {canRetry ? (
+            <Button variant="primary" touch disabled={retrying} onClick={retry}>
+              {retrying ? 'Retrying…' : 'Try again'}
+            </Button>
+          ) : null}
+          {children}
+        </div>
+      ) : null}
     </Notice>
   );
 }

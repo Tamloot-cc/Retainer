@@ -14,7 +14,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
@@ -33,6 +33,7 @@ import {
   type GridSelection,
   Input,
   Inset,
+  Loading,
   Menu,
   Muted,
   Notice,
@@ -152,6 +153,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const list = useRef<HTMLDivElement>(null);
   const listSearch = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
+  const focusAfterViewRecovery = useRef(false);
   const writable = canMutate(session);
   // Events are created only by logging them, and cannot be merged.
   const isEvent = object.class === 'event';
@@ -186,7 +188,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       : undefined;
   const draftView = search.build ? preparedView : draft.data?.ok ? draft.data.preview : undefined;
   const saved = search.view ? views.data?.views.find((v) => v.id === search.view) : undefined;
-  const missingView = !!search.view && views.isSuccess && !saved;
+  const needsSavedView = !!search.view && !search.draft && !search.build;
+  const missingView = needsSavedView && views.isSuccess && !saved;
+  const savedViewError = needsSavedView ? views.error : null;
   // An event list offers a calendar of when events happened without a saved view.
   const occurred = useMemo(() => occurredCalendar(object), [object]);
   const [settings, setSettings] = useState<{ key: string; patch: UpdateViewInput }>({
@@ -207,7 +211,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const filterText = configuredSearch ? (active.search ?? '') : currentFilter.text;
   const grouped = kind === 'table' && !!active?.groupBy;
   const selectView = useCallback(
-    (id: string | undefined, options: { replace?: boolean } = {}) => {
+    (
+      id: string | undefined,
+      { clearRecord, ...options }: { replace?: boolean; clearRecord?: boolean } = {},
+    ) => {
       rememberView(workspace, objectName, id);
       setSettings({ key: '', patch: {} });
       setListFilter({ key: '', text: '', open: false });
@@ -219,6 +226,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           filter: undefined,
           sort: undefined,
           cursor: undefined,
+          ...(clearRecord ? { record: undefined } : {}),
           month: undefined,
           layout: undefined,
         },
@@ -227,24 +235,23 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     },
     [workspace, objectName, setSearch],
   );
-  const opening = useLastView(
-    workspace,
-    objectName,
-    search,
-    // If views fail to load, all records it is.
-    views.data?.views ?? (views.isError ? [] : undefined),
-    selectView,
-  );
+  const opening = useLastView(workspace, objectName, search, selectView);
   // Until the view is known, nothing loads, so the wrong records never flash.
   const resolving =
     opening ||
-    (!!search.view && views.isPending) ||
+    (needsSavedView && views.isPending) ||
     (!!search.draft && draft.isPending) ||
     (!!search.build && build.isPending);
   const brokenDraft = !!(search.draft || search.build) && !resolving && !draftView;
+  const blocked = resolving || brokenDraft || missingView || !!savedViewError;
+  useEffect(() => {
+    if (blocked || !focusAfterViewRecovery.current) return;
+    focusAfterViewRecovery.current = false;
+    if (document.activeElement === document.body) searchButton.current?.focus();
+  }, [blocked]);
   useSavedFeatureOpen(
     'view',
-    !resolving && !search.draft && !search.build ? saved?.id : undefined,
+    !blocked && !search.draft && !search.build ? saved?.id : undefined,
     !!saved?.issues.length,
   );
 
@@ -271,7 +278,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       const page = await api.queryRecords(name, input, signal);
       return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
     },
-    enabled: !view.error && !resolving && !brokenDraft && kind === 'table' && !grouped,
+    enabled: !view.error && !blocked && kind === 'table' && !grouped,
   });
   // Built once per copy of the view, so the grid's memos hold across renders.
   const activeColumns = active?.columns;
@@ -298,7 +305,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         { filter: view.query.filter, search: input.search, aggregates: [] },
         signal,
       ),
-    enabled: !view.error && !resolving && !brokenDraft && kind === 'table' && !grouped,
+    enabled: !view.error && !blocked && kind === 'table' && !grouped,
     placeholderData: (previous) => previous,
   });
 
@@ -320,7 +327,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     [columns, prefs, apiName],
   );
   const references = query.data?.relationReferences;
-  const records = query.data?.records;
+  const records = blocked || view.error ? undefined : query.data?.records;
   const buildRows = useCallback(
     (rows: RecordPage['records'], references: RecordPage['relationReferences']) =>
       rows.map((r) => {
@@ -607,11 +614,24 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const previous = search.cursor ? pages[search.cursor] : undefined;
 
   const showSelectBar = selectedIds.length > 0 && kind === 'table';
-  const canSearchList = !showSelectBar && !resolving && !brokenDraft;
+  const canSearchList = !showSelectBar && !blocked;
   const searchExpanded = canSearchList && (currentFilter.open || !!filterText || configuredSearch);
   const canCreate = writable && !isEvent;
-  const canNavigateRows =
-    !resolving && !brokenDraft && kind === 'table' && !grouped && rows.length > 0;
+  const canNavigateRows = !blocked && kind === 'table' && !grouped && rows.length > 0;
+  const plural = object.labelPlural.toLowerCase();
+  const singular = object.labelSingular.toLowerCase();
+  const showAll = (
+    <Button
+      touch
+      className="text-foreground"
+      onClick={() => {
+        focusAfterViewRecovery.current = true;
+        selectView(undefined, { replace: true, clearRecord: true });
+      }}
+    >
+      Show all {plural}
+    </Button>
+  );
   const entries: ShortcutEntry[] = [];
   if (canCreate) entries.push([`New ${object.labelSingular.toLowerCase()}`, 'C']);
   if (canSearchList) entries.push(['Focus list search', '/']);
@@ -699,7 +719,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       <DescriptionLine className="shrink-0 border-b border-border px-3 py-2 md:px-5">
         {agentDescription(schemaObject.description)}
       </DescriptionLine>
-      {showSelectBar ? (
+      {blocked ? null : showSelectBar ? (
         <Toolbar
           end={
             <Button
@@ -718,7 +738,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         </Toolbar>
       ) : (
         <div className="@container/view shrink-0 border-b border-border px-3 py-1.5 md:px-5">
-          <fieldset className="flex min-w-0 items-center gap-2">
+          <fieldset className="flex min-w-0 items-center gap-2 @max-[19rem]/view:gap-1.5">
             <legend className="sr-only">View controls</legend>
             <ViewSwitcher
               object={object}
@@ -867,7 +887,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           </div>
         </div>
       )}
-      {(active || custom.length > 0) && (
+      {!blocked && (active || custom.length > 0) && (
         <div className="px-4 py-1.5">
           {active ? (
             <SettingsSummary
@@ -901,20 +921,39 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           </Link>
         </Inset>
       )}
-      {error || view.error || query.error || missingView || active?.issues.length || brokenDraft ? (
+      {savedViewError ? (
+        <Inset>
+          <QueryError
+            error={savedViewError}
+            title="Couldn’t load this saved view"
+            retry={() => {
+              focusAfterViewRecovery.current = true;
+              void views.refetch();
+            }}
+            retrying={views.isFetching}
+          >
+            {showAll}
+          </QueryError>
+        </Inset>
+      ) : missingView ? (
+        <Inset>
+          <Notice>
+            <p className="font-semibold text-foreground">Saved view unavailable</p>
+            <p className="mt-1">It was deleted or is no longer shared with you.</p>
+            <div className="mt-3">{showAll}</div>
+          </Notice>
+        </Inset>
+      ) : error ||
+        view.error ||
+        (!blocked && (query.error || active?.issues.length)) ||
+        brokenDraft ? (
         <Inset>
           {error || view.error ? (
             <Notice error onDismiss={error ? () => setError('') : undefined}>
               {error || view.error}
             </Notice>
           ) : null}
-          {missingView ? (
-            <Notice onDismiss={() => selectView(undefined, { replace: true })}>
-              This view was deleted, or only the person who made it can see it. Showing all{' '}
-              {object.labelPlural.toLowerCase()}.
-            </Notice>
-          ) : null}
-          {active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
+          {!blocked && active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
           {brokenDraft && (
             <Notice error>
               {build.error?.message ??
@@ -924,17 +963,23 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   : 'This draft is unavailable.')}
             </Notice>
           )}
-          {query.error ? (
-            <QueryError error={query.error} retry={() => void query.refetch()} />
+          {!blocked && !view.error && query.error ? (
+            <QueryError
+              error={query.error}
+              title={query.data ? `Couldn’t refresh ${plural}` : `Couldn’t load ${plural}`}
+              stale={query.data ? 'Showing the last loaded results.' : undefined}
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
           ) : null}
         </Inset>
       ) : null}
       <div ref={list} className="contents" {...menu.handlers}>
         {resolving ? (
           <Inset>
-            <Notice>Loading view…</Notice>
+            <Loading>Loading view…</Loading>
           </Inset>
-        ) : brokenDraft ? null : active?.kind === 'board' && !view.error ? (
+        ) : blocked || view.error ? null : active?.kind === 'board' ? (
           <BoardView
             object={object}
             view={active}
@@ -947,7 +992,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             onOpen={openRow}
             onChangeView={layoutChange}
           />
-        ) : (active?.kind === 'calendar' || calendarLayout) && !view.error ? (
+        ) : active?.kind === 'calendar' || calendarLayout ? (
           <CalendarView
             object={object}
             view={active ?? occurred}
@@ -961,7 +1006,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             onMonth={(month) => void setSearch({ month })}
             onChangeView={layoutChange}
           />
-        ) : kind !== 'table' ? null : grouped && active && !view.error ? (
+        ) : kind !== 'table' ? null : grouped && active ? (
           <GroupedTable
             key={JSON.stringify([active.id, active.groupBy, active.granularity])}
             object={object}
@@ -979,68 +1024,110 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               />
             )}
           />
-        ) : query.isPending && !view.error && !grouped ? (
+        ) : query.isPending && !grouped && !search.cursor ? (
           <Inset>
-            <Notice>Loading records…</Notice>
+            <Loading>Loading {plural}…</Loading>
           </Inset>
         ) : rows.length ? (
           <DataGrid {...grid} rows={rows} selection={selection} keyboardRows />
-        ) : query.data ? (
+        ) : query.data && !query.error ? (
           <Inset>
             <Empty
               quiet
-              title="No records found"
+              title={
+                search.cursor ? (
+                  'No results on this page'
+                ) : input.search ? (
+                  <>
+                    No {plural} match “<bdi>{input.search}</bdi>”
+                  </>
+                ) : base || effective.filter ? (
+                  `No ${plural} match this view`
+                ) : (
+                  `No ${plural} yet`
+                )
+              }
               description={
-                input.search
-                  ? 'No records match this search.'
-                  : effective.filter
-                    ? 'No records match these filters.'
-                    : isEvent
-                      ? `Ask your agent to log ${object.labelPlural.toLowerCase()}, and they will show up here.`
-                      : `Ask your agent to add records${canMutate(session) ? ', or create one with the New button' : ', and they will show up here'}.`
+                search.cursor
+                  ? 'Go back to see earlier results.'
+                  : input.search
+                    ? 'Try a different search.'
+                    : base || effective.filter
+                      ? 'Adjust the filters or switch views.'
+                      : isEvent
+                        ? `Ask your agent to log ${plural}.`
+                        : canCreate
+                          ? `Choose New ${singular} to add your first one.`
+                          : `Ask your agent to add ${plural}.`
+              }
+              action={
+                input.search ? (
+                  <Button
+                    touch
+                    variant="primary"
+                    onClick={() => {
+                      if (configuredSearch) amend({ search: '' });
+                      else setListFilter({ key: listKey, text: '', open: true });
+                      void setSearch({ cursor: undefined }, { replace: true });
+                      listSearch.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                ) : undefined
               }
             />
           </Inset>
         ) : null}
       </div>
-      {query.data && kind === 'table' ? (
+      {!blocked &&
+      !view.error &&
+      !grouped &&
+      kind === 'table' &&
+      (rows.length || search.cursor || nextCursor) ? (
         <GridFooter
           end={
-            <>
-              <Button
-                variant="ghost"
-                size="small"
-                touch
-                disabled={!search.cursor}
-                onClick={() => void setSearch({ cursor: previous?.previous })}
-              >
-                <ChevronLeft size={14} aria-hidden className="rtl:rotate-180" />
-                {search.cursor && !previous ? 'First page' : 'Previous'}
-              </Button>
-              <Button
-                variant="ghost"
-                size="small"
-                touch
-                disabled={!nextCursor}
-                onClick={() => {
-                  if (!nextCursor) return;
-                  setTrail({
-                    key: viewKey,
-                    pages: recordNextPage(pages, search.cursor, nextCursor),
-                  });
-                  void setSearch({ cursor: nextCursor });
-                }}
-              >
-                Next
-                <ChevronRight size={14} aria-hidden className="rtl:rotate-180" />
-              </Button>
-            </>
+            search.cursor || nextCursor ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  touch
+                  disabled={!search.cursor}
+                  onClick={() => void setSearch({ cursor: previous?.previous })}
+                >
+                  <ChevronLeft size={14} aria-hidden className="rtl:rotate-180" />
+                  {search.cursor && !previous ? 'First page' : 'Previous'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  touch
+                  disabled={!nextCursor}
+                  onClick={() => {
+                    if (!nextCursor) return;
+                    setTrail({
+                      key: viewKey,
+                      pages: recordNextPage(pages, search.cursor, nextCursor),
+                    });
+                    void setSearch({ cursor: nextCursor });
+                  }}
+                >
+                  Next
+                  <ChevronRight size={14} aria-hidden className="rtl:rotate-180" />
+                </Button>
+              </>
+            ) : undefined
           }
         >
-          <bdi dir="ltr">
-            {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total)}
-            {nextCursor && !count.data ? ' · more available' : ''}
-          </bdi>
+          {query.isPending ? (
+            <span role="status">Loading {plural}…</span>
+          ) : rows.length ? (
+            <bdi dir="ltr">
+              {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total)}
+              {nextCursor && !count.data ? ' · more available' : ''}
+            </bdi>
+          ) : null}
         </GridFooter>
       ) : null}
       {createTrigger && !isEvent ? (
@@ -1054,8 +1141,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }}
         />
       ) : null}
-      {actions.element}
-      {viewDialog === 'new' || (viewDialog === 'edit' && saved) ? (
+      {!blocked && actions.element}
+      {!blocked && (viewDialog === 'new' || (viewDialog === 'edit' && saved)) ? (
         <ViewDialog
           object={object}
           view={viewDialog === 'edit' ? saved : undefined}
@@ -1072,7 +1159,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }}
         />
       ) : null}
-      {viewDialog === 'delete' && saved ? (
+      {!blocked && viewDialog === 'delete' && saved ? (
         <DeleteViewDialog
           object={object}
           view={saved}
@@ -1083,8 +1170,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }}
         />
       ) : null}
-      {menu.element}
-      {search.record ? (
+      {!blocked && menu.element}
+      {!blocked && search.record ? (
         <RecordSheet id={search.record} onClose={() => void setSearch({ record: undefined })} />
       ) : null}
     </Page>

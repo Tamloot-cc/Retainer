@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures.js';
 
+export async function refreshVisiblePage(page: Page) {
+  await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))");
+}
+
 /** Fill in and submit the sign-in form that is already on screen. */
 export async function submitKey(page: Page, key: string) {
   await page.getByLabel('Personal API key').fill(key);

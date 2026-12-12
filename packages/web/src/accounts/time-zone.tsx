@@ -53,7 +53,14 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
     },
   });
   if (failedToLoad(current))
-    return <QueryError error={current.error} retry={() => void current.refetch()} />;
+    return (
+      <QueryError
+        error={current.error}
+        title="Couldn’t load your time zone"
+        retry={() => void current.refetch()}
+        retrying={current.isFetching}
+      />
+    );
   if (!current.data) return <Muted>Loading the time zone…</Muted>;
   const value = chosen ?? current.data;
   return (

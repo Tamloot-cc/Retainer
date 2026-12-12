@@ -257,7 +257,12 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     return (
       <SettingsSection title="Members">
         {failedToLoad(members) ? (
-          <QueryError error={members.error} retry={() => void members.refetch()} />
+          <QueryError
+            error={members.error}
+            title="Couldn’t load workspace members"
+            retry={() => void members.refetch()}
+            retrying={members.isFetching}
+          />
         ) : (
           <Notice>Loading members…</Notice>
         )}
@@ -580,7 +585,12 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
     >
       {!keys.data ? (
         failedToLoad(keys) ? (
-          <QueryError error={keys.error} retry={() => void keys.refetch()} />
+          <QueryError
+            error={keys.error}
+            title="Couldn’t load API keys"
+            retry={() => void keys.refetch()}
+            retrying={keys.isFetching}
+          />
         ) : (
           <Notice>Loading keys…</Notice>
         )
@@ -947,7 +957,12 @@ function OrganizationTab({ state }: { state: AccountState }) {
   );
   if (!details.data)
     return failedToLoad(details) ? (
-      <QueryError error={details.error} retry={() => void details.refetch()} />
+      <QueryError
+        error={details.error}
+        title="Couldn’t load workspace settings"
+        retry={() => void details.refetch()}
+        retrying={details.isFetching}
+      />
     ) : (
       <Notice>Loading the organization…</Notice>
     );

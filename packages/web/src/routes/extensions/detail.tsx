@@ -84,11 +84,16 @@ const CRUMB = { eyebrow: 'Extensions', eyebrowLink: { to: '/extensions' } } as c
 
 export function ExtensionPage() {
   const { id } = useParams({ strict: false }) as { id: string };
-  const { data, error, retry } = useExtensions();
+  const { data, error, retry, fetching } = useExtensions();
   if (error)
     return (
       <Page {...CRUMB} title="Extension">
-        <QueryError error={error} retry={retry} />
+        <QueryError
+          error={error}
+          title="Couldn’t load this extension"
+          retry={retry}
+          retrying={fetching}
+        />
       </Page>
     );
   if (!data)
@@ -435,7 +440,14 @@ function ModelUsage({ installationId }: { installationId: string }) {
     queryFn: ({ signal }) => api.extensionUsage(installationId, signal),
   });
   if (failedToLoad(usage))
-    return <QueryError error={usage.error} retry={() => void usage.refetch()} />;
+    return (
+      <QueryError
+        error={usage.error}
+        title="Couldn’t load extension usage"
+        retry={() => void usage.refetch()}
+        retrying={usage.isFetching}
+      />
+    );
   if (!usage.data) return <Muted>Loading model use…</Muted>;
   const model = usage.data.model;
   if (!model.requests) return <Muted>No model calls yet this month.</Muted>;
@@ -568,7 +580,14 @@ function MappingSummary({
     queryFn: ({ signal }) => api.extension(installation.id, signal),
   });
   if (failedToLoad(detail))
-    return <QueryError error={detail.error} retry={() => void detail.refetch()} />;
+    return (
+      <QueryError
+        error={detail.error}
+        title="Couldn’t load extension details"
+        retry={() => void detail.refetch()}
+        retrying={detail.isFetching}
+      />
+    );
   if (!release.manifest.bindings || !detail.data?.bindingChoices)
     return <Muted>Loading destinations…</Muted>;
   const name = extensionName(release.manifest.universalId, release.manifest.name);
@@ -612,7 +631,14 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
     refetchInterval: 15000,
   });
   if (failedToLoad(status))
-    return <QueryError error={status.error} retry={() => void status.refetch()} />;
+    return (
+      <QueryError
+        error={status.error}
+        title="Couldn’t load connection status"
+        retry={() => void status.refetch()}
+        retrying={status.isFetching}
+      />
+    );
   if (!status.data) return <Muted>Loading source progress…</Muted>;
   return (
     <section aria-label="Source sync progress" className="flex flex-col gap-1 text-sm">
@@ -680,7 +706,12 @@ export function InstallationCredentials({
         </Muted>
       ) : null}
       {credentials.error ? (
-        <QueryError error={credentials.error} retry={() => void credentials.refetch()} />
+        <QueryError
+          error={credentials.error}
+          title="Couldn’t load credentials"
+          retry={() => void credentials.refetch()}
+          retrying={credentials.isFetching}
+        />
       ) : null}
       {issue.error ? <Notice error>{issue.error.message}</Notice> : null}
       {revoke.error ? <Notice error>{revoke.error.message}</Notice> : null}

@@ -353,7 +353,14 @@ export function FactsPanel({
   return (
     <>
       {message ? <Notice>{message}</Notice> : null}
-      {facts.error ? <QueryError error={facts.error} retry={() => void facts.refetch()} /> : null}
+      {facts.error ? (
+        <QueryError
+          error={facts.error}
+          title="Couldn’t load facts"
+          retry={() => void facts.refetch()}
+          retrying={facts.isFetching}
+        />
+      ) : null}
       {facts.isPending ? <EntryLoading label="Loading facts…" /> : null}
       {facts.data && !items.length ? (
         typeof words.empty === 'string' ? (
@@ -410,7 +417,12 @@ function ActivityPanel({ record }: { record: PresentedRecord }) {
   return (
     <>
       {events.error ? (
-        <QueryError error={events.error} retry={() => void events.refetch()} />
+        <QueryError
+          error={events.error}
+          title="Couldn’t load linked events"
+          retry={() => void events.refetch()}
+          retrying={events.isFetching}
+        />
       ) : null}
       {events.isPending ? <EntryLoading label="Loading activity…" /> : null}
       {events.data && !items.length ? (
@@ -493,7 +505,12 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
   return (
     <Stack>
       {linked.error ? (
-        <QueryError error={linked.error} retry={() => void linked.refetch()} />
+        <QueryError
+          error={linked.error}
+          title="Couldn’t load linked records"
+          retry={() => void linked.refetch()}
+          retrying={linked.isFetching}
+        />
       ) : null}
       {linked.isPending ? <EntryLoading label="Loading linked records…" /> : null}
       {linked.data && !groups.size ? <Empty quiet title="No linked records" /> : null}
@@ -607,6 +624,7 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
       {error ? (
         <QueryError
           error={error}
+          title="Couldn’t load claims"
           retry={() => {
             void values.refetch();
             void facts.refetch();

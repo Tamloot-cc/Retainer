@@ -8,6 +8,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isTransientReadError } from '../../api/read-errors.js';
 import type { Tone } from '../../ui/index.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
@@ -60,36 +61,68 @@ export const isGone = (installation: Installation) => GONE.includes(installation
 
 /** The catalog and the installations, polled while one is changing state. */
 export function useExtensions() {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const scope = [
+    session.workspace.id,
+    session.actor.type,
+    session.actor.id,
+    session.person,
+    [...session.scopes].sort(),
+  ];
+  const catalogKey = [...queryKey, 'catalog', ...scope];
+  const installationsKey = [...queryKey, 'installations', ...scope];
+  async function read<T>(
+    key: readonly unknown[],
+    load: (signal: AbortSignal) => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<T | null> {
+    try {
+      return await load(signal);
+    } catch (error) {
+      // Forget a snapshot on a definitive failure, even if the next read
+      // also fails, this time due to loss of connectivity.
+      if (!signal.aborted && !isTransientReadError(error)) client.setQueryData(key, null);
+      throw error;
+    }
+  }
   const catalog = useQuery({
-    queryKey: [...queryKey, 'catalog'],
-    queryFn: ({ signal }) => api.extensionCatalog(signal),
+    queryKey: catalogKey,
+    queryFn: ({ signal }) => read(catalogKey, (signal) => api.extensionCatalog(signal), signal),
+    refetchOnMount: 'always',
   });
   const installations = useQuery({
-    queryKey: [...queryKey, 'installations'],
-    queryFn: ({ signal }) => api.extensions(signal),
+    queryKey: installationsKey,
+    queryFn: ({ signal }) => read(installationsKey, (signal) => api.extensions(signal), signal),
+    refetchOnMount: 'always',
     // Fast while one is changing state; while the server will upgrade one on
     // its own, about twice per pass (once a minute), so the card settles.
     refetchInterval: (q) =>
       q.state.data?.installations.some((i) => BUSY.includes(i.state)) ? 3000 : 30_000,
   });
-  const error = catalog.error ?? installations.error;
+  const errors = [catalog.error, installations.error];
+  const definitiveError = errors.find((error) => error && !isTransientReadError(error));
+  const error = definitiveError ?? catalog.error ?? installations.error;
   const data = useMemo(
     () =>
-      catalog.data && installations.data
+      !definitiveError && catalog.data && installations.data
         ? {
             releases: catalog.data.releases,
             installed: installations.data.installations,
             newest: newestReleases(catalog.data.releases),
           }
         : undefined,
-    [catalog.data, installations.data],
+    [catalog.data, installations.data, definitiveError],
   );
   return {
     data,
     error,
+    fetching: catalog.isFetching || installations.isFetching,
+    verified: catalog.isFetchedAfterMount && installations.isFetchedAfterMount && !error,
+    scope: JSON.stringify(scope),
     retry: () => {
-      void catalog.refetch();
-      void installations.refetch();
+      if (catalog.error) void catalog.refetch();
+      if (installations.error) void installations.refetch();
     },
   };
 }

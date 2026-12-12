@@ -221,7 +221,12 @@ function Layout() {
   if (!schema.data)
     return (
       <Page title="Retainer">
-        <QueryError error={schema.error} retry={() => void schema.refetch()} />
+        <QueryError
+          error={schema.error}
+          title="Couldn’t load the workspace schema"
+          retry={() => void schema.refetch()}
+          retrying={schema.isFetching}
+        />
         <Button onClick={signOut}>Sign out</Button>
       </Page>
     );

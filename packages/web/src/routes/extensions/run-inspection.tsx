@@ -84,7 +84,14 @@ export function RunInspection({
   });
   if (!open) return null;
   if (failedToLoad(inspection))
-    return <QueryError error={inspection.error} retry={() => void inspection.refetch()} />;
+    return (
+      <QueryError
+        error={inspection.error}
+        title="Couldn’t load this extension run"
+        retry={() => void inspection.refetch()}
+        retrying={inspection.isFetching}
+      />
+    );
   if (!inspection.data)
     return (
       <p role="status" className="text-sm text-muted-foreground">

@@ -61,7 +61,12 @@ export function RoutinePage() {
   if (failedToLoad(routine))
     return (
       <Page {...CRUMB} title="Routine">
-        <QueryError error={routine.error} retry={() => void routine.refetch()} />
+        <QueryError
+          error={routine.error}
+          title="Couldn’t load this routine"
+          retry={() => void routine.refetch()}
+          retrying={routine.isFetching}
+        />
         <Link to="/routines" className="text-sm underline">
           All routines
         </Link>

@@ -546,7 +546,9 @@ function TemplatePicker() {
       <Muted>Copy the objects and fields for a kind of work into this empty workspace.</Muted>
       {proposed ? <Notice>Review the proposed template in the review inbox.</Notice> : null}
       {error ? <Notice error>{error}</Notice> : null}
-      {templates.error ? <QueryError error={templates.error} /> : null}
+      {templates.error ? (
+        <QueryError error={templates.error} title="Couldn’t load templates" />
+      ) : null}
       <CardGrid>
         {templates.data?.templates.map((t) => (
           <Panel key={t.name} title={t.label}>

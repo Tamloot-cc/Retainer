@@ -111,7 +111,12 @@ export function RecordHistory({
           </Row>
         </Notice>
       ) : history.error ? (
-        <QueryError error={history.error} retry={() => void history.refetch()} />
+        <QueryError
+          error={history.error}
+          title="Couldn’t load record history"
+          retry={() => void history.refetch()}
+          retrying={history.isFetching}
+        />
       ) : null}
       {history.isPending ? <EntryLoading label="Loading history…" /> : null}
       {history.data && !items.length ? (

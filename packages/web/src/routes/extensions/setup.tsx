@@ -8,8 +8,9 @@ import {
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError } from '../../api/read-errors.js';
 import { Button, Checkbox, Empty, Loading, Notice, Page, Row, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
@@ -43,6 +44,7 @@ export function ExtensionSetup({
   installation,
   mode,
   retainedChoices,
+  availabilityBlocked = false,
   onCancel,
   onDone,
 }: {
@@ -50,6 +52,7 @@ export function ExtensionSetup({
   installation?: Installation;
   mode: SetupMode;
   retainedChoices?: ExtensionBindingChoices;
+  availabilityBlocked?: boolean;
   onCancel: () => void;
   onDone: (id: string) => void;
 }) {
@@ -129,7 +132,7 @@ export function ExtensionSetup({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (!availabilityBlocked && !save.isPending) save.mutate();
       }}
     >
       <Stack>
@@ -183,7 +186,7 @@ export function ExtensionSetup({
         <Row>
           <Button
             variant="primary"
-            disabled={save.isPending || (needsAi && !consent.data)}
+            disabled={availabilityBlocked || save.isPending || (needsAi && !consent.data)}
             type="submit"
           >
             {mode === 'install' ? 'Install' : mode === 'upgrade' ? 'Apply update' : 'Reconnect'}
@@ -232,12 +235,22 @@ function SetupPage({
   );
 }
 
+/** A verified form can keep its inputs during a transient failure on this visit. */
+function useVerifiedSetup(target: string, verified: boolean) {
+  const [checked, setChecked] = useState<string>();
+  useEffect(() => {
+    setChecked((previous) => (verified || previous === target ? target : undefined));
+  }, [target, verified]);
+  return verified || checked === target;
+}
+
 /** `/extensions/new/:registration`: set up the newest release of an extension. */
 export function ExtensionInstallPage() {
   const { registration } = useParams({ strict: false }) as { registration: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
-  const { data, error, retry } = useExtensions();
+  const { data, error, retry, fetching, verified, scope } = useExtensions();
+  const checked = useVerifiedSetup(`${scope}:${registration}`, verified);
   const refresh = useRefreshExtensions();
   const existing = data?.installed.find((i) => i.registrationId === registration);
   const retained = useQuery({
@@ -247,16 +260,23 @@ export function ExtensionInstallPage() {
         ? ({ signal }) => api.extension(existing.id, signal)
         : skipToken,
   });
-  if (error)
+  const failure = error ? (
+    <QueryError
+      error={error}
+      title="Couldn’t verify extension availability"
+      retry={retry}
+      retrying={fetching}
+    />
+  ) : null;
+  if (
+    error &&
+    (!data || !checked || !isTransientReadError(error) || registration === WHATSAPP_REGISTRATION_ID)
+  )
+    return <SetupPage title="Set up an extension">{failure}</SetupPage>;
+  if (!data || !checked)
     return (
       <SetupPage title="Set up an extension">
-        <QueryError error={error} retry={retry} />
-      </SetupPage>
-    );
-  if (!data)
-    return (
-      <SetupPage title="Set up an extension">
-        <Loading>Loading extension…</Loading>
+        <Loading>Checking extension availability…</Loading>
       </SetupPage>
     );
   const release = data.newest.get(registration);
@@ -293,7 +313,12 @@ export function ExtensionInstallPage() {
     return (
       <SetupPage title={TITLES.install(name)}>
         {retained.error ? (
-          <QueryError error={retained.error} retry={() => void retained.refetch()} />
+          <QueryError
+            error={retained.error}
+            title="Couldn’t load saved destinations"
+            retry={() => void retained.refetch()}
+            retrying={retained.isFetching}
+          />
         ) : (
           <Loading>Loading destinations…</Loading>
         )}
@@ -301,10 +326,12 @@ export function ExtensionInstallPage() {
     );
   const setup = (
     <ExtensionSetup
+      key={release.digest}
       release={release}
       {...(existing ? { installation: existing } : {})}
       mode="install"
       retainedChoices={retained.data?.bindingChoices}
+      availabilityBlocked={!!failure}
       onCancel={() => void navigate({ to: '/extensions' })}
       onDone={(id) => {
         void refresh();
@@ -314,6 +341,7 @@ export function ExtensionInstallPage() {
   );
   return (
     <SetupPage title={TITLES.install(name)}>
+      {failure}
       {registration !== WHATSAPP_REGISTRATION_ID ? (
         setup
       ) : session.person ? (
@@ -329,13 +357,18 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const { id } = useParams({ strict: false }) as { id: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
-  const { data, error, retry } = useExtensions();
+  const { data, error, retry, fetching, verified, scope } = useExtensions();
   const refresh = useRefreshExtensions();
   const detail = useQuery({
     queryKey: detailKey(id),
     queryFn: ({ signal }) => api.extension(id, signal),
     enabled: mode === 'bindings' || mode === 'upgrade',
   });
+  const needsDetail = mode === 'bindings' || mode === 'upgrade';
+  const checked = useVerifiedSetup(
+    `${scope}:${mode}:${id}`,
+    verified && (!needsDetail || detail.isSuccess),
+  );
   const installation = data?.installed.find((i) => i.id === id);
   const currentRelease = installation && installedRelease(data?.releases ?? [], installation);
   const name = installation
@@ -343,19 +376,20 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
     : 'extension';
   const title = TITLES[mode](name);
   const fail = error ?? detail.error;
-  if (fail)
-    return (
-      <SetupPage title={title}>
-        <QueryError
-          error={fail}
-          retry={() => {
-            retry();
-            void detail.refetch();
-          }}
-        />
-      </SetupPage>
-    );
-  if (!data || (['bindings', 'upgrade'].includes(mode) && !detail.data))
+  const failure = fail ? (
+    <QueryError
+      error={fail}
+      title="Couldn’t verify extension availability"
+      retry={() => {
+        if (error) retry();
+        if (detail.error) void detail.refetch();
+      }}
+      retrying={fetching || detail.isFetching}
+    />
+  ) : null;
+  if (fail && (!data || !checked || !isTransientReadError(fail) || mode === 'bindings'))
+    return <SetupPage title={title}>{failure}</SetupPage>;
+  if (!data || !checked || (needsDetail && !detail.data))
     return (
       <SetupPage title={title}>
         <Loading>Loading extension…</Loading>
@@ -386,10 +420,13 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
     );
   return (
     <SetupPage title={title} installation={installation}>
+      {failure}
       <ExtensionSetup
+        key={release.digest}
         release={release}
         installation={installation}
         mode={mode}
+        availabilityBlocked={!!failure}
         onCancel={toDetail}
         onDone={() => {
           void refresh();

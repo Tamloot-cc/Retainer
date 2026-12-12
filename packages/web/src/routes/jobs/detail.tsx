@@ -55,7 +55,12 @@ export function JobPage() {
     return (
       <Page title="Job">
         {query.error ? (
-          <QueryError error={query.error} retry={() => void query.refetch()} />
+          <QueryError
+            error={query.error}
+            title="Couldn’t load this job"
+            retry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
         ) : (
           <Loading>Loading job…</Loading>
         )}
@@ -344,9 +349,21 @@ function JobStory({
   return (
     <section className="space-y-3" aria-label="Story">
       <h2 className="font-semibold">Story</h2>
-      {runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null}
+      {runs.error ? (
+        <QueryError
+          error={runs.error}
+          title="Couldn’t load job runs"
+          retry={() => void runs.refetch()}
+          retrying={runs.isFetching}
+        />
+      ) : null}
       {actions.error ? (
-        <QueryError error={actions.error} retry={() => void actions.refetch()} />
+        <QueryError
+          error={actions.error}
+          title="Couldn’t load job actions"
+          retry={() => void actions.refetch()}
+          retrying={actions.isFetching}
+        />
       ) : null}
       {runs.data && !runRows.length ? (
         <p className="text-sm text-muted-foreground">No runs yet. The first run starts soon.</p>

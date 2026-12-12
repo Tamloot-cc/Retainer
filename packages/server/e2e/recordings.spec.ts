@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { refreshVisiblePage, signIn } from './helpers.js';
 
 /**
  * Recording in the web app (recording spec §12, §16.2 "Web"): record with a
@@ -50,9 +50,19 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   const done = await r.request(`/recordings/${id}`, undefined, r.keys.user);
   expect(done).toMatchObject({ status: 'done', partial: false });
   expect(done.durationMs).toBeGreaterThan(2000);
-  await expect(back.getByRole('link', { name: done.title ?? /./ })).toBeVisible({
+  const completed = back.getByRole('link', { name: done.title ?? /./ });
+  await expect(completed).toBeVisible({
     timeout: 10_000,
   });
+  const recordingList = /\/v1\/recordings\?(?!.*outstanding=true)/;
+  await again.route(recordingList, (route) => route.abort());
+  await refreshVisiblePage(again);
+  await expect(back.getByText('Couldn’t refresh recordings')).toBeVisible();
+  await expect(completed).toBeVisible();
+  await again.unroute(recordingList);
+  await back.getByRole('button', { name: 'Try again' }).click();
+  await expect(back.getByText('Couldn’t refresh recordings')).toHaveCount(0);
+  await expect(completed).toBeVisible();
 
   // No speech key here: give the recording a transcript, as the transcribe job would.
   await r.owner`update recordings set transcript='ready', turns=${r.owner.json([

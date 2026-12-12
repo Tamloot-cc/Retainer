@@ -58,6 +58,7 @@ import {
 import {
   eventTitle,
   objectLabel,
+  QueryError,
   recordTitle,
   sortObjects,
   useDebounced,
@@ -453,11 +454,13 @@ function PaletteContents({
           ) : null,
         )}
         {typed === query && results.error ? (
-          <div role="alert" className="px-3 py-4 text-sm text-destructive">
-            Search couldn’t load.{' '}
-            <button type="button" className="underline" onClick={() => void results.refetch()}>
-              Try again
-            </button>
+          <div className="px-3 py-4">
+            <QueryError
+              error={results.error}
+              title="Couldn’t search the workspace"
+              retry={() => void results.refetch()}
+              retrying={results.isFetching}
+            />
           </div>
         ) : null}
         {!items.length && !searching && !results.error ? (

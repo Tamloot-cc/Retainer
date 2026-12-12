@@ -36,7 +36,15 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
       void client.invalidateQueries({ queryKey: key });
     },
   });
-  if (review.error) return <QueryError error={review.error} retry={() => void review.refetch()} />;
+  if (review.error)
+    return (
+      <QueryError
+        error={review.error}
+        title="Couldn’t load the bulk job preview"
+        retry={() => void review.refetch()}
+        retrying={review.isFetching}
+      />
+    );
   if (!review.data) return <Notice>Loading the job review…</Notice>;
   if (review.data.receipt)
     return <JobBatchStarted receipt={review.data.receipt} records={approval.data?.records} />;
@@ -44,7 +52,14 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
     return <Notice>This job review expired. Prepare a new review to start it.</Notice>;
   if (!writable) return <Notice>A workspace member with write access can start these jobs.</Notice>;
   if (approval.error)
-    return <QueryError error={approval.error} retry={() => void approval.refetch()} />;
+    return (
+      <QueryError
+        error={approval.error}
+        title="Couldn’t load the approval status"
+        retry={() => void approval.refetch()}
+        retrying={approval.isFetching}
+      />
+    );
   const evidence = approval.data;
   if (!evidence) return <Notice>Preparing the job review…</Notice>;
   return (

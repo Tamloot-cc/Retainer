@@ -78,7 +78,12 @@ export function DeleteDialog({
           </Notice>
         ) : null}
         {impact.error ? (
-          <QueryError error={impact.error} retry={() => void impact.refetch()} />
+          <QueryError
+            error={impact.error}
+            title="Couldn’t load what deleting these records will affect"
+            retry={() => void impact.refetch()}
+            retrying={impact.isFetching}
+          />
         ) : null}
         {impact.isPending ? <Notice>Checking linked records…</Notice> : null}
         {linked.length ? (
@@ -184,7 +189,12 @@ export function BulkDeleteDialog({
     >
       <Stack>
         {impact.error ? (
-          <QueryError error={impact.error} retry={() => void impact.refetch()} />
+          <QueryError
+            error={impact.error}
+            title="Couldn’t load what deleting these records will affect"
+            retry={() => void impact.refetch()}
+            retrying={impact.isFetching}
+          />
         ) : null}
         {impact.isPending ? <Notice>Checking linked records…</Notice> : null}
         {linked.length ? (

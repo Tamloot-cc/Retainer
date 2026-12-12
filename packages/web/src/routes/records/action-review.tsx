@@ -30,7 +30,14 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
   }
   if (review.isPending) return <Notice>Loading preview…</Notice>;
   if (review.isError)
-    return <QueryError error={review.error} retry={() => void review.refetch()} />;
+    return (
+      <QueryError
+        error={review.error}
+        title="Couldn’t load the merge preview"
+        retry={() => void review.refetch()}
+        retrying={review.isFetching}
+      />
+    );
   const preview = review.data;
   const writable = canMutate(session) && session.actor.type === 'user';
   return (
@@ -39,6 +46,7 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
         confirm.error && (
           <QueryError
             error={confirm.error}
+            title="Couldn’t confirm the merge"
             retry={() => {
               confirm.reset();
               void review.refetch();

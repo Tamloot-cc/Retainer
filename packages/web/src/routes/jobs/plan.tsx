@@ -105,7 +105,14 @@ export function JobPlanPage() {
           </Notice>
         ))}
         {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
-        {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
+        {query.error ? (
+          <QueryError
+            error={query.error}
+            title="Couldn’t load this plan"
+            retry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
+        ) : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
         {plan && !bulkReview ? (
           <>
@@ -348,7 +355,12 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         </div>
       ) : null}
       {stats.error && !notAllowed(stats.error) ? (
-        <QueryError error={stats.error} retry={() => void stats.refetch()} />
+        <QueryError
+          error={stats.error}
+          title="Couldn’t load job counts"
+          retry={() => void stats.refetch()}
+          retrying={stats.isFetching}
+        />
       ) : null}
       {message ? <Notice>{message}</Notice> : null}
       {pinned.length ? (
@@ -364,7 +376,14 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         </Section>
       ) : null}
       <div className="space-y-2">
-        {jobs.error ? <QueryError error={jobs.error} retry={() => void jobs.refetch()} /> : null}
+        {jobs.error ? (
+          <QueryError
+            error={jobs.error}
+            title="Couldn’t load jobs for this plan"
+            retry={() => void jobs.refetch()}
+            retrying={jobs.isFetching}
+          />
+        ) : null}
         {jobs.data && !rows.length && !pinned.length ? (
           <p className="text-sm text-muted-foreground">No jobs here yet.</p>
         ) : null}
@@ -431,7 +450,12 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
     <section className="space-y-2" aria-label="Recent checks for matching records">
       <h2 className="font-semibold">Recent checks for matching records</h2>
       {sweeps.error ? (
-        <QueryError error={sweeps.error} retry={() => void sweeps.refetch()} />
+        <QueryError
+          error={sweeps.error}
+          title="Couldn’t load scheduled runs"
+          retry={() => void sweeps.refetch()}
+          retrying={sweeps.isFetching}
+        />
       ) : null}
       {sweeps.data && !rows.length ? (
         <p className="text-sm text-muted-foreground">

@@ -192,7 +192,12 @@ export function CalendarView({
             </Notice>
           ) : null}
           {query.error ? (
-            <QueryError error={query.error} retry={() => void query.refetch()} />
+            <QueryError
+              error={query.error}
+              title="Couldn’t load this month’s records"
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
           ) : null}
           {query.data?.truncated ? (
             <Notice>
