@@ -54,6 +54,8 @@ import type {
   DecisionResult,
   DeleteImpact,
   DeleteRecordResult,
+  DeletionDecision,
+  DeletionRequestDetail,
   EventAttachment,
   LogEventInput as EventInput,
   EventPage,
@@ -749,6 +751,29 @@ export class RetainerClient {
   }
   confirmRecordAction(input: ConfirmRecordActionInput) {
     return this.post<DeleteRecordResult | MergeResult>('/v1/record-actions/confirm', input);
+  }
+  /** Asks a person to delete records; the request waits in the review inbox. */
+  requestDeletion(input: { recordIds: string[]; reason: string }) {
+    return this.post<DeletionRequestDetail & { reviewUrl?: string }>(
+      '/v1/deletion-requests',
+      input,
+    );
+  }
+  deletionRequest(id: string, signal?: AbortSignal) {
+    return this.get<DeletionRequestDetail>(
+      `/v1/deletion-requests/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
+  /** A signed-in person's approval of the request as last read. */
+  approveDeletion(id: string, fingerprint: string) {
+    return this.post<DeletionDecision>(`/v1/deletion-requests/${encodeURIComponent(id)}/approve`, {
+      fingerprint,
+    });
+  }
+  declineDeletion(id: string) {
+    return this.post<DeletionDecision>(`/v1/deletion-requests/${encodeURIComponent(id)}/decline`);
   }
   /** What deleting several records together would delete with them. */
   bulkDeleteImpact(ids: string[], signal?: AbortSignal) {

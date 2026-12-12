@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { previewRecordAction, recordActionInput } from '../../builds/record-actions.js';
+import { deletionRequestInput, requestDeletion } from '../../builds/deletion-requests.js';
+import { mergeInput, previewRecordAction } from '../../builds/record-actions.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
 import { currentFactsPage } from '../../reads/review.js';
@@ -42,11 +43,21 @@ export function registerWorkspaceTools(
     'preview_record_action',
     {
       description:
-        'Preview deleting one exact record or merging one into another. Return a review link for the person to confirm in Retainer.',
-      inputSchema: recordActionInput,
+        'Preview merging one exact record into another. Return a review link for the person to confirm in Retainer. To delete records, use request_deletion.',
+      inputSchema: mergeInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => run(caller, 'read', () => previewRecordAction(sql, caller, input, publicOrigin)),
+  );
+  server.registerTool(
+    'request_deletion',
+    {
+      description:
+        'Ask a person to delete 1–200 records. The request waits in the Review inbox as one decision, and nothing is deleted until they approve it. Give the reason in plain words, and share the review link.',
+      inputSchema: deletionRequestInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (input) => run(caller, 'read', () => requestDeletion(sql, caller, input, publicOrigin)),
   );
   server.registerTool(
     'preview_bulk_delete',

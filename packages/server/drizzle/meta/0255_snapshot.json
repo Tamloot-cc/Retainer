@@ -1,5 +1,5 @@
 {
-  "id": "6f2ab01e-a05e-4ec0-9db9-fc3f70245fd7",
+  "id": "b4bdc36e-e2ac-4ee4-9451-5e3d0f662418",
   "prevId": "9b3fde21-d65a-4d2d-a6d8-697f4e98f04e",
   "version": "7",
   "dialect": "postgresql",
@@ -6876,6 +6876,135 @@
       },
       "isRLSEnabled": true
     },
+    "public.deletion_requests": {
+      "name": "deletion_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "record_ids": {
+          "name": "record_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "deletion_requests_status_idx": {
+          "name": "deletion_requests_status_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deletion_requests_workspace_id_workspaces_id_fk": {
+          "name": "deletion_requests_workspace_id_workspaces_id_fk",
+          "tableFrom": "deletion_requests",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "deletion_requests_workspace": {
+          "name": "deletion_requests_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_app"
+          ],
+          "using": "\"deletion_requests\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "\"deletion_requests\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.event_bodies": {
       "name": "event_bodies",
       "schema": "",
@@ -13468,28 +13597,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "job_actions_provider_message_idx": {
-          "name": "job_actions_provider_message_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_actions\".\"provider_message_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -15924,8 +16031,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "account_id": {
-          "name": "account_id",
+        "connection_id": {
+          "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -16006,12 +16113,12 @@
         }
       },
       "compositePrimaryKeys": {
-        "job_threads_workspace_id_provider_account_id_provider_thread_id_pk": {
-          "name": "job_threads_workspace_id_provider_account_id_provider_thread_id_pk",
+        "job_threads_workspace_id_provider_connection_id_provider_thread_id_pk": {
+          "name": "job_threads_workspace_id_provider_connection_id_provider_thread_id_pk",
           "columns": [
             "workspace_id",
             "provider",
-            "account_id",
+            "connection_id",
             "provider_thread_id"
           ]
         }
@@ -24478,16 +24585,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "case when strpos(external_id, ':') > 1 then split_part(external_id, ':', 1) end",
-            "type": "stored"
-          }
-        },
         "state": {
           "name": "state",
           "type": "text",
@@ -24535,36 +24632,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "source_items_thread_idx": {
-          "name": "source_items_thread_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"source_items\".\"thread_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "source_items_workspace_id_workspaces_id_fk": {
           "name": "source_items_workspace_id_workspaces_id_fk",
@@ -24780,13 +24848,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "settled_for_jobs": {
-          "name": "settled_for_jobs",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "previous_event_id": {
           "name": "previous_event_id",

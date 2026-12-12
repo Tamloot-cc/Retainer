@@ -398,3 +398,46 @@ it('reads, prepares and checks Job drafts with browser links from the built CLI'
     );
   }
 });
+
+it('keeps a filed deletion request when its link cannot be emailed', async () => {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const reviewPath = '/app/deletion-requests/workspace-id/request-1';
+  const filed: unknown[] = [];
+  const server = createServer(async (request, response) => {
+    const body = await text(request);
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/account')
+      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+    else if (request.url === '/v1/deletion-requests') {
+      filed.push(JSON.parse(body));
+      response.writeHead(201).end(JSON.stringify({ id: 'request-1', reviewPath }));
+    } else
+      response
+        .writeHead(503)
+        .end(JSON.stringify({ error: { code: 'email_not_configured', message: 'No email.' } }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, workspace.slug);
+    const remove = (...args: string[]) =>
+      command('record', 'delete', 'record-1', 'record-2', ...args, '--server', origin);
+    await expect(remove()).resolves.toMatchObject({ code: 2 });
+    expect(filed).toEqual([]);
+    const url = `${origin}${reviewPath}`;
+    const direct = await remove('--reason', 'Test data');
+    expect(direct).toMatchObject({ code: 6, data: { id: 'request-1', url } });
+    expect(filed).toEqual([{ recordIds: ['record-1', 'record-2'], reason: 'Test data' }]);
+    await expect(remove('--reason', 'Test data', '--remote')).resolves.toMatchObject({
+      code: 6,
+      data: { id: 'request-1', url, warning: expect.stringContaining('No email.') },
+    });
+    expect(filed).toHaveLength(2);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

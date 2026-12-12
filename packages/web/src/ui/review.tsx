@@ -5,6 +5,7 @@ import {
   MessageSquareText,
   PencilLine,
   Shapes,
+  Trash2,
   UsersRound,
 } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useId } from 'react';
@@ -34,6 +35,14 @@ export const REVIEW_CATEGORIES = [
     description: 'Records that may describe the same thing.',
     explanation:
       'Compare the records and choose which values to keep. The older record is kept automatically.',
+  },
+  {
+    value: 'deletionRequests',
+    label: 'Deletion requests',
+    icon: Trash2,
+    description: 'Records an agent asked to delete.',
+    explanation:
+      'Check the records and what would be deleted with them, then approve or decline the whole request.',
   },
   {
     value: 'unresolvedParticipants',
@@ -100,7 +109,7 @@ export function ReviewCategories({
   jobsAvailable?: boolean;
 }) {
   return (
-    <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+    <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-3">
       {reviewCategories(jobsAvailable).map(({ value: id, label, description, icon: Icon }) => (
         <button
           key={id}

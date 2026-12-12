@@ -15,7 +15,7 @@ import {
 import { deletionPlan } from '../records/write.js';
 
 const deleteInput = z.strictObject({ kind: z.literal('delete'), recordId: z.uuid() });
-const mergeInput = z.strictObject({
+export const mergeInput = z.strictObject({
   kind: z.literal('merge'),
   recordId: z.uuid(),
   mergedId: z.uuid(),

@@ -19,7 +19,7 @@ describe('Review inbox explanations', () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getAllByRole('button')).toHaveLength(6);
     expect(screen.getByRole('button', { name: 'Questions (3)' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
@@ -35,7 +35,7 @@ describe('Review inbox explanations', () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getAllByRole('button')).toHaveLength(6);
     for (const category of REVIEW_CATEGORIES)
       expect(screen.getByText(category.description)).toBeTruthy();
     expect(
