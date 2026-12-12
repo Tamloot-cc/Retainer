@@ -369,6 +369,9 @@ email's direction.
   give no way to get the thread from it. The poll lists the sent email in its
   thread like any other, as `<thread>:<email>`, and that match names the Job. It
   needs no extra Resend request and works whichever email is imported first.
+  The poll reserves a page of 100 emails before it queues their imports, so this
+  could miss only a thread that gained over 100 emails before the first poll saw
+  it. That is accepted.
 
 This relies on the ID a send returns being the ID the thread lists, which
 Resend's webhook docs imply (`inbox.draft.sent` and `inbox.email.sent` carry the

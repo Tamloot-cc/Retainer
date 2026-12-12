@@ -81,8 +81,8 @@ export const sendWhatsApp = defineTool({
 
 **Replies to a Job's messages.** A messaging extension declares
 `source.threads: true`. Its source items are then named
-`<thread ID>:<message ID>`, its scan reserves every message of a thread, and each
-import says whether the message is `outbound`. With `message` on its send tools,
+`<thread ID>:<message ID>`, its scan reserves a thread's messages before it queues
+their imports, and each import says whether the message is `outbound`. With `message` on its send tools,
 a reply in a thread a Job wrote in wakes that Job ([jobs.md](jobs.md) §5.2). The
 bundle needs no other code for it.
 
