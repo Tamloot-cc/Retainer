@@ -462,7 +462,21 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
     204,
   );
   expect(world.dialer.end).not.toHaveBeenCalled();
+  // Part of the greeting was already uploaded.
+  const { id: call } = await world.row();
+  await db.owner`insert into recordings(id,workspace_id,owner,actor,client_recording_id,source,media_type,storage_id,started_at)
+    values(${call},${world.workspaceId},${`agent:${world.agentId}`},${db.owner.json({ type: 'agent', id: world.agentId })},
+      ${call},'call','audio/wav','local-v1',now())`;
+  await db.owner`insert into recording_parts(workspace_id,recording_id,index,bytes,sha256,storage_id,object_key)
+    values(${world.workspaceId},${call},0,10,${'a'.repeat(64)},'local-v1','mailbox-part')`;
   await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
+  expect(await db.owner`select status from recordings where id=${call}`).toEqual([
+    { status: 'discarded' },
+  ]);
+  expect(await db.owner`select 1 from recording_parts`).toEqual([]);
+  expect(
+    await db.owner`select object_key from file_deletions where workspace_id=${world.workspaceId}`,
+  ).toEqual([{ object_key: 'mailbox-part' }]);
   expect(world.dialer.end).toHaveBeenCalledExactlyOnceWith(callSid);
   // The line may still be open, and nothing it asks for now is done.
   const { stream } = required(world.dialer.place.mock.lastCall)[0];

@@ -23,7 +23,8 @@ import { confirmJobCall } from '../job-runtime/calls.js';
 import type { JobAction, JobLease, JobRules, SendRefusal } from '../job-runtime/types.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
-import { move } from '../recordings/moves.js';
+import { discardRow } from '../recordings/service.js';
+import type { RecordingRow } from '../recordings/types.js';
 import { findLiveRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
@@ -73,9 +74,11 @@ export const unansweredSummary = (outcome: CustomerOutcome, goal: string) =>
 export const isUnanswered = (outcome: CustomerOutcome) =>
   CUSTOMER_UNANSWERED.some((value) => value === outcome);
 
-/** Audio of a mailbox is not kept. Maintenance then clears the discarded recording's parts. */
+/** Audio of a mailbox is not kept: its recording is discarded and its stored parts are erased. */
 export async function discardCallAudio(tx: Tx, id: string) {
-  await move(tx, id, ['open', 'sealed'], 'discarded');
+  const [recording] = await tx<RecordingRow[]>`select * from recordings
+    where id=${id} and source='call' and status in ('open','sealed') for update`;
+  if (recording) await discardRow(tx, recording);
 }
 
 /** Retainer's own reason for hanging up says more than Twilio's status. */
@@ -98,6 +101,7 @@ export async function endOutboundCall(tx: Tx, row: ConversationRow, reported: Cu
     return;
   }
   const outcome = row.hangup_reason ? hangupOutcome[row.hangup_reason] : reported;
+  if (outcome === 'voicemail') await discardCallAudio(tx, row.id);
   const finish = {
     outcome,
     summary: unansweredSummary(outcome, row.goal ?? ''),
