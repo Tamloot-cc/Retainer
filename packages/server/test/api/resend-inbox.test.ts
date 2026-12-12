@@ -999,6 +999,23 @@ describe('Replies to mail a Job sent from the inbox', () => {
     expect(await w.woke(jobs[1 - winner]?.jobId ?? '')).toEqual([]);
   });
 
+  it('claims no thread for a reply to mail that is no longer available', async () => {
+    const w = await jobInbox(await deployment());
+    const { lease } = await w.start(await w.plan(), await w.person('Noa'));
+    const first = w.receive('parent@example.com');
+    await w.sync();
+    const replyReference = (await w.eventOf(first.email))?.item ?? '';
+    await db.owner`update source_items set state='unavailable' where id=${replyReference}`;
+    const { actionId } = await w.invoke(lease, 'reply', { replyReference, body: 'Hello' });
+    const [row] = await db.owner<{ extension_job_id: string }[]>`
+      select extension_job_id from job_actions where id=${actionId}`;
+    await w.run(row?.extension_job_id ?? '');
+    expect(await w.broker.poll(lease, actionId)).toMatchObject({ errorCode: 'not_in_inbox' });
+    expect(
+      await db.owner`select 1 from job_threads where workspace_id=${w.workspaceId}`,
+    ).toHaveLength(0);
+  });
+
   it('refuses a reply in a thread another live job started with new mail', async () => {
     const w = await jobInbox(await deployment());
     const plan = await w.plan();

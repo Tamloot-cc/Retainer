@@ -87,11 +87,11 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
     const replyTo = tool?.message?.replyTo;
     const item = z.uuid().safeParse(replyTo && (request.input as Record<string, unknown>)[replyTo]);
     if (!account || !item.success) return;
-    // An item outside the account claims nothing: the tool itself refuses it.
+    // An item outside the account, or no longer live, claims nothing: the tool itself refuses it.
     const [target] = await tx<{ account_id: string; thread_id: string }[]>`
       select i.account_id,i.thread_id from source_items i join source_bindings b
         on b.workspace_id=i.workspace_id and b.account_id=i.account_id
-      where i.workspace_id=${lease.workspaceId} and i.id=${item.data} and i.thread_id is not null
+      where i.workspace_id=${lease.workspaceId} and i.id=${item.data} and i.state='live' and i.thread_id is not null
         and b.installation_id=${account.installationId}
         and b.connection_id is not distinct from ${account.connectionId}::uuid`;
     if (!target) return;
