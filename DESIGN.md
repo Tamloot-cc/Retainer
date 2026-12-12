@@ -2,12 +2,32 @@
 
 - Design each screen around the user's main task.
 - Make status, exceptions and next actions easy to scan.
-- Show each piece of information once, where it informs a decision.
+- Show information where it informs a decision. Avoid repeating it within
+  the same context.
 - Keep essential details visible and reveal secondary details on demand.
-- Show one context at a time. Make switching explicit and clear stale results.
+- Make the active context clear. When switching, clear stale results and
+  preserve unfinished work in its original context.
 - Make it clear where users are and how to return.
 - Label actions with their target and consequence.
 - Combine redundant steps. Keep independent decisions separate.
+
+## Visual hierarchy
+
+- Give the most important information the strongest visual emphasis.
+- Group related items with spacing and alignment first. Add borders or
+  backgrounds only when they make the grouping clearer.
+- Use consistent type styles for headings, content and metadata.
+- Reserve accent colors for actions, selection and important changes.
+  Pair color with text or a recognizable symbol to convey meaning.
+
+## Continuity
+
+- When users return to a view, restore their draft, selection, scroll
+  position and focus where still applicable.
+- Keep background updates from interrupting typing, taking focus or
+  moving a control under the pointer.
+- Make ongoing work and its outcome easy to find after navigation.
+  Distinguish pending changes from confirmed results.
 
 ## Buttons and actions
 
@@ -81,11 +101,12 @@
 - Prefer undo for reversible changes. Separate destructive actions from
   routine ones and label the consequence in words.
 - Before an irreversible action, name the target, scope and effect.
-  Use the action itself as the confirmation label.
+  Use the action itself as the confirmation label. Give initial focus
+  to the safe choice.
 
 ## Right-to-left and mixed-language content
 
 - Follow the interface direction for layout and the content direction
   for user-written text. Mirror directional controls with navigation.
-- Keep names, dates, addresses and identifiers readable in mixed text.
-  Preserve their order when displayed or copied.
+- Isolate names, times, dates, addresses and identifiers from surrounding
+  text so they keep their order when displayed or copied.
