@@ -1,5 +1,12 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { CustomerAction, CustomerActionResult, CustomerBinding } from '@retainer/shared';
+import {
+  type CustomerAction,
+  type CustomerActionResult,
+  type CustomerBinding,
+  customerNameMaxLength,
+  customerPhone,
+} from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
@@ -8,8 +15,15 @@ import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { prepareValues } from '../records/values.js';
-import { insertRecord, type LockedRecord, lockRecord, writeFields } from '../records/write.js';
+import {
+  insertRecord,
+  type LockedRecord,
+  lockRecord,
+  relationTargets,
+  writeFields,
+} from '../records/write.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
 import {
   type ConversationRow,
@@ -49,6 +63,9 @@ function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, va
   switch (binding.type) {
     case 'string':
       return z.string().trim().min(1).max(1500).parse(value);
+    case 'full_name':
+      // The record value validator splits the supplied name into first and last.
+      return z.string().trim().min(1).max(customerNameMaxLength).parse(value);
     case 'number':
       return z.number().parse(value);
     case 'integer':
@@ -59,12 +76,16 @@ function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, va
       return z.iso.datetime({ offset: true }).parse(value);
     case 'date':
       return z.iso.date().parse(value);
-    case 'phone':
-      return z
-        .string()
-        .trim()
-        .regex(/^\+[1-9]\d{7,14}$/)
-        .parse(value);
+    case 'phone': {
+      const phone = typeof value === 'string' ? value.trim() : '';
+      if (!customerPhone.test(phone))
+        throw new AppError(
+          422,
+          'invalid_phone',
+          'Give the phone number with + and the country code',
+        );
+      return phone;
+    }
   }
 }
 
@@ -86,11 +107,32 @@ function requireHandle(scope: ScopedRecord[], handle: unknown, object?: string) 
   return record;
 }
 
-async function scopedData(tx: Tx, records: string[]) {
-  const rows = await tx<{ id: string; data: Args; object_type_id: string }[]>`
-    select id, data, object_type_id from records where id = any(${records}::uuid[]) and deleted_at is null
-    order by id for share`;
-  return new Map(rows.map((row) => [row.id, row]));
+async function scopedData(tx: Tx, records: ScopedRecord[]) {
+  const ids = records.filter(({ example }) => !example).map(({ id }) => id);
+  const rows = ids.length
+    ? await tx<{ id: string; data: Args; object_type_id: string }[]>`
+        select id, data, object_type_id from records where id = any(${ids}::uuid[]) and deleted_at is null
+        order by id for share`
+    : [];
+  const data = new Map(rows.map((row) => [row.id, row]));
+  // A merge needs an exclusive record lock. Check after taking the shared
+  // locks so a merge that finished while this action waited is visible.
+  const merged = await mergedIntoCreatedRecords(
+    tx,
+    records.flatMap(({ id, created }) => (created && data.has(id) ? [id] : [])),
+  );
+  for (const id of merged) data.delete(id);
+  for (const { id, example, object } of records) {
+    if (example) data.set(id, { id, data: example, object_type_id: object });
+  }
+  return data;
+}
+
+async function mergedIntoCreatedRecords(tx: Tx, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await tx<{ merged_into_id: string }[]>`
+    select distinct merged_into_id from records where merged_into_id = any(${ids}::uuid[])`;
+  return rows.map(({ merged_into_id }) => merged_into_id);
 }
 
 async function resolveInputs(
@@ -104,10 +146,7 @@ async function resolveInputs(
   const referenced = bound.flatMap(([, binding]) =>
     binding.source === 'record' ? [requireHandle(scope, input[binding.argument])] : [],
   );
-  const records = await scopedData(
-    tx,
-    referenced.map(({ id }) => id),
-  );
+  const records = await scopedData(tx, referenced);
   const slotsChecked = new Set<string>();
   const values: Args = Object.create(null);
   for (const [key, binding] of bound) {
@@ -264,7 +303,9 @@ export class CustomerActions {
               throw error;
             execution = refused(
               error instanceof AppError &&
-                ['unknown_handle', 'unknown_slot', 'slot_unavailable'].includes(error.code)
+                ['unknown_handle', 'unknown_slot', 'slot_unavailable', 'invalid_phone'].includes(
+                  error.code,
+                )
                 ? error.message
                 : 'The action could not be performed with these arguments',
             );
@@ -316,7 +357,7 @@ export class CustomerActions {
       return refused('This object is unavailable');
     if (action.kind === 'read') {
       const record = requireHandle(scope, input.record, object?.id);
-      const data = (await scopedData(tx, [record.id])).get(record.id)?.data;
+      const data = (await scopedData(tx, [record])).get(record.id)?.data;
       if (!data) return refused('This record is no longer available');
       const output = Object.fromEntries(
         action.fields.flatMap((fieldId) => {
@@ -326,7 +367,10 @@ export class CustomerActions {
             : [];
         }),
       );
-      return { result: { outcome: 'done', output }, touched: [record.id] };
+      return {
+        result: { outcome: 'done', output, ...(record.example && { example: true }) },
+        touched: row.preview_by ? [] : [record.id],
+      };
     }
     if (action.kind === 'find_times') {
       const owner = context.authority.owners[action.name];
@@ -349,13 +393,18 @@ export class CustomerActions {
       };
     }
     let locked: LockedRecord | undefined;
+    let target: ScopedRecord | undefined;
     if (action.kind === 'update') {
       // Lock the write target before reading bindings that may refer to it.
-      const target = requireHandle(scope, input.record, object?.id);
+      target = requireHandle(scope, input.record, object?.id);
       if (!row.preview_by) {
         locked = await lockRecord(tx, row.workspace_id, target.id);
-        if (locked.id !== target.id) return refused('This record is no longer available');
-      } else if (!(await scopedData(tx, [target.id])).has(target.id))
+        if (
+          locked.id !== target.id ||
+          (target.created && (await mergedIntoCreatedRecords(tx, [target.id])).length)
+        )
+          return refused('This record is no longer available');
+      } else if (!(await scopedData(tx, [target])).has(target.id))
         return refused('This record is no longer available');
     }
     const { values, referenced } = await resolveInputs(context, action, input, scope);
@@ -367,6 +416,15 @@ export class CustomerActions {
         if (!info || info.object.id !== object.id || info.field.type === 'files')
           throw new AppError(422, 'field_unavailable', 'This field is unavailable');
         const binding = action.values[id];
+        if (row.preview_by && info.field.type === 'relation' && binding?.source === 'record') {
+          const target = requireHandle(scope, input[binding.argument]);
+          if (!relationTargets(schema, info.field).some(({ id }) => id === target.object))
+            throw new AppError(
+              422,
+              'invalid_values',
+              'This record cannot be used for this relation',
+            );
+        }
         const converted =
           binding?.source === 'caller' && binding.type === 'phone' && info.field.type === 'phones'
             ? { primary: { number: value }, additional: [] }
@@ -378,7 +436,20 @@ export class CustomerActions {
       }),
     );
     const writes = prepareValues(object, fieldValues, action.kind);
-    if (row.preview_by) return { result: { outcome: 'done', example: true } };
+    if (row.preview_by) {
+      const example = Object.fromEntries([...writes].map(([field, value]) => [field.key, value]));
+      if (target) {
+        if (target.example) {
+          const updated = scope.map((entry) =>
+            entry === target ? { ...entry, example: { ...entry.example, ...example } } : entry,
+          );
+          await tx`update customer_conversations set scope = ${tx.json(jsonValue(updated))}
+            where id = ${row.id}`;
+        }
+        return { result: { outcome: 'done', example: true } };
+      }
+      return this.addCreatedRecord(context, scope, randomUUID(), object.id, [], example);
+    }
     const write = {
       workspaceId: row.workspace_id,
       schema,
@@ -390,10 +461,40 @@ export class CustomerActions {
     const record = locked ?? (await insertRecord(tx, write, object));
     if (record.object_type_id !== object.id) return refused('This record is unavailable');
     const result = await writeFields(tx, write, object, record, writes);
-    const statuses = Object.values(result);
+    const outcome = Object.values(result).includes('pending_review') ? 'pending_review' : 'done';
+    const touched = [...new Set([record.id, ...referenced])];
+    if (action.kind === 'create' && outcome === 'done')
+      return this.addCreatedRecord(context, scope, record.id, object.id, touched);
+    return { result: { outcome }, touched };
+  }
+
+  private async addCreatedRecord(
+    { tx, row }: ActionContext,
+    scope: ScopedRecord[],
+    id: string,
+    object: string,
+    touched: string[],
+    example?: Args,
+  ): Promise<Execution> {
+    const bindings = example ? null : await readWorkspaceBindings(tx, row.workspace_id);
+    const record: ScopedRecord = {
+      handle: `c-${randomBytes(12).toString('hex')}`,
+      id,
+      object,
+      matched: false,
+      created: true,
+      ...(bindings?.contact.object === object && { createdContact: true }),
+      ...(example && { example }),
+    };
+    await tx`update customer_conversations set scope = ${tx.json(jsonValue([...scope, record]))}
+      where id = ${row.id}`;
     return {
-      result: { outcome: statuses.includes('pending_review') ? 'pending_review' : 'done' },
-      touched: [...new Set([record.id, ...referenced])],
+      result: {
+        outcome: 'done',
+        output: { record: record.handle },
+        ...(example && { example: true }),
+      },
+      touched,
     };
   }
 

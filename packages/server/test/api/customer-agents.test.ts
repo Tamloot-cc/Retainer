@@ -6,6 +6,7 @@ import { recordingOptions } from '../../src/api/app.js';
 import type { Caller } from '../../src/caller.js';
 import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
+import { type CustomerScope, prepareBrief } from '../../src/customer-agents/scope.js';
 import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -17,11 +18,13 @@ import {
 } from '../../src/operator/customer-numbers.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
+import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
+import { bookingActions } from '../helpers/customer-booking.js';
 import {
   createTestDatabase,
   holdLock,
@@ -49,7 +52,12 @@ const inboundPath = '/customer-agents/hooks/twilio/call';
 
 async function fixture(
   fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage'],
-  options: Partial<Pick<ConstructorParameters<typeof CustomerAgents>[1], 'voice' | 'limits'>> = {},
+  {
+    clinic,
+    ...options
+  }: Partial<Pick<ConstructorParameters<typeof CustomerAgents>[1], 'voice' | 'limits'>> & {
+    clinic?: boolean;
+  } = {},
   database = db,
 ) {
   const t = startTestApp(database, {
@@ -59,7 +67,7 @@ async function fixture(
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace, keys } = await t.setupWorkspace(
-    { name: `Customer service ${randomUUID()}` },
+    { name: `Customer service ${randomUUID()}`, ...(clinic && { template: 'clinic' }) },
     {
       admin: { actor: adminActor, scopes: ['admin'] },
       editor: { actor: { type: 'user', id: 'editor' }, scopes: ['read', 'write'] },
@@ -333,7 +341,8 @@ it('matches multiple records, exposes only listed outputs, and handles agent-ran
     f.actions.run(open.id, claim.token, 'callback', 'same', { task: 'Callback' }),
     f.actions.run(open.id, claim.token, 'callback', 'same', { task: 'Callback' }),
   ]);
-  expect(duplicated).toEqual([{ outcome: 'done' }, { outcome: 'done' }]);
+  expect(duplicated[0]).toEqual({ outcome: 'done', output: { record: expect.any(String) } });
+  expect(duplicated[1]).toEqual(duplicated[0]);
   const [a, b, c] = await Promise.all(
     ['a', 'b', 'c'].map((key) =>
       f.actions.run(open.id, claim.token, 'callback', key, { task: key }),
@@ -341,6 +350,297 @@ it('matches multiple records, exposes only listed outputs, and handles agent-ran
   );
   expect([a?.outcome, b?.outcome, c?.outcome].sort()).toEqual(['done', 'done', 'refused']);
 });
+
+it('creates a patient once, scopes the handle to the call, and links the appointment and event', async () => {
+  const f = await fixture(undefined, { clinic: true, limits: { creates: 2, writes: 3 } });
+  const capabilities = await f.agents.capabilities(f.admin);
+  const [create, book] = bookingActions(capabilities);
+  const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
+  const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+  const mcp = await f.mcpClient(f.keys.admin);
+  try {
+    expect((await mcp.call('check_customer_agent', { draft })).body).toMatchObject({
+      valid: true,
+      problems: [],
+    });
+  } finally {
+    await mcp.close();
+  }
+  const agent = await f.publish(draft);
+  const callerNumber = '+12025550121';
+  const statedNumber = '+12025550123';
+  const stranger = await f.addPerson('Someone else', statedNumber);
+  const open = await f.conversations.admitPublished(
+    f.workspace.id,
+    agent.id,
+    'voice',
+    callerNumber,
+  );
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const run = (name: string, key: string, input: Record<string, unknown>) =>
+    f.actions.run(open.id, claim.token, name, key, input);
+  expect(claim.session.instructions).toContain('Untrusted customer brief (JSON):\n[]');
+  const input = { name: '  נועה   בן-דוד כהן  ', phone: statedNumber };
+  expect(await run(create.name, 'blank', { ...input, name: '   ' })).toMatchObject({
+    outcome: 'refused',
+  });
+  expect(await run(create.name, 'local-phone', { ...input, phone: '050-1234567' })).toEqual({
+    outcome: 'refused',
+    reason: 'Give the phone number with + and the country code',
+  });
+  const [created, duplicate] = await Promise.all([
+    run(create.name, 'same', input),
+    run(create.name, 'same', input),
+  ]);
+  expect(created).toEqual({ outcome: 'done', output: { record: expect.any(String) } });
+  expect(duplicate).toEqual(created);
+  expect(await run(create.name, 'same', input)).toEqual(created);
+  const record = created.output?.record;
+  expect(await run('lookup', 'read', { record })).toEqual({
+    outcome: 'done',
+    output: { name: { first: 'נועה', last: 'בן-דוד כהן' } },
+  });
+  expect(await run('lookup', 'unmatched', { record: 'r1' })).toMatchObject({
+    outcome: 'refused',
+  });
+  const time = '2026-12-15T09:00:00+02:00';
+  expect(await run(book.name, 'id', { patient: stranger, time })).toMatchObject({
+    outcome: 'refused',
+  });
+  const appointment = await run(book.name, 'book', { patient: record, time });
+  expect(appointment.outcome).toBe('done');
+  expect(await run(book.name, 'create-limit', { patient: record, time })).toMatchObject({
+    outcome: 'refused',
+    reason: 'The conversation has reached its write limit',
+  });
+  expect(
+    await run(rename.name, 'rename', { record, name: 'נועה', phone: statedNumber }),
+  ).toMatchObject({ outcome: 'done' });
+  expect(await run('lookup', 'renamed', { record })).toEqual({
+    outcome: 'done',
+    output: { name: { first: 'נועה', last: '' } },
+  });
+  expect(await run(rename.name, 'write-limit', { record, ...input })).toMatchObject({
+    outcome: 'refused',
+    reason: 'The conversation has reached its write limit',
+  });
+
+  const other = await f.conversations.admitPublished(f.workspace.id, agent.id, 'voice');
+  const otherClaim = await f.conversations.claim(other.id, other.admission, secret);
+  const otherPerson = await f.actions.run(other.id, otherClaim.token, create.name, 'first', input);
+  expect(otherPerson.outcome).toBe('done');
+  expect(otherPerson.output?.record).not.toBe(record);
+  expect(
+    await f.actions.run(other.id, otherClaim.token, book.name, 'foreign', {
+      patient: record,
+      time,
+    }),
+  ).toMatchObject({ outcome: 'refused', reason: 'Choose a record handle from this conversation' });
+
+  const [saved] = await db.owner<{ scope: { id: string; handle: string }[] }[]>`
+    select scope from customer_conversations where id = ${open.id}`;
+  expect(saved?.scope.map(({ handle }) => handle)).toEqual([record, appointment.output?.record]);
+  const patientId = saved?.scope[0]?.id as string;
+  const appointmentId = saved?.scope[1]?.id as string;
+  expect(
+    await db.owner`select target_record_id from record_links where source_record_id = ${appointmentId}`,
+  ).toEqual([{ target_record_id: patientId }]);
+  const [people] = await db.owner<{ count: number }[]>`
+    select count(*)::int as count from records r join object_types o on o.id = r.object_type_id
+    where r.workspace_id = ${f.workspace.id} and o.universal_id = ${create.object}`;
+  expect(people?.count).toBe(3); // Seeded stranger and one create per conversation.
+  const actors = await db.owner`select distinct actor from field_assertions
+    where record_id in (${patientId}, ${appointmentId})`;
+  expect(actors).toEqual([
+    {
+      actor: {
+        id: agent.id,
+        name: draft.name,
+        type: 'agent',
+        via: `customer_agent:${agent.versionId}:${open.id}`,
+      },
+    },
+  ]);
+  const { eventId } = await f.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: 'The patient booked a consultation.',
+    transcript: [],
+  });
+  const event = await f.request(`/v1/events/${eventId}`, { key: f.keys.admin });
+  expect(event.body.event.participants.matched).toMatchObject([
+    { handle: callerNumber, role: 'customer', recordId: patientId },
+  ]);
+  expect(event.body.event.about).toEqual([appointmentId]);
+});
+
+it.each(['voice', 'text'] as const)(
+  'can book for a simulated patient in a %s preview',
+  async (channel) => {
+    const f = await fixture(undefined, { clinic: true });
+    const [create, book] = bookingActions(await f.agents.capabilities(f.admin));
+    const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
+    const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+    const records = () =>
+      db.owner`select id, data from records where workspace_id = ${f.workspace.id} order by id`;
+    const before = await records();
+    const runtimeSecret = channel === 'voice' ? secret : text.secret;
+    const preview = await f.conversations.preview(f.admin, draft, channel, {});
+    let claim = await f.conversations.claim(preview.id, preview.admission, runtimeSecret);
+    const finish = { outcome: 'answered' as const, summary: '', transcript: [] };
+    const run = (name: string, key: string, input: Record<string, unknown>) =>
+      f.actions.run(preview.id, claim.token, name, key, input);
+    const created = await run(create.name, 'create', { name: 'Dana', phone: '+12025550120' });
+    expect(created).toEqual({
+      outcome: 'done',
+      example: true,
+      output: { record: expect.any(String) },
+    });
+    expect(
+      await run(rename.name, 'rename', {
+        record: created.output?.record,
+        name: 'נועה לוי',
+        phone: '+12025550120',
+      }),
+    ).toEqual({ outcome: 'done', example: true });
+    if (channel === 'text') {
+      await f.conversations.finish(preview.id, claim.token, finish);
+      const next = await f.conversations.preview(f.admin, draft, channel, {
+        conversationId: preview.id,
+      });
+      expect(next.id).toBe(preview.id);
+      claim = await f.conversations.claim(next.id, next.admission, runtimeSecret);
+      expect(claim.session.instructions).toContain(`"${created.output?.record}"`);
+    }
+    expect(await run('lookup', 'lookup', { record: created.output?.record })).toEqual({
+      outcome: 'done',
+      example: true,
+      output: { name: { first: 'נועה', last: 'לוי' } },
+    });
+    expect(
+      await run(book.name, 'book', {
+        patient: created.output?.record,
+        time: '2026-12-15T09:00:00+02:00',
+      }),
+    ).toEqual({ outcome: 'done', example: true, output: { record: expect.any(String) } });
+    expect(await f.conversations.finish(preview.id, claim.token, finish)).toEqual({
+      outcome: 'answered',
+      eventId: null,
+    });
+    expect(await records()).toEqual(before);
+  },
+);
+
+it.each(['created', 'existing'] as const)(
+  'revokes the create handle after a merge that keeps the %s record, and links the event to the survivor',
+  async (kept) => {
+    const f = await fixture(undefined, { clinic: true });
+    const [create, book] = bookingActions(await f.agents.capabilities(f.admin));
+    const rename = { ...create, kind: 'update' as const, name: 'rename_patient' };
+    const draft = { ...f.draft, actions: [...f.draft.actions, create, book, rename] };
+    const { id } = await f.publish(draft);
+    const number = '+12025550127';
+    const existing = await f.addPerson('Existing', '+12025550125');
+    const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+    const claim = await f.conversations.claim(open.id, open.admission, secret);
+    const run = (name: string, key: string, input: Record<string, unknown>) =>
+      f.actions.run(open.id, claim.token, name, key, input);
+    const createResult = await run(create.name, 'create', { name: 'Dana', phone: number });
+    const record = createResult.output?.record;
+    const [scope] = await db.owner<{ scope: CustomerScope }[]>`
+      select scope from customer_conversations where id = ${open.id}`;
+    const created = scope?.scope[0]?.id as string;
+    const [survivor, merged] = kept === 'created' ? [created, existing] : [existing, created];
+    const merge = await f.request(`/v1/records/${survivor}/merge`, {
+      key: f.keys.admin,
+      body: { recordId: merged },
+    });
+    expect(merge.status, JSON.stringify(merge.body)).toBe(200);
+    const brief = await inWorkspace(f.sql, f.workspace.id, async (tx) =>
+      prepareBrief(tx, await getSchema(tx, f.workspace.id), draft, scope?.scope ?? [], number, id),
+    );
+    expect(brief).toBe('[]');
+    expect(await run('lookup', 'read', { record })).toMatchObject({ outcome: 'refused' });
+    expect(
+      await run(rename.name, 'update', { record, name: 'New name', phone: number }),
+    ).toMatchObject({
+      outcome: 'refused',
+    });
+    expect(
+      await run(book.name, 'book', { patient: record, time: '2026-12-15T09:00:00+02:00' }),
+    ).toMatchObject({
+      outcome: 'refused',
+    });
+    const { eventId } = await f.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'Created a contact.',
+      transcript: [],
+    });
+    const event = await f.request(`/v1/events/${eventId}`, { key: f.keys.admin });
+    expect(event.body.event.participants.matched).toMatchObject([
+      { handle: number, role: 'customer', recordId: survivor },
+    ]);
+  },
+);
+
+it.each([
+  { caller: 'shared number', useMatch: true, creates: 1, participant: 'match' },
+  { caller: 'shared number', useMatch: false, creates: 1, participant: 'created' },
+  { caller: 'shared number', useMatch: false, creates: 2, participant: null },
+  { caller: 'no number', useMatch: false, creates: 1, participant: 'created' },
+] as const)(
+  'links $participant for $caller with useMatch=$useMatch and $creates creates',
+  async ({ caller, useMatch, creates, participant }) => {
+    const f = await fixture(undefined, { clinic: true });
+    const [create] = bookingActions(await f.agents.capabilities(f.admin));
+    const { id } = await f.publish({ ...f.draft, actions: [...f.draft.actions, create] });
+    const number = caller === 'shared number' ? '+12025550124' : undefined;
+    if (number) {
+      await f.addPerson('Alex', number);
+      await f.addPerson('Jordan', number);
+    }
+    const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+    const claim = await f.conversations.claim(open.id, open.admission, secret);
+    const run = (name: string, key: string, input: Record<string, unknown>) =>
+      f.actions.run(open.id, claim.token, name, key, input);
+    if (useMatch) {
+      expect(await run('lookup', 'lookup', { record: 'r1' })).toMatchObject({ outcome: 'done' });
+    }
+    const results = await Promise.all(
+      Array.from({ length: creates }, (_, index) =>
+        run(create.name, `create-${index}`, { name: `Dana ${index}`, phone: '+12025550120' }),
+      ),
+    );
+    expect(results.map(({ outcome }) => outcome)).toEqual(Array(creates).fill('done'));
+    const [saved] = await db.owner<{ scope: { created?: true; id: string; handle: string }[] }[]>`
+      select scope from customer_conversations where id = ${open.id}`;
+    const created = saved?.scope.filter((entry) => entry.created) ?? [];
+    expect(created).toHaveLength(creates);
+    expect(created.map(({ handle }) => handle)).toEqual(
+      expect.arrayContaining(results.map(({ output }) => output?.record)),
+    );
+    const { eventId } = await f.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'Created contact records.',
+      transcript: [],
+    });
+    const event = await f.request(`/v1/events/${eventId}`, { key: f.keys.admin });
+    const participantId =
+      participant === 'match'
+        ? saved?.scope[0]?.id
+        : participant === 'created'
+          ? created[0]?.id
+          : undefined;
+    expect(event.body.event.participants.matched).toMatchObject(
+      participantId ? [{ handle: number ?? null, role: 'customer', recordId: participantId }] : [],
+    );
+    expect(event.body.event.about.sort()).toEqual(
+      created
+        .map(({ id }) => id)
+        .filter((id) => id !== participantId)
+        .sort(),
+    );
+  },
+);
 
 it('reserves the last voice slot once and counts typed previews without writing or logging', async () => {
   const f = await fixture();
