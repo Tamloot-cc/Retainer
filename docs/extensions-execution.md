@@ -483,6 +483,29 @@ Before releasing a change to the extension, run
 The script reads the public catalog without credentials and prints the
 providers in each route's plan next to the extension's fixed settings.
 
+## Resend Inbox bundle
+
+Build the Node 24 runner with the digest from `artifacts/extensions/resend-inbox/`
+and `BUNDLE_ID=resend-inbox`. Select its catalog and executables as for Granola.
+Allow HTTPS egress to `api.resend.com` for this release. It needs no webhook
+verifier: it polls every minute.
+
+Create a Resend team for this deployment alone. Give it one domain with
+receiving on and verified MX, SPF and DKIM records, such as a subdomain of
+yours. Don't reuse a team that sends your own mail. Create a full-access key in
+that team and set it as `RESEND_INBOX_API_KEY` on the Compose launcher or in the
+hosted job Lambda's environment. The Compose launcher passes it only to Resend
+Inbox jobs. The key can read and send from every inbox in the team, so the
+bundle confines each installation to its own inbox
+(`docs/specs/extensions-resend-inbox.md` §4.5). Setup takes the domain from the
+team and fails with `provider_not_configured` without the key, or with
+`domain_not_configured` unless the team has exactly one verified receiving
+domain.
+
+Uninstalling keeps the workspace's mailbox at Resend. After a workspace is
+permanently deleted, delete the inbox named `retainer:<workspace ID>` in the
+team yourself.
+
 ## Standalone app keys in key mode
 
 A reviewed standalone installation becomes active immediately after the admin

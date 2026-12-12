@@ -10,6 +10,7 @@ import { enrichmentManifest } from '../packages/runner/dist/enrichment-contract.
 import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
 import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
+import { resendInboxManifest } from '../packages/runner/dist/resend-inbox-contract.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
 import { tregManifest } from '../packages/runner/dist/treg-contract.js';
 import { whatsappManifest } from '../packages/runner/dist/whatsapp-contract.js';
@@ -442,36 +443,40 @@ writeEnrichment(
   })),
 );
 
-// The operator selects treg's catalog and job bundle for Compose or hosted execution.
-{
-  const bundleId = 'treg';
-  const treg = tregManifest({
+// Bundles the operator selects for Compose or hosted execution. Each one's operator
+// key (TREG_TOKEN, RESEND_INBOX_API_KEY) reaches only its own runs. The hosted limit
+// on a bundle ID is 12 characters, which `resend-inbox` fills.
+for (const [bundleId, buildManifest, actorCeiling] of [
+  ['treg', tregManifest, 'agent'],
+  ['resend-inbox', resendInboxManifest, 'integration'],
+]) {
+  const bundle = buildManifest({
     version,
     packageDigest,
-    handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/treg.js'))),
+    handlerDigest: hash(readFileSync(resolve(root, `packages/runner/dist/${bundleId}.js`))),
     serverRange: manifest.serverRange,
   });
-  const releaseDigest = hash(stableJson(treg));
+  const releaseDigest = hash(stableJson(bundle));
   const out = resolve(root, 'artifacts/extensions', bundleId);
   mkdirSync(out, { recursive: true });
   const write = (name, value) =>
     writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
-  write('manifest.json', treg);
-  write('catalog.json', [{ manifest: treg, actorCeiling: 'agent', runtimeEnabled: true }]);
+  write('manifest.json', bundle);
+  write('catalog.json', [{ manifest: bundle, actorCeiling, runtimeEnabled: true }]);
   write('metadata.json', {
     commit,
     version,
     development,
     releaseDigest,
-    contentDigest: contentDigest(treg),
+    contentDigest: contentDigest(bundle),
     packageDigest,
     bundleId,
-    functionIds: treg.functions.map((fn) => fn.universalId),
+    functionIds: bundle.functions.map((fn) => fn.universalId),
   });
   write(
     'executables.json',
-    treg.functions.map((fn) => ({
-      registrationId: treg.universalId,
+    bundle.functions.map((fn) => ({
+      registrationId: bundle.universalId,
       releaseDigest,
       functionId: fn.universalId,
       handlerDigest: fn.handlerDigest,

@@ -156,9 +156,12 @@ class DockerEngine {
 }
 
 /** The deployment credential each first-party bundle receives, by env name. */
-const BUNDLE_CREDENTIALS: Readonly<Record<string, 'EXA_API_KEY' | 'TREG_TOKEN'>> = {
+const BUNDLE_CREDENTIALS: Readonly<
+  Record<string, 'EXA_API_KEY' | 'TREG_TOKEN' | 'RESEND_INBOX_API_KEY'>
+> = {
   enrichment: 'EXA_API_KEY',
   treg: 'TREG_TOKEN',
+  'resend-inbox': 'RESEND_INBOX_API_KEY',
 };
 
 function bundleCredential(
@@ -298,11 +301,13 @@ export class DockerSandbox {
     )
       throw new Error('runner image does not match registered release/protocol');
     if (
-      image.Config.Env?.some((entry) =>
-        /(TOKEN|SECRET|PASSWORD|DATABASE|AWS_ACCESS_KEY|^EXA_API_KEY$)/i.test(
-          entry.split('=')[0] ?? '',
-        ),
-      )
+      image.Config.Env?.some((entry) => {
+        const name = (entry.split('=')[0] ?? '').toUpperCase();
+        return (
+          /(TOKEN|SECRET|PASSWORD|DATABASE|AWS_ACCESS_KEY)/.test(name) ||
+          Object.values<string>(BUNDLE_CREDENTIALS).includes(name)
+        );
+      })
     )
       throw new Error('runner image contains forbidden credential environment');
   }

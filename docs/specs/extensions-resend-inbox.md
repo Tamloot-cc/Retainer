@@ -1,6 +1,6 @@
 # Resend Inbox extension, v1
 
-Status: proposed, 2026-12-11.
+Status: built, 2026-12-11. Not yet released or enabled on hosted Retainer (§7).
 
 Builds on the extension platform ([extensions.md](extensions.md)), extension
 tools ([extensions-tools.md](extensions-tools.md)) and the managed source
@@ -160,7 +160,7 @@ Three tools, all with a `workspace` connection:
 | Tool | Effect | Input | Output |
 |---|---|---|---|
 | `inbox_info` | `read` | none | `address` |
-| `inbox_send_email` | `send` | `to` (one address), `subject` (1–500 characters, one line), `body` (plain text, 1–50,000 characters) | `emailId`, `from` |
+| `inbox_send_email` | `send` | `to` (one address), `subject` (1–500 characters, one line), `body` (plain text, 1–18,000 characters, so any script fits the 64 KiB run envelope) | `emailId`, `from` |
 | `inbox_reply` | `send` | `replyReference` (from an event's content), `body` | `emailId`, `from` |
 
 No tool takes an inbox ID, a sender address or a Resend thread or email ID.
@@ -267,6 +267,13 @@ This uses the reservation and checkpoint semantics in
 `packages/server/src/sources/service.ts` and `packages/runner/src/granola.ts`.
 An empty inbox costs one Resend request per poll.
 
+Disable, upgrade and uninstall cancel queued imports after the scan has moved
+past their emails. So when `setup` finds an existing inbox it opens a recovery
+pass (KV `recovery`), and the next polls list the account's source items, at most
+400 per poll, and queue the ones still only reserved. A new pass also starts a
+day after the last one finished, for imports that failed for good, such as during
+a key rotation. A pass makes no Resend list requests and doesn't hold up new mail.
+
 ### 4.4 Importing an email
 
 `import-email` reads its source item (`GET /v1/extensions/:id/source-items/:item`),
@@ -321,9 +328,16 @@ every reply. An email never changes, so its event and citations hold.
   (`toolKey` is Calendar's only, `packages/server/src/extension-runtime/queue.ts`).
 - **Reply:** Resend's reply endpoint for the email, with one key from the job
   ID.
-- Resend keeps keys for 24 hours. An admin can retry a failed run later than
-  that, so a call whose job is older than 23 hours returns `unknown_outcome`
-  and makes no Resend request. The job's age needs no new state: the
+- **Lost responses:** the queue never runs a tool job twice, so the handler
+  replays the same request with the same key, up to twice, while the run has
+  time. If no attempt gets an answer, a draft reports `send_failed` and a send
+  or reply reports `unknown_outcome`. A Job then shows the action as unknown. A
+  person who authorizes another attempt there starts a new send with new keys
+  (jobs.md §10), so they should first check whether the poll imported the
+  email.
+- Resend keeps keys for 24 hours. A job can also wait before it
+  runs, so a call whose job is older than 23 hours returns `unknown_outcome` and
+  makes no Resend request. The job's age needs no new state: the
   invocation's `runId` is the job ID (`packages/server/src/worker/extensions.ts`),
   and job IDs are UUIDv7 (`uuidv7()` default, `packages/server/src/db/schema.ts`),
   so the handler reads the job's creation time from it. A job is created
@@ -356,8 +370,8 @@ and changes no code. Without the key, setup and the send tools fail
 
 ## 5. Data model, API and platform changes
 
-No table, column, migration or trigger kind. One change outside the bundle:
-the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
+No table, column, migration or trigger kind. Two changes outside the bundle:
+the source recovery listing also returns each item's `state`, and the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
 (`packages/server/src/launcher/docker.ts`) and the launcher credentials
 (`packages/server/src/extension-launcher.ts`), to the Compose extensions
 environment (`docker/compose.extensions.yml`) and to the hosted runner
@@ -400,8 +414,8 @@ environment (retainer-cloud), as treg did.
 8. An approved Job sends new mail and a reply from the workspace address; the
    next poll imports each as an outbound event. A Job without the send grant,
    plain chat and an agent task can't send. A lost response after the draft,
-   after the send and after the reply each give one delivered email on retry.
-   A retry of a job older than 23 hours returns `unknown_outcome` and makes no
+   after the send and after the reply each give one delivered email, replayed
+   within the run. A job older than 23 hours returns `unknown_outcome` and makes no
    Resend request.
 9. Disable, receive mail, enable: it's imported. Uninstall keeps the events
    and the mailbox; reinstall resumes the same inbox and imports what arrived

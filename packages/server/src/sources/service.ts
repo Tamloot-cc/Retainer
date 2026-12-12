@@ -268,12 +268,12 @@ export class Sources {
       )
         throw forbidden('only registered source scan functions may enumerate recovery items');
       const rows = await tx<
-        { id: string }[]
-      >`select id from source_items where account_id=${binding.account_id}
+        { id: string; state: string }[]
+      >`select id,state from source_items where account_id=${binding.account_id}
         and (state in ('reserved','live','unavailable') ${policy.tasks ? tx`or (state in ('deleted','retracted') and exists(select 1 from source_tasks t where t.item_id=source_items.id and t.state='synced'))` : tx``}) ${cursor ? tx`and id>${cursor}::uuid` : tx``} order by id limit ${limit + 1}`;
       const page = rows.slice(0, limit);
       return {
-        items: page.map((row) => ({ sourceItemId: row.id })),
+        items: page.map((row) => ({ sourceItemId: row.id, state: row.state })),
         nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
       };
     });

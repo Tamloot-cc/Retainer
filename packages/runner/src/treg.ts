@@ -5,6 +5,7 @@ import {
   lifecycleInputSchema,
 } from '@retainer/extension';
 import { z } from 'zod';
+import { readBounded } from './outcome.js';
 import catalog from './treg-catalog.json' with { type: 'json' };
 import { TREG, TREG_ANSWER_BYTES, TREG_PARAM_LENGTH, TREG_RESULT_BYTES } from './treg-contract.js';
 import {
@@ -205,25 +206,6 @@ function boundedOutput(output: CallOutput): CallOutput {
   // Avoid leaving half a surrogate pair on the cut.
   if (/[\uD800-\uDBFF]$/.test(result.slice(low - 1, low))) low--;
   return { ...output, result: result.slice(0, low), truncated: true };
-}
-
-/** Reads at most `limit` decoded bytes; null when the answer is larger. */
-async function readBounded(response: Response, limit: number): Promise<string | null> {
-  if (!response.body) return '';
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
 }
 
 async function callTool(
