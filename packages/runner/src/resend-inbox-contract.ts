@@ -19,9 +19,8 @@ export const RESEND_INBOX_FUNCTION_IDS: readonly string[] = [
   RESEND_INBOX.send,
   RESEND_INBOX.reply,
 ];
-/** Tool input limits (spec §3.4). */
 /**
- * A whole invocation must fit in 64 KiB of UTF-8, and Hebrew takes two bytes a
+ * Tool input limits (spec §3.4). A whole invocation must fit in 64 KiB of UTF-8, and Hebrew takes two bytes a
  * character and Chinese three, so the body limit leaves room for any of them.
  */
 export const RESEND_INBOX_LIMITS = { subject: 500, body: 18_000, address: 320 } as const;

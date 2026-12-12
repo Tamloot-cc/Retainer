@@ -443,77 +443,40 @@ writeEnrichment(
   })),
 );
 
-// The operator selects treg's catalog and job bundle for Compose or hosted execution.
-{
-  const bundleId = 'treg';
-  const treg = tregManifest({
+// Bundles the operator selects for Compose or hosted execution. Each one's operator
+// key (TREG_TOKEN, RESEND_INBOX_API_KEY) reaches only its own runs. The hosted limit
+// on a bundle ID is 12 characters, which `resend-inbox` fills.
+for (const [bundleId, buildManifest, actorCeiling] of [
+  ['treg', tregManifest, 'agent'],
+  ['resend-inbox', resendInboxManifest, 'integration'],
+]) {
+  const bundle = buildManifest({
     version,
     packageDigest,
-    handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/treg.js'))),
+    handlerDigest: hash(readFileSync(resolve(root, `packages/runner/dist/${bundleId}.js`))),
     serverRange: manifest.serverRange,
   });
-  const releaseDigest = hash(stableJson(treg));
+  const releaseDigest = hash(stableJson(bundle));
   const out = resolve(root, 'artifacts/extensions', bundleId);
   mkdirSync(out, { recursive: true });
   const write = (name, value) =>
     writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
-  write('manifest.json', treg);
-  write('catalog.json', [{ manifest: treg, actorCeiling: 'agent', runtimeEnabled: true }]);
+  write('manifest.json', bundle);
+  write('catalog.json', [{ manifest: bundle, actorCeiling, runtimeEnabled: true }]);
   write('metadata.json', {
     commit,
     version,
     development,
     releaseDigest,
-    contentDigest: contentDigest(treg),
+    contentDigest: contentDigest(bundle),
     packageDigest,
     bundleId,
-    functionIds: treg.functions.map((fn) => fn.universalId),
+    functionIds: bundle.functions.map((fn) => fn.universalId),
   });
   write(
     'executables.json',
-    treg.functions.map((fn) => ({
-      registrationId: treg.universalId,
-      releaseDigest,
-      functionId: fn.universalId,
-      handlerDigest: fn.handlerDigest,
-      packageDigest,
-      runtimeVersion: 'node24',
-      driverTarget: bundleId,
-    })),
-  );
-}
-
-// Resend Inbox. Its bundle id `resend-inbox` is at the 12-character hosted limit.
-// The operator key RESEND_INBOX_API_KEY reaches only this bundle's runs.
-{
-  const bundleId = 'resend-inbox';
-  const inbox = resendInboxManifest({
-    version,
-    packageDigest,
-    handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/resend-inbox.js'))),
-    serverRange: manifest.serverRange,
-  });
-  const releaseDigest = hash(stableJson(inbox));
-  const out = resolve(root, 'artifacts/extensions', bundleId);
-  mkdirSync(out, { recursive: true });
-  const write = (name, value) =>
-    writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
-  write('manifest.json', inbox);
-  write('catalog.json', [{ manifest: inbox, actorCeiling: 'integration', runtimeEnabled: true }]);
-  write('metadata.json', {
-    commit,
-    version,
-    development,
-    releaseDigest,
-    contentDigest: contentDigest(inbox),
-    packageDigest,
-    bundleId,
-    functionIds: inbox.functions.map((fn) => fn.universalId),
-  });
-  write(
-    'executables.json',
-    inbox.functions.map((fn) => ({
-      registrationId: inbox.universalId,
+    bundle.functions.map((fn) => ({
+      registrationId: bundle.universalId,
       releaseDigest,
       functionId: fn.universalId,
       handlerDigest: fn.handlerDigest,

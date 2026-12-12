@@ -270,8 +270,9 @@ An empty inbox costs one Resend request per poll.
 Disable, upgrade and uninstall cancel queued imports after the scan has moved
 past their emails. So when `setup` finds an existing inbox it opens a recovery
 pass (KV `recovery`), and the next polls list the account's source items, at most
-100 per poll, and queue the ones still only reserved. It makes no Resend list
-requests and doesn't hold up new mail.
+400 per poll, and queue the ones still only reserved. A new pass also starts a
+day after the last one finished, for imports that failed for good, such as during
+a key rotation. A pass makes no Resend list requests and doesn't hold up new mail.
 
 ### 4.4 Importing an email
 
@@ -369,8 +370,8 @@ and changes no code. Without the key, setup and the send tools fail
 
 ## 5. Data model, API and platform changes
 
-No table, column, migration or trigger kind. One change outside the bundle:
-the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
+No table, column, migration or trigger kind. Two changes outside the bundle:
+the source recovery listing also returns each item's `state`, and the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
 (`packages/server/src/launcher/docker.ts`) and the launcher credentials
 (`packages/server/src/extension-launcher.ts`), to the Compose extensions
 environment (`docker/compose.extensions.yml`) and to the hosted runner

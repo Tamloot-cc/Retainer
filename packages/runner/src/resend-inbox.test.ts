@@ -53,7 +53,7 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
   let failNext: Record<string, number> = {};
   /** Resend does the work, then the answer is lost: how many times, by last path segment. */
   const lost: Record<string, number> = {};
-  const sends: { inbox: string; kind: string; body: unknown }[] = [];
+  let sends = 0;
   // Retainer
   const kv = new Map<string, { value: unknown; revision: number }>();
   const children: { functionId: string; input: { sourceItemId: string }; dedupeKey: string }[] = [];
@@ -171,13 +171,13 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
       return json(shown);
     }
     if (parts[2] === 'threads' && parts[6] === 'reply' && method === 'POST') {
-      sends.push({ inbox: inbox.id, kind: 'reply', body });
+      sends++;
       return remember({ id: randomUUID() });
     }
     if (parts[2] === 'drafts' && parts.length === 3 && method === 'POST')
       return remember({ object: 'inbox_draft', id: randomUUID() });
     if (parts[2] === 'drafts' && parts[4] === 'send' && method === 'POST') {
-      sends.push({ inbox: inbox.id, kind: 'send', body: parts[3] });
+      sends++;
       return remember({ id: randomUUID() });
     }
     return json({}, 404);
@@ -240,7 +240,7 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
       const limit = Number(url.searchParams.get('limit'));
       const page = rest.slice(0, limit);
       return json({
-        items: page.map((i) => ({ sourceItemId: i.sourceItemId })),
+        items: page.map(({ sourceItemId, state }) => ({ sourceItemId, state })),
         nextCursor: rest.length > limit ? page.at(-1)?.sourceItemId : null,
       });
     }
@@ -346,13 +346,12 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
 
   return {
     workspace,
-    installationId,
     inboxes,
     threads,
     emails,
     resendCalls,
     callsPerPoll,
-    sends,
+    sends: () => sends,
     kv,
     children,
     items,
@@ -619,8 +618,8 @@ describe('polling', () => {
   it('keeps the same child keys when a checkpoint is lost after reservation', async () => {
     const h = await installed();
     h.addThread(h.own().id, '2026-12-11T11:00:00.000Z', 2);
-    // The list page is saved; the email page's checkpoint fails after its reservation.
-    h.failCheckpoint(2);
+    // The recovery pass and list page are saved; the email page's checkpoint fails after its reservation.
+    h.failCheckpoint(3);
     await expect(h.run(RESEND_INBOX.poll, { scheduledAt: '' })).rejects.toMatchObject({
       name: 'RetryLater',
     });
@@ -641,8 +640,8 @@ describe('polling', () => {
 
   it('queues imports again that a disable or upgrade cancelled, a bounded pass per poll', async () => {
     const h = await installed();
-    h.addThread(h.own().id, '2026-12-11T01:00:00.000Z', 130);
-    await h.pollUntilDone(NOW, 60);
+    h.addThread(h.own().id, '2026-12-11T01:00:00.000Z', 450);
+    await h.pollUntilDone(NOW, 80);
     // One email is imported; the other queued imports die with the old generation.
     const [done] = h.children.splice(0);
     if (!done) throw new Error('missing child');
@@ -654,17 +653,28 @@ describe('polling', () => {
     expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
     h.reset();
     await h.pollUntilDone(later + 60_000);
-    const first = h.children.length;
-    expect(first).toBeGreaterThanOrEqual(99);
-    expect(first).toBeLessThanOrEqual(100);
+    expect(h.children.length).toBeGreaterThanOrEqual(399);
+    expect(h.children.length).toBeLessThanOrEqual(400);
     // Recovery is local: the poll still costs one Resend request.
     expect(h.resendCalls).toHaveLength(1);
     await h.pollUntilDone(later + 120_000);
-    await h.pollUntilDone(later + 180_000);
-    expect(h.children).toHaveLength(129);
+    expect(h.children).toHaveLength(449);
     expect(h.children.some((c) => c.input.sourceItemId === done.input.sourceItemId)).toBe(false);
     await h.importAll();
-    expect(h.events).toHaveLength(130);
+    expect(h.events).toHaveLength(450);
+  });
+
+  it('tries an import that failed for good again a day later', async () => {
+    const h = await installed();
+    h.addThread(h.own().id, '2026-12-11T01:00:00.000Z', 1);
+    await h.pollUntilDone();
+    h.children.splice(0);
+    const day = 24 * 3_600_000;
+    await h.pollUntilDone(NOW + day - 60_000);
+    expect(h.children).toEqual([]);
+    await h.pollUntilDone(NOW + day);
+    await h.importAll();
+    expect(h.events).toHaveLength(1);
   });
 
   it('rescans from the floor when the thread cursor becomes invalid', async () => {
@@ -817,7 +827,12 @@ describe('address and body helpers', () => {
     ]);
   });
   it('turns HTML into inert text', () => {
-    expect(htmlText('<div>One<br>Two</div><p>&#x1F600; &lt;b&gt;</p>')).toBe('One\nTwo\n😀 <b>');
+    expect(htmlText('<div>One<br>Two</div><p>&#x1F600; &lt;b&gt;</p>')).toBe('One\nTwo\n\n😀 <b>');
+    expect(
+      htmlText(
+        '<head><title>T</title></head><h1>Big&nbsp;news &mdash; today</h1><a href="https://x.example/track">Open</a>',
+      ),
+    ).toBe('Big news — today\n\nOpen');
   });
   it('reads a UUIDv7 creation time', () => {
     expect(uuidv7Time(v7(NOW))).toBe(NOW);
@@ -862,7 +877,7 @@ describe('sending', () => {
     });
     // The same job run again reuses its keys: still one delivered email.
     expect(await h.run(RESEND_INBOX.send, input, runId)).toEqual(first);
-    expect(h.sends).toHaveLength(1);
+    expect(h.sends()).toBe(1);
     expectOnlyOwnPaths(h);
   });
 
@@ -911,7 +926,7 @@ describe('sending', () => {
       expect(
         await h.run(RESEND_INBOX.send, { to: 'dana@example.com', subject: 'Hi', body: 'x' }),
       ).toMatchObject({ status: 'succeeded' });
-      expect(h.sends).toHaveLength(1);
+      expect(h.sends()).toBe(1);
     },
   );
 
@@ -920,7 +935,7 @@ describe('sending', () => {
     h.loseAnswer('reply', 1);
     const input = { replyReference: reference, body: 'Sure.' };
     expect(await h.run(RESEND_INBOX.reply, input)).toMatchObject({ status: 'succeeded' });
-    expect(h.sends).toHaveLength(1);
+    expect(h.sends()).toBe(1);
     h.reset();
     h.loseAnswer('reply', 3);
     expect(await h.run(RESEND_INBOX.reply, input)).toEqual({
@@ -929,7 +944,7 @@ describe('sending', () => {
     });
     expect(h.resendCalls).toHaveLength(3);
     expect(new Set(h.resendCalls.map((c) => c.key)).size).toBe(1);
-    expect(h.sends).toHaveLength(2);
+    expect(h.sends()).toBe(2);
   });
 
   it('replays nothing when too little of the run is left', async () => {
@@ -967,7 +982,7 @@ describe('sending', () => {
     expect(
       await h.run(RESEND_INBOX.reply, { replyReference: reference, body: 'Sure.' }, runId),
     ).toEqual(result);
-    expect(h.sends).toHaveLength(1);
+    expect(h.sends()).toBe(1);
   });
 
   it('refuses a reference that is not a live email of this inbox, before any Resend call', async () => {

@@ -3,8 +3,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { type ExecutionResult, type Invocation, isRetryLater } from '@retainer/extension';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
 import { EVENT_CONTENT_MAX } from '@retainer/shared';
+import { convert } from 'html-to-text';
 import { z } from 'zod';
-import { apiFetch, retryAfterSeconds, transient } from './outcome.js';
+import { apiFetch, readBounded, retryAfterSeconds, transient } from './outcome.js';
 import {
   RESEND_INBOX,
   RESEND_INBOX_FUNCTION_IDS,
@@ -18,8 +19,9 @@ const ANSWER_BYTES = 16 * 1024 * 1024;
 export const POLL_PAGE_BUDGET = 5;
 /** Each completed scan reaches this far below the previous one's upper watermark. */
 export const POLL_OVERLAP_MS = 5 * 60_000;
-/** Pages of earlier source items one poll rechecks after a re-enable, upgrade or reinstall. */
+/** Pages of 100 earlier source items one poll rechecks during a recovery pass. */
 export const RECOVERY_PAGE_BUDGET = 4;
+export const RECOVERY_INTERVAL_MS = 24 * 3_600_000;
 /** Waits before the same-key replays of a send whose answer was lost. */
 const SEND_REPLAY_DELAYS_MS = [500, 2_000];
 /** A replay starts only with this much of the run left: one request timeout and a margin. */
@@ -69,7 +71,8 @@ const domainList = z.object({
     .max(100),
   has_more: z.boolean().optional(),
 });
-const createdInbox = z.object({ id: resendId });
+/** What creating an inbox or draft, sending and replying all answer. */
+const createdId = z.object({ id: resendId });
 const inboxView = z.object({ id: resendId, name: z.string().max(200).nullable().optional() });
 const threadPage = z.object({
   data: z.array(z.object({ id: resendId, received_at: time })).max(100),
@@ -102,26 +105,6 @@ export const resendEmail = z.object({
   received_at: time,
 });
 export type ResendEmail = z.infer<typeof resendEmail>;
-const sentEmail = z.object({ id: resendId });
-
-/** Reads at most `limit` bytes; null when the answer is larger. */
-async function readBounded(response: Response, limit: number): Promise<string | null> {
-  if (!response.body) return '';
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0,
-    text = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
 
 /**
  * The only way the bundle talks to Resend (spec §4.5, safeguard 3): a fixed
@@ -209,7 +192,7 @@ export class Resend {
     return domain;
   }
   createInbox(body: { email_address: string; name: string; from_name?: string }) {
-    return this.request('POST', ['inboxes'], createdInbox, { body });
+    return this.request('POST', ['inboxes'], createdId, { body });
   }
   inboxByAddress(address: string) {
     if (!/^[^\s/@]{1,64}@[a-z0-9.-]{1,253}$/.test(address))
@@ -239,16 +222,16 @@ export class Resend {
       email: (thread: string, email: string) =>
         this.request('GET', [...base, 'threads', id(thread), 'emails', id(email)], resendEmail),
       createDraft: (body: { to: string[]; subject: string; text: string }, key: string) =>
-        this.request('POST', [...base, 'drafts'], createdInbox, { body, idempotencyKey: key }),
+        this.request('POST', [...base, 'drafts'], createdId, { body, idempotencyKey: key }),
       sendDraft: (draft: string, key: string) =>
-        this.request('POST', [...base, 'drafts', id(draft), 'send'], sentEmail, {
+        this.request('POST', [...base, 'drafts', id(draft), 'send'], createdId, {
           idempotencyKey: key,
         }),
       reply: (thread: string, email: string, body: { text: string }, key: string) =>
         this.request(
           'POST',
           [...base, 'threads', id(thread), 'emails', id(email), 'reply'],
-          sentEmail,
+          createdId,
           { body, idempotencyKey: key },
         ),
     };
@@ -306,33 +289,23 @@ export function emailParticipants(email: ResendEmail, inboxAddress: string) {
   return [...people.values()];
 }
 
-const entities: Record<string, string> = {
-  nbsp: ' ',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  amp: '&',
-};
 /** Inert text from an HTML body: no element survives, nothing remote is loaded. */
 export function htmlText(html: string): string {
-  return cut(html, 4 * EVENT_CONTENT_MAX)
-    .replace(/<(script|style|head|title|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, name: string) => {
-      if (name[0] !== '#') return entities[name.toLowerCase()] ?? whole;
-      const code =
-        name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
-        ? String.fromCodePoint(code)
-        : '';
-    })
-    .replace(/[ \t\f\v ]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
+  return convert(cut(html, 4 * EVENT_CONTENT_MAX), {
+    wordwrap: false,
+    selectors: [
+      { selector: 'a', options: { ignoreHref: true } },
+      ...['img', 'script', 'style', 'head', 'title', 'template'].map((selector) => ({
+        selector,
+        format: 'skip',
+      })),
+      ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((selector) => ({
+        selector,
+        options: { uppercase: false },
+      })),
+    ],
+  })
+    .replace(/\u00a0/g, ' ')
     .trim();
 }
 
@@ -378,8 +351,14 @@ type InboxBinding = z.infer<typeof inboxBinding>;
 const INBOX_KEY = 'inbox';
 const SCAN_KEY = 'scan';
 const RECOVERY_KEY = 'recovery';
-/** The pass over items whose import was cancelled with an earlier generation's jobs. */
-const recoveryState = z.object({ id: z.uuid(), cursor: z.uuid().nullable(), done: z.boolean() });
+/** The pass over items whose import was cancelled or failed for good. */
+const recoveryState = z.object({
+  id: z.uuid(),
+  cursor: z.uuid().nullable(),
+  finishedAt: z.number().nullable(),
+});
+type RecoveryState = z.infer<typeof recoveryState>;
+const newRecovery = (): RecoveryState => ({ id: randomUUID(), cursor: null, finishedAt: null });
 const scanState = z.object({
   /** The frozen upper bound of the last completed scan, in ms. */
   watermark: z.number().nullable(),
@@ -389,7 +368,6 @@ const scanState = z.object({
       upper: z.number(),
       /** Threads whose latest activity is below this end the scan; null scans everything. */
       floor: z.number().nullable(),
-      started: z.boolean(),
       listAfter: resendId.nullable(),
       listDone: z.boolean(),
       /** Threads from the current list page still to page through, oldest last. */
@@ -433,7 +411,7 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
       kv: {
         key: RECOVERY_KEY,
         expectedRevision: recovery?.revision ?? null,
-        value: { id: randomUUID(), cursor: null, done: false },
+        value: newRecovery(),
       },
     });
     return;
@@ -518,21 +496,35 @@ async function reserve(
   return children;
 }
 
-/** Queues reserved items that never became events, a few local pages per poll (spec §4.3). */
-async function recover(sdk: RetainerClient, id: string) {
-  const stored = await sdk.extensionKv(id, RECOVERY_KEY);
-  if (!stored) return;
-  let revision = stored.revision;
-  let state = recoveryState.parse(stored.value);
-  for (let pages = 0; !state.done && pages < RECOVERY_PAGE_BUDGET; pages++) {
+/**
+ * Queues reserved items that never became events, a few local pages per poll: imports
+ * cancelled with an earlier generation, or failed for good (spec §4.3). Setup asks for
+ * a pass; otherwise one starts a day after the last finished.
+ */
+async function recover(
+  sdk: RetainerClient,
+  id: string,
+  stored: Awaited<ReturnType<RetainerClient['extensionKv']>>,
+  now: () => number,
+) {
+  let revision = stored?.revision ?? null;
+  let state = stored ? recoveryState.parse(stored.value) : newRecovery();
+  if (state.finishedAt !== null) {
+    if (now() - state.finishedAt < RECOVERY_INTERVAL_MS) return;
+    state = newRecovery();
+  }
+  for (let pages = 0; state.finishedAt === null && pages < RECOVERY_PAGE_BUDGET; pages++) {
     const page = await sdk.sourceRecoveryItems(id, {
-      limit: 25,
+      limit: 100,
       ...(state.cursor ? { cursor: state.cursor } : {}),
     });
-    const items = await Promise.all(page.items.map((i) => sdk.sourceItem(id, i.sourceItemId)));
-    const next = { ...state, cursor: page.nextCursor, done: !page.nextCursor };
+    const next: RecoveryState = {
+      ...state,
+      cursor: page.nextCursor,
+      finishedAt: page.nextCursor ? null : now(),
+    };
     const saved = await sdk.extensionCheckpoint(id, {
-      children: items
+      children: page.items
         .filter((item) => item.state === 'reserved')
         .map((item) => ({
           functionId: RESEND_INBOX.import,
@@ -541,7 +533,7 @@ async function recover(sdk: RetainerClient, id: string) {
         })),
       kv: { key: RECOVERY_KEY, expectedRevision: revision, value: next },
     });
-    revision = saved.revision ?? revision + 1;
+    revision = saved.revision ?? (revision ?? 0) + 1;
     state = next;
   }
 }
@@ -550,12 +542,23 @@ async function recover(sdk: RetainerClient, id: string) {
 async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => number) {
   const inbox = await storedInbox(sdk, id);
   const client = resend.inbox(inbox.id);
-  const { sourceAccountId } = await sdk.sourceConnection(id);
-  await recover(sdk, id);
-  const stored = await sdk.extensionKv(id, SCAN_KEY);
+  const [{ sourceAccountId }, recovery, stored] = await Promise.all([
+    sdk.sourceConnection(id),
+    sdk.extensionKv(id, RECOVERY_KEY),
+    sdk.extensionKv(id, SCAN_KEY),
+  ]);
+  await recover(sdk, id, recovery, now);
   let revision = stored?.revision ?? null;
   let state: ScanState = stored ? scanState.parse(stored.value) : { watermark: null, active: null };
-  const save = async (children: Awaited<ReturnType<typeof reserve>>, next: ScanState) => {
+  const save = async (
+    children: Awaited<ReturnType<typeof reserve>>,
+    active: NonNullable<ScanState['active']>,
+  ) => {
+    // The step that leaves nothing to read also completes the scan.
+    const next: ScanState =
+      active.listDone && active.queue.length === 0
+        ? { watermark: active.upper, active: null }
+        : { ...state, active };
     const saved = await sdk.extensionCheckpoint(id, {
       children,
       kv: { key: SCAN_KEY, expectedRevision: revision, value: next },
@@ -569,18 +572,12 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       scanId: randomUUID(),
       upper: now(),
       floor: state.watermark === null ? null : state.watermark - POLL_OVERLAP_MS,
-      started: false,
       listAfter: null,
       listDone: false,
       queue: [],
       emailAfter: null,
     };
-    if (active.started && active.listDone && active.queue.length === 0) {
-      await save([], { watermark: active.upper, active: null });
-      return;
-    }
     if (pages >= POLL_PAGE_BUDGET) {
-      if (!state.active) await save([], { ...state, active });
       return;
     }
     pages++;
@@ -592,44 +589,32 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       } catch (error) {
         // A cursor thread that left the listed folders: rescan from the same floor.
         if (error instanceof ResendError && error.status === 404 && active.listAfter) {
-          await save([], { ...state, active: { ...active, started: false, listAfter: null } });
+          await save([], { ...active, listAfter: null });
           continue;
         }
         throw error;
       }
-      const queue: string[] = [];
-      let reachedFloor = false;
-      for (const listed of page.data) {
-        if (active.floor !== null && Date.parse(listed.received_at) < active.floor) {
-          reachedFloor = true;
-          break;
-        }
-        queue.push(listed.id);
-      }
+      const { floor } = active;
+      const end =
+        floor === null ? -1 : page.data.findIndex((t) => Date.parse(t.received_at) < floor);
       await save([], {
-        ...state,
-        active: {
-          ...active,
-          started: true,
-          queue,
-          listAfter: page.data.at(-1)?.id ?? active.listAfter,
-          listDone: reachedFloor || !page.has_more || page.data.length === 0,
-        },
+        ...active,
+        queue: (end < 0 ? page.data : page.data.slice(0, end)).map((t) => t.id),
+        listAfter: page.data.at(-1)?.id ?? active.listAfter,
+        listDone: end >= 0 || !page.has_more || page.data.length === 0,
       });
+      if (!state.active) return;
       continue;
     }
+    const nextThread = { ...active, queue: active.queue.slice(1), emailAfter: null };
     let page: z.infer<typeof emailPage>;
     try {
       page = await client.threadEmails(thread, active.emailAfter);
     } catch (error) {
       if (error instanceof ResendError && error.status === 404) {
         // An invalid email cursor restarts the thread; a vanished thread is skipped.
-        await save([], {
-          ...state,
-          active: active.emailAfter
-            ? { ...active, emailAfter: null }
-            : { ...active, queue: active.queue.slice(1), emailAfter: null },
-        });
+        await save([], active.emailAfter ? { ...active, emailAfter: null } : nextThread);
+        if (!state.active) return;
         continue;
       }
       throw error;
@@ -642,13 +627,8 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       active.scanId,
     );
     const last = page.data.at(-1)?.id;
-    await save(children, {
-      ...state,
-      active:
-        page.has_more && last
-          ? { ...active, emailAfter: last }
-          : { ...active, queue: active.queue.slice(1), emailAfter: null },
-    });
+    await save(children, page.has_more && last ? { ...active, emailAfter: last } : nextThread);
+    if (!state.active) return;
   }
 }
 
@@ -752,21 +732,16 @@ function sendPhase(signal: AbortSignal, deadline: number, now: () => number): Se
         return await request();
       } catch (error) {
         if (!(error instanceof ResendError)) throw error;
+        const { status } = error;
+        const limited = status === 429;
         // 409 means the same key is still being processed.
-        const refused =
-          error.status !== undefined &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          error.status !== 409;
-        if (refused && error.status !== 429)
-          throw new Refusal(ambiguous ? unfinished : 'send_failed');
+        const refused = status !== undefined && status >= 400 && status < 500 && status !== 409;
         ambiguous ||= !refused;
         const base = SEND_REPLAY_DELAYS_MS[attempt];
-        const wait =
-          error.status === 429 ? Math.max(base ?? 0, error.retryAfterSeconds * 1000) : base;
+        const wait = Math.max(base ?? 0, limited ? error.retryAfterSeconds * 1000 : 0);
         if (
+          (refused && !limited) ||
           base === undefined ||
-          wait === undefined ||
           now() + wait + SEND_REPLAY_ROOM_MS > deadline
         )
           throw new Refusal(ambiguous ? unfinished : 'send_failed');

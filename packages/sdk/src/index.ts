@@ -1486,11 +1486,10 @@ export class RetainerClient {
   }
   sourceRecoveryItems(installationId: string, options: PageOptions = {}) {
     const { signal, ...params } = options;
-    return this.get<{ items: { sourceItemId: string }[]; nextCursor: string | null }>(
-      `/v1/extensions/${encodeURIComponent(installationId)}/source-items`,
-      params,
-      signal,
-    );
+    return this.get<{
+      items: { sourceItemId: string; state: string }[];
+      nextCursor: string | null;
+    }>(`/v1/extensions/${encodeURIComponent(installationId)}/source-items`, params, signal);
   }
   syncSourceEvent(installationId: string, input: import('@retainer/shared').SourceEventImport) {
     return this.post<
