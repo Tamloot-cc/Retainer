@@ -12,6 +12,7 @@ import twilioSdk from 'twilio';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import type { Caller } from '../../src/caller.js';
+import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { outboundCalls } from '../../src/customer-agents/calls.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
 import {
@@ -455,13 +456,18 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   const person = await world.person('Dana', dana);
   const j = await job(world, person);
   await place(world, j.lease, person);
-  const { done } = await answer(world);
+  const { done, claim } = await answer(world);
   expect((await world.hook('detection', { CallSid: callSid, AnsweredBy: 'human' })).status).toBe(
     204,
   );
   expect(world.dialer.end).not.toHaveBeenCalled();
   await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
   expect(world.dialer.end).toHaveBeenCalledExactlyOnceWith(callSid);
+  // The line may still be open, and nothing it asks for now is done.
+  const { stream } = required(world.dialer.place.mock.lastCall)[0];
+  expect(
+    await new CustomerActions(world.conversations).run(stream.id, claim.token, 'end', 'late', {}),
+  ).toEqual({ outcome: 'refused', reason: 'The call is ending' });
   // What the runtime makes of the greeting it heard does not matter.
   await done();
   const [sent] = await deliveries(j.jobId);
