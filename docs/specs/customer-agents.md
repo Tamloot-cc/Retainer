@@ -910,16 +910,10 @@ They start low and are raised from real use.
 
 ## 14. Later
 
-- **Conversations the agent starts.** A first version, a call a person
-  starts to one contact, is proposed in
-  [customer-agents-outbound.md](customer-agents-outbound.md). Beyond it:
-  a conversation has a `direction`
-  from the start. An outbound call or message is a `send` tool a routine or
-  an enrollment calls with an agent, a person, a goal and the shape of the
-  answer. The run suspends and resumes with the outcome, as it does for
-  `retainer.ai.agent` ([agent.md](agent.md) §9.2). It needs a consent field
-  on the record, hours in the person's time zone, retries, voicemail
-  handling, approved WhatsApp templates and the number shown to the person.
+- **Conversations the agent starts.** A conversation has a `direction` from
+  the start. Calls placed by a job, with the result waking that job, are
+  proposed in [customer-agents-outbound.md](customer-agents-outbound.md).
+  Outbound WhatsApp needs approved templates and comes after.
 - **Proving identity in a conversation:** a code by SMS, or a detail only
   the customer knows, before an action marked as sensitive.
 - **The workspace's own WhatsApp number,** with a rule for when the agent

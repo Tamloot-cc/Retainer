@@ -1,348 +1,396 @@
-# Customer agents, outbound calls: spec
+# Outbound calls from Jobs: spec
 
-Status: **proposed**, 2026-12-08. Nothing here is built.
+Status: **proposed**, 2026-12-08, rewritten 2026-12-12. Nothing here is built.
 
-Builds on [customer-agents.md](customer-agents.md), whose §14 lists
-"conversations the agent starts" as later. This is the first version of
-that: a person asks a published agent to phone one contact. If accepted,
-it amends:
+The first draft had a person press a button to have an agent phone one
+contact, and left calls started by code for later. [Jobs](jobs.md) did not
+exist yet. Now a job is how Retainer contacts people: it sends an email,
+waits, and wakes on the reply. A call becomes one more thing a job can do.
 
+It amends, if accepted:
+
+- `jobs.md` §5 (a call's result is a delivery), §9 (`retainer.calls`) and
+  §10 (a call is a send, one more rule), and `jobs-contract.md` §4 to §6.
 - `customer-agents.md` §4.1 (a version says whether it may place calls),
-  §5.1 (one more fixed rule, for every conversation), §5.2 and §5.3 (an
-  outbound call's path through the statuses), §7 (the scope comes from a
-  record, not a number), §10 (four more outcomes), §11 (new routes) and
-  §14 (what is still later).
-- `packages/voice`: who speaks first, and a way to end on voicemail (§6).
-- `docs/self-hosting.md`: the two new webhooks and Twilio's country
-  settings (§9).
-
-What does not change: the definition, the actions, the conversation token,
-the recording pipeline, the event, and who the agent writes as.
+  §5.1 (one more fixed rule), §5.2 and §5.3 (an outbound call's path), §7
+  (the scope comes from a record), §10 (more outcomes, the participant) and
+  §12 (room kept for inbound calls).
+- `packages/voice`: who speaks first, and ending on voicemail (§7).
+- `docs/self-hosting.md`: two new webhooks and Twilio's country settings.
 
 ## 1. The idea on one page
 
-On a published agent's page a person presses **Call a contact**, picks a
-record, optionally writes what this call is for, and presses **Call**.
-The contact's phone rings from the agent's number. The agent says who is
-calling, asks for the contact, and carries out the request with the
-version's knowledge and actions. The call becomes an event on the
-contact's timeline, as an inbound call does.
+A job decides that a call is the right next step. It names the person and
+says what the call is for, and a published customer agent makes the call.
+The job's run ends. When the call is over, its result wakes the job, which
+reads what happened and decides what comes next.
 
 ```
- person ─▶ POST /v1/customer-agents/:id/calls ─▶ conversation (outbound, ringing)
-                                                      │ after commit
-                                                      ▼
-                                   Twilio dials ─▶ contact's phone
-                                      │ answered: <Connect><Stream>
-                                      ▼
-                             voice runtime ── claim, actions, finish ──▶ API
-                                      │
-       Twilio status and AMD callbacks ─────────────────────────────────▶ API
+ job run ── place call ──▶ conversation ──▶ Twilio dials ──▶ person
+    │ wait                                                     │
+    ▼                                                          ▼
+ job sleeps                              customer agent talks, books, updates
+    ▲                                                          │
+    └──── the result: outcome, summary, event ◀────────────────┘
 ```
 
-Everything after the stream opens is the inbound path of
-`customer-agents.md` §5.3, steps 2 to 6.
+Each side does what it is good at:
 
-## 2. Decided and proposed
+| The job                                                 | The customer agent on the call                       |
+| ------------------------------------------------------- | ---------------------------------------------------- |
+| Decides whom to call, when and why                      | Holds the conversation                               |
+| Reads the record's history and writes the call's goal   | Gets that goal, a short brief and its own knowledge  |
+| Picks what follows: call again, email, ask the team     | Acts during the call: finds times, books, takes notes |
+| Runs for minutes, over weeks                            | Runs for one call                                    |
 
-From the product owner, 2026-12-08:
+**Booking happens on the call,** with the actions the agent's version
+already has (`customer-agents.md` §8). The person hears "you are booked for
+Tuesday at ten" before they hang up. The job does not book again afterwards.
 
-- **The workspace decides what its calls are for.** The product sets no
-  rule on service or sales calls, and adds no consent field, calling hours
-  or per-contact cap in this version (§8).
-- **A person starts each call, for one contact.** Routines and enrollments
-  starting calls stay later (§11).
-- **Voicemail: the agent hangs up** and leaves no message.
-- **The agent need not say it is an AI, and never denies it.** Asked
-  whether it is a person or a machine, it answers truthfully (§4).
-- **Recording is on by default,** as for inbound calls. A version can turn
-  it off.
-- **Terms for the hosted service are deferred** (§11).
+Beside email:
 
-Proposed here:
+|                     | Email from a job                         | Call from a job                                  |
+| ------------------- | ---------------------------------------- | ------------------------------------------------ |
+| Who writes or speaks | The job                                 | A published customer agent, with the job's goal  |
+| Done means          | The provider accepted it                 | Twilio accepted the call                         |
+| What wakes the job  | A reply, if one comes                    | The result, always                               |
+| Who may be reached  | An address or a record                   | A record with a phone number                     |
+| Counts as a send    | Yes                                      | Yes                                              |
 
-- A version says whether it may place calls, so an admin decides that at
-  publish (§3).
-- The scope is the chosen record and its declared links, not every record
-  that shares the number (§4).
-- The conversation is stored before Twilio is asked to dial, and a dial
-  with an unclear result is never repeated (§5).
-- Voicemail is detected by three signals together (§6).
-- Every call Twilio accepted becomes one event, answered or not (§7).
+## 2. Examples
+
+| Plan                     | Started by                                   | What it does                                                                                                                  |
+| ------------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Appointment reminder     | A sweep: appointments tomorrow               | Calls to confirm. Moved or cancelled on the call if the agent can, otherwise a task. No answer: again in 3 hours, then an email |
+| Book the next visit      | A sweep: patients with an open step and no date | Calls, offers free times, books. "Call me next week" sets the job's timer                                                  |
+| Follow-up after a consultation | A consultation is logged               | Emails as today. After a few unanswered emails the job calls, where today it asks the team to                                 |
+| Call this person         | A person, from a button on the record        | One call with the goal they typed                                                                                             |
+
+The last row replaces the first draft's **Call a contact** form. A shared
+plan can already add a button to a record type and take input
+([jobs.md](jobs.md) §4), so there is one way to start a call, not two.
+
+**What Clinic Demo needs** for the second row: a second published agent for
+outbound calls. Its front desk agent holds the clinic's only number and
+books first consultations only. §4 lets another agent call from that number.
+
+## 3. Decided and proposed
+
+From the product owner:
+
+- **Calls are part of Jobs** (2026-12-12): a run, or the agent it calls,
+  places a call as it sends an email. This replaces the decision of
+  2026-12-08 that only a person starts a call.
+- From 2026-12-08, unchanged: the workspace decides what its calls are for.
+  There is no consent field. On voicemail the agent hangs up. The agent
+  need not say it is an AI and never denies it. Recording is on by default.
+  Terms for the hosted service are deferred (§12).
+
+Proposed here, and worth the owner's answer:
+
+1. **Calling hours are a required rule of a plan that calls** (§5). On
+   2026-12-08 the answer was no calling hours, when a person pressed the
+   button each time. A timer or a retry can come due at 3 in the morning.
+2. **An outbound agent can use a number another agent answers** (§4).
+3. **No Call a contact form.** A plan with a button replaces it (§2).
+4. **A call back wakes the job** (§8).
 
 Considered and not chosen:
 
-- **A routine tool first** (`customer-agents.md` §14). It needs a typed
-  answer, suspend and resume, and a retry policy. A button needs none of
-  them, and the tool can later call the same start route.
-- **Twilio's synchronous detection.** It holds the call silent for several
-  seconds until it decides, and people hang up
-  ([AMD FAQ](https://www.twilio.com/docs/voice/answering-machine-detection-faq-best-practices)).
-- **Leaving a message.** It needs `DetectMessageEnd`, a per-version
-  message and a rule for what a message may reveal. Later.
+- **The run waits for the call to end.** A call can last ten minutes, and a
+  run at most ten. It would also hold one of the workspace's few places for
+  runs.
+- **The job books after the call.** The person would hang up without an
+  answer, and the time could be gone.
+- **A typed answer from the call.** The job's agent reads the summary and
+  the transcript, as it reads an email. Later, if fixed code needs it.
+- **A queue of waiting calls.** A job already knows how to wait and look
+  again (§5).
+- **An extension tool.** Lines, conversations and the voice runtime are core.
 
-## 3. Starting a call
+## 4. What a plan is allowed
 
-**The version.** The voice channel gains two settings:
+**The agent's version** gains one voice setting, `outboundGreeting`: how the
+agent opens a call it placed. A version without one cannot place calls. The
+publish screen says what setting it means: "Jobs can have this agent call
+people. Whoever picks up can hear: …, and can change: …".
 
-| Setting         | Holds                                                           |
-| --------------- | --------------------------------------------------------------- |
-| Outbound        | Whether people may have this agent place calls. Off by default  |
-| Outbound opener | Optional: a line on how to open a call it placed                |
+**The plan's grant** gains `calls: { agentId, numberId }`:
 
-Versions published before this are off. The publish screen adds a line
-when it is on: "People in this workspace can have this agent call a
-contact. Whoever picks up can hear: …, and can change: …".
+- **The agent** is a published one whose active version may place calls. As
+  with an extension's release, the job uses the version that is active when
+  it calls.
+- **The number** is any number assigned to the workspace, whichever agent
+  answers it. A call back reaches that agent.
+- **The review** says "Call people as Clinic follow-up, from +972…", beside
+  the calling hours. An admin approves it for a shared plan. A one-off job
+  is approved by the person who starts it, as for sends.
+- `get_job_capabilities` lists the agents and numbers a plan can use, so
+  the builder can write one.
 
-**The form.** On the agent's page, **Call a contact** asks for:
+**The call,** in the plan's code:
 
-| Field   | Holds                                                                       |
-| ------- | --------------------------------------------------------------------------- |
-| Contact | One record of a type the version matches, with a number in a match field    |
-| Number  | Asked only when the record holds several                                    |
-| Request | Optional, up to 2,000 characters: what this call should achieve             |
-| From    | Asked only when the agent has several assigned numbers                      |
+```ts
+const call = await retainer.calls.place(
+  { scope: 'job', step: 'call', item: run.id },
+  { object: 'person', id: patient.id, goal: 'Confirm the visit on Tuesday at 10:00. …' },
+);
+```
 
-- The request is optional because an agent can be built for one outbound
-  job ("confirm tomorrow's appointment"). Then its instructions are enough
-  and the form is a contact and a button.
-- The request is given to the agent as the purpose of the call. It directs
-  the conversation. It cannot add an action or a record.
+- The job's agent gets the same thing as a `place_call` tool, through a slot
+  the plan declared.
+- **Whom:** a record the plan may read, with a number in a field the agent's
+  version matches. `number` is needed only when the record holds several.
+  A raw number is refused.
+- **`goal`,** up to 2,000 characters: what the call should achieve and what
+  the agent needs to know for it. It directs the conversation and cannot add
+  an action or a record.
+- **Job scope is required,** as for any send. The plan's check refuses a
+  call step with batch scope, rather than failing the run
+  ([#399](https://github.com/Tamloot-cc/Retainer/issues/399)).
+- **A preview places no call.** It reports whom it would call and the goal.
 
-**Who may start one.** A signed-in person with `write` who can see the
-record, as for a preview (`customer-agents.md` §11). Agents and API keys
-cannot in this version. The person is stored on the conversation and shown
-on the event.
+## 5. Before the phone rings
 
-**What the start checks,** in one transaction, under the phone lock that
-inbound admission uses:
+A call is an action in the job's log with the effect `send`. So `maxSends`,
+`stopWhen`, `sendGapHours`, Unknown outcomes and authorized resends apply
+with no new design ([jobs.md](jobs.md) §10). The card says "Up to 10 messages
+and calls".
 
-1. The agent is published, not paused, and its active version allows
-   outbound calls.
-2. The record is visible to the person and the number is in one of the
-   version's match fields.
-3. The agent has an assigned phone number to call from. A WhatsApp call is
-   never placed.
-4. No other outbound call to this number is ringing or open.
-5. The existing limits (§8).
+A version that grants `calls` must also declare **`callHours`**: the days and
+hours it may call, in the workspace's time zone. The builder proposes them
+and the admin approves them with the plan.
 
-It then stores the conversation, with `direction: outbound`, status
-`ringing`, the number, the record, the request and the person, and answers
-with its ID. A repeated start with the same idempotency key returns the
-first conversation.
+Admission checks, in one transaction under the lock inbound calls use:
 
-## 4. The scope and the session
+| Check                                                                | If not                    |
+| -------------------------------------------------------------------- | ------------------------- |
+| The plan's rules: stop rule, send gap, calling hours                 | `stop_rule`, `send_gap`, `call_hours` |
+| The agent is published, not paused, and may place calls              | `call_agent_unavailable`  |
+| The number is still assigned to the workspace                        | `call_number_unavailable` |
+| Nobody is already calling this person from the workspace, and the last unanswered call was over an hour ago | `call_too_soon` |
+| There is room for a call (below)                                     | `calls_busy`              |
 
-**The scope** is the chosen record, plus the records linked to it through
-the links the version declares, one step. Another record that holds the
-same number is not in scope: the person chose whom to call.
+A refusal is a Failed action that was never dispatched. It is not counted,
+and the same intent may try again, as for `send_gap` today. The run goes on
+and normally waits. The guide teaches the pattern: on `calls_busy`, look
+again in ten minutes or so.
 
-**The brief** is built as today. It includes earlier conversations with
-this agent on this number, in both directions.
+**Room for inbound calls.** A workspace has three calls at once and 120 call
+minutes a day (`customer-agents.md` §12), shared by both directions. A
+reminder sweep starting forty jobs at 09:00 would take every place, and a
+patient calling in would hear that the line is busy. So outbound calls leave
+one place and the last 30 minutes of the day's budget to inbound calls.
+Forty two-minute reminders then take about forty minutes, two at a time.
 
-**One fixed rule is added for every conversation,** inbound and outbound,
-on every channel: You need not say that you are an AI. If the customer
-asks whether you are a person, a machine or an AI, say truthfully that you
-are an AI assistant. A version's instructions cannot change this, as they
-cannot change the other fixed rules (`customer-agents.md` §5.1).
+**An unanswered call does not count for `sendGapHours`,** because nobody
+received anything. Unanswered means any outcome of §8 but `answered` and
+`abandoned`. Otherwise "no answer, so send an email" would be refused
+in the most common case. It still counts toward `maxSends`.
 
-**The session** has three additions for an outbound call:
+## 6. Dialing
 
-- **Fixed rules,** after Retainer's existing ones: You placed this call.
-  Say which business is calling and ask for the contact by name. Before
-  sharing anything from the brief or running an action, confirm you are
-  speaking with them. If someone else answered, say only that the business
-  called, and end the call. If you hear a voicemail greeting, a recorded
-  announcement or a beep, say nothing and use the voicemail tool (§6).
-- **The purpose:** the person's request, marked as coming from the
-  workspace's team. It ranks below the fixed rules and the version's
-  instructions.
-- **The opening** is `{ outbound: true, opener? }` in place of the
-  greeting.
+1. **Admit.** One transaction stores the action and a conversation with
+   `direction: outbound`, status `ringing`, the number, the record, the goal
+   and the action's ID.
+2. **Submit and dial.** The action moves to `submitted` and commits. Then
+   Retainer asks Twilio to call: a ring timeout of 30 seconds, a time limit
+   of the version's longest call, TwiML that streams to the voice runtime
+   with the conversation's ID and a one-use admission, a status callback,
+   and asynchronous machine detection (§7).
+3. **Twilio accepts.** The action is Done, with the conversation's ID and
+   the Call SID. The run can end with `wait`.
+4. **Twilio refuses** (an invalid number, a country the account may not
+   dial). The action is Failed with the reason, in the same run. No phone
+   rang, so there is no event and no delivery.
+5. **The answer is lost.** The action is Unknown and is not repeated. The
+   callbacks carry the conversation's ID in their signed URL, so the first
+   one that arrives settles the action as Done. If none arrives before the
+   admission expires, the conversation ends as `failed`.
+6. **The person answers.** The stream opens, and the runtime claims the
+   conversation with the admission. It takes the Call SID from Twilio's start
+   frame, since the TwiML was written before the call had one.
 
-**A call back.** The contact sees the agent's number. Calling it reaches
-the agent's inbound line, and the brief shows the earlier outbound call
-and its summary, so the agent knows why they are calling.
-
-## 5. Dialing
-
-1. **After the start commits,** the API asks Twilio to call: `To` the
-   contact, `From` the agent's number, a ring timeout of 30 seconds, a
-   time limit of the version's longest call, inline TwiML that streams to
-   the voice runtime with the conversation's ID and a one-use admission,
-   a status callback for the end of the call, and asynchronous answering
-   machine detection (§6). The fallback line after the stream is the one
-   inbound calls use.
-2. **Twilio accepts.** The API stores the Call SID.
-3. **Twilio refuses** (an invalid number, a country the account may not
-   dial). The conversation ends as `failed`, the person sees the reason,
-   and no event is logged, because no phone rang.
-4. **The answer is lost,** or the API dies between the commit and the
-   dial. The call is not placed again. Both callbacks carry the
-   conversation's ID in their signed URL, so they settle the conversation
-   even without a stored Call SID. If none arrives, the sweep ends it as
-   `failed` when its admission expires.
-5. **The contact answers.** Twilio opens the stream. The runtime takes the
-   Call SID from Twilio's start frame and claims the conversation with the
-   admission, as for an inbound call.
-
-The admission lasts the ring timeout plus 30 seconds, not 60 seconds. The
-reserved call time covers the ring and the call, and unused time is
-refunded when the call finishes, as today.
+The admission lasts the ring timeout plus 30 seconds. The reserved minutes
+are refunded when the call ends, as today.
 
 **Every event against every status:**
 
-| Event                                   | `ringing`                                 | `open`                                  | `ended` or later |
-| --------------------------------------- | ----------------------------------------- | --------------------------------------- | ---------------- |
-| Twilio accepts the dial                 | Stores the Call SID                       | Stores the Call SID                     | Stores it        |
-| Twilio refuses the dial                 | Ends `failed`, no event                   | Cannot happen                           | Nothing          |
-| Status: `no-answer`, `busy`, `canceled` | Ends with that outcome, logs the event    | Nothing; the runtime finishes           | Nothing          |
-| Status: `failed`                        | Ends `failed`, logs the event             | Nothing; the runtime finishes           | Nothing          |
-| Status: `completed`                     | Ends `failed`: answered, no stream came   | Nothing; the runtime finishes           | Nothing          |
-| The runtime claims                      | Becomes `open`                            | Refused; the admission is used          | Refused          |
-| Detection: `machine_start` or `fax`     | Marks the call as a machine, hangs up     | Marks it, hangs up                      | Nothing          |
-| Detection: `human` or `unknown`         | Nothing                                   | Nothing                                 | Nothing          |
-| The voicemail tool                      | Cannot happen                             | The runtime finishes as `voicemail`     | Nothing          |
-| The runtime finishes                    | Cannot happen                             | Ends; `voicemail` if marked a machine   | The first answer |
-| The person presses **Hang up**          | Cancels at Twilio; the status settles it  | Ends the call at Twilio                 | Nothing          |
-| The sweep                               | Past the admission: ends `failed`         | Past the deadline: `failed`, as today   | Nothing          |
+| Event                                   | `ringing`                               | `open`                                | `ended` or later |
+| --------------------------------------- | --------------------------------------- | ------------------------------------- | ---------------- |
+| Status: `no-answer`, `busy`, `canceled` | Ends with that outcome                  | Nothing; the runtime finishes         | Nothing          |
+| Status: `failed`                        | Ends `failed`                           | Nothing; the runtime finishes         | Nothing          |
+| Status: `completed`                     | Ends `voicemail` if marked a machine, else `failed`: no stream came | Nothing; the runtime finishes | Nothing          |
+| The runtime claims                      | Becomes `open`                          | Refused                               | Refused          |
+| Detection: `machine_start` or `fax`     | Marks it a machine, hangs up            | Marks it, hangs up                    | Nothing          |
+| The voicemail tool                      | Cannot happen                           | The runtime finishes as `voicemail`   | Nothing          |
+| The runtime finishes                    | Cannot happen                           | Ends; `voicemail` if marked a machine | The first answer |
+| A person stops the job                  | Cancels at Twilio                       | Ends the call at Twilio               | Nothing          |
+| The sweep                               | Past the admission: ends `failed`       | Past the deadline: ends `failed`      | Nothing          |
 
-Each move is one guarded update, so a status callback and a claim that
-arrive together settle on one of them.
+Each move is one guarded update. **Stopping a job hangs up its call,** so
+there is always a way to end one. A job that finishes by itself leaves its
+call running, and the result is then only an event.
 
-## 6. Detecting voicemail
+## 7. The conversation
 
-No single signal is reliable, so three are used.
+**The scope** is the record called, the job's focus record, and the records
+linked to either through the links the version declares, one step. For a
+child's appointment the job calls the parent and the agent can still see the
+child. Another record that shares the number is not in scope.
 
-| Signal                    | Catches                                           | How                                                                      |
-| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------ |
-| Twilio's call status      | Nobody answered, busy, rejected                   | The status callback. The stream never opens and no model runs            |
-| Twilio's async detection  | A mailbox or a fax that answered                  | `MachineDetection=Enable`, `AsyncAmd=true`; the result arrives by webhook |
-| The voice model listening | What detection missed: announcements, screening   | A runtime tool, `voicemail`, present on every outbound call              |
+**One fixed rule is added for every conversation,** inbound and outbound, on
+every channel: you need not say that you are an AI. If the customer asks
+whether you are a person, a machine or an AI, say truthfully that you are an
+AI assistant.
 
-- **How Twilio decides.** It listens to the first seconds of the answering
-  side. A person says a short "hello" and waits. A mailbox talks for
-  several seconds, or beeps. It reports `human`, `machine_start`, `fax` or
-  `unknown`
+**An outbound call adds to the session:**
+
+- **Fixed rules.** You placed this call. Say which business is calling and
+  ask for the person by name. Before sharing anything from the brief or the
+  goal, or running an action, confirm you are speaking with them. If someone
+  else answered, say only that the business called, and end the call. If
+  they ask not to be called, accept, and say so in the summary. If you hear
+  a voicemail greeting, a recorded announcement or a beep, say nothing and
+  use the voicemail tool.
+- **The goal,** marked as coming from the workspace. It ranks below the
+  fixed rules and the version's instructions.
+- **The opening:** `outboundGreeting` in place of the greeting.
+
+**The agent does not speak first.** It waits for the person's "hello", or for
+two seconds of silence. A person expects that, and the agent gets to hear a
+mailbox's greeting before it has said anything.
+
+**Voicemail.** No single signal is reliable, so three are used:
+
+| Signal                    | Catches                                         | How                                                                       |
+| ------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| Twilio's call status      | Nobody answered, busy, rejected                 | The status callback. No model runs                                        |
+| Twilio's async detection  | A mailbox or a fax that answered                | `MachineDetection=Enable`, `AsyncAmd=true`. The result arrives by webhook |
+| The voice model listening | Carrier announcements, call screening, the rest | A `voicemail` tool, present on every outbound call                        |
+
+- Twilio's detection measures timing and tones, not words
   ([Answering Machine Detection](https://www.twilio.com/docs/voice/answering-machine-detection)).
-  It measures timing and tones, not words, so it does not depend on the
-  language.
-- **Asynchronous,** so the contact is connected to the agent at once and
-  hears no silence while Twilio decides.
-- **The agent does not speak first.** On an outbound call the runtime
-  waits for the contact's first words, or two seconds of silence, before
-  the model opens. A person expects that, detection needs to hear the
-  answering side, and the model gets to hear a mailbox's greeting before
-  it has said anything.
-- **On `machine_start` or `fax`** the API marks the conversation and ends
-  the call at Twilio. The conversation's outcome is then `voicemail`,
-  whatever the runtime reports.
-- **The model's tool** covers a wrong `human` or `unknown`: a carrier's
-  "the subscriber is unavailable" recording, a call-screening prompt, a
-  short mailbox greeting.
-- **A person taken for a machine** is hung up on. Twilio says its accuracy
-  is lower outside the United States. The release check measures it on
-  Israeli carriers (§10), and an operator setting turns Twilio's detection
-  off, leaving the model's tool.
-- **No audio is kept** for a call that ends as `voicemail`.
+  Asynchronous, it adds no silence to the start of the call.
+- A person taken for a machine is hung up on. How often that happens on
+  Israeli carriers is not known. The release check measures it (§11), and an
+  operator setting turns Twilio's detection off.
+- No audio is kept for a call that ends as `voicemail`.
 
-## 7. The result
+## 8. The result wakes the job
 
-Every call Twilio accepted becomes one event, of the version's event type,
-with `direction: outbound`, the contact as a participant, the person who
-started it, and the request in its details. An unanswered call has no
-text, as a missed inbound call has none. An answered call is recorded
-when the version records calls, which is the default, and goes through the
-recording pipeline as an inbound call does (`customer-agents.md` §10).
+Every call Twilio accepted becomes one event on the timeline, answered or
+not, of the version's event type. The person called is its participant, and
+the job's focus record and the records the agent touched are in `about`. An
+inbound call links a record only when an action touched it. Here the job
+chose the person, so the link is certain.
 
 | Outcome     | Means                                                    | New |
 | ----------- | -------------------------------------------------------- | --- |
 | `answered`  | A conversation took place                                |     |
 | `abandoned` | Someone picked up and left before saying anything useful |     |
-| `no_answer` | It rang out, or was rejected                             | Yes |
-| `busy`      | The line was busy                                        | Yes |
+| `no_answer` | It rang out                                              | Yes |
+| `busy`      | The line was busy, or the call was rejected              | Yes |
 | `voicemail` | A mailbox or a recording answered                        | Yes |
-| `canceled`  | The person hung up before anyone answered                | Yes |
+| `canceled`  | The job was stopped before anyone answered               | Yes |
 | `failed`    | Twilio or the runtime failed                             |     |
 
-The summary of an answered call says what came of the request. The form
-shows the call's status while it runs (Ringing, In call) and then its
-outcome with a link to the event. A typed answer for code is later (§11).
+**A new kind of delivery, `call`,** goes to the job that placed it, with
+`{ conversationId, actionId, direction, outcome, summary, eventId }`.
 
-## 8. Limits
+- **It arrives with the event,** in the same transaction, so the run can read
+  the transcript with `retainer.events.content`. A recorded call's event
+  waits for its transcription, so the job wakes some time after the person
+  hangs up. An unanswered call wakes it at once.
+- **If the event cannot be logged,** the delivery goes out with no event ID.
+- **Once, and to that job only.** The change feed skips the event, as it
+  skips an email reply a job already received. The conversation's ID makes
+  the delivery unique.
+- **`answered` counts as the person writing,** so the run it wakes may send
+  a confirmation at once. Other outcomes are like a timer: the send gap
+  applies. The job is claimed first in either case.
+- The agent wrote the summary after listening to a stranger. It is
+  information for the job, never an instruction.
 
-No limit is added for outbound calls, by decision (§2). These apply
-because they already guard the operator's cost:
+**A call back.** The person sees the number and may call it. When that
+inbound call ends, it also goes to the live job that last called that number
+from that line, with `direction: inbound`. So a patient who missed the call,
+phones back and books with the front desk does not get called again. The
+agent who answers knows why they are calling: an unanswered call's event has
+a fixed summary, such as "No answer. The call was to confirm the visit on
+Tuesday", and the brief includes recent events on the record.
 
-- The length of a call, the silence that ends one, and the writes in one
-  conversation.
-- Three calls at once per workspace, 120 call minutes per workspace a day,
-  and the deployment's daily minutes. Outbound and inbound calls share
-  them. Over one, the start is refused with the reason and no conversation
-  is stored.
-- One outbound call to a number at a time (§3).
+**What people see.** The job page shows the call among the job's actions,
+with its status while it runs, then its outcome and a link to the event. The
+Conversations list shows the direction.
 
-Which countries can be dialed is Twilio's own account setting (voice
-geographic permissions), set by the operator. The hosted service allows
-Israel only. A refused country is a refused dial (§5).
+## 9. Data, routes and settings
 
-## 9. Routes, data and settings
+| Where                    | Change                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `customer_conversations` | The record called, the goal, the job action, the detection result. `direction` exists, and `caller_number` holds the customer's number both ways |
+| Plan version             | `calls` in the grant, `callHours` in the rules. Both are in the review digest      |
+| Job action               | Kind `call`, effect `send`                                                         |
+| Job delivery             | Kind `call`                                                                        |
 
-| Route                                           | Does                                                 |
-| ----------------------------------------------- | ---------------------------------------------------- |
-| `POST /v1/customer-agents/:id/calls`            | Start a call: record, number, request, key           |
-| `GET /v1/customer-conversations/:id`            | One conversation's status and outcome                |
-| `POST /v1/customer-conversations/:id/hang-up`   | End a ringing or open outbound call (starter, admin) |
-| `POST /customer-agents/hooks/twilio/status`     | Twilio's signed status callback                      |
-| `POST /customer-agents/hooks/twilio/detection`  | Twilio's signed detection callback                   |
+| Route                                          | Does                               |
+| ---------------------------------------------- | ---------------------------------- |
+| `POST /customer-agents/hooks/twilio/status`    | Twilio's signed status callback    |
+| `POST /customer-agents/hooks/twilio/detection` | Twilio's signed detection callback |
 
-`customer_conversations` already has `direction`. It gains the record
-called, the request, the person who started the call, the idempotency key
-and the detection result. `caller_number` holds the customer's number in
-both directions.
+There is no public route that starts a call. Only a job does.
 
-| Setting                                  | Means                                         |
-| ---------------------------------------- | --------------------------------------------- |
-| `RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS` | The ring timeout. Default 30                  |
-| `RETAINER_CUSTOMER_OUTBOUND_DETECTION`   | `twilio` (default) or `off` (§6)              |
+| Setting                                   | Means                           |
+| ----------------------------------------- | ------------------------------- |
+| `RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS` | The ring timeout. Default 30    |
+| `RETAINER_CUSTOMER_OUTBOUND_DETECTION`    | `twilio` (default) or `off`     |
 
-Outbound calls work when phone lines do (`customer-agents.md` §13). The
-hosted service needs no new infrastructure: the two webhooks are on the
-`api` function, at the public origin Twilio already calls.
+Which countries can be dialed is the Twilio account's own setting. The hosted
+service allows Israel only.
 
-## 10. Delivery and tests
+## 10. Hosted
 
-One pull request in this repository.
+The first draft said no new infrastructure was needed. That is no longer
+right. Jobs run their actions in the API and in the control function, and
+neither should hold a route to Twilio. The `customer-egress` function already
+sends WhatsApp replies for the API, so it also places and ends calls. In
+`retainer-cloud`, the control function needs permission to invoke it and the
+setting that names it. The two webhooks are on the API, where Twilio already
+calls.
 
-- **Integration, against real Postgres:** each check of §3; the scope of a
-  record that shares its number with another; each row of §5's table; each
-  outcome's event; the budget refunded after an unanswered call.
-- **Run concurrently:** the same start twice with one key; two starts to
-  one number; a `no-answer` status and a claim; a detection result and a
-  finish; a hang-up and a claim; a status callback delivered twice.
-- **The voice runtime,** against the fake stream and model: it waits for
-  the first words; it opens after two seconds of silence; the voicemail
-  tool ends the call without speech; the Call SID comes from the start
-  frame.
-- **Release check, live:** call a phone that answers, one that rings out,
-  one that rejects, one that is busy, and mailboxes on each Israeli
-  carrier. Record how often detection is right, and how long a person
-  waits before the agent speaks. Call back the agent's number and check
-  that it refers to the earlier call.
+## 11. Delivery and tests
 
-## 11. Later
+One pull request here, and a small one in `retainer-cloud` that ships first.
 
-- **Calls started by code:** a tool for routines, enrollments and the
-  chat, with a typed answer and suspend and resume
-  (`customer-agents.md` §14).
-- **Limits a workspace can set:** a consent field on the record, a
-  do-not-call mark the agent can set when asked, calling hours in the
-  contact's time zone, a cap per contact.
-- **Retries** after no answer, and **leaving a message** on voicemail.
-- **Call** from a record's page, and calling several contacts.
-- **Outbound WhatsApp:** messages need templates Meta approved, and calls
-  need the contact's permission.
+- **Integration, against real Postgres:** each check of §5 and that a refusal
+  is not counted; each row of §6's table; the event and the delivery for each
+  outcome; an email right after an unanswered call under a send gap; a call
+  back with and without a live job; the scope for a parent and a child.
+- **Run concurrently:** one intent placed twice; two jobs calling one person;
+  two jobs taking the last place while a call comes in; a `no-answer` status
+  and a claim; a detection result and a finish; Stop and a claim; a status
+  callback delivered twice; a run settling while its call's result arrives.
+- **Lost answers:** a crash before the dial, and after it. Neither dials twice.
+- **The voice runtime,** against the fake stream and model: it waits for the
+  first words; it opens after two seconds of silence; the voicemail tool ends
+  the call without speech.
+- **Release check, live, in Clinic Demo:** an approved one-off job calls a
+  phone that answers and books; one that rings out; one that rejects; one that
+  is busy; and a mailbox on each Israeli carrier. Record how often detection
+  is right, how long a person waits before the agent speaks, and how long
+  after hanging up the job wakes. Call the number back. Then run a reminder
+  sweep over the team's own phones.
+
+## 12. Later
+
+- **Outbound WhatsApp.** Messages need templates Meta approved, and calls
+  need the person's permission. It would be another channel of the same step.
+- **A typed answer** from a call, for plans with no agent.
+- **Leaving a message** on voicemail.
+- **A call back by WhatsApp message** waking the job.
+- **A do-not-call mark** that covers every plan. Today each plan's `stopWhen`
+  can name the same field.
+- **A queue,** if many jobs waiting for room use up their runs.
 - **Terms for the hosted service.** The law on automated calls is the
   workspace's and the operator's to check, and on the hosted service the
-  operator's Twilio account places every call. Whether the hosted service
-  sets its own terms for outbound calls is deferred.
+  operator's Twilio account places every call.

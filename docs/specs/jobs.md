@@ -1088,6 +1088,9 @@ The other questions were answered on 2026-12-09 (§2).
 - **Customer agents,** by text and by voice. A conversation fits as a job
   and a message as a delivery. Its authority differs, since nobody trusted
   stands behind a customer's message.
+- **Phone calls a job places,** through a customer agent, with the result as
+  a delivery. Proposed in
+  [customer-agents-outbound.md](customer-agents-outbound.md).
 - **Privacy and hidden instructions.**
 - **Authoring from MCP and the CLI,** and a review that every surface
   shares. The chat builds drafts, shows their validation before Start and
