@@ -99,7 +99,7 @@ export function screenPath(screen: RemoteScreen, workspaceId: string, slug: stri
     case 'routine approve':
       return `${prefix}routines/${screen.target}${screen.version ? `?version=${screen.version}` : ''}`;
     case 'record delete':
-      return `/app/record-actions/${workspaceId}/${screen.target}/delete`;
+      return `/app/deletion-requests/${workspaceId}/${screen.target}`;
     case 'record merge':
       return `/app/record-actions/${workspaceId}/${screen.target}/merge/${screen.merged}`;
     case 'build prepare':

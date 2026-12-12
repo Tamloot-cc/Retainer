@@ -22,7 +22,9 @@ export async function reviewPage(
 ): Promise<ReviewQueue> {
   const pendingWhere = tx`a.status = 'pending_review' and r.deleted_at is null and a.field_id in (select id from fields where status = 'active')`;
   const unresolvedWhere = tx`p.unmatched_reason = 'deleted_record' and p.record_id is null and ev.deleted_at is null and ev.object_type_id = any(${schema.eventTypeIds}::uuid[])`;
-  const [pending, suggestions, unresolved, questions, totals] = await Promise.all([
+  const deletionWhere = tx`d.status = 'pending' and exists (select 1 from records r
+    where r.id = any(d.record_ids) and r.deleted_at is null and r.merged_into_id is null)`;
+  const [pending, suggestions, unresolved, questions, deletions, totals] = await Promise.all([
     assertions(tx, schema, pendingWhere, limit, cursors.pendingAssertionsCursor),
     tx<
       {
@@ -66,7 +68,28 @@ export async function reviewPage(
       join routines rt on rt.id=e.routine_id left join records r on r.id=q.record_id
       where q.closed_at is null and ${after(tx, tx`q.created_at`, tx`q.id`, cursors.agentQuestionsCursor)}
       order by q.created_at,q.id limit ${limit + 1}`,
-    tx<{ pending: number; merges: number; unresolved: number; questions: number }[]>`select
+    tx<
+      {
+        id: string;
+        stamp: string;
+        record_ids: string[];
+        reason: string;
+        requested_by: Actor;
+        created_at: Date;
+      }[]
+    >`select d.*, d.created_at::text as stamp from deletion_requests d
+      where ${deletionWhere} and ${after(tx, tx`d.created_at`, tx`d.id`, cursors.deletionRequestsCursor)}
+      order by d.created_at, d.id limit ${limit + 1}`,
+    tx<
+      {
+        pending: number;
+        merges: number;
+        unresolved: number;
+        questions: number;
+        deletions: number;
+      }[]
+    >`select
+      (select count(*)::int from deletion_requests d where ${deletionWhere}) as deletions,
       (select count(*)::int from field_assertions a join records r on r.id = a.record_id where ${pendingWhere}) as pending,
       (select count(*)::int from merge_suggestions where status = 'pending') as merges,
       (select count(*)::int from event_links p join records ev on ev.id = p.event_id where ${unresolvedWhere}) as unresolved,
@@ -74,14 +97,14 @@ export async function reviewPage(
   ]);
   const m = page(suggestions, limit),
     u = page(unresolved, limit),
-    q = page(questions, limit);
+    q = page(questions, limit),
+    d = page(deletions, limit);
   const handles = u.items.flatMap((r) => (r.handle ? [r.handle] : []));
   const [labels, deleted] = await Promise.all([
-    references(
-      tx,
-      schema,
-      m.items.flatMap((r) => [r.record_a_id, r.record_b_id]),
-    ),
+    references(tx, schema, [
+      ...m.items.flatMap((r) => [r.record_a_id, r.record_b_id]),
+      ...d.items.flatMap((r) => r.record_ids),
+    ]),
     handles.length
       ? tx<
           { value: string; record_id: string }[]
@@ -121,13 +144,22 @@ export async function reviewPage(
       options: row.options ?? [],
       createdAt: row.created_at.toISOString(),
     })),
+    deletionRequests: d.items.map((row) => ({
+      id: row.id,
+      records: row.record_ids.flatMap((id) => labels[id] ?? []),
+      reason: row.reason,
+      requestedBy: row.requested_by,
+      createdAt: row.created_at.toISOString(),
+    })),
     totals: {
+      deletionRequests: totals[0]?.deletions ?? 0,
       agentQuestions: totals[0]?.questions ?? 0,
       pendingAssertions: totals[0]?.pending ?? 0,
       mergeSuggestions: totals[0]?.merges ?? 0,
       unresolvedParticipants: totals[0]?.unresolved ?? 0,
     },
     nextCursors: {
+      deletionRequests: d.nextCursor,
       agentQuestions: q.nextCursor,
       pendingAssertions: pending.nextCursor,
       mergeSuggestions: m.nextCursor,

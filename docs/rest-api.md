@@ -92,7 +92,7 @@ error the same way.
 
 Pass `limit` and `cursor` to list routes. Stop when `nextCursor` is `null`.
 
-- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, and `agentQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
+- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, `deletionRequestsCursor`, and `agentQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
 - `GET /v1/events/:id/claims` takes separate `assertionsCursor` and `factsCursor` values.
 
 ## Idempotency
@@ -541,6 +541,23 @@ a changed target or deletion set. Existing authorized single-record direct
 delete and merge routes remain available to their eligible callers.
 `POST /v1/records/delete-impact` estimates bulk impact. Public workspace
 surfaces offer bulk preview only.
+
+### Deletion requests
+
+`POST /v1/deletion-requests` with `read` takes `{ recordIds, reason }` for
+1–200 live records. Nothing is deleted: the request waits in the Review
+inbox (`deletionRequests` in `GET /v1/review`) and the response has its
+`id`, the records, the related records that would go with them, a
+`fingerprint`, and a review link or path. `GET /v1/deletion-requests/:id`
+returns the same request as it stands now; `changed` is true when the
+records or the affected set differ from when it was filed.
+
+A person with write access decides in a browser session:
+`POST /v1/deletion-requests/:id/approve` with the `fingerprint` they saw, or
+`/decline`. Approval deletes every record or none. It returns
+`409 record_changed` if anything changed since that read, and
+`409 not_pending` if the request was already decided. Requests don't
+expire. One whose records are all gone leaves the inbox.
 
 ### Running a manual routine
 

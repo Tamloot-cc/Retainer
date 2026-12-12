@@ -798,6 +798,45 @@ export async function requireReviewedRecord(tx: Tx, id: string, expectedUpdatedA
     );
 }
 
+/** Plans what deleting the roots deletes, and locks all of it in sorted ID order (rule 2.5). */
+export async function lockDeletion(
+  tx: Tx,
+  context: WriteContext,
+  roots: string | readonly string[],
+) {
+  let sorted = await deletionPlan(tx, context.workspaceId, context.schema, roots);
+  // An import holding a LinkedIn thread lock may be adding a delta: wait for it
+  // and plan again, so the deletion covers every delta of the thread.
+  if (await lockLinkedInThreadsOf(tx, context.workspaceId, sorted))
+    sorted = await deletionPlan(tx, context.workspaceId, context.schema, roots);
+  return { sorted, locked: await lockRecordsForUpdate(tx, context.workspaceId, sorted) };
+}
+
+/** Deletes exactly the records `lockDeletion` locked, unless one of them may not be deleted. */
+export async function deleteLocked(
+  tx: Tx,
+  context: WriteContext,
+  { sorted, locked }: Awaited<ReturnType<typeof lockDeletion>>,
+): Promise<string[]> {
+  await refuseOwnedRecordChange(
+    tx,
+    context,
+    locked.filter((r) => !r.deleted_at),
+    'delete',
+  );
+  if (context.managedTaskRemovalIds) {
+    const [edited] = await tx`select 1 from source_tasks t where t.record_id=any(${sorted}::uuid[])
+      and (t.state='detached' or exists(select 1 from field_assertions a where a.record_id=t.record_id and a.actor->>'type'='user')) limit 1`;
+    if (edited)
+      throw new AppError(
+        409,
+        'source_task_delete_conflict',
+        'a cascade would remove a task a person edited; change the relationship before syncing removal',
+      );
+  }
+  return markDeleted(tx, context, sorted);
+}
+
 /**
  * Soft-deletes a record (2.1). Relations to it with `onDelete: cascade`
  * soft-delete their source records too; `set_null` relations simply stop
@@ -819,12 +858,7 @@ export async function softDeleteRecord(
       'record_changed',
       'The record was merged. Review the current record first.',
     );
-  let sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
-  // An import holding a LinkedIn thread lock may be adding a delta: wait for it
-  // and plan again, so the deletion covers every delta of the thread.
-  if (await lockLinkedInThreadsOf(tx, context.workspaceId, sorted))
-    sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
-  const locked = await lockRecordsForUpdate(tx, context.workspaceId, sorted);
+  const { sorted, locked } = await lockDeletion(tx, context, rootId);
   if (reviewed) {
     await requireReviewedRecord(tx, id, reviewed.expectedUpdatedAt);
     const current = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
@@ -847,23 +881,7 @@ export async function softDeleteRecord(
       recordId: rootId,
     });
   }
-  await refuseOwnedRecordChange(
-    tx,
-    context,
-    locked.filter((r) => !r.deleted_at),
-    'delete',
-  );
-  if (context.managedTaskRemovalIds) {
-    const [edited] = await tx`select 1 from source_tasks t where t.record_id=any(${sorted}::uuid[])
-      and (t.state='detached' or exists(select 1 from field_assertions a where a.record_id=t.record_id and a.actor->>'type'='user')) limit 1`;
-    if (edited)
-      throw new AppError(
-        409,
-        'source_task_delete_conflict',
-        'a cascade would remove a task a person edited; change the relationship before syncing removal',
-      );
-  }
-  return markDeleted(tx, context, sorted);
+  return deleteLocked(tx, context, { sorted, locked });
 }
 
 /**

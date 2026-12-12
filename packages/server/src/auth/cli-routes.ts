@@ -9,14 +9,14 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(agent-briefing|review|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(agent-briefing|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/(?:jobs/bulk-reviews|triggers/preview)$`);
 const v1ReadPosts = new RegExp(
-  `^/v1/(builds|routine-actions|record-actions|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
+  `^/v1/(builds|routine-actions|record-actions|deletion-requests|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
 );
 const v1Decisions = new RegExp(
   `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|routines/${id}/(?:versions/${id}/reject|pause|resume|archive)|extensions/${id}/(?:disable|uninstall|enable)|events/${id}/correction)$`,

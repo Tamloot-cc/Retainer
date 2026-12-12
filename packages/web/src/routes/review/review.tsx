@@ -66,6 +66,7 @@ import {
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
+import { DeletionRequestCard } from './deletion-request.js';
 
 const reasonText = {
   outranked: 'A person or integration already set this field',
@@ -404,6 +405,7 @@ export function ReviewPage() {
             pendingAssertions: review.data?.totals.pendingAssertions,
             schema: changes.data?.total,
             mergeSuggestions: review.data?.totals.mergeSuggestions,
+            deletionRequests: review.data?.totals.deletionRequests,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
             agentQuestions: review.data?.totals.agentQuestions,
             jobQuestions: review.data && questionCount(review.data.totals),
@@ -665,6 +667,19 @@ export function ReviewPage() {
               <Empty
                 title="No possible duplicates"
                 description="Records that look like duplicates of each other will appear here."
+              />
+            ) : null}
+          </Stack>
+        ) : null}
+        {tab === 'deletionRequests' ? (
+          <Stack>
+            {review.data?.deletionRequests.map(({ id }) => (
+              <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
+            ))}
+            {review.data && !review.data.deletionRequests.length ? (
+              <Empty
+                title="No deletion requests"
+                description="Records an agent asks to delete will appear here."
               />
             ) : null}
           </Stack>
