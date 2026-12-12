@@ -63,7 +63,9 @@ const environment = {
       verifierFunctionIds: [],
     },
   ]),
-  RETAINER_DOCKER_SOCKET: dockerHost.slice('unix://'.length),
+  // On a Mac the daemon runs in a VM, so containers mount the socket at the VM's path.
+  RETAINER_DOCKER_SOCKET:
+    process.platform === 'darwin' ? '/var/run/docker.sock' : dockerHost.slice('unix://'.length),
   RETAINER_EXECUTION_API_CONTAINER: `${project}-api`,
   RETAINER_EXECUTION_PROXY_CONTAINER: `${project}-egress`,
   RETAINER_EXECUTION_NETWORK_PREFIX: `${project}-run`,
