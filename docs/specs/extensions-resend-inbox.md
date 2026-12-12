@@ -58,7 +58,7 @@ Non-goals (v1):
   (§3.4).
 - Attachments as files, in or out. Inbound attachments are listed by name;
   outbound mail has none.
-- HTML mail out, CC, BCC and reply-all.
+- Rich HTML mail out, CC, BCC and reply-all.
 - Drafts, labels, folders, assignment, the spam folder, bounce handling and
   Resend's inbox agent.
 - More than one address per workspace, a custom address or a custom domain.
@@ -331,6 +331,12 @@ every reply. An email never changes, so its event and citations hold.
   (`toolKey` is Calendar's only, `packages/server/src/extension-runtime/queue.ts`).
 - **Reply:** Resend's reply endpoint for the email, with one key from the job
   ID.
+- **Right-to-left text:** plain text can't say which way it reads, and mail apps
+  align it left. When a body line starts with a right-to-left letter, the
+  bundle also sends an escaped HTML copy that gives each line its own
+  direction, next to the original plain text. Gmail's tools use the same
+  function (`rtlEmailHtml` in `packages/shared`,
+  [extensions-gmail.md](extensions-gmail.md)).
 - **Lost responses:** the queue never runs a tool job twice, so the handler
   replays the same request with the same key, up to twice, while the run has
   time. If no attempt gets an answer, a draft reports `send_failed` and a send
@@ -485,7 +491,7 @@ environment (retainer-cloud), as treg did.
 - A platform-side Resend proxy, like the model proxy, so runs hold a token for
   their own inbox and never the key.
 - Webhooks, once `serverRoute` can route by a body field (shared with Slack).
-- Attachments, CC and reply-all, HTML mail.
+- Attachments, CC and reply-all, rich HTML mail.
 
 ## Decisions
 
