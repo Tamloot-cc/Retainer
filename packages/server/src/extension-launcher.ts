@@ -24,7 +24,11 @@ const sandbox = new DockerSandbox({
   proxyContainer: process.env.RETAINER_EXECUTION_PROXY_CONTAINER ?? '',
   proxyOrigin: process.env.RETAINER_EXECUTION_PROXY ?? '',
   apiOrigin: process.env.RETAINER_EXECUTION_API_ORIGIN ?? '',
-  credentials: { EXA_API_KEY: process.env.EXA_API_KEY, TREG_TOKEN: process.env.TREG_TOKEN },
+  credentials: {
+    EXA_API_KEY: process.env.EXA_API_KEY,
+    TREG_TOKEN: process.env.TREG_TOKEN,
+    RESEND_INBOX_API_KEY: process.env.RESEND_INBOX_API_KEY,
+  },
   bundles: z.array(bundleSchema).parse(JSON.parse(process.env.RETAINER_EXTENSION_BUNDLES ?? '[]')),
 });
 const configurationDigest = process.env.RETAINER_LAUNCHER_CONFIGURATION_SHA256;

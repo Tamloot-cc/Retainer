@@ -221,7 +221,7 @@ it('passes each deployment credential only to its job bundle', async () => {
   const releaseDigest = 'a'.repeat(64);
   const network = 'b'.repeat(64);
   const functionId = '0d6c3c43-4a3f-4f0c-8f0b-3c1b6f9f4a11';
-  const bundles = ['enrichment', 'treg', 'fixture'].map((id, index) => ({
+  const bundles = ['enrichment', 'treg', 'resend-inbox', 'fixture'].map((id, index) => ({
     id,
     image: `sha256:${String(index).repeat(64)}`,
     releaseDigest,
@@ -280,7 +280,11 @@ it('passes each deployment credential only to its job bundle', async () => {
       apiOrigin: 'https://api.example',
       proxyContainer: 'trusted-proxy',
       proxyOrigin: 'http://proxy:3128',
-      credentials: { EXA_API_KEY: 'fixture-deployment-key', TREG_TOKEN: 'fixture-treg-token' },
+      credentials: {
+        EXA_API_KEY: 'fixture-deployment-key',
+        TREG_TOKEN: 'fixture-treg-token',
+        RESEND_INBOX_API_KEY: 'fixture-resend-key',
+      },
       bundles,
     });
     for (const { id } of bundles) {
@@ -304,8 +308,15 @@ it('passes each deployment credential only to its job bundle', async () => {
       ).rejects.toThrow('Docker operation failed');
     }
     expect(
-      environments.map((env) => env.filter((value) => /^(EXA_API_KEY|TREG_TOKEN)=/.test(value))),
-    ).toEqual([['EXA_API_KEY=fixture-deployment-key'], ['TREG_TOKEN=fixture-treg-token'], []]);
+      environments.map((env) =>
+        env.filter((value) => /^(EXA_API_KEY|TREG_TOKEN|RESEND_INBOX_API_KEY)=/.test(value)),
+      ),
+    ).toEqual([
+      ['EXA_API_KEY=fixture-deployment-key'],
+      ['TREG_TOKEN=fixture-treg-token'],
+      ['RESEND_INBOX_API_KEY=fixture-resend-key'],
+      [],
+    ]);
   } finally {
     engine.closeAllConnections();
     await new Promise<void>((resolve) => engine.close(() => resolve()));

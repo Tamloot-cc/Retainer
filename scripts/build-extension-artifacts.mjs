@@ -10,6 +10,7 @@ import { enrichmentManifest } from '../packages/runner/dist/enrichment-contract.
 import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
 import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
+import { resendInboxManifest } from '../packages/runner/dist/resend-inbox-contract.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
 import { tregManifest } from '../packages/runner/dist/treg-contract.js';
 import { whatsappManifest } from '../packages/runner/dist/whatsapp-contract.js';
@@ -472,6 +473,47 @@ writeEnrichment(
     'executables.json',
     treg.functions.map((fn) => ({
       registrationId: treg.universalId,
+      releaseDigest,
+      functionId: fn.universalId,
+      handlerDigest: fn.handlerDigest,
+      packageDigest,
+      runtimeVersion: 'node24',
+      driverTarget: bundleId,
+    })),
+  );
+}
+
+// Resend Inbox. Its bundle id `resend-inbox` is at the 12-character hosted limit.
+// The operator key RESEND_INBOX_API_KEY reaches only this bundle's runs.
+{
+  const bundleId = 'resend-inbox';
+  const inbox = resendInboxManifest({
+    version,
+    packageDigest,
+    handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/resend-inbox.js'))),
+    serverRange: manifest.serverRange,
+  });
+  const releaseDigest = hash(stableJson(inbox));
+  const out = resolve(root, 'artifacts/extensions', bundleId);
+  mkdirSync(out, { recursive: true });
+  const write = (name, value) =>
+    writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
+  write('manifest.json', inbox);
+  write('catalog.json', [{ manifest: inbox, actorCeiling: 'integration', runtimeEnabled: true }]);
+  write('metadata.json', {
+    commit,
+    version,
+    development,
+    releaseDigest,
+    contentDigest: contentDigest(inbox),
+    packageDigest,
+    bundleId,
+    functionIds: inbox.functions.map((fn) => fn.universalId),
+  });
+  write(
+    'executables.json',
+    inbox.functions.map((fn) => ({
+      registrationId: inbox.universalId,
       releaseDigest,
       functionId: fn.universalId,
       handlerDigest: fn.handlerDigest,
