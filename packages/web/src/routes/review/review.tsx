@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { objectColor } from '../../ui/colors.js';
@@ -21,6 +22,7 @@ import {
   Empty,
   EventLink,
   IdentityTag,
+  Loading,
   Muted,
   Notice,
   ObjectIcon,
@@ -179,13 +181,15 @@ export function ReviewPage() {
   const wid = session.workspace.id;
   const review = useQuery({
     queryKey: [wid, 'review', tab, cursor, agentQuestionsCursor],
-    queryFn: ({ signal }) =>
-      api.review({
-        limit: 50,
-        ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
-        ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
-        signal,
-      }),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.review({
+          limit: 50,
+          ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
+          ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
+          signal: context.signal,
+        }),
+      ),
   });
   const changes = useSchemaChanges('proposed', tab === 'schema' ? cursor : undefined);
   // Pick a starting category only after both fresh counts are ready, then pin it
@@ -371,6 +375,32 @@ export function ReviewPage() {
     <Page layout="fill" title="Review inbox">
       <ReviewScroll>
         <ReviewWelcome />
+        {review.error ? (
+          <QueryError
+            error={review.error}
+            title="Couldn’t load review items"
+            stale={review.data ? 'Showing the last loaded review items.' : undefined}
+            retry={() => void review.refetch()}
+            retrying={review.isFetching}
+          />
+        ) : null}
+        {changes.error ? (
+          <QueryError
+            error={changes.error}
+            title="Couldn’t load structure changes"
+            stale={changes.data ? 'Showing the last loaded structure changes.' : undefined}
+            retry={() => void changes.refetch()}
+            retrying={changes.isFetching}
+          />
+        ) : null}
+        {deep.error ? (
+          <QueryError
+            error={deep.error}
+            title="Couldn’t load this suggestion"
+            retry={() => void deep.refetch()}
+            retrying={deep.isFetching}
+          />
+        ) : null}
         <ReviewCategories
           jobsAvailable={jobsAvailable}
           value={tab}
@@ -449,17 +479,14 @@ export function ReviewPage() {
             ) : null}
           </Notice>
         ) : null}
-        {review.error ? (
-          <QueryError error={review.error} retry={() => void review.refetch()} />
-        ) : null}
-        {changes.error ? (
-          <QueryError error={changes.error} retry={() => void changes.refetch()} />
-        ) : null}
-        {deep.error ? <QueryError error={deep.error} /> : null}
         {deep.data && deep.data.status !== 'pending_review' ? (
           <Notice>This suggestion is no longer waiting for review.</Notice>
         ) : null}
-        {review.isPending || changes.isPending ? <Notice>Loading review items…</Notice> : null}
+        {(tab === 'schema' ? changes.isPending : review.isPending) ? (
+          <Loading>
+            {tab === 'schema' ? 'Loading structure changes…' : 'Loading review items…'}
+          </Loading>
+        ) : null}
         {tab === 'pendingAssertions' ? (
           <Stack>
             {selected.length && canWrite ? (
@@ -607,7 +634,7 @@ export function ReviewPage() {
                 </div>
               );
             })}
-            {review.data && !pending.length ? (
+            {review.isSuccess && !pending.length && (!search.assertion || deep.isSuccess) ? (
               <Empty
                 title="You're all caught up"
                 description="Values that need your decision will appear here."
@@ -626,7 +653,7 @@ export function ReviewPage() {
                 onDecision={(id, d) => void decideSchema(id, d)}
               />
             ))}
-            {changes.data && !changes.data.changes.length ? (
+            {changes.isSuccess && !changes.data.changes.length ? (
               <Empty
                 title="No structure changes to review"
                 description="Agent proposals that need approval will appear here."
@@ -639,7 +666,7 @@ export function ReviewPage() {
             {review.data?.mergeSuggestions.map((suggestion) => (
               <MergeSuggestionCard key={suggestion.id} suggestion={suggestion} />
             ))}
-            {review.data && !review.data.mergeSuggestions.length ? (
+            {review.isSuccess && !review.data.mergeSuggestions.length ? (
               <Empty
                 title="No possible duplicates"
                 description="Records that look like duplicates of each other will appear here."
@@ -652,7 +679,7 @@ export function ReviewPage() {
             {review.data?.deletionRequests.map(({ id }) => (
               <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
             ))}
-            {review.data && !review.data.deletionRequests.length ? (
+            {review.isSuccess && !review.data.deletionRequests.length ? (
               <Empty
                 title="No deletion requests"
                 description="Records an agent asks to delete will appear here."
@@ -692,7 +719,7 @@ export function ReviewPage() {
                 </ReviewCardBody>
               </ReviewCard>
             ))}
-            {review.data && !review.data.unresolvedParticipants.length ? (
+            {review.isSuccess && !review.data.unresolvedParticipants.length ? (
               <Empty title="No participant issues" />
             ) : null}
           </Stack>
@@ -717,7 +744,7 @@ export function ReviewPage() {
                 onPage={(page) => void setSearch({ tab, cursor, agentQuestionsCursor: page })}
               />
             ) : null}
-            {review.data &&
+            {review.isSuccess &&
             !(review.data.jobQuestions?.length || review.data.agentQuestions.length) ? (
               <Empty quiet title="No questions waiting" />
             ) : null}

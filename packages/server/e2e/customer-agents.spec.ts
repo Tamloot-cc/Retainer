@@ -3,7 +3,7 @@ import {
   setCustomerNumberWhatsApp,
 } from '../src/operator/customer-numbers.js';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { refreshVisiblePage, signIn } from './helpers.js';
 
 test.use({
   agentFixture: true,
@@ -111,6 +111,29 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
+  const conversations = '**/v1/customer-conversations?*';
+  const conversationRow = page.getByText('1 action outcome to check');
+  await page.route(conversations, (route) => route.abort());
+  await refreshVisiblePage(page);
+  await expect(page.getByText('Couldn’t refresh conversations')).toBeVisible();
+  await expect(conversationRow).toBeVisible();
+  await page.unroute(conversations);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Couldn’t refresh conversations')).toHaveCount(0);
+  await expect(conversationRow).toBeVisible();
+
+  await page.goto(`${retainer.url}/app/customer-agents`);
+  const agentCard = page.getByRole('link', { name: /Help desk/ });
+  await expect(agentCard).toBeVisible();
+  const agentList = '**/v1/customer-agents';
+  await page.route(agentList, (route) => route.abort());
+  await refreshVisiblePage(page);
+  await expect(page.getByText('Couldn’t refresh customer agents')).toBeVisible();
+  await expect(agentCard).toBeVisible();
+  await page.unroute(agentList);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Couldn’t refresh customer agents')).toHaveCount(0);
+  await expect(agentCard).toBeVisible();
   await page.context().addCookies([{ name: 'test-session', value: 'fixture', url: retainer.url }]);
   await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
     route.fulfill({

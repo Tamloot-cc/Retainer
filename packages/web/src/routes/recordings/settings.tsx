@@ -37,9 +37,24 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
       void client.invalidateQueries({ queryKey: [workspace] });
     },
   });
-  if (config.error) return <QueryError error={config.error} retry={() => void config.refetch()} />;
+  if (config.error)
+    return (
+      <QueryError
+        error={config.error}
+        title="Couldn’t load recording availability"
+        retry={() => void config.refetch()}
+        retrying={config.isFetching}
+      />
+    );
   if (settings.error)
-    return <QueryError error={settings.error} retry={() => void settings.refetch()} />;
+    return (
+      <QueryError
+        error={settings.error}
+        title="Couldn’t load recording settings"
+        retry={() => void settings.refetch()}
+        retrying={settings.isFetching}
+      />
+    );
   if (!config.data || !settings.data) return <Muted>Loading…</Muted>;
   const current = settings.data;
   const keep: Keep =

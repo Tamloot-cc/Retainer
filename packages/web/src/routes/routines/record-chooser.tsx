@@ -59,7 +59,9 @@ export function RecordChooser({
         onChange={(e) => setSearch(e.currentTarget.value)}
         placeholder={`Search ${plural}…`}
       />
-      {records.error ? <QueryError error={records.error} /> : null}
+      {records.error ? (
+        <QueryError error={records.error} title="Couldn’t load matching records" />
+      ) : null}
       {records.isFetching && !list.length ? <Notice>Searching…</Notice> : null}
       {list.length ? (
         <ul aria-label={`Matching ${plural}`} className="flex flex-col gap-1">

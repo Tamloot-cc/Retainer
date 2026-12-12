@@ -70,7 +70,12 @@ export function GroupedTable({
   if (failedToLoad(totals))
     return (
       <Inset>
-        <QueryError error={totals.error} retry={() => void totals.refetch()} />
+        <QueryError
+          error={totals.error}
+          title="Couldn’t load groups"
+          retry={() => void totals.refetch()}
+          retrying={totals.isFetching}
+        />
       </Inset>
     );
   if (!totals.data)
@@ -196,16 +201,32 @@ function Section({
       {open &&
         group.total > 0 &&
         (failedToLoad(query) ? (
-          <QueryError error={query.error} retry={() => void query.refetch()} />
+          <Inset>
+            <QueryError
+              error={query.error}
+              title="Couldn’t load this group"
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
+          </Inset>
         ) : query.data ? (
           render(query.data.pages)
         ) : (
           <p className="px-3 py-2 text-sm text-muted-foreground">Loading records…</p>
         ))}
-      {/* A failed Show more keeps the rows; say so beside them (FRONTEND.md §6.4). */}
       {open && query.error && query.data ? (
         <Inset>
-          <QueryError error={query.error} />
+          <QueryError
+            error={query.error}
+            title={
+              query.isFetchNextPageError
+                ? 'Couldn’t load more records'
+                : 'Couldn’t refresh this group'
+            }
+            stale={query.isFetchNextPageError ? undefined : 'Showing the last loaded records.'}
+            retry={query.isFetchNextPageError ? undefined : () => void query.refetch()}
+            retrying={query.isFetching}
+          />
         </Inset>
       ) : null}
       {open && query.hasNextPage && (

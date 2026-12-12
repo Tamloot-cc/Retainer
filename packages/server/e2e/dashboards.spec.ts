@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
-import { signIn, submitKey } from './helpers.js';
+import { refreshVisiblePage, signIn, submitKey } from './helpers.js';
 
 const program = [
   'root = Dashboard("Company snapshot", [count, Metric("Deals tracked", pipeline.total), chart])',
@@ -71,6 +71,26 @@ test.describe('saved dashboards', () => {
       await expect(metric.getByText('0', { exact: true })).toBeVisible();
       await expect(metric.getByRole('progressbar')).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
+      const detail = `**/v1/dashboards/${dashboard.id}`;
+      await page.route(detail, (route) => route.abort());
+      await refreshVisiblePage(page);
+      await expect(page.getByText('Couldn’t refresh this dashboard')).toBeVisible();
+      await expect(metric.getByText('0', { exact: true })).toBeVisible();
+      await page.unroute(detail);
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByText('Couldn’t refresh this dashboard')).toHaveCount(0);
+
+      await page.goto(`${retainer.url}/app/dashboards`);
+      const card = page.getByRole('link', { name: /Company count/ });
+      await expect(card).toBeVisible();
+      await page.route('**/v1/dashboards', (route) => route.abort());
+      await refreshVisiblePage(page);
+      await expect(page.getByText('Couldn’t refresh dashboards')).toBeVisible();
+      await expect(card).toBeVisible();
+      await page.unroute('**/v1/dashboards');
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByText('Couldn’t refresh dashboards')).toHaveCount(0);
+      await expect(card).toBeVisible();
     } finally {
       release();
     }

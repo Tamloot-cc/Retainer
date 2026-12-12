@@ -3,10 +3,11 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, MessageSquarePlus } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { EntryList } from '../../ui/entry.js';
 import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
-import { byCursor, failedToLoad, QueryError } from '../state.js';
+import { byCursor, QueryError, ReadMore } from '../state.js';
 import { jobsKey } from './model.js';
 import { endedTotal, JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
 
@@ -23,32 +24,45 @@ export function JobsPage() {
   const key = jobsKey(session.workspace.id);
   const plans = useInfiniteQuery({
     queryKey: [...key, 'plans'],
-    queryFn: ({ pageParam, signal }) =>
-      api.jobPlans({ signal, kind: 'shared', ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.jobPlans({ signal: context.signal, kind: 'shared', cursor: context.pageParam }),
+      ),
     ...byCursor,
   });
   const oneOff = useInfiniteQuery({
     queryKey: [...key, 'one-off'],
-    queryFn: ({ pageParam, signal }) =>
-      api.jobs({ signal, planKind: 'one_off', ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.jobs({ signal: context.signal, planKind: 'one_off', cursor: context.pageParam }),
+      ),
     ...byCursor,
   });
   // Live jobs whose plan the caller can no longer see, such as a plan archived
   // while its jobs carry on.
   const otherLive = useInfiniteQuery({
     queryKey: [...key, 'other-live'],
-    queryFn: ({ pageParam, signal }) =>
-      api.jobs({
-        signal,
-        planHidden: true,
-        ended: false,
-        ...(pageParam ? { cursor: pageParam } : {}),
-      }),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.jobs({
+          signal: context.signal,
+          planHidden: true,
+          ended: false,
+          cursor: context.pageParam,
+        }),
+      ),
     ...byCursor,
   });
   const shared = attentionFirst(plans.data?.pages.flatMap(({ items }) => items) ?? []);
   const otherJobs = otherLive.data?.pages.flatMap(({ items }) => items) ?? [];
   const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
+  const empty =
+    plans.isSuccess &&
+    otherLive.isSuccess &&
+    oneOff.isSuccess &&
+    !shared.length &&
+    !otherJobs.length &&
+    !oneOffJobs.length;
   const inChat = canStart('job', session);
   return (
     <Page
@@ -56,12 +70,15 @@ export function JobsPage() {
       actions={
         <>
           {session.routinesAvailable ? (
-            <Button asChild variant="outline">
-              <Link to="/routines">Existing routines</Link>
+            <Button asChild variant="outline" touch>
+              <Link to="/routines" aria-label="Existing routines">
+                <span className="max-[360px]:hidden">Existing routines</span>
+                <span className="min-[361px]:hidden">Routines</span>
+              </Link>
             </Button>
           ) : null}
           {inChat ? (
-            <Button variant="primary" asChild>
+            <Button variant="primary" asChild touch>
               <Link to="/chat" search={{ new: 'job' }}>
                 <MessageSquarePlus size={14} /> New job
               </Link>
@@ -71,16 +88,32 @@ export function JobsPage() {
       }
     >
       <Stack>
-        {failedToLoad(plans) ? (
-          <QueryError error={plans.error} retry={() => void plans.refetch()} />
-        ) : !plans.data || (!oneOff.data && !failedToLoad(oneOff)) ? (
-          <Loading>Loading jobs…</Loading>
-        ) : !shared.length && !oneOffJobs.length && !otherJobs.length ? (
+        {empty ? (
           <Empty
             title="No jobs yet"
             description={inChat ? 'Describe work you want to hand off in a new chat.' : undefined}
           />
         ) : null}
+        {(
+          [
+            ['shared plans', plans],
+            ['other live jobs', otherLive],
+            ['one-off jobs', oneOff],
+          ] as const
+        ).map(([label, query]) =>
+          query.error && !query.isFetchNextPageError ? (
+            <QueryError
+              key={label}
+              error={query.error}
+              title={query.data ? `Couldn’t refresh ${label}` : `Couldn’t load ${label}`}
+              stale={query.data ? 'Showing the last loaded results.' : undefined}
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
+          ) : query.isPending ? (
+            <Loading key={label}>Loading {label}…</Loading>
+          ) : null,
+        )}
         {shared.length ? (
           <Section title="Plans">
             <div className="divide-y divide-border rounded-xl border border-border">
@@ -90,11 +123,7 @@ export function JobsPage() {
             </div>
           </Section>
         ) : null}
-        {plans.hasNextPage ? (
-          <Button disabled={plans.isFetchingNextPage} onClick={() => void plans.fetchNextPage()}>
-            More plans
-          </Button>
-        ) : null}
+        <ReadMore query={plans} label="More plans" failure="Couldn’t load more shared plans" />
         {otherJobs.length ? (
           <Section
             title="Other live jobs"
@@ -107,17 +136,11 @@ export function JobsPage() {
             </EntryList>
           </Section>
         ) : null}
-        {otherLive.hasNextPage ? (
-          <Button
-            disabled={otherLive.isFetchingNextPage}
-            onClick={() => void otherLive.fetchNextPage()}
-          >
-            More live jobs
-          </Button>
-        ) : null}
-        {failedToLoad(oneOff) ? (
-          <QueryError error={oneOff.error} retry={() => void oneOff.refetch()} />
-        ) : null}
+        <ReadMore
+          query={otherLive}
+          label="More live jobs"
+          failure="Couldn’t load more other live jobs"
+        />
         {oneOffJobs.length ? (
           <Section title="One-off jobs">
             <EntryList label="One-off jobs">
@@ -127,11 +150,11 @@ export function JobsPage() {
             </EntryList>
           </Section>
         ) : null}
-        {oneOff.hasNextPage ? (
-          <Button disabled={oneOff.isFetchingNextPage} onClick={() => void oneOff.fetchNextPage()}>
-            More one-off jobs
-          </Button>
-        ) : null}
+        <ReadMore
+          query={oneOff}
+          label="More one-off jobs"
+          failure="Couldn’t load more one-off jobs"
+        />
       </Stack>
     </Page>
   );

@@ -126,7 +126,9 @@ test('new-tab navigation, empty/error states, query races, mobile layout and rea
     else await route.continue();
   });
   await input.fill('broken');
-  await expect(dialog.getByRole('alert')).toContainText('Search couldn’t load');
+  const error = dialog.getByRole('alert');
+  await expect(error).toContainText('Couldn’t search the workspace');
+  await expect(error.getByRole('button', { name: 'Try again' })).toBeVisible();
   await input.fill('activity');
   await expect(dialog.getByRole('option').filter({ hasText: 'Activity' })).toBeVisible();
   await expect(dialog.getByRole('alert')).toHaveCount(0);

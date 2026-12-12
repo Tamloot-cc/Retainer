@@ -67,6 +67,7 @@ export function RouteError({ error, reset }: Pick<ErrorComponentProps, 'error' |
   return (
     <Page title="Something went wrong">
       <QueryError
+        title="Couldn’t open this page"
         error={error instanceof Error ? error : new Error(String(error))}
         retry={retryKey ? reload : reset}
       />

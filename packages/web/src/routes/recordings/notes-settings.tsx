@@ -56,7 +56,14 @@ export function NotesSettings({
             </Notice>
           ))}
           {plan.isPending ? <Muted>Loading notes destinations…</Muted> : null}
-          {plan.error ? <QueryError error={plan.error} retry={() => void plan.refetch()} /> : null}
+          {plan.error ? (
+            <QueryError
+              error={plan.error}
+              title="Couldn’t load the notes plan"
+              retry={() => void plan.refetch()}
+              retrying={plan.isFetching}
+            />
+          ) : null}
           {plan.data?.fields.map((entry) => (
             <div key={entry.typeId}>
               <p className="text-sm font-medium">Notes for {entry.label}</p>

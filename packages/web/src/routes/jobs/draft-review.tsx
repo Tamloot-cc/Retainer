@@ -44,7 +44,15 @@ export function StoredJobDraftCard({
         ? 1500
         : false,
   });
-  if (query.error) return <QueryError error={query.error} retry={() => void query.refetch()} />;
+  if (query.error)
+    return (
+      <QueryError
+        error={query.error}
+        title="Couldn’t load the job draft"
+        retry={() => void query.refetch()}
+        retrying={query.isFetching}
+      />
+    );
   if (!query.data) return <Loading>Loading job draft…</Loading>;
   return <DraftReview draft={query.data} standalone={standalone} />;
 }

@@ -11,12 +11,13 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TimeZoneSetting } from '../../accounts/time-zone.js';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { NetworkError } from '../../api/read-errors.js';
 import { router } from '../extensions/test-router.js';
 import { ReportContext } from '../state.js';
 import RoutineChatBlock from './chat-block.js';
@@ -113,11 +114,15 @@ const detail = (over: Partial<RoutineDetail> = {}): RoutineDetail => {
   };
 };
 
-function mount(element: ReactNode, admin = true, report = vi.fn(), agent = false) {
+function mount(
+  element: ReactNode,
+  admin = true,
+  report = vi.fn(),
+  agent = false,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
           session: {
@@ -261,6 +266,26 @@ afterEach(() => {
 });
 
 describe('routines list', () => {
+  it('keeps the last loaded statuses visible and clears the stale notice after retry', async () => {
+    capabilities();
+    const list = vi.spyOn(api, 'routines').mockResolvedValue({
+      timeZone: 'UTC',
+      routines: [routine({ status: 'needs_attention' })],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(<RoutinesPage />, true, vi.fn(), false, client);
+    expect(await screen.findByText('Needs attention')).toBeTruthy();
+    list.mockRejectedValueOnce(new NetworkError(new TypeError('Failed to fetch')));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['workspace', 'routines'] });
+    });
+    expect(await screen.findByText('Couldn’t refresh routines')).toBeTruthy();
+    expect(screen.getByText('Needs attention')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('Couldn’t refresh routines')).toBeNull());
+    expect(screen.getByText('Needs attention')).toBeTruthy();
+  });
+
   it('shows each routine in plain words, with what waits for an admin', async () => {
     capabilities();
     vi.spyOn(api, 'routines').mockResolvedValue({

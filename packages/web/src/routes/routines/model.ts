@@ -10,6 +10,7 @@ import type {
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import type { Tone } from '../../ui/index.js';
 
 /** Every routine query sits under this key, so one invalidation refreshes them all. */
@@ -24,7 +25,7 @@ export function useRoutines(enabled = true) {
   const { session } = useWorkspace();
   return useQuery({
     queryKey: [...routinesKey(session.workspace.id), 'list'],
-    queryFn: ({ signal }) => api.routines(signal),
+    queryFn: (context) => readWithStaleData(context, () => api.routines(context.signal)),
     enabled,
   });
 }

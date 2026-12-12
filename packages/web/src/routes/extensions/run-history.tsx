@@ -246,7 +246,14 @@ export function RunHistory({
         </Notice>
       ) : null}
       {retry.isSuccess ? <Notice onDismiss={retry.reset}>Run queued for retry.</Notice> : null}
-      {runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null}
+      {runs.error ? (
+        <QueryError
+          error={runs.error}
+          title="Couldn’t load extension runs"
+          retry={() => void runs.refetch()}
+          retrying={runs.isFetching}
+        />
+      ) : null}
       {runs.isPending ? <Loading>Loading runs…</Loading> : null}
       {runs.data && !days.size ? (
         <div className="rounded-lg border border-border bg-card px-4 py-6">

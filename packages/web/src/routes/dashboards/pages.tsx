@@ -11,6 +11,7 @@ import {
 import { lazy, Suspense, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { actorLabel } from '../../provenance/index.js';
 import {
   ActionGroup,
@@ -26,7 +27,7 @@ import {
 import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
-import { failedToLoad, QueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { dashboardKey } from './keys.js';
 
 const DashboardView = lazy(() =>
@@ -37,9 +38,11 @@ export function DashboardsPage() {
   const { session } = useWorkspace();
   const list = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'list'],
-    queryFn: ({ signal }) => api.dashboards(undefined, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () => api.dashboards(undefined, context.signal)),
   });
   const canBuild = canStart('dashboard', session);
+  const data = !list.error || isTransientReadError(list.error) ? list.data : undefined;
   return (
     <Page
       title="Dashboards"
@@ -54,51 +57,64 @@ export function DashboardsPage() {
         ) : undefined
       }
     >
-      {failedToLoad(list) ? (
-        <QueryError error={list.error} retry={() => void list.refetch()} />
-      ) : !list.data ? (
-        <Loading>Loading dashboards…</Loading>
-      ) : !list.data.dashboards.length ? (
-        <div className="flex flex-col items-center gap-3">
-          <Empty
-            title="No dashboards yet"
-            description="Ask the agent for one, such as ‘deals by stage this quarter’, then pin it."
+      <div className="flex flex-col gap-4">
+        {list.error ? (
+          <QueryError
+            error={list.error}
+            title={data ? 'Couldn’t refresh dashboards' : 'Couldn’t load dashboards'}
+            stale={data ? 'Showing the last loaded dashboards.' : undefined}
+            retry={() => void list.refetch()}
+            retrying={list.isFetching}
           />
-          <Button asChild>
-            {/* A reader can still ask about dashboards, in a plain chat. */}
-            {canBuild ? (
-              <Link to="/chat" search={{ new: 'dashboard' }}>
-                Open chat
-              </Link>
-            ) : (
-              <Link to="/chat">Open chat</Link>
-            )}
-          </Button>
-        </div>
-      ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {list.data.dashboards.map((dashboard) => (
-            <li key={dashboard.id}>
-              <Link
-                to="/dashboards/$id"
-                params={{ id: dashboard.id }}
-                className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <LayoutDashboard size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
-                  {dashboard.name}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {dashboard.visibility === 'workspace' ? 'Shared' : 'Private'}
-                </span>
-                <span className="hidden text-xs text-muted-foreground sm:inline">
-                  <RelativeTime at={dashboard.updatedAt} />
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+        ) : null}
+        {list.isPending ? (
+          <Loading>Loading dashboards…</Loading>
+        ) : data?.dashboards.length ? (
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {data.dashboards.map((dashboard) => (
+              <li key={dashboard.id}>
+                <Link
+                  to="/dashboards/$id"
+                  params={{ id: dashboard.id }}
+                  className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <LayoutDashboard
+                    size={16}
+                    className="shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
+                    {dashboard.name}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {dashboard.visibility === 'workspace' ? 'Shared' : 'Private'}
+                  </span>
+                  <span className="hidden text-xs text-muted-foreground sm:inline">
+                    <RelativeTime at={dashboard.updatedAt} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : list.isSuccess ? (
+          <div className="flex flex-col items-center gap-3">
+            <Empty
+              title="No dashboards yet"
+              description="Ask the agent for one, such as ‘deals by stage this quarter’, then pin it."
+            />
+            <Button asChild>
+              {/* A reader can still ask about dashboards, in a plain chat. */}
+              {canBuild ? (
+                <Link to="/chat" search={{ new: 'dashboard' }}>
+                  Open chat
+                </Link>
+              ) : (
+                <Link to="/chat">Open chat</Link>
+              )}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </Page>
   );
 }
@@ -118,7 +134,13 @@ function firstDashboardMessage(dashboard: SavedDashboard) {
   ].join('\n\n');
 }
 
-function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
+function DashboardDetail({
+  dashboard,
+  refreshFailure,
+}: {
+  dashboard: SavedDashboard;
+  refreshFailure: React.ReactNode;
+}) {
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -259,6 +281,7 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
       }
     >
       <div className="flex flex-col gap-4">
+        {refreshFailure}
         <p className="text-sm text-muted-foreground">
           Created by {actorLabel(dashboard.createdBy)} ·{' '}
           {dashboard.visibility === 'workspace' ? 'Shared with workspace' : 'Private'}
@@ -327,17 +350,24 @@ export function DashboardPage() {
   const { session } = useWorkspace();
   const dashboard = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'detail', id],
-    queryFn: ({ signal }) => api.dashboard(id, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.dashboard(id, context.signal)),
   });
-  if (!dashboard.data)
+  const data =
+    !dashboard.error || isTransientReadError(dashboard.error) ? dashboard.data : undefined;
+  const failure = dashboard.error ? (
+    <QueryError
+      error={dashboard.error}
+      title={data ? 'Couldn’t refresh this dashboard' : 'Couldn’t load this dashboard'}
+      stale={data ? 'Showing the last loaded dashboard.' : undefined}
+      retry={() => void dashboard.refetch()}
+      retrying={dashboard.isFetching}
+    />
+  ) : null;
+  if (!data)
     return (
       <Page title="Dashboard" eyebrow="Dashboards" eyebrowLink={{ to: '/dashboards' }}>
-        {failedToLoad(dashboard) ? (
-          <QueryError error={dashboard.error} retry={() => void dashboard.refetch()} />
-        ) : (
-          <Loading>Loading dashboard…</Loading>
-        )}
+        {failure ?? <Loading>Loading dashboard…</Loading>}
       </Page>
     );
-  return <DashboardDetail key={id} dashboard={dashboard.data} />;
+  return <DashboardDetail key={id} dashboard={data} refreshFailure={failure} />;
 }

@@ -363,7 +363,7 @@ test('deletes a record from its sheet and reports it', async ({ page, retainer: 
   await confirm.getByRole('button', { name: 'Delete record', exact: true }).click();
   await expect(page.getByText('Deleted Dana Levi.')).toBeVisible();
   await expect(sheet).not.toBeVisible();
-  await expect(page.getByText('No records found')).toBeVisible();
+  await expect(page.getByText('No people yet')).toBeVisible();
   await expect(r.request(`/records/${record.id}`)).rejects.toThrow(/record_deleted/);
 });
 

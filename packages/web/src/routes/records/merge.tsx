@@ -127,7 +127,7 @@ export function MergeDialog({
     >
       <Stack>
         {error ? <Notice error>{error}</Notice> : null}
-        {loadError ? <QueryError error={loadError} /> : null}
+        {loadError ? <QueryError error={loadError} title="Couldn’t load records to merge" /> : null}
         {!loadError && (!a || !b) ? <Notice>Loading records…</Notice> : null}
         {same ? <Notice>These are already one record.</Notice> : null}
         {keep && away && !same ? (
@@ -321,7 +321,9 @@ export function MergePicker({ record, onClose }: { record: PresentedRecord; onCl
           onChange={(e) => setSearch(e.target.value)}
           placeholder={`Search ${object?.labelPlural.toLowerCase() ?? 'records'}…`}
         />
-        {candidates.error ? <QueryError error={candidates.error} /> : null}
+        {candidates.error ? (
+          <QueryError error={candidates.error} title="Couldn’t load matching records" />
+        ) : null}
         {candidates.isFetching ? <Notice>Searching…</Notice> : null}
         {list.map((r) => (
           <Button key={r.id} onClick={() => setOther(r.id)}>

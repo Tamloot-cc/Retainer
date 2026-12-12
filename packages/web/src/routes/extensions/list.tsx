@@ -34,7 +34,7 @@ import {
  */
 export function ExtensionsPage() {
   const { session } = useWorkspace();
-  const { data, error, retry } = useExtensions();
+  const { data, error, retry, fetching, verified } = useExtensions();
   const ai = useExtensionAi(data?.installed.some(usesExtensionAi) ?? false);
   const admin = canMutate(session, 'admin');
   const returningFromWhatsApp =
@@ -43,7 +43,7 @@ export function ExtensionsPage() {
     (item) => item.registrationId === WHATSAPP_REGISTRATION_ID && item.state !== 'uninstalled',
   );
   const canReturnToWhatsApp =
-    !!data && (!!whatsAppInstallation || data.newest.has(WHATSAPP_REGISTRATION_ID));
+    verified && !!data && (!!whatsAppInstallation || data.newest.has(WHATSAPP_REGISTRATION_ID));
   useEffect(() => {
     if (!returningFromWhatsApp || !canReturnToWhatsApp) return;
     const listPath = window.location.pathname.replace(/\/$/, '');
@@ -61,8 +61,16 @@ export function ExtensionsPage() {
       {children}
     </Page>
   );
-  if (error) return page(<QueryError error={error} retry={retry} />);
-  if (!data) return page(<Loading>Loading extensions…</Loading>);
+  const failure = error ? (
+    <QueryError
+      error={error}
+      title={data ? 'Couldn’t refresh extensions' : 'Couldn’t load extensions'}
+      stale={data ? 'Showing the last loaded catalog and installations.' : undefined}
+      retry={retry}
+      retrying={fetching}
+    />
+  ) : null;
+  if (!data) return page(failure ?? <Loading>Loading extensions…</Loading>);
   if (returningFromWhatsApp && canReturnToWhatsApp)
     return page(<Loading>Opening WhatsApp…</Loading>);
   // Until an uninstall finishes the extension stays listed, so it cannot be set up twice.
@@ -72,13 +80,16 @@ export function ExtensionsPage() {
   );
   if (!installed.length && !available.length)
     return page(
-      <Empty
-        title="No extensions available"
-        description="Your operator has not made any extensions available on this server."
-      />,
+      failure ?? (
+        <Empty
+          title="No extensions available"
+          description="Your operator has not made any extensions available on this server."
+        />
+      ),
     );
   return page(
     <Stack>
+      {failure}
       {installed.length ? (
         <Section title="Installed">
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -134,6 +145,7 @@ export function ExtensionsPage() {
                     </Row>
                   </Link>
                   {admin &&
+                  verified &&
                   release &&
                   installation.state === 'active' &&
                   installation.waiting?.length ? (

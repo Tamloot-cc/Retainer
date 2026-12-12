@@ -38,7 +38,14 @@ export function CalendarSourcesPicker({
   const [draft, setDraft] = useState<Modes>({});
   const [conflicted, setConflicted] = useState(false);
   if (sources.error)
-    return <QueryError error={sources.error} retry={() => void sources.refetch()} />;
+    return (
+      <QueryError
+        error={sources.error}
+        title="Couldn’t load calendar sources"
+        retry={() => void sources.refetch()}
+        retrying={sources.isFetching}
+      />
+    );
   if (!calendar)
     return sources.data ? (
       <Muted small>Your calendars appear here after the first sync.</Muted>

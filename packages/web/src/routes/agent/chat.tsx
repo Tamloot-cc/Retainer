@@ -136,7 +136,12 @@ export function ChatsPage() {
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
       {failedToLoad(chats) ? (
-        <QueryError error={chats.error} retry={() => void chats.refetch()} />
+        <QueryError
+          error={chats.error}
+          title="Couldn’t load chats"
+          retry={() => void chats.refetch()}
+          retrying={chats.isFetching}
+        />
       ) : !chats.data ? (
         <Loading>Loading your chats…</Loading>
       ) : list.length === 0 ? (
@@ -194,7 +199,12 @@ export function ChatPage() {
   if (failedToLoad(detail))
     return (
       <Page title="Chat" eyebrow="Chat" eyebrowLink={{ to: '/chat' }}>
-        <QueryError error={detail.error} retry={() => void detail.refetch()} />
+        <QueryError
+          error={detail.error}
+          title="Couldn’t load this chat"
+          retry={() => void detail.refetch()}
+          retrying={detail.isFetching}
+        />
       </Page>
     );
   if (!detail.data)

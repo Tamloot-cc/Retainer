@@ -115,7 +115,12 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
         </Row>
       ) : null}
       {comments.error ? (
-        <QueryError error={comments.error} retry={() => void comments.refetch()} />
+        <QueryError
+          error={comments.error}
+          title="Couldn’t load comments"
+          retry={() => void comments.refetch()}
+          retrying={comments.isFetching}
+        />
       ) : null}
       {comments.isPending ? <EntryLoading label="Loading comments…" /> : null}
       {comments.hasNextPage ? (

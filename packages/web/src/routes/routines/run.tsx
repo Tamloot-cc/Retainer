@@ -63,7 +63,12 @@ export function RoutineRunPage() {
   if (failedToLoad(run))
     return (
       <Page {...crumb} title="Run">
-        <QueryError error={run.error} retry={() => void run.refetch()} />
+        <QueryError
+          error={run.error}
+          title="Couldn’t load this routine run"
+          retry={() => void run.refetch()}
+          retrying={run.isFetching}
+        />
       </Page>
     );
   if (!run.data)

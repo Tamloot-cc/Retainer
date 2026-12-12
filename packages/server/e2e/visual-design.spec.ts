@@ -228,7 +228,7 @@ test('long record names, empty lists and retryable failures fit a narrow screen'
   await page.goto(
     `${r.url}/app/o/person?filter=${encodeURIComponent(JSON.stringify(JSON.stringify({ jobTitle: { eq: 'Nobody' } })))}`,
   );
-  await expect(page.getByRole('heading', { name: 'No records found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No people match this view' })).toBeVisible();
   await noHorizontalOverflow(page);
   await expect(page.getByText('Nobody', { exact: true })).toBeVisible();
   await capture(page, 'mobile-empty-list');

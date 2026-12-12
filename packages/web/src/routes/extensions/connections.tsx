@@ -211,7 +211,12 @@ export function MemberConnectionPanel({
             />
           ) : null}
           {connections.error ? (
-            <QueryError error={connections.error} retry={() => void connections.refetch()} />
+            <QueryError
+              error={connections.error}
+              title="Couldn’t load connections"
+              retry={() => void connections.refetch()}
+              retrying={connections.isFetching}
+            />
           ) : null}
           {disconnect.error ? <Notice error>{disconnect.error.message}</Notice> : null}
           {!connections.data && !connections.error ? (

@@ -20,7 +20,12 @@ export function RecordPage() {
     return (
       <Page title="Record">
         {failedToLoad(record) ? (
-          <QueryError error={record.error} retry={() => void record.refetch()} />
+          <QueryError
+            error={record.error}
+            title="Couldn’t load this record"
+            retry={() => void record.refetch()}
+            retrying={record.isFetching}
+          />
         ) : (
           <Notice>Loading record…</Notice>
         )}

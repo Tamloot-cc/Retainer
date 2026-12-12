@@ -105,7 +105,14 @@ export function AgentContextPanel({ record }: { record: PresentedRecord }) {
     placeholderData: keepPreviousData,
   });
   if (failedToLoad(query))
-    return <QueryError error={query.error} retry={() => void query.refetch()} />;
+    return (
+      <QueryError
+        error={query.error}
+        title="Couldn’t load the agent context"
+        retry={() => void query.refetch()}
+        retrying={query.isFetching}
+      />
+    );
   if (!query.data) return <EntryLoading label="Loading agent context…" />;
   return (
     <AgentContextView

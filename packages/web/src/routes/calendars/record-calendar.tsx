@@ -48,7 +48,14 @@ function Entries({ record, period }: { record: string; period: 'upcoming' | 'pas
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <Section title={period === 'upcoming' ? 'Upcoming' : 'Past'}>
-      {query.isError ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
+      {query.isError ? (
+        <QueryError
+          error={query.error}
+          title="Couldn’t load related events"
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : null}
       {query.isPending ? <Muted>Loading meetings…</Muted> : null}
       {query.isSuccess && !items.length ? (
         <Muted>{period === 'upcoming' ? 'No upcoming meetings' : 'No past meetings'}</Muted>

@@ -124,8 +124,10 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
       {!started && !expired && !writable && <Notice>Write access is required to start.</Notice>}
       {ready && receipt.isError && (
         <QueryError
-          error={new Error('Couldn’t check whether this enrollment already started.')}
+          error={receipt.error}
+          title="Couldn’t check whether this enrollment already started"
           retry={() => void receipt.refetch()}
+          retrying={receipt.isFetching}
         />
       )}
       {!started && !expired && writable && checking && (

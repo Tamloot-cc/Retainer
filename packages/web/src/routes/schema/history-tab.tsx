@@ -74,7 +74,12 @@ export function HistoryTab() {
         ) : null}
       </Row>
       {changes.error ? (
-        <QueryError error={changes.error} retry={() => void changes.refetch()} />
+        <QueryError
+          error={changes.error}
+          title="Couldn’t load schema history"
+          retry={() => void changes.refetch()}
+          retrying={changes.isFetching}
+        />
       ) : null}
       {changes.isPending ? <Notice>Loading history…</Notice> : null}
       {changes.data && !changes.data.changes.length ? (

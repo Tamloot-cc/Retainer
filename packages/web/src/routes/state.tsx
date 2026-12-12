@@ -2,9 +2,18 @@ import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared'
 import { isInverseRelation, relationTargets } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import { Button, Notice, Row } from '../ui/index.js';
+import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read-errors.js';
+import { Button, Notice, Stack } from '../ui/index.js';
 export type ViewSearch = {
   tab?: string;
   /** Home feed search. */
@@ -138,14 +147,86 @@ export function failedToLoad<T extends { error: unknown; data: unknown }>(
 ): query is T & { error: NonNullable<T['error']> } {
   return query.error != null && query.data === undefined;
 }
-export function QueryError({ error, retry }: { error: Error; retry?: () => void }) {
+export function QueryError({
+  error,
+  title,
+  stale,
+  retry,
+  retrying,
+  children,
+}: {
+  error: Error;
+  title: string;
+  stale?: string;
+  retry?: () => void;
+  retrying?: boolean;
+  children?: ReactNode;
+}) {
+  const canRetry = retry && canRetryRead(error);
+  const warning = !!stale && isTransientReadError(error);
   return (
-    <Notice error>
-      <Row>
-        {error.message}
-        {retry ? <Button onClick={retry}>Try again</Button> : null}
-      </Row>
+    <Notice error={!warning} warning={warning}>
+      <p className="font-semibold text-foreground">{title}</p>
+      <p className="mt-1 text-muted-foreground">{warning ? stale : readErrorDetail(error)}</p>
+      {canRetry || children ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {canRetry ? (
+            <Button variant="primary" touch disabled={retrying} onClick={retry}>
+              {retrying ? 'Retrying…' : 'Try again'}
+            </Button>
+          ) : null}
+          {children}
+        </div>
+      ) : null}
     </Notice>
+  );
+}
+
+/** Keep pagination recovery by the results it extends and preserve the button's focus. */
+export function ReadMore({
+  query,
+  label,
+  failure,
+  compact,
+}: {
+  query: {
+    hasNextPage: boolean;
+    isFetching: boolean;
+    isFetchingNextPage: boolean;
+    isFetchNextPageError: boolean;
+    error: Error | null;
+    fetchNextPage: () => unknown;
+  };
+  label: string;
+  failure: string;
+  compact?: boolean;
+}) {
+  const error = query.isFetchNextPageError ? query.error : null;
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (error && button.current === document.activeElement)
+      button.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
+  if (!query.hasNextPage && !error) return null;
+  return (
+    <Stack gap="small">
+      {error ? <QueryError error={error} title={failure} /> : null}
+      {!error || canRetryRead(error) ? (
+        <Button
+          ref={button}
+          variant={compact ? 'ghost' : 'outline'}
+          size={compact ? 'small' : 'default'}
+          touch
+          aria-disabled={query.isFetching}
+          className="scroll-m-2 aria-disabled:opacity-50"
+          onClick={() => {
+            if (!query.isFetching) void query.fetchNextPage();
+          }}
+        >
+          {query.isFetchingNextPage ? 'Loading…' : error ? 'Try again' : label}
+        </Button>
+      ) : null}
+    </Stack>
   );
 }
 

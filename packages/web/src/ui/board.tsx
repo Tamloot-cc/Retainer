@@ -3,7 +3,6 @@ import type { CategoryColor } from './colors.js';
 import { cn, isPlainClick } from './core.js';
 import { useDragItem, useDropTarget } from './drag.js';
 import { ColorDot } from './identity.js';
-import { Button } from './index.js';
 
 export type CardField = { name: string; label: string; value: ReactNode };
 
@@ -80,23 +79,6 @@ export function ColumnNote({ children }: { children: ReactNode }) {
     <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
       {children}
     </p>
-  );
-}
-
-/** "Show more" under a column's cards. */
-export function ColumnMore({
-  onClick,
-  loading = false,
-  children,
-}: {
-  onClick: () => void;
-  loading?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Button variant="ghost" size="small" disabled={loading} onClick={onClick}>
-      {children}
-    </Button>
   );
 }
 

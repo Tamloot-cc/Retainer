@@ -42,7 +42,12 @@ export function RoutineEnrollments({ routineId }: { routineId: string }) {
     <Section title="Enrollments">
       <div id="enrollments">
         {query.error ? (
-          <QueryError error={query.error} retry={() => void query.refetch()} />
+          <QueryError
+            error={query.error}
+            title="Couldn’t load enrollments"
+            retry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
         ) : query.isPending ? (
           <Loading>Loading enrollments…</Loading>
         ) : !query.data?.enrollments.length ? (
@@ -122,7 +127,12 @@ function EnrollmentRow({ row }: { row: EnrollmentView }) {
         <summary className="cursor-pointer text-sm font-medium">Run log</summary>
         {open &&
           (detail.isError ? (
-            <QueryError error={detail.error} retry={() => void detail.refetch()} />
+            <QueryError
+              error={detail.error}
+              title="Couldn’t load this enrollment"
+              retry={() => void detail.refetch()}
+              retrying={detail.isFetching}
+            />
           ) : detail.isPending ? (
             <Loading>Loading run log…</Loading>
           ) : !detail.data?.log.length ? (

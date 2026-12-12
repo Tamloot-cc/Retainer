@@ -79,7 +79,12 @@ export function EventPage() {
     return (
       <Page title="Event">
         {failedToLoad(query) ? (
-          <QueryError error={query.error} retry={() => void query.refetch()} />
+          <QueryError
+            error={query.error}
+            title="Couldn’t load this event"
+            retry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
         ) : r ? (
           <Notice error>This record is not an event.</Notice>
         ) : (

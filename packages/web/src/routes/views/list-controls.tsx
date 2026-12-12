@@ -105,7 +105,10 @@ export function SortMenu({
           variant="ghost"
           size="small"
           touch
-          className={cn('shrink-0', sort && 'bg-selection text-foreground')}
+          className={cn(
+            'shrink-0 @max-[19rem]/view:pointer-coarse:min-w-11',
+            sort && 'bg-selection text-foreground',
+          )}
           tooltip={
             sort
               ? `Sort by ${current} (${sort.direction === 'asc' ? 'ascending' : 'descending'})`
@@ -113,7 +116,7 @@ export function SortMenu({
           }
         >
           <ArrowUpDown size={14} aria-hidden />
-          Sort
+          <span className="@max-[19rem]/view:sr-only">Sort</span>
         </Button>
       }
     >
@@ -199,9 +202,15 @@ export function FilterMenu({
         if (!next) setField('');
       }}
       trigger={
-        <Button variant="ghost" size="small" touch className="shrink-0">
+        <Button
+          variant="ghost"
+          size="small"
+          touch
+          className="shrink-0 @max-[19rem]/view:pointer-coarse:min-w-11"
+          tooltip="Add a filter"
+        >
           <ListFilter size={14} aria-hidden />
-          Filter
+          <span className="@max-[19rem]/view:sr-only">Filter</span>
         </Button>
       }
     >

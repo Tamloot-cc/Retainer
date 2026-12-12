@@ -20,7 +20,7 @@ test('hides mutations from agent and read-only keys and isolates a replacement s
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await submitKey(page, r.keys.other);
   await openRecordType(page, 'People');
-  await expect(page.getByText('No records found')).toBeVisible();
+  await expect(page.getByText('No people yet')).toBeVisible();
   await expect(page.getByText('Private Acme person')).not.toBeVisible();
 });
 
@@ -59,7 +59,7 @@ test('discards a previous session response that arrives after a replacement logi
   await signOut(page);
   await submitKey(page, r.keys.other);
   await openRecordType(page, 'People');
-  await expect(page.getByText('No records found')).toBeVisible();
+  await expect(page.getByText('No people yet')).toBeVisible();
   release();
   await expect(page.getByText('Previous session secret')).not.toBeVisible();
   await expect(page.getByText('Other workspace', { exact: true })).toBeVisible();

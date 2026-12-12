@@ -529,10 +529,12 @@ export function Empty({
   title,
   description,
   quiet = false,
+  action,
 }: {
-  title: string;
+  title: ReactNode;
   description?: string;
   quiet?: boolean;
+  action?: ReactNode;
 }) {
   return (
     <div
@@ -542,10 +544,11 @@ export function Empty({
       )}
     >
       <Inbox size={24} strokeWidth={1.4} className="mb-3 text-muted-foreground" />
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 className="max-w-full text-sm font-medium [overflow-wrap:anywhere]">{title}</h2>
       {description ? (
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
       ) : null}
+      {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
 }
@@ -934,7 +937,6 @@ export {
   BoardColumn,
   type CardField,
   CardPreview,
-  ColumnMore,
   ColumnNote,
 } from './board.js';
 export {

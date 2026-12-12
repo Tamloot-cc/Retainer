@@ -8,6 +8,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link } from '@tanstack/react-router';
 import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { EntryQuote } from '../../ui/entry.js';
@@ -45,6 +46,7 @@ import {
   eventTitle,
   objectByName,
   QueryError,
+  ReadMore,
   recordSheetReturnFocus,
   recordTitle,
   useDebounced,
@@ -104,7 +106,10 @@ export function ActivityPage() {
   };
   const feed = useInfiniteQuery({
     queryKey: [session.workspace.id, 'home-feed', input],
-    queryFn: ({ pageParam, signal }) => api.workspaceFeed({ ...input, cursor: pageParam }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.workspaceFeed({ ...input, cursor: context.pageParam }, context.signal),
+      ),
     ...byCursor,
     // A background refresh must not move cards while someone is reading.
     refetchOnWindowFocus: false,
@@ -112,7 +117,8 @@ export function ActivityPage() {
   });
   const latest = useQuery({
     queryKey: [session.workspace.id, 'home-feed-latest', input],
-    queryFn: ({ signal }) => api.workspaceFeed({ ...input, limit: 1 }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () => api.workspaceFeed({ ...input, limit: 1 }, context.signal)),
     refetchInterval: 30_000,
   });
   const review = useQuery({
@@ -142,7 +148,12 @@ export function ActivityPage() {
   ) as Record<string, RecordReference>;
   const first = feed.data?.pages[0]?.items[0];
   const newer = latest.data?.items[0];
-  const hasNew = feed.data && newer && newer.id !== first?.id && (!first || newer.at >= first.at);
+  const hasNew =
+    feed.data &&
+    !latest.error &&
+    newer &&
+    newer.id !== first?.id &&
+    (!first || newer.at >= first.at);
   const anyEntity = eventColumnField(schema, 'about');
   const searchField = useRef<HTMLInputElement>(null);
   const activityRows = useRef<HTMLDivElement>(null);
@@ -227,22 +238,39 @@ export function ActivityPage() {
             Show new updates
           </Button>
         ) : null}
-        {latest.error ? (
+        {latest.error && feed.data && (!feed.error || feed.isFetchNextPageError) ? (
           <Notice error>
             Couldn’t check for new activity.{' '}
-            <Button variant="ghost" size="small" onClick={() => void latest.refetch()}>
-              Try again
+            <Button
+              variant="ghost"
+              size="small"
+              touch
+              disabled={latest.isFetching}
+              onClick={() => void latest.refetch()}
+            >
+              {latest.isFetching ? 'Retrying…' : 'Try again'}
             </Button>
           </Notice>
         ) : null}
-        {feed.error ? <QueryError error={feed.error} retry={() => void feed.refetch()} /> : null}
+        {feed.error && !feed.isFetchNextPageError ? (
+          <QueryError
+            error={feed.error}
+            title={feed.data ? 'Couldn’t refresh activity' : 'Couldn’t load activity'}
+            stale={feed.data ? 'Showing the last loaded activity.' : undefined}
+            retry={() => {
+              void feed.refetch();
+              if (latest.error && !latest.isFetching) void latest.refetch();
+            }}
+            retrying={feed.isFetching}
+          />
+        ) : null}
         {reverted ? (
           <div ref={revertFeedback} tabIndex={-1}>
             <Notice onDismiss={() => setReverted(false)}>Update reverted.</Notice>
           </div>
         ) : null}
-        {feed.isPending ? <Notice>Loading your workspace…</Notice> : null}
-        {feed.data && !days.length ? (
+        {feed.isPending ? <Loading>Loading activity…</Loading> : null}
+        {feed.data && !feed.error && !days.length ? (
           <Empty
             title={
               narrowed(filters) || search.q
@@ -289,11 +317,9 @@ export function ActivityPage() {
             </HomeDay>
           ))}
         </div>
-        {feed.hasNextPage ? (
-          <Button disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
-            {feed.isFetchingNextPage ? 'Loading…' : 'Load more'}
-          </Button>
-        ) : days.length ? (
+        {feed.hasNextPage || feed.isFetchNextPageError ? (
+          <ReadMore query={feed} label="Load more" failure="Couldn’t load more activity" />
+        ) : days.length && !feed.error ? (
           <Muted small>You’re all caught up.</Muted>
         ) : null}
       </HomeScroll>

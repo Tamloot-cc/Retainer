@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { AudioLines, MessageSquarePlus, Pause, Play, Sparkles } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   ActionGroup,
   Badge,
@@ -20,6 +21,7 @@ import {
 } from '../../ui/index.js';
 import { BuildProblems } from '../builds/preview.js';
 import { useRoutineChat } from '../routines/agent-chat.js';
+import { QueryError } from '../state.js';
 import { CustomerDisclosurePanel, CustomerPreview } from './preview.js';
 
 const key = (workspace: string) => [workspace, 'customer-agents'];
@@ -38,8 +40,9 @@ export function CustomerAgentsPage() {
   const { session } = useWorkspace();
   const agents = useQuery({
     queryKey: key(session.workspace.id),
-    queryFn: ({ signal }) => api.customerAgents(signal),
+    queryFn: (context) => readWithStaleData(context, () => api.customerAgents(context.signal)),
   });
+  const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
   return (
     <Page
       title="Customer agents"
@@ -57,22 +60,28 @@ export function CustomerAgentsPage() {
     >
       <Stack>
         {agents.error ? (
-          <Notice error>{agents.error.message}</Notice>
-        ) : !agents.data ? (
+          <QueryError
+            error={agents.error}
+            title={data ? 'Couldn’t refresh customer agents' : 'Couldn’t load customer agents'}
+            stale={data ? 'Showing the last loaded agent statuses.' : undefined}
+            retry={() => void agents.refetch()}
+            retrying={agents.isFetching}
+          />
+        ) : null}
+        {agents.isPending ? (
           <Loading>Loading customer agents…</Loading>
-        ) : (
+        ) : data ? (
           <>
-            {(!agents.data.availability.voice || !agents.data.availability.text) && (
+            {(!data.availability.voice || !data.availability.text) && (
               <Muted>
-                {!agents.data.availability.voice &&
+                {!data.availability.voice &&
                   'Test calls need a configured voice runtime and model. '}
-                {!agents.data.availability.text &&
-                  'Typed previews need a configured agent runtime.'}
+                {!data.availability.text && 'Typed previews need a configured agent runtime.'}
               </Muted>
             )}
-            {agents.data.agents.length ? (
+            {data.agents.length ? (
               <ItemCards label="Customer agents">
-                {agents.data.agents.map((agent) => (
+                {data.agents.map((agent) => (
                   <ItemCard
                     key={agent.id}
                     icon={<AudioLines size={18} />}
@@ -82,14 +91,14 @@ export function CustomerAgentsPage() {
                   />
                 ))}
               </ItemCards>
-            ) : (
+            ) : !agents.error ? (
               <Empty
                 title="No customer agents yet"
                 description="Describe what the agent should do in chat."
               />
-            )}
+            ) : null}
           </>
-        )}
+        ) : null}
       </Stack>
     </Page>
   );
@@ -110,7 +119,7 @@ export function CustomerAgentPage() {
   const agentKey = key(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
-    queryFn: ({ signal }) => api.customerAgent(id, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.customerAgent(id, context.signal)),
   });
   const refresh = () => client.invalidateQueries({ queryKey: agentKey });
   const publish = useMutation({
@@ -122,27 +131,31 @@ export function CustomerAgentPage() {
     onSuccess: refresh,
   });
   const edit = useRoutineChat();
-  if (query.error)
+  const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const failure = query.error ? (
+    <QueryError
+      error={query.error}
+      title={data ? 'Couldn’t refresh this customer agent' : 'Couldn’t load this customer agent'}
+      stale={data ? 'Showing the last loaded agent details.' : undefined}
+      retry={() => void query.refetch()}
+      retrying={query.isFetching}
+    />
+  ) : null;
+  if (!data)
     return (
       <Page title="Customer agent" {...eyebrow}>
-        <Notice error>{query.error.message}</Notice>
+        {failure ?? <Loading>Loading customer agent…</Loading>}
       </Page>
     );
-  if (!query.data)
-    return (
-      <Page title="Customer agent" {...eyebrow}>
-        <Loading>Loading customer agent…</Loading>
-      </Page>
-    );
-  const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = query.data;
+  const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = data;
   const active = versions.find((version) => version.id === agent.active_version_id);
-  const admin = canMutate(session, 'admin');
+  const admin = !failure && canMutate(session, 'admin');
   return (
     <Page
       title={agent.name}
       {...eyebrow}
       actions={
-        session.agentAvailable && canMutate(session) ? (
+        !failure && session.agentAvailable && canMutate(session) ? (
           <Button
             touch
             disabled={edit.isPending}
@@ -161,6 +174,7 @@ export function CustomerAgentPage() {
         <div>
           <Status agent={agent} />
         </div>
+        {failure}
         {agent.pause_reason && <Notice>{reasonText[agent.pause_reason]}</Notice>}
         {(publish.error || pause.error || edit.error) && (
           <Notice error>{(publish.error ?? pause.error ?? edit.error)?.message}</Notice>
@@ -213,7 +227,7 @@ export function CustomerAgentPage() {
             id={id}
             links={webLinks}
             admin={admin}
-            available={query.data.webLinksAvailable}
+            available={data.webLinksAvailable}
             onChange={refresh}
           />
         )}
@@ -319,24 +333,35 @@ function Conversations({ id }: { id: string }) {
   const { session } = useWorkspace();
   const query = useQuery({
     queryKey: [...key(session.workspace.id), id, 'conversations'],
-    queryFn: ({ signal }) => api.customerConversations({ agentId: id, limit: 20 }, signal),
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.customerConversations({ agentId: id, limit: 20 }, context.signal),
+      ),
   });
+  const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   return (
     <section className="space-y-2 rounded-lg border border-border p-4">
       <h2 className="font-semibold">Conversations</h2>
       {query.error ? (
-        <Notice error>{query.error.message}</Notice>
-      ) : !query.data ? (
+        <QueryError
+          error={query.error}
+          title={data ? 'Couldn’t refresh conversations' : 'Couldn’t load conversations'}
+          stale={data ? 'Showing the last loaded conversations.' : undefined}
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : null}
+      {query.isPending ? (
         <Loading>Loading conversations…</Loading>
-      ) : query.data.conversations.length ? (
+      ) : data?.conversations.length ? (
         <ul className="divide-y divide-border text-sm">
-          {query.data.conversations.map((conversation) => (
+          {data.conversations.map((conversation) => (
             <ConversationRow key={conversation.id} conversation={conversation} />
           ))}
         </ul>
-      ) : (
+      ) : query.isSuccess ? (
         <Muted small>No calls or messages yet.</Muted>
-      )}
+      ) : null}
     </section>
   );
 }

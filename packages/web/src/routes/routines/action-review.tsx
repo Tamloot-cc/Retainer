@@ -36,7 +36,14 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
   });
   if (review.isPending) return <Notice>Loading routine action…</Notice>;
   if (review.isError)
-    return <QueryError error={review.error} retry={() => void review.refetch()} />;
+    return (
+      <QueryError
+        error={review.error}
+        title="Couldn’t load the routine review"
+        retry={() => void review.refetch()}
+        retrying={review.isFetching}
+      />
+    );
   const action = review.data;
   const receipt = confirm.data ?? action.receipt;
   const movedToJobs = action.manualWorkMovedToJobs || isManualCutover(confirm.error);

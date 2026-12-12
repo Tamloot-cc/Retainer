@@ -20,7 +20,7 @@ import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
-import { Button, Notice, Page, Truncate } from '../../ui/index.js';
+import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -387,12 +387,24 @@ export function CalendarsPage() {
             </ul>
           ) : null}
           {calendar.isError ? (
-            <QueryError error={calendar.error} retry={() => void calendar.refetch()} />
+            <Inset>
+              <QueryError
+                error={calendar.error}
+                title={
+                  calendar.data ? 'Couldn’t refresh the calendar' : 'Couldn’t load the calendar'
+                }
+                stale={
+                  calendar.data ? 'Showing the last loaded events and availability.' : undefined
+                }
+                retry={() => void calendar.refetch()}
+                retrying={calendar.isFetching}
+              />
+            </Inset>
           ) : null}
           {calendar.isPending ? (
-            <div className="p-3 md:px-5" role="status">
-              <Notice>Loading calendar…</Notice>
-            </div>
+            <Inset>
+              <Loading>Loading calendar…</Loading>
+            </Inset>
           ) : null}
           {calendar.data && !ownConnected ? (
             <div className="shrink-0 px-3 py-2 md:px-5">

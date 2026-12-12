@@ -1,7 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { RetainerClient } from './index.js';
+import { RetainerClient, RetainerNetworkError } from './index.js';
 
 describe('REST transport', () => {
+  it('preserves the HTTP status of a proxy error without showing its body', async () => {
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async () => new Response('<html>Bad gateway</html>', { status: 502 }),
+    });
+    await expect(client.queryRecords('person', {})).rejects.toMatchObject({
+      status: 502,
+      code: 'invalid_response',
+      message: 'Retainer returned an unexpected response.',
+    });
+  });
+
+  it('classifies a response stream interrupted after the headers without repeating the request', async () => {
+    let attempts = 0;
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async () => {
+        attempts++;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError('Interrupted response'));
+            },
+          }),
+        );
+      },
+    });
+    await expect(client.queryRecords('person', {})).rejects.toBeInstanceOf(RetainerNetworkError);
+    expect(attempts).toBe(1);
+  });
+
   it('prepares typed builds and routine actions and confirms by action ID only', async () => {
     const requests: { path: string; method: string; body: unknown }[] = [];
     const client = new RetainerClient({

@@ -1,4 +1,3 @@
-import type { SavedView } from '@retainer/shared';
 import { useEffect, useState } from 'react';
 import type { ViewSearch } from '../state.js';
 
@@ -16,18 +15,18 @@ export function rememberView(workspace: string, object: string, id: string | und
 
 /**
  * Opening an object without `?view=` (from the sidebar, say) shows the view
- * last shown here, if it still exists. Only once per visit, and never over
+ * last shown here. Only once per visit, and never over
  * an address that has its own filter or sort.
  */
 export function useLastView(
   workspace: string,
   object: string,
   search: ViewSearch,
-  views: SavedView[] | undefined,
   select: (id: string | undefined, options: { replace?: boolean }) => void,
 ): boolean {
+  const explicit = !!(search.view || search.draft || search.build || search.filter || search.sort);
   const [last] = useState(() => {
-    if (search.view || search.draft || search.build || search.filter || search.sort) return '';
+    if (explicit) return '';
     try {
       return localStorage.getItem(lastViewKey(workspace, object)) ?? '';
     } catch {
@@ -36,11 +35,10 @@ export function useLastView(
   });
   const [done, setDone] = useState(!last);
   useEffect(() => {
-    if (done || !views) return;
-    setDone(true);
-    if (!search.view && !search.draft && !search.build && views.some((v) => v.id === last))
-      select(last, { replace: true });
-  }, [done, views, last, search.view, search.draft, search.build, select]);
-  // True until it knows whether to switch, so all records don't flash first.
-  return !done;
+    if (done) return;
+    if (explicit) setDone(true);
+    else select(last, { replace: true });
+  }, [done, explicit, last, select]);
+  // Stay blocked until navigation commits the remembered view to the address.
+  return !done && !explicit;
 }
