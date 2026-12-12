@@ -213,7 +213,12 @@ export const commandGroups = [
         'Workspace · elevation (synced events use event correct)',
         'record update <record> --file patch.json',
       ],
-      ['record delete', '<id>', 'Workspace · confirm in the web app', 'record delete <record>'],
+      [
+        'record delete',
+        '<id>… --reason <text>',
+        'Workspace · files one request in the Review inbox for a person to approve',
+        "record delete <record> --reason 'Test data'",
+      ],
       [
         'record merge',
         '<keep-id> <merge-id>',

@@ -11292,6 +11292,36 @@
             "$ref": "#/components/schemas/MergeSuggestion"
           }
         },
+        "deletionRequests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecordReference"
+                }
+              },
+              "reason": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "$ref": "#/components/schemas/Actor"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["id", "records", "reason", "requestedBy", "createdAt"]
+          }
+        },
         "agentQuestions": {
           "type": "array",
           "items": {
@@ -11450,6 +11480,11 @@
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
             },
+            "deletionRequests": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
             "agentQuestions": {
               "type": "integer",
               "minimum": -9007199254740991,
@@ -11465,6 +11500,7 @@
             "pendingAssertions",
             "unresolvedParticipants",
             "mergeSuggestions",
+            "deletionRequests",
             "agentQuestions"
           ]
         },
@@ -11480,6 +11516,9 @@
             "mergeSuggestions": {
               "type": ["string", "null"]
             },
+            "deletionRequests": {
+              "type": ["string", "null"]
+            },
             "agentQuestions": {
               "type": ["string", "null"]
             },
@@ -11491,6 +11530,7 @@
             "pendingAssertions",
             "unresolvedParticipants",
             "mergeSuggestions",
+            "deletionRequests",
             "agentQuestions"
           ]
         }
@@ -11499,6 +11539,7 @@
         "pendingAssertions",
         "unresolvedParticipants",
         "mergeSuggestions",
+        "deletionRequests",
         "agentQuestions",
         "totals",
         "nextCursors"

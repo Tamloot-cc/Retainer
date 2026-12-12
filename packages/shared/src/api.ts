@@ -412,6 +412,32 @@ export type MergeSuggestionDecision = {
   id: string;
   status: 'dismissed';
 };
+export type DeletionRequestStatus = 'pending' | 'approved' | 'declined';
+/** An agent's request to delete records, waiting for a person. */
+export type DeletionRequest = {
+  id: string;
+  /** The requested records that are still live. */
+  records: RecordReference[];
+  reason: string;
+  requestedBy: Actor;
+  createdAt: string;
+};
+/** `GET /v1/deletion-requests/:id`. */
+export type DeletionRequestDetail = DeletionRequest & {
+  status: DeletionRequestStatus;
+  /** What else would be deleted with the records, counted by object. */
+  related: DeleteImpact['records'];
+  /** Identifies exactly what is shown here; approving sends it back. */
+  fingerprint: string;
+  /** Whether the records, or what goes with them, changed since the request. */
+  changed: boolean;
+};
+/** `POST /v1/deletion-requests/:id/approve` and `/decline`. */
+export type DeletionDecision = {
+  id: string;
+  status: Exclude<DeletionRequestStatus, 'pending'>;
+  deletedRecordIds: string[];
+};
 export type AgentQuestion = {
   id: string;
   enrollmentId: string;
@@ -426,12 +452,14 @@ export type ReviewCollection =
   | 'pendingAssertions'
   | 'unresolvedParticipants'
   | 'mergeSuggestions'
+  | 'deletionRequests'
   | 'agentQuestions'
   | 'jobQuestions';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
+  deletionRequests: DeletionRequest[];
   agentQuestions: AgentQuestion[];
   jobQuestions?: JobQuestion[];
   totals: Record<Exclude<ReviewCollection, 'jobQuestions'>, number> & { jobQuestions?: number };

@@ -106,7 +106,9 @@ function validateArguments(command: string, args: string[], options: Options) {
           ? 2
           : 1;
   const optional = command === 'mcp-address' || command === 'agent chat' || command === 'guide';
-  if (args.length > expected || (args.length !== expected && !optional))
+  const many = command === 'record delete' && args.length > 0;
+  if (many) required(options.reason, '--reason');
+  if (!many && (args.length > expected || (args.length !== expected && !optional)))
     throw new Usage(`Check the arguments for retainer ${command} with retainer --help.`);
   if (options['dangerously-skip-permissions']) {
     if (command !== 'elevate' || options.end || options.org)
@@ -364,11 +366,13 @@ async function inboxPages(api: RetainerAccountClient) {
   let pending = inbox.nextCursors.pendingAssertions;
   let merges = inbox.nextCursors.mergeSuggestions;
   let jobs = inbox.nextCursors.jobQuestions;
-  while (pending || merges || jobs) {
+  let deletions = inbox.nextCursors.deletionRequests;
+  while (pending || merges || jobs || deletions) {
     const page = await api.review({
       limit: 100,
       ...(pending ? { pendingAssertionsCursor: pending } : {}),
       ...(merges ? { mergeSuggestionsCursor: merges } : {}),
+      ...(deletions ? { deletionRequestsCursor: deletions } : {}),
       ...(jobs ? { jobQuestionsCursor: jobs } : {}),
     });
     if (pending) {
@@ -378,6 +382,10 @@ async function inboxPages(api: RetainerAccountClient) {
     if (merges) {
       inbox.mergeSuggestions.push(...page.mergeSuggestions);
       merges = page.nextCursors.mergeSuggestions;
+    }
+    if (deletions) {
+      inbox.deletionRequests.push(...page.deletionRequests);
+      deletions = page.nextCursors.deletionRequests;
     }
     if (jobs) {
       inbox.jobQuestions?.push(...(page.jobQuestions ?? []));
@@ -415,13 +423,28 @@ async function getReview(ctx: CommandContext, id?: string) {
         if (!(error instanceof RetainerApiError) || error.status !== 404) throw error;
       }
     };
-    const [assertion, schemaChange, routine, extension] = await Promise.all([
+    const [assertion, schemaChange, routine, extension, deletionRequest] = await Promise.all([
       tryRead(() => api.assertion(id ?? '')),
       tryRead(() => api.schemaChange(id ?? '')),
       tryRead(() => api.routine(id ?? '')),
       tryRead(() => api.extension(id ?? '')),
+      tryRead(() => api.deletionRequest(id ?? '')),
     ]);
     if (assertion) return { workspace, assertion, record: await api.record(assertion.recordId) };
+    if (deletionRequest)
+      return {
+        workspace,
+        deletionRequest,
+        url: ctx.options.remote
+          ? await remoteUrl(api, ctx.options, {
+              screen: 'record delete',
+              target: deletionRequest.id,
+            })
+          : new URL(
+              `/app/deletion-requests/${workspace.id}/${deletionRequest.id}`,
+              ctx.server,
+            ).toString(),
+      };
     if (schemaChange || routine || extension)
       return { workspace, schemaChange, routine, extension };
     // null once a list ends: asking again without a cursor would restart it.
@@ -709,17 +732,30 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.upsertRecord(first(), await readInput()));
     case 'record update':
       return wrap(await api.patchRecord(first(), await readInput()));
-    case 'record delete':
+    case 'record delete': {
+      const request = await api.requestDeletion({
+        recordIds: args,
+        reason: required(options.reason, '--reason'),
+      });
+      const local = new URL(request.reviewPath, server).toString();
+      try {
+        return waiting({ ...request, url: await screenLink(command, request.id, local) });
+      } catch (error) {
+        // The request is already filed; asking again would file another one.
+        return waiting({
+          ...request,
+          url: local,
+          warning: `The request was filed, but its link was not emailed: ${(error as Error).message}`,
+        });
+      }
+    }
     case 'record merge': {
-      const preview = await api.previewRecordAction(
-        command === 'record delete'
-          ? { kind: 'delete', recordId: first() }
-          : { kind: 'merge', recordId: first(), mergedId: required(args[1], '<merge-id>') },
-      );
+      const mergedId = required(args[1], '<merge-id>');
+      const preview = await api.previewRecordAction({ kind: 'merge', recordId: first(), mergedId });
       return previewOrLink(preview, {
         screen: command,
         target: preview.record.id,
-        ...(preview.kind === 'merge' ? { merged: preview.merged.id } : {}),
+        merged: mergedId,
       });
     }
     case 'records delete-impact':

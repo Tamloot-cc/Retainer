@@ -381,6 +381,12 @@ field values but requires `keep`, which of the pair's two records survives
 the values the merge rules pick. Choosing
 values field by field stays in the web app.
 
+**Deleting records stays a browser decision.** `retainer record delete <id>…
+--reason <text>` files one request for up to 200 records. It needs no
+elevation because it changes no record. A person approves or declines it in
+the Review inbox or at the returned link; the CLI can't call either route,
+elevated or not.
+
 **Routine resume keeps the existing approval.** It approves nothing new,
 and the approval stands even when its approver has since lost admin (#229).
 When the routine paused for a repair, `resume` refuses with

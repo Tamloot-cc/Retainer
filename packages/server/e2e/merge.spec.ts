@@ -166,3 +166,48 @@ test('reviews exact record actions before changing data', async ({ page, retaine
   await page.getByRole('button', { name: 'Delete record' }).click();
   await expect(page.getByText('Record deleted.', { exact: true })).toBeVisible();
 });
+
+test('decides a deletion request from the review inbox and its direct link', async ({
+  page,
+  retainer: r,
+}) => {
+  const acme = await r.request('/objects/company/records', { values: { name: 'Test Acme' } });
+  const beta = await r.request('/objects/company/records', { values: { name: 'Test Beta' } });
+  const request = await r.request(
+    '/deletion-requests',
+    { recordIds: [acme.id, beta.id], reason: 'Left over from a test import.' },
+    r.keys.agent,
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}${request.reviewPath}`);
+  await expect(page.getByRole('region', { name: 'Delete 2 records' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Review inbox' }).click();
+  await expect(page.getByRole('button', { name: 'Deletion requests (1)' })).toBeVisible();
+  const card = page.getByRole('region', { name: 'Delete 2 records' });
+  await expect(card.getByText('Left over from a test import.')).toBeVisible();
+  await expect(card.getByRole('list', { name: 'Records to delete' })).toContainText('Test Beta');
+  if (process.env.RETAINER_CAPTURE_REVIEW) {
+    await page.screenshot({ path: `${process.env.RETAINER_CAPTURE_REVIEW}/desktop.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.RETAINER_CAPTURE_REVIEW}/phone.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+
+  // A change after the page loaded sends the person back for another look.
+  await r.request(
+    `/records/${beta.id}`,
+    { values: { name: 'Test Beta renamed' } },
+    r.keys.user,
+    'PATCH',
+  );
+  await card.getByRole('button', { name: 'Delete 2 records' }).click();
+  await expect(card.getByText(/The records changed since you opened this request/)).toBeVisible();
+  await card.getByRole('button', { name: /again|retry/i }).click();
+  await expect(card.getByText('Test Beta renamed')).toBeVisible();
+  await expect(card.getByText(/changed since this was requested/)).toBeVisible();
+  await card.getByRole('button', { name: 'Delete 2 records' }).click();
+  await expect(page.getByText('Deleted 2 records.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deletion requests (0)' })).toBeVisible();
+});

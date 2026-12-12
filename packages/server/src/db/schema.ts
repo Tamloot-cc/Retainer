@@ -3583,6 +3583,34 @@ export const agentRequests = pgTable(
 ).enableRLS();
 
 /**
+ * An agent's request to delete records, waiting for a person's decision in the
+ * review inbox. A request whose records are all gone leaves the inbox by itself.
+ */
+export const deletionRequests = pgTable(
+  'deletion_requests',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    recordIds: uuid('record_ids').array().notNull(),
+    reason: text('reason').notNull(),
+    /** Hash of the records and everything deleted with them when the request was made. */
+    fingerprint: text('fingerprint').notNull(),
+    status: text('status')
+      .$type<'pending' | 'approved' | 'declined'>()
+      .notNull()
+      .default('pending'),
+    requestedBy: jsonb('requested_by').$type<Actor>().notNull(),
+    decidedBy: jsonb('decided_by').$type<Actor>(),
+    createdAt: createdAt(),
+    decidedAt: timestamptz('decided_at'),
+  },
+  (t) => [
+    index('deletion_requests_status_idx').on(t.workspaceId, t.status, t.createdAt),
+    tenantPolicy('deletion_requests_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/**
  * One execution of a routine's code, and the sandbox jobs around it: a type
  * check, a dry run, a test run or the built-in builder (§5.1, §6.2). This is
  * also the runs' queue: a lease, a fence and attempts, as extension jobs have.

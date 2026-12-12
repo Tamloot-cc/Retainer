@@ -127,6 +127,7 @@ export function ActivityPage() {
   const reviewCount = totals
     ? totals.pendingAssertions +
       totals.mergeSuggestions +
+      totals.deletionRequests +
       totals.unresolvedParticipants +
       (totals.agentQuestions ?? 0) +
       (proposals.data?.total ?? 0)

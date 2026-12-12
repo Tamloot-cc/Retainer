@@ -43,9 +43,10 @@ retainer build status <draft-id> --workspace sales
 `routine run` and `enrollment start` return review links by default. Pass one `--record <id>` per target. To execute directly, elevate in the workspace and add `--execute --expected-version <id> --idempotency-key <key>`. Retry with the same key and inputs. Enrollment also accepts JSON. Confirm in the browser for actions that need the reviewer’s connected account.
 
 Record, event, and memory writes require workspace elevation and keep CLI
-agent attribution. Individual record delete and merge commands show
-impact and open a browser review flow. Bulk delete impact is available
-with `records delete-impact`.
+agent attribution. `record delete <id>… --reason <text>` deletes nothing
+itself: it files one request in the Review inbox and returns its link, for a
+person to approve or decline. `record merge` shows impact and opens a browser
+review flow. Bulk delete impact is available with `records delete-impact`.
 
 ### Jobs authoring
 
