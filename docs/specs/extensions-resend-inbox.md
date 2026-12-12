@@ -453,9 +453,10 @@ environment (retainer-cloud), as treg did.
   moving with a new email, and one delivery when a draft, send or reply repeats
   its idempotency key.
 - **Checked on hosted the same day**, in one workspace: install, outside mail
-  in, and one send through an approved one-off Job, delivered once and imported
-  as an outbound Conversation. Not checked on hosted: `inbox_reply` through a
-  Job.
+  in, and a send and a reply through approved one-off Jobs, each delivered once
+  and imported as an outbound Conversation. With Gmail on the other side, the
+  first email, the Job's reply and the answer to it stayed in one thread at both
+  ends.
 
 ## 8. Risks
 
