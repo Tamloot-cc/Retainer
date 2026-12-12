@@ -122,7 +122,7 @@ export async function openCustomerCall({
   // was placed to speaks first.
   let early: Buffer[] = [];
   const recording = session.recording ? record?.(token) : undefined;
-  const transcript: (CustomerTranscript[number] & { endMs: number })[] = [];
+  const transcript: (CustomerTranscript[number] & { startMs: number; endMs: number })[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   const actionsSeen = new Set<string>();
   let live: VoiceModel;
@@ -163,8 +163,8 @@ export async function openCustomerCall({
     const turn = activity;
     let words = customerWords();
     let state = (await review())?.state;
-    if (state === 'mailbox' && words !== customerWords()) {
-      // A person may have picked up over the recording since.
+    // A person may pick up over the recording while a review runs.
+    while (!closed && state === 'mailbox' && words !== customerWords()) {
       words = customerWords();
       state = (await review())?.state;
     }
@@ -289,12 +289,21 @@ export async function openCustomerCall({
     active();
   };
   const addWords = ({ role, text, startMs, endMs }: Extract<VoiceEvent, { startMs: number }>) => {
-    const last = transcript.findLast((line) => line.role === role);
-    if (last && startMs - last.endMs < PAUSE_MS) {
+    const index = transcript.findLastIndex((line) => line.role === role);
+    const last = transcript[index];
+    // Speech over this line leaves it whole; an answer to it ends it.
+    const answered = last && transcript.slice(index + 1).some((line) => line.startMs >= last.endMs);
+    if (last && !answered && startMs - last.endMs < PAUSE_MS) {
       last.text += text;
       last.endMs = endMs;
     } else if (transcript.length < 250)
-      transcript.push({ role, text, endMs, at: new Date(startedAt + startMs).toISOString() });
+      transcript.push({
+        role,
+        text,
+        startMs,
+        endMs,
+        at: new Date(startedAt + startMs).toISOString(),
+      });
   };
 
   const event = (event: VoiceEvent) => {

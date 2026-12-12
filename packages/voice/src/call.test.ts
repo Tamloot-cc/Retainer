@@ -172,6 +172,19 @@ it('keeps both sides of overlapping speech in their own lines', async () => {
   ]);
 });
 
+it('keeps quick answers after the question they answer', async () => {
+  const { call, words, finished } = await fixture();
+  await words('customer', ' Yes.', 1000, 1300);
+  await words('agent', ' Also cancel Tuesday?', 1400, 2000);
+  await words('customer', ' No.', 2100, 2300);
+  await call?.stop();
+  expect(finished().transcript.map((line: { text: string }) => line.text)).toEqual([
+    'Yes.',
+    'Also cancel Tuesday?',
+    'No.',
+  ]);
+});
+
 it('returns unknown from a slow action without replaying it', async () => {
   const { api, model, act, speak, call } = await fixture();
   api.action.mockReturnValue(new Promise(() => {}));
@@ -332,9 +345,14 @@ it('keeps a person who picks up over a recording', async () => {
   model.review.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   await words('customer', 'Please hold while we connect your call', 0, 2700);
   await words('customer', ' Hi, Dana here', 2800, 3400);
+  const first = answer;
+  model.review.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  first(mailbox);
+  await vi.advanceTimersByTimeAsync(0);
+  await words('customer', ' Hello?', 3400, 3700);
   answer(mailbox);
   await vi.advanceTimersByTimeAsync(0);
-  expect(model.review).toHaveBeenCalledTimes(2);
+  expect(model.review).toHaveBeenCalledTimes(3);
   expect(transport.close).not.toHaveBeenCalled();
 });
 
