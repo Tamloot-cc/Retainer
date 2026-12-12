@@ -181,15 +181,15 @@ export class Resend {
     return result.data;
   }
   /**
-   * The domain workspace addresses go on (spec §4.2, step 5). A team with other domains
-   * must name it `inbox.…`, so setup never falls back to a domain with the team's own mail.
+   * The domain workspace addresses go on (spec §4.2, step 5): always one named `inbox.…`,
+   * so setup never puts a workspace on a domain with the team's own mail.
    */
   async receivingDomain(): Promise<string> {
     const page = await this.request('GET', ['domains'], domainList, { query: { limit: '100' } });
     const domains = page.data.map((d) => ({ ...d, name: d.name.toLowerCase() }));
     const usable = domains.filter(
       (d) =>
-        (domains.length === 1 || d.name.startsWith('inbox.')) &&
+        d.name.startsWith('inbox.') &&
         d.status === 'verified' &&
         d.capabilities?.receiving === 'enabled',
     );

@@ -491,9 +491,9 @@ Allow HTTPS egress to `api.resend.com` for this release. It needs no webhook
 verifier: it polls every minute.
 
 Use a Resend team for this deployment alone if you can: the key reaches all the
-mail in its team. Give it one domain with receiving on and verified MX, SPF and
-DKIM records, such as a subdomain of yours. In a team with other
-domains, name it `inbox.<your domain>`. Create a full-access key in
+mail in its team. Give it a domain named
+`inbox.<your domain>` with receiving on and verified MX, SPF and DKIM records; the
+name keeps workspaces off a domain with your own mail. Create a full-access key in
 that team and set it as `RESEND_INBOX_API_KEY` on the Compose launcher or in the
 hosted job Lambda's environment. The Compose launcher passes it only to Resend
 Inbox jobs. The key can read and send from every inbox in the team, so the

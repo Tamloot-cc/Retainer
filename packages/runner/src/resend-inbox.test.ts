@@ -522,15 +522,6 @@ describe('setup', () => {
     expect(h.kv.get('inbox')?.value).toMatchObject({ address: 'acme@inbox.example.com' });
   });
 
-  it('uses any domain name when it is the only one in the team', async () => {
-    const h = harness();
-    h.setDomains([
-      { name: 'mail.example.com', status: 'verified', capabilities: { receiving: 'enabled' } },
-    ]);
-    expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
-    expect(h.kv.get('inbox')?.value).toMatchObject({ address: 'acme@mail.example.com' });
-  });
-
   it('needs exactly one usable receiving domain and reports the plan limit', async () => {
     const receiving = (name: string) => ({
       name,
@@ -540,6 +531,7 @@ describe('setup', () => {
     for (const domains of [
       [],
       [{ ...receiving(DOMAIN), status: 'pending' }],
+      [receiving('mail.example.com')],
       [receiving('a.example.com'), receiving('b.example.com')],
       [receiving('inbox.example.com'), receiving('inbox.example.org')],
       // Never the team's own mail domain when the inbox. one stops working or is gone.

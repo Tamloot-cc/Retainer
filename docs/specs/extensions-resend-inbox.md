@@ -92,7 +92,7 @@ Setup fails, and the installation shows the reason, when:
 | Code | When |
 |---|---|
 | `provider_not_configured` | The deployment has no `RESEND_INBOX_API_KEY` (§4.6). |
-| `domain_not_configured` | The key's Resend team has no usable receiving domain, or more than one (§4.2, step 5). |
+| `domain_not_configured` | The key's Resend team doesn't have exactly one verified `inbox.…` domain with receiving on. |
 | `address_invalid` | The slug is longer than 64 characters or isn't a valid local part. |
 | `address_reserved` | The slug is `postmaster`, `abuse`, `hostmaster`, `webmaster` or `mailer-daemon`. |
 | `address_taken` | Resend has an inbox at that address that this workspace didn't create (§4.2). |
@@ -215,9 +215,8 @@ or migration.
 3. Read the workspace's ID, `slug` and `name` from `sdk.me()` (`GET /v1/me`,
    `packages/server/src/auth/session.ts`). The run envelope has no slug.
 4. Check the local part: at most 64 characters, not reserved (§3.1).
-5. `GET /domains`. If the team has more than one domain, of any status, only
-   those named `inbox.…` count, so setup never puts a workspace on a domain
-   with the team's own mail. Exactly one must be verified with receiving on, or
+5. `GET /domains`. Only domains named `inbox.…` count, so setup never puts a
+   workspace on a domain with the team's own mail. Exactly one must be verified with receiving on, or
    fail `domain_not_configured`. The domain comes from the team, never from
    configuration.
 6. `POST /inboxes` with the address, `from_name` (the workspace name with
@@ -352,8 +351,7 @@ every reply. An email never changes, so its event and citations hold.
 ### 4.7 Configuration and self-hosting
 
 One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
-one receiving domain, named `inbox.…` if the team has others, and verified MX,
-SPF and DKIM. The domain comes from the
+a receiving domain named `inbox.…` and its verified MX, SPF and DKIM. The domain comes from the
 team (§4.2, step 5), so a self-hoster brings their own team, domain and key
 and changes no code. Without the key, setup and the send tools fail
 `provider_not_configured`.
