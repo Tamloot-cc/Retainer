@@ -216,17 +216,15 @@ function SetupPage({
         installation ? <ExtensionIcon registrationId={installation.registrationId} /> : undefined
       }
       actions={
-        installation ? (
-          <Button variant="ghost" size="small" asChild>
+        <Button variant="ghost" size="small" asChild>
+          {installation ? (
             <Link to="/extensions/$id" params={{ id: installation.id }}>
               Back to extension
             </Link>
-          </Button>
-        ) : (
-          <Button variant="ghost" size="small" asChild>
+          ) : (
             <Link to="/extensions">All extensions</Link>
-          </Button>
-        )
+          )}
+        </Button>
       }
     >
       {children}

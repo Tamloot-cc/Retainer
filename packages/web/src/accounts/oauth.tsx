@@ -566,7 +566,7 @@ function InstallationConsent({ account }: { account: Account }) {
   );
 }
 
-function ReturnAddress({ host }: { host?: string | null }) {
+function ReturnAddress({ host }: { host: string | null }) {
   return host ? (
     <p>
       Allowing sends you back to{' '}

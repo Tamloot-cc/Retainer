@@ -72,8 +72,11 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
   const [error, setError] = useState<Error | null>(null);
   const approval = request.data;
   const unattended = approval?.mode === 'unattended';
-  const reason = approval?.action.arguments.reason;
-  const pending = approval?.status === 'pending' && !answer;
+  const requestedReason = approval?.action.arguments.reason;
+  const reason = typeof requestedReason === 'string' ? requestedReason : '';
+  // An answer given here stands until the refetch returns the saved status.
+  const status = approval?.status === 'pending' && answer ? answer : approval?.status;
+  const pending = status === 'pending';
   async function decide(allow: boolean) {
     if (!approval) return;
     setBusy(true);
@@ -154,19 +157,16 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                       ) : null}
                     </dd>
                   </div>
-                  {typeof reason === 'string' && reason ? (
+                  {reason ? (
                     <div className="grid grid-cols-[6rem_1fr] gap-2 px-3 py-2.5">
                       <dt className="text-muted-foreground">Reason</dt>
                       <dd dir="auto">{reason}</dd>
                     </div>
                   ) : null}
                 </dl>
-                {unattended &&
-                (pending ||
-                  approval.status === 'approved' ||
-                  (approval.status === 'pending' && answer === 'approved')) ? (
+                {unattended && (pending || status === 'approved') ? (
                   <>
-                    <Notice error announce={false}>
+                    <Notice error>
                       <strong>Act without asking in {approval.targetName}</strong>
                       <p className="mt-1">
                         Any agent using this login can act within your role, including resolving
@@ -205,7 +205,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
             ) : (
               <>
                 <p>{describeAction(approval)}</p>
-                {typeof reason === 'string' && reason ? (
+                {reason ? (
                   <p className="text-muted-foreground">
                     Reason from CLI: <bdi>{reason}</bdi>
                   </p>

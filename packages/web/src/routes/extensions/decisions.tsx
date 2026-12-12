@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, MappingDisclosure, Notice } from '../../ui/index.js';
+import { objectByName } from '../state.js';
 import { canCreateField } from './bindings.js';
 import {
   detailKey,
@@ -49,10 +50,11 @@ export function BindingDecisions({
       await refresh();
     },
   });
+  const canSuggest = release.manifest.functions.some((fn) => fn.trigger.kind === 'configure');
   const suggestions = useQuery({
     queryKey: [...detailKey(installation.id), 'suggestions', installation.generation],
     queryFn: ({ signal }) => api.extensionSuggestions(installation.id, undefined, signal),
-    enabled: !!release.manifest.functions.find((fn) => fn.trigger.kind === 'configure'),
+    enabled: canSuggest,
     refetchInterval: (q) =>
       q.state.data?.status === 'queued' || q.state.data?.status === 'running' ? 3000 : false,
   });
@@ -76,24 +78,16 @@ export function BindingDecisions({
         dest?.action === 'existing'
           ? current.bindingTargets?.find((entry) => entry.name === dest.objects[0])
           : undefined;
-      const objSchema = schema.objects.find((entry) => entry.nameSingular === object?.name);
+      const objSchema = objectByName(schema, object?.name);
       const suggested = suggestions.data?.bindings?.[binding.key];
-      const bindingOptions = (current.bindingTargets ?? []).filter((target) =>
-        schema.objects.some(
-          (entry) => entry.nameSingular === target.name && entry.class === binding.class,
-        ),
-      );
-      const rows = [
+      const rows: Destination[] = [
         {
           binding: binding.key,
-          field: undefined as string | undefined,
           label: binding.label,
-          options: bindingOptions.map((target) => ({
-            ...target,
-            label:
-              schema.objects.find((o) => o.nameSingular === target.name)?.labelPlural ??
-              target.name,
-          })),
+          options: (current.bindingTargets ?? []).flatMap((target) => {
+            const entry = objectByName(schema, target.name);
+            return entry?.class === binding.class ? [{ ...target, label: entry.labelPlural }] : [];
+          }),
           skipped: dest?.action === 'skip',
           mapped: object?.id,
           create: !!binding.create,
@@ -118,22 +112,17 @@ export function BindingDecisions({
                 label: field.label,
                 create: canCreateField(binding, field),
                 suggested: choice?.action === 'existing' ? choice.field : undefined,
-                options: (object.fields ?? [])
-                  .filter((target) =>
-                    objSchema?.fields.some(
-                      (entry) => entry.name === target.name && bindableField(entry, field),
-                    ),
-                  )
-                  .map((target) => ({
-                    ...target,
-                    label:
-                      objSchema?.fields.find((f) => f.name === target.name)?.label ?? target.name,
-                  })),
+                options: (object.fields ?? []).flatMap((target) => {
+                  const entry = objSchema?.fields.find((f) => f.name === target.name);
+                  return entry && bindableField(entry, field)
+                    ? [{ ...target, label: entry.label }]
+                    : [];
+                }),
               };
             })
           : []),
       ];
-      const waiting = (row: (typeof rows)[number]) =>
+      const waiting = (row: Destination) =>
         current.waiting?.some(
           (item) =>
             item.binding === binding.key &&
@@ -229,8 +218,7 @@ export function BindingDecisions({
               <Badge tone="success">No pending decisions</Badge>
             )}
           </h2>
-          {groups.length > 0 &&
-          release.manifest.functions.some((fn) => fn.trigger.kind === 'configure') ? (
+          {groups.length > 0 && canSuggest ? (
             <Button
               size="small"
               disabled={locked || suggest.isPending || configuring}
