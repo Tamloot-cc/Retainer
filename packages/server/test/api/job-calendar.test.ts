@@ -297,7 +297,9 @@ it('reads the default calendar of the member the job acts for, not the member wh
 
 it('carries the calendar grant into the authority of every job a version starts', () => {
   const version = (grant: object) =>
-    ({ grant_ceiling: { records: [], model: false, tools: [], ...grant } }) as JobVersion;
+    ({
+      grant_ceiling: { records: [], model: false, tools: [], ...grant },
+    }) as unknown as JobVersion;
   const member = randomUUID();
   expect(authorityFor(version({ calendar: true }), member, true, []).calendar).toBe(true);
   expect(authorityFor(version({}), member, true, [])).not.toHaveProperty('calendar');

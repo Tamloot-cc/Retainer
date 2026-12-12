@@ -16,7 +16,7 @@ const authority: JobAuthority = {
 const version = (calendar?: true) =>
   ({
     grant_ceiling: { records: [], model: false, tools: [], ...(calendar ? { calendar } : {}) },
-  }) as JobVersion;
+  }) as unknown as JobVersion;
 
 describe('movedAuthority', () => {
   it('takes the calendar grant from the new version, so a job gains or loses it with its plan', () => {
