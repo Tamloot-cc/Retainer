@@ -21,11 +21,13 @@ import { connect, fetchClientMetadata, token } from '../helpers/oauth.js';
 
 const db = useTestDatabase();
 let app: AccountsTestApp;
+let customerAgents: CustomerAgents;
 beforeAll(async () => {
   const { tokens } = await testRunTokens();
   const sql = db.connect({ role: 'retainer_app' });
   const catalog = new ExtensionCatalog().runtime;
   const jobs = new Jobs(sql, { catalog, approvalSecret: 'cli-tests' });
+  customerAgents = new CustomerAgents(sql, { accounts: true, catalog });
   app = startAccountsApp(db, {
     jobs: createJobsApi(sql, jobs, { catalog, model: false, agent: false }),
     runTokens: tokens,
@@ -147,11 +149,7 @@ it('lets CLI logins prepare and poll builds and requires the owner’s browser t
 });
 
 const customerAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
-  const agents = new CustomerAgents(db.connect({ role: 'retainer_app' }), {
-    accounts: true,
-    catalog: new ExtensionCatalog().runtime,
-  });
-  const { objects } = await agents.capabilities({
+  const { objects } = await customerAgents.capabilities({
     workspaceId: t.workspace.id,
     actor: { type: 'user', id: t.person.userId },
     scopes: ['read'],

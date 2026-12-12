@@ -35,7 +35,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
-import { CLI_CLIENT_ID, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
+import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -324,10 +324,7 @@ export class Jobs {
       throw forbidden('this job control needs a first-party CLI decision');
     await lockSchemaShared(tx, caller.workspaceId);
     await lockJobMember(tx, caller.workspaceId, cli.userId);
-    const [access] = await tx<{ role: WorkspaceRole | null }[]>`
-      select role from retainer_cli_access(${cli.userId}::uuid, ${CLI_CLIENT_ID},
-        ${cli.loginId}::uuid, ${caller.workspaceId}::uuid)`;
-    const role = access?.role;
+    const role = await currentCliRole(tx, caller.workspaceId, cli);
     const canWrite = role === 'admin' || role === 'editor';
     if (!role || (scope === 'admin' && role !== 'admin') || (scope === 'write' && !canWrite))
       throw forbidden('the CLI login cannot make this job control decision');

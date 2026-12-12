@@ -93,7 +93,6 @@ export function startAccountsApp(
     agentWhatsApp?: AppDeps['agentWhatsApp'];
     routines?: AppDeps['routines'];
     jobs?: AppDeps['jobs'];
-    customerAgents?: AppDeps['customerAgents'];
     runTokens?: AppDeps['runTokens'];
     extensionActivation?: AppDeps['extensionActivation'];
     extensionSecrets?: AppDeps['extensionSecrets'];
@@ -168,7 +167,6 @@ export function startAccountsApp(
     agentWhatsApp: options.agentWhatsApp,
     ...(options.routines ? { routines: options.routines } : {}),
     ...(options.jobs ? { jobs: options.jobs } : {}),
-    ...(options.customerAgents ? { customerAgents: options.customerAgents } : {}),
     ...(options.extensionActivation ? { extensionActivation: options.extensionActivation } : {}),
     ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),
     ...(options.webhooks ? { webhooks: options.webhooks } : {}),
