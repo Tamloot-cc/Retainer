@@ -1,29 +1,23 @@
 import type { EventEmitter } from 'node:events';
 import type { CustomerSession } from '@retainer/shared';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { connectOpenAI } from './openai.js';
 
-type Request = {
-  type: string;
-  event_id: string;
-  response_id?: string;
-  response?: { metadata?: Record<string, string> };
-};
-
-const sockets = vi.hoisted(() => [] as (EventEmitter & { sent: Request[]; close: () => void })[]);
+type Sent = { type: string } & Record<string, unknown>;
+const sockets = vi.hoisted(() => [] as (EventEmitter & { sent: Sent[]; close: () => void })[]);
 
 vi.mock('ws', async () => {
   const { EventEmitter } = await import('node:events');
   class Socket extends EventEmitter {
     static OPEN = 1;
     readyState = Socket.OPEN;
-    sent: Request[] = [];
+    sent: Sent[] = [];
     constructor() {
       super();
       sockets.push(this);
     }
     send(value: string) {
-      this.sent.push(JSON.parse(value) as Request);
+      this.sent.push(JSON.parse(value) as Sent);
     }
     close() {
       this.readyState = 3;
@@ -32,159 +26,186 @@ vi.mock('ws', async () => {
   }
   return { WebSocket: Socket };
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
-function fixture(ready = true) {
+const parameters: CustomerSession['tools'][number]['parameters'] = {
+  type: 'object',
+  properties: {},
+  required: [],
+  additionalProperties: false,
+};
+
+function fixture(started = true) {
   const session: CustomerSession = {
     instructions: 'Answer customer questions.',
     opening: { greeting: 'Hello.' },
-    tools: [],
+    tools: [
+      { name: 'book', description: 'Book a visit', effect: 'write', parameters },
+      { name: 'hang_up', description: 'End', effect: 'none', end: true, parameters },
+    ],
     limits: { deadline: new Date().toISOString(), silenceSeconds: 60, replyLength: 1500, steps: 8 },
-    model: { provider: 'openai', model: 'voice-fixture' },
+    model: { provider: 'openai', model: 'voice-fixture', voice: 'gleam' },
     recording: false,
   };
   const emit = vi.fn();
   const model = connectOpenAI('unused-fixture-key', session, emit);
   const socket = sockets.pop();
-  if (!socket) throw new Error('Missing Realtime socket fixture');
+  if (!socket) throw new Error('Missing socket fixture');
   const receive = (event: object) => socket.emit('message', Buffer.from(JSON.stringify(event)));
-  if (ready) receive({ type: 'session.updated' });
-  return { model, emit, sent: socket.sent, receive };
+  socket.emit('open');
+  const [start] = socket.sent.splice(0);
+  if (started) {
+    receive({ type: 'session.started' });
+    emit.mockClear();
+  }
+  return { model, emit, sent: socket.sent, receive, start, socket };
 }
 
-it('holds a tool follow-up until the current voice response completes', () => {
-  const { model, sent, receive, emit } = fixture();
-  receive({ type: 'response.created', response: { id: 'automatic' } });
-  model.say();
+it('keeps the socket open for final events until session.closed', async () => {
+  const { model, emit, sent, receive, socket } = fixture();
+  const close = vi.spyOn(socket, 'close');
+  const done = model.close();
+  expect(sent).toEqual([{ type: 'session.close' }]);
+  expect(close).not.toHaveBeenCalled();
+  receive({ type: 'session.input_transcript.delta', delta: ' Bye', start_ms: 10, end_ms: 300 });
+  receive({
+    type: 'response.event',
+    event: {
+      type: 'response.completed',
+      response: { usage: { input_tokens: 9, output_tokens: 3 } },
+    },
+  });
+  receive({ type: 'session.closed' });
+  await done;
+  expect(close).toHaveBeenCalledOnce();
+  expect(emit.mock.calls).toEqual([
+    [expect.objectContaining({ type: 'transcript', text: ' Bye' })],
+    [{ type: 'usage', inputTokens: 9, outputTokens: 3 }],
+  ]);
+});
+
+it('bounds the wait for a missing session.closed', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { model, socket, emit } = fixture();
+  const close = vi.spyOn(socket, 'close');
+  const done = model.close();
+  expect(close).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  await done;
+  expect(close).toHaveBeenCalledOnce();
+  expect(emit).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledOnce();
+});
+
+it('settles a pending close once if the connection drops during finalization', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { model, socket, emit, sent } = fixture();
+  const done = model.close();
+  expect(model.close()).toBe(done);
+  socket.emit('close');
+  await done;
+  expect(sent).toEqual([{ type: 'session.close' }]);
+  expect(emit).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('closes immediately when the caller leaves before session startup', async () => {
+  const { model, socket, emit, sent } = fixture(false);
+  const close = vi.spyOn(socket, 'close');
+  await model.close();
+  expect(close).toHaveBeenCalledOnce();
   expect(sent).toEqual([]);
-  receive({ type: 'response.done', response: { id: 'automatic', status: 'completed' } });
-  expect(sent.map(({ type }) => type)).toEqual(['response.create']);
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
+  expect(emit).not.toHaveBeenCalled();
 });
 
-it.each(['before', 'after'])(
-  'retries a follow-up when the provider reports overlap %s the automatic response ends',
-  (order) => {
-    const { model, sent, receive, emit } = fixture();
-    model.say();
-    const first = sent[0];
-    if (!first) throw new Error('Missing initial follow-up');
-    receive({ type: 'response.created', response: { id: 'automatic' } });
-    const finish = { type: 'response.done', response: { id: 'automatic', status: 'completed' } };
-    if (order === 'after') receive(finish);
-    receive({
-      type: 'error',
-      error: { code: 'conversation_already_has_active_response', event_id: first.event_id },
-    });
-    if (order === 'before') {
-      expect(sent).toHaveLength(1);
-      receive(finish);
-    }
-    expect(sent.map(({ type }) => type)).toEqual(['response.create', 'response.create']);
-    expect(sent[1]?.event_id).not.toBe(first.event_id);
-    expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
-  },
-);
-
-it('cancels an active reply and waits for its end before generating the goodbye', () => {
-  const { model, sent, receive, emit } = fixture();
-  receive({ type: 'response.created', response: { id: 'returning' } });
-  model.say();
-  model.say('Say goodbye.', { tools: false, goodbye: true });
-  expect(sent).toEqual([
-    expect.objectContaining({ type: 'response.cancel', response_id: 'returning' }),
-  ]);
-  receive({ type: 'response.done', response: { id: 'returning', status: 'cancelled' } });
-  expect(emit).not.toHaveBeenCalledWith({ type: 'goodbye' });
-  const closing = sent[1];
-  expect(closing).toMatchObject({
-    type: 'response.create',
-    response: { tool_choice: 'none', metadata: { purpose: 'goodbye' } },
-  });
-  const response = { id: 'closing', metadata: closing?.response?.metadata };
-  receive({ type: 'response.created', response });
-  expect(emit).toHaveBeenCalledWith({ type: 'response_start', goodbye: true });
-  receive({ type: 'response.done', response: { ...response, status: 'completed' } });
-  expect(emit).toHaveBeenCalledWith({ type: 'goodbye' });
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
-});
-
-it('keeps the goodbye when the prior reply finishes before the cancellation reaches it', () => {
-  const { model, sent, receive, emit } = fixture();
-  receive({ type: 'response.created', response: { id: 'returning' } });
-  model.say('Say goodbye.', { tools: false, goodbye: true });
-  const cancel = sent[0];
-  if (!cancel) throw new Error('Missing cancellation');
-  receive({ type: 'response.done', response: { id: 'returning', status: 'completed' } });
-  receive({
-    type: 'error',
-    error: {
-      type: 'invalid_request_error',
-      code: 'response_cancel_not_active',
-      event_id: cancel.event_id,
+it('starts with the agent’s model and voice, and gives its actions to the backend', () => {
+  const { start } = fixture();
+  expect(start).toMatchObject({
+    type: 'session.start',
+    session: {
+      model: 'voice-fixture',
+      instructions: expect.stringMatching(/^Answer customer questions\.[\s\S]*until hang_up runs/),
+      audio: { format: { type: 'audio/pcm', rate: 24_000 }, output: { voice: 'gleam' } },
+      delegation: { responses: { tools: [{ name: 'book' }, { name: 'hang_up' }] } },
     },
   });
-  const response = { id: 'closing', metadata: sent[1]?.response?.metadata };
-  receive({ type: 'response.created', response });
-  receive({ type: 'response.done', response: { ...response, status: 'completed' } });
-  expect(emit).toHaveBeenCalledWith({ type: 'goodbye' });
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
 });
 
-it('keeps the session usable after a rejected client request', () => {
-  const { model, sent, receive, emit } = fixture();
-  model.say('First request');
-  model.say('Queued request');
-  const first = sent[0];
-  if (!first) throw new Error('Missing initial request');
-  receive({
-    type: 'error',
-    error: { type: 'invalid_request_error', code: 'invalid_value', event_id: first.event_id },
+it('asks for an action once its response is complete, and then returns the result', () => {
+  const { model, emit, sent, receive } = fixture();
+  const backend = (event: object) =>
+    receive({ type: 'response.event', delegation_id: 'task', event });
+  const item = { type: 'function_call', call_id: 'c1', name: 'book', arguments: '{"day":"Tue"}' };
+  backend({ type: 'response.output_item.done', item });
+  expect(emit).not.toHaveBeenCalled();
+  backend({
+    type: 'response.completed',
+    response: { usage: { input_tokens: 10, output_tokens: 3 } },
   });
-  expect(sent.map(({ type }) => type)).toEqual(['response.create', 'response.create']);
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
+  expect(emit.mock.calls).toEqual([
+    [{ type: 'usage', inputTokens: 10, outputTokens: 3 }],
+    [{ type: 'actions', actions: [{ id: 'c1', name: 'book', input: { day: 'Tue' } }] }],
+  ]);
+  model.results([{ id: 'c1', result: { outcome: 'done' } }]);
+  expect(sent).toEqual([
+    {
+      type: 'response.item.create',
+      item: { type: 'function_call_output', call_id: 'c1', output: '{"outcome":"done"}' },
+    },
+    { type: 'response.create' },
+  ]);
+});
+
+it('reports what each side said with its time', () => {
+  const { emit, receive } = fixture();
+  receive({ type: 'session.input_transcript.delta', delta: ' hi', start_ms: 200, end_ms: 400 });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({
+    type: 'transcript',
+    role: 'customer',
+    text: ' hi',
+    startMs: 200,
+    endMs: 400,
+  });
+});
+
+it('keeps the session after a rejected request, and logs no customer text', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { emit, receive } = fixture();
+  receive({ type: 'error', error: { type: 'invalid_request_error', code: 'Dana said no' } });
+  expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'unknown');
+  expect(emit).not.toHaveBeenCalled();
   receive({ type: 'error', error: { type: 'server_error' } });
-  expect(emit).toHaveBeenCalledWith({ type: 'lost' });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({ type: 'lost' });
 });
 
-it('reports a failure when the session cannot start', () => {
-  const { receive, emit } = fixture(false);
-  receive({ type: 'error', error: { type: 'invalid_request_error', code: 'invalid_value' } });
-  expect(emit).toHaveBeenCalledWith({ type: 'lost' });
+it('reports a session that cannot start', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { emit, receive } = fixture(false);
+  receive({ type: 'error', error: { code: 'invalid_model' } });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({ type: 'lost' });
 });
 
-it('reports a rejected speech request when no response is waiting to replace it', () => {
-  const { model, sent, receive, emit } = fixture();
-  model.say('Greet the customer.');
-  const eventId = sent[0]?.event_id;
-  if (!eventId) throw new Error('Missing greeting request');
-  receive({
-    type: 'error',
-    error: { type: 'invalid_request_error', code: 'invalid_value', event_id: eventId },
-  });
-  expect(emit).toHaveBeenCalledWith({ type: 'response_failed' });
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
-});
-
-it('receives an out-of-band summary while a default conversation reply is active', () => {
-  const { model, sent, receive, emit } = fixture();
-  receive({ type: 'response.created', response: { id: 'ordinary' } });
-  model.summarize([]);
-  expect(sent).toEqual([
-    expect.objectContaining({
-      type: 'response.create',
-      response: expect.objectContaining({ conversation: 'none', metadata: { purpose: 'summary' } }),
+it('reviews a call outside the conversation', async () => {
+  const review = { state: 'over', summary: 'Booked.' };
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      output: [{ content: [{ text: JSON.stringify(review) }] }],
+      usage: { input_tokens: 4, output_tokens: 2 },
     }),
-  ]);
-  const summary = { id: 'summary', metadata: { purpose: 'summary' } };
-  receive({ type: 'response.created', response: summary });
-  receive({
-    type: 'response.done',
-    response: {
-      ...summary,
-      status: 'completed',
-      output: [{ type: 'message', content: [{ text: 'The customer asked about hours.' }] }],
-    },
+  );
+  const { model, sent } = fixture();
+  const transcript = [{ role: 'customer' as const, text: 'Bye', at: new Date().toISOString() }];
+  expect(await model.review(transcript, AbortSignal.timeout(1000))).toEqual({
+    ...review,
+    inputTokens: 4,
+    outputTokens: 2,
   });
-  expect(emit).toHaveBeenCalledWith({ type: 'summary', text: 'The customer asked about hours.' });
-  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
+  expect(sent).toEqual([]);
+  expect(JSON.parse(String(request.mock.lastCall?.[1]?.body))).toMatchObject({ store: false });
 });

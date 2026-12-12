@@ -15,17 +15,13 @@ export async function browserCustomerCall(
   let cursor = 0;
   let ended = false;
 
-  const clear = () => {
-    for (const source of queued) source.stop();
-    queued.clear();
-    cursor = context.currentTime;
-  };
   const close = () => {
     if (ended) return;
     ended = true;
     microphone?.disconnect();
     for (const track of media?.getTracks() ?? []) track.stop();
-    clear();
+    for (const source of queued) source.stop();
+    queued.clear();
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
     void context.close();
   };
@@ -55,7 +51,6 @@ export async function browserCustomerCall(
     connection.addEventListener('message', ({ data }: MessageEvent<ArrayBuffer | string>) => {
       if (typeof data === 'string') {
         const message = JSON.parse(data) as { type: string; name?: string; message?: string };
-        if (message.type === 'clear') clear();
         if (message.type === 'ready') {
           ready = true;
           state('Call connected');

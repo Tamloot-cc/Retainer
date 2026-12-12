@@ -24,22 +24,27 @@ const voice = createBrowserVoiceServer({
     let spoken = false;
     queueMicrotask(() => emit({ type: 'ready' }));
     return {
-      say(_instructions, options) {
-        emit({ type: 'response_start', goodbye: options?.goodbye });
-        emit({ type: 'audio', pcm: Buffer.alloc(4800), item: 'voice' });
-        emit(options?.goodbye ? { type: 'goodbye' } : { type: 'response', calls: [] });
+      say() {
+        emit({ type: 'audio', pcm: Buffer.alloc(4800, 0x10) });
       },
       audio() {
         if (spoken) return;
         spoken = true;
-        emit({ type: 'transcript', role: 'customer', text: 'Goodbye' });
-        emit({ type: 'response', calls: [{ id: 'end-call', name: 'end', input: {} }] });
+        emit({ type: 'transcript', role: 'customer', text: 'Goodbye', startMs: 100, endMs: 400 });
+        emit({ type: 'actions', actions: [{ id: 'end-call', name: 'end', input: {} }] });
       },
-      toolResult() {},
-      interrupt() {},
+      results([{ id, result }]) {
+        if (id === 'end-call' && result.outcome === 'done')
+          emit({ type: 'audio', pcm: Buffer.alloc(4800, 0x20) });
+      },
       close() {},
-      summarize() {
-        emit({ type: 'summary', text: 'The customer said goodbye. The call ended.' });
+      async review() {
+        return {
+          state: 'over',
+          summary: 'The customer said goodbye. The call ended.',
+          inputTokens: 10,
+          outputTokens: 8,
+        };
       },
     };
   },

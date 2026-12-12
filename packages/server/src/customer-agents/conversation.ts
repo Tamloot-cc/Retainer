@@ -54,6 +54,7 @@ import {
   requireCustomerWrite,
 } from './service.js';
 import { compileCustomerSession } from './session.js';
+import { workspaceZone } from './times.js';
 
 export {
   type ConversationRow,
@@ -393,6 +394,7 @@ export class CustomerConversations {
             where id = ${row.called_record_id} and deleted_at is null`
         : [];
       const schema = await getSchema(tx, row.workspace_id);
+      const timeZone = await workspaceZone(tx, row.workspace_id);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
       const prepared = await tx
@@ -411,6 +413,7 @@ export class CustomerConversations {
             // on that call's own records is given to it.
             row.direction === 'outbound' ? null : row.caller_number,
             row.agent_id,
+            timeZone,
           );
           if (row.channel === 'voice') {
             if (text) await bounded`set local statement_timeout = default`;
@@ -457,6 +460,7 @@ export class CustomerConversations {
           definition.voice.record &&
           !!this.agents.options.speechAvailable,
         !!row.preview_by,
+        timeZone,
         row.goal === null ? undefined : { goal: row.goal, person: called?.label ?? null },
       );
       const ensureTime = () => {

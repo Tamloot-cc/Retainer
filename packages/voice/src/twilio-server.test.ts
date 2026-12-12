@@ -59,9 +59,13 @@ async function fixture() {
   const model = {
     audio: vi.fn(),
     say: vi.fn(),
-    toolResult: vi.fn(),
-    interrupt: vi.fn(),
-    summarize: vi.fn(() => emit({ type: 'summary', text: 'Call complete.' })),
+    results: vi.fn(),
+    review: vi.fn(async () => ({
+      state: 'over' as const,
+      summary: 'Call complete.',
+      inputTokens: 0,
+      outputTokens: 0,
+    })),
     close: vi.fn(),
   };
   const connect = vi.fn((_session: CustomerSession, events: (event: VoiceEvent) => void) => {
@@ -131,7 +135,7 @@ it('rejects unsigned upgrades and start frames from a different call or account'
   expect(f.claim).not.toHaveBeenCalled();
 });
 
-it('streams both audio directions, clears interrupted playback, and hangs up after the goodbye mark', async () => {
+it('streams both audio directions, and hangs up after the goodbye mark', async () => {
   const f = await fixture();
   const ws = f.socket(f.signature);
   await once(ws, 'open');
@@ -146,15 +150,9 @@ it('streams both audio directions, clears interrupted playback, and hangs up aft
   expect(f.claim).toHaveBeenCalledWith(id, 'fake-admission', expect.any(AbortSignal), call);
   f.emit({ type: 'ready' });
   await Promise.resolve();
-  expect(f.model.say).toHaveBeenCalledWith(
-    expect.stringContaining('Hello from the published agent'),
-    {
-      tools: false,
-    },
-  );
+  expect(f.model.say).toHaveBeenCalledWith(expect.any(String), 'Hello from the published agent');
   const payload = Buffer.from([0x80, 0xff, 0]).toString('base64');
   f.emit({ type: 'audio', pcm: decodeTwilioAudio(Buffer.from(payload, 'base64')) });
-  f.emit({ type: 'response', calls: [] });
   await vi.waitFor(() =>
     expect(notices).toContainEqual({ event: 'media', streamSid: stream, media: { payload } }),
   );
@@ -163,27 +161,27 @@ it('streams both audio directions, clears interrupted playback, and hangs up aft
     expect(f.model.audio).toHaveBeenCalledWith(decodeTwilioAudio(Buffer.from(payload, 'base64'))),
   );
 
-  f.emit({ type: 'speech' });
-  await vi.waitFor(() => expect(notices).toContainEqual({ event: 'clear', streamSid: stream }));
-  f.emit({ type: 'speech_end' });
-  f.emit({ type: 'response', calls: [{ id: 'end', name: 'end', input: {} }] });
-  await Promise.resolve();
-  expect(f.model.say).toHaveBeenLastCalledWith(expect.stringContaining('goodbye'), {
-    tools: false,
-    goodbye: true,
-  });
-  f.emit({ type: 'response_start', goodbye: true });
-  f.emit({ type: 'audio', pcm: Buffer.alloc(12) });
-  f.emit({ type: 'goodbye' });
-  await vi.waitFor(() =>
-    expect(notices).toContainEqual({ event: 'mark', streamSid: stream, mark: { name: 'goodbye' } }),
+  f.emit({ type: 'transcript', role: 'customer', text: 'Bye', startMs: 0, endMs: 300 });
+  f.emit({ type: 'actions', actions: [{ id: 'end', name: 'end', input: {} }] });
+  f.emit({ type: 'audio', pcm: Buffer.alloc(12, 0x20) });
+  await vi.waitFor(
+    () =>
+      expect(notices).toContainEqual({
+        event: 'mark',
+        streamSid: stream,
+        mark: { name: expect.stringMatching(/^goodbye-/) },
+      }),
+    { timeout: 3000 },
   );
   send('mark', { mark: { name: 'idle-1' } });
   expect(f.finish).not.toHaveBeenCalled();
   expect(f.endCall).not.toHaveBeenCalled();
   expect(ws.readyState).toBe(WebSocket.OPEN);
   const closed = once(ws, 'close');
-  send('mark', { mark: { name: 'goodbye' } });
+  send(
+    'mark',
+    notices.findLast((notice) => (notice as { event: string }).event === 'mark') as object,
+  );
   await closed;
   expect(f.endCall).toHaveBeenCalledExactlyOnceWith(call);
   await vi.waitFor(() =>
@@ -203,6 +201,6 @@ it('accepts the stream of a call Retainer placed, which names its call only in t
   ws.send(JSON.stringify({ ...startup, start: { ...startup.start, customParameters } }));
   await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
   f.emit({ type: 'ready' });
-  f.emit({ type: 'response_failed' });
+  f.emit({ type: 'lost' });
   await vi.waitFor(() => expect(f.finish).toHaveBeenCalledOnce());
 });
