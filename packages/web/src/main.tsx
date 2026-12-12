@@ -57,7 +57,7 @@ import {
   WorkspaceContext,
 } from './api/client.js';
 import { UpdatingBanner } from './api/maintenance.js';
-import { canRetryRead } from './api/read-errors.js';
+import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { CommandPalette } from './routes/command.js';
@@ -835,7 +835,7 @@ const newQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: {
-        retry: (failures, error) => failures < 1 && canRetryRead(error),
+        retry: (failures, error) => failures < 1 && isTransientReadError(error),
         staleTime: 10_000,
         refetchOnWindowFocus: 'always',
       },

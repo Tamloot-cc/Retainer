@@ -48,6 +48,11 @@ describe('request recovery', () => {
   it('forgets a stale snapshot after denial and keeps it hidden through the next network failure', async () => {
     const client = new QueryClient();
     const queryKey = ['recordings'];
+    const inconsistentStates: string[] = [];
+    const unsubscribe = client.getQueryCache().subscribe(({ query }) => {
+      if (query.state.status === 'success' && query.state.data === undefined)
+        inconsistentStates.push(query.queryHash);
+    });
     const load = vi.fn<() => Promise<string>>().mockResolvedValueOnce('Last loaded recordings');
     const fetch = () =>
       client.fetchQuery({
@@ -68,7 +73,9 @@ describe('request recovery', () => {
       expect(client.getQueryData(queryKey)).toBeUndefined();
       load.mockResolvedValueOnce('Fresh recordings');
       await expect(fetch()).resolves.toBe('Fresh recordings');
+      expect(inconsistentStates).toEqual([]);
     } finally {
+      unsubscribe();
       client.clear();
     }
   });

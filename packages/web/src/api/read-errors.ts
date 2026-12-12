@@ -19,8 +19,15 @@ export async function readWithStaleData<T>(
   try {
     return await read();
   } catch (error) {
-    if (!signal.aborted && !isTransientReadError(error))
-      client.getQueryCache().find({ queryKey, exact: true })?.setState({ data: undefined });
+    if (!signal.aborted && !isTransientReadError(error)) {
+      // Clear the result before the fetch publishes its error. A query with
+      // no result cannot still report success to a mounted observer.
+      client.getQueryCache().find({ queryKey, exact: true })?.setState({
+        data: undefined,
+        status: 'pending',
+        error: null,
+      });
+    }
     throw error;
   }
 }
