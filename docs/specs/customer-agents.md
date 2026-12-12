@@ -229,7 +229,7 @@ For each channel:
 - **Destinations use stable IDs.** After workspace schema setup, the builder
   offers the mapped conversation event and contact phone field as defaults.
   The published version stores its explicit event and authorized match fields.
-  Empty match fields expose no customer records. Rebinding the workspace
+  Empty match fields expose no existing customer records. Rebinding the workspace
   leaves published scope and destinations intact.
 - **Style is the only prose that differs by channel.** A call needs short
   spoken sentences and one question at a time. A message needs paragraphs
@@ -306,7 +306,7 @@ conversation's scope.
 | Part            | In a preview                                                                |
 | --------------- | --------------------------------------------------------------------------- |
 | Core reads      | Live, within those limits. This includes `read` and `find_times` (§8.1)     |
-| Writes          | Simulated. The result is marked as an example and nothing is written        |
+| Writes          | Simulated. Create returns an example handle for later actions. No CRM record is written |
 | Extension tools | Not called. The agent gets the draft's example result, marked as an example |
 
 - The builder writes one example result for each extension tool in the
@@ -509,11 +509,11 @@ live records that hold it in the phone fields this version names. A shared
 number can match several records. No match still lets the agent answer
 from its knowledge.
 
-**The scope** is the matched records, plus the records linked to them
+**The initial scope** is the matched records, plus the records linked to them
 through the links the version declares. A version for "read back the
 status of their request" declares the link from a person to their
 requests, because the request rarely holds the phone number itself. Links
-are followed one step. A scope holds at most 50 records, the most recently
+are followed one step. The initial scope holds at most 50 records, the most recently
 changed first.
 
 **A number is a hint, not proof.** A signed webhook proves the provider
@@ -528,8 +528,8 @@ because WhatsApp ties the account to the number. So:
 - Proving identity inside a conversation, such as a code by SMS, is later
   (§14).
 
-**The brief** is built from the scope before the conversation starts. It
-gives each record a short handle (`r1`, `r2`), the fields the version
+**The brief** is built from the scope when the runtime claims a call or text
+turn. It gives each record a handle, the fields the version
 lists, and the recent events on those records with their dates and
 summaries. Events include earlier conversations with this agent on any
 channel, so a caller who wrote yesterday is recognized today. For a number
@@ -545,9 +545,17 @@ hours. Results of earlier actions are not carried over.
 misses the greeting deadline, the agent greets at once, and actions that
 need records wait for it or say that the context is unavailable.
 
-**A browser call** has no number from a provider. Its scope is empty.
+**A browser call** has no number from a provider. Its initial scope is empty.
 Names and numbers said or written in a conversation can be inputs to an
-action. They never widen the scope.
+action. They never bring existing records into scope.
+
+**A successful create** adds only the new record created by that conversation.
+It follows no links and performs no identity lookup, even if a stated name
+or number belongs to another record. The conversation can use the new record
+through its handle until it ends, including across text turns. Its create
+and write limits still apply. If staff merge that record in either
+direction, its handle becomes unavailable to the conversation. A preview
+applies the same scope rule to its simulated records.
 
 ## 8. Actions
 
@@ -590,9 +598,16 @@ Every input of an action is bound in the version to one source:
 | `caller` | What the customer said or wrote: typed, bounded in length, never a record ID |
 
 - **Scoped by the token, not by the model.** The model names a record by
-  its handle from the brief. The server turns the handle into an ID for
-  this conversation only. No argument can name a record outside the scope,
-  and an unknown handle is refused.
+  its handle from this conversation's brief or a successful create result.
+  The server turns the handle into an ID for this conversation only. No
+  argument can name a record outside the scope, and an unknown handle is
+  refused.
+- **Names** use a caller binding of type `full_name` on a `full_name` field.
+  Pass the full name as one string. The first word goes in `first`, and
+  the remaining words go in `last` in the order supplied. A single-word
+  name has an empty `last`.
+- **Phone numbers** use a caller binding of type `phone` and must be in
+  international format with `+`, country code, and digits only.
 - **When several records match** and an action needs one, the agent asks
   which one the customer means.
 - **Outputs are listed too.** The model gets the outcome and only the
@@ -602,7 +617,9 @@ Every input of an action is bound in the version to one source:
   publish screen shows what it did ask for.
 - **Creating a record** needs a `create` action for that type. A
   conversation with no matching record does not create a contact on its
-  own.
+  own. A create that returns `done` includes its handle in `output.record`.
+  A later action can pass that handle to a `record` binding, with no
+  `field` when setting a relation.
 
 ### 8.3 Outcomes
 
@@ -734,10 +751,12 @@ log none (§4.4).
   `occurredAt`: when the call was answered or the first message arrived.
 - **Participants and `about`.** The customer's number is stored as a
   participant when there is one. A record is linked as a participant when
-  the conversation established which record was involved. A shared number
-  alone does not identify one person. `about` links the records the
-  actions touched. Other records in the scope get no timeline entry merely
-  because they matched.
+  the conversation touched exactly one match. If it touched no match, a
+  single record it created on the workspace's contact object is linked as
+  the participant. A shared number alone does not identify one person.
+  `about` links the other records the actions touched. The finished event
+  follows merges to the surviving record. Records in the scope get no
+  timeline entry merely because they matched.
 - **Details.** `conversation: { id, agent, version, line, channel,
   direction, durationMs, messages, outcome }`, and the action calls with
   their outcomes.
