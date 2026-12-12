@@ -5,6 +5,7 @@ import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
+import { hostedCustomerEgress } from './customer-egress.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
@@ -29,6 +30,7 @@ async function createHandler() {
       config.RETAINER_EXECUTOR_FUNCTION
         ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
         : undefined,
+      hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)?.dialer,
     ),
     ...(services.broker ? { extensionSecrets: services.broker } : {}),
     extensionOAuthClients: services.oauthClients,

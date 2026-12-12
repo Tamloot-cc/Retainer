@@ -27,6 +27,14 @@ export type ConversationRow = {
   tester_staff: StaffBinding | null;
   channel: CustomerChannel;
   caller_number: string | null;
+  direction: 'inbound' | 'outbound';
+  provider_call_sid: string | null;
+  called_record_id: string | null;
+  from_number_id: string | null;
+  goal: string | null;
+  job_id: string | null;
+  job_action_id: string | null;
+  hangup_reason: 'machine' | 'stopped' | null;
   status: 'waiting' | 'ringing' | 'open' | 'ended' | 'logged' | 'log_failed' | 'missed';
   admission_hash: string | null;
   token_hash: string | null;

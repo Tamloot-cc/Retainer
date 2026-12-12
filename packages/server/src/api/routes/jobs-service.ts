@@ -7,10 +7,12 @@ import {
   WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
 import type { Caller } from '../../caller.js';
+import type { OutboundCalls } from '../../customer-agents/outbound.js';
 import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
+import { jobCallsLabel } from '../../job-runtime/calls.js';
 import { jobAccess } from '../../job-runtime/review.js';
 import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
@@ -41,7 +43,13 @@ function receipt(row: Awaited<ReturnType<Jobs['start']>>): JobStartReceipt {
 export function createJobsApi(
   sql: Sql,
   service: Jobs,
-  options: { catalog: RuntimeCatalog; model: boolean; agent: boolean },
+  options: {
+    catalog: RuntimeCatalog;
+    model: boolean;
+    agent: boolean;
+    /** Phone calls: present when this deployment can place them. */
+    calls?: { hangUp: OutboundCalls['hangUp'] };
+  },
 ): JobsApi & JobDraftTools {
   const reads = new JobReads(sql);
   async function getVersion(caller: Caller, planId: string, id: string) {
@@ -66,14 +74,19 @@ export function createJobsApi(
         const accounts = await jobAccountLabels(tx, caller.workspaceId, bindings);
         return {
           accounts: accounts.map(({ label, provider }) => ({ label, provider })),
-          access: jobAccess(await getSchema(tx, caller.workspaceId), grant, { accounts }),
+          access: jobAccess(
+            await getSchema(tx, caller.workspaceId),
+            grant,
+            { accounts },
+            await jobCallsLabel(tx, caller.workspaceId, grant),
+          ),
         };
       },
       caller.userId,
     );
   }
   return {
-    capabilities: (caller) => jobCapabilities(sql, caller, options),
+    capabilities: (caller) => jobCapabilities(sql, caller, { ...options, calls: !!options.calls }),
     proposeDraft: async (caller, surface, draft, key) => {
       const { reference, legacy } = await service.proposeDraft(caller, surface, draft, key);
       return legacy ?? reference;
@@ -100,6 +113,11 @@ export function createJobsApi(
         ),
         inWorkspace(sql, workspaceId, async (tx) => ({
           schema: await getSchema(tx, workspaceId),
+          callsLabel: await jobCallsLabel(
+            tx,
+            workspaceId,
+            jobGrantCeiling.parse(version.grant_ceiling),
+          ),
           triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),
         })),
       ]);
@@ -114,6 +132,7 @@ export function createJobsApi(
         review.kind,
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
+        presentation.callsLabel,
       );
       return {
         ...status,
@@ -195,8 +214,11 @@ export function createJobsApi(
     previewTrigger: (caller, plan, source) => service.previewTrigger(caller, plan, source),
     planStats: (caller, plan) => service.planStats(caller, plan),
     planSweeps: (caller, plan, page) => service.planSweeps(caller, plan, page),
-    controlPlanJobs: (caller, plan, version, control) =>
-      service.controlPlanJobs(caller, plan, version, control),
+    controlPlanJobs: async (caller, plan, version, control) => {
+      const changed = await service.controlPlanJobs(caller, plan, version, control);
+      if (control === 'stop') await options.calls?.hangUp(caller.workspaceId, { planId: plan });
+      return changed;
+    },
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
     prepareBulkStart: async (caller, planId, input) => {
       const prepared = await service.prepareBulkStart(caller, planId, input);
@@ -280,6 +302,7 @@ export function createJobsApi(
       ),
     stop: async (caller, job) => {
       await service.stop(caller, job);
+      await options.calls?.hangUp(caller.workspaceId, { jobId: job });
       return reads.job(caller, job);
     },
     retry: async (caller, job) => {

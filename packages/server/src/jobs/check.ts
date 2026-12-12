@@ -69,6 +69,7 @@ export function jobSdkDescription(
       model: grant.model && available.model,
       agent,
       ...(grant.calendar ? { calendar: true } : {}),
+      ...(grant.calls ? { calls: true } : {}),
     });
   });
 }

@@ -143,7 +143,7 @@ it('streams both audio directions, clears interrupted playback, and hangs up aft
   ws.send(JSON.stringify({ event: 'connected' }));
   ws.send(JSON.stringify(startup));
   await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
-  expect(f.claim).toHaveBeenCalledWith(id, 'fake-admission', expect.any(AbortSignal));
+  expect(f.claim).toHaveBeenCalledWith(id, 'fake-admission', expect.any(AbortSignal), call);
   f.emit({ type: 'ready' });
   await Promise.resolve();
   expect(f.model.say).toHaveBeenCalledWith(
@@ -193,4 +193,16 @@ it('streams both audio directions, clears interrupted playback, and hangs up aft
       expect.objectContaining({ outcome: 'answered', summary: 'Call complete.' }),
     ),
   );
+});
+
+it('accepts the stream of a call Retainer placed, which names its call only in the start frame', async () => {
+  const f = await fixture();
+  const ws = f.socket(f.signature);
+  await once(ws, 'open');
+  const customParameters = { id, admission: 'fake-admission' };
+  ws.send(JSON.stringify({ ...startup, start: { ...startup.start, customParameters } }));
+  await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce());
+  f.emit({ type: 'ready' });
+  f.emit({ type: 'response_failed' });
+  await vi.waitFor(() => expect(f.finish).toHaveBeenCalledOnce());
 });

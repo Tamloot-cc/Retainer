@@ -38,6 +38,12 @@ export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDi
           </div>
         ))}
       </dl>
+      {disclosure.calls && (
+        <p>
+          This agent can also place calls. A job decides whom it calls and why, and whoever picks up
+          can hear and change the same.
+        </p>
+      )}
     </section>
   );
 }

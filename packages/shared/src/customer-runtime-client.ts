@@ -34,13 +34,13 @@ export class CustomerRuntimeApi {
     return (await response.json()) as T;
   }
 
-  claim(id: string, admission: string, signal?: AbortSignal) {
+  claim(id: string, admission: string, signal?: AbortSignal, callSid?: string) {
     return this.post<{
       token: string;
       turn: number;
       session: CustomerSession;
       line?: CustomerLineJob;
-    }>(id, 'claim', this.credential, { admission }, signal);
+    }>(id, 'claim', this.credential, { admission, ...(callSid && { callSid }) }, signal);
   }
 
   action(

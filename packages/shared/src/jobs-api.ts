@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import type { CustomerOutcome } from './customer-agents.js';
 import type { JobPreviewEvidence } from './job-runtime.js';
 
 const jsonObject = z.record(z.string(), z.json());
@@ -54,6 +55,12 @@ export const jobGrantCeiling = z.strictObject({
     .optional()
     .describe(
       'true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.',
+    ),
+  calls: z
+    .strictObject({ agentId: z.uuid(), numberId: z.uuid() })
+    .optional()
+    .describe(
+      'Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.',
     ),
   tools: z
     .array(
@@ -391,6 +398,11 @@ export type JobCapabilities = {
   agent: boolean;
   /** Calendar availability can be granted (`grantCeiling.calendar`). */
   calendar: boolean;
+  /** Who can phone people and from which numbers (`grantCeiling.calls`). Null where calls are not set up. */
+  calls: {
+    agents: { agentId: string; name: string }[];
+    numbers: { numberId: string; number: string; answeredBy: string | null }[];
+  } | null;
   tools: (JobGrantCeiling['tools'][number] & {
     label: string;
     inputSchema: unknown;
@@ -572,6 +584,7 @@ export type JobDeliveryKind =
   | 'answer'
   | 'note'
   | 'action_retry'
+  | 'call'
   | 'expiry';
 
 export type JobRunEnding =
@@ -590,6 +603,8 @@ export type JobActionView = {
   finishedAt: string | null;
   errorCode: string | null;
   retryRequestHash: string | null;
+  /** On a phone call: how it went, once it ended, and its event, once logged. */
+  call?: { outcome: CustomerOutcome | null; eventId: string | null };
 };
 
 export type JobQuestion = {

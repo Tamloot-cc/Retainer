@@ -50,6 +50,10 @@ type Options = {
     guard?: JobActionGuard,
   ) => Promise<JobAction>;
   agent?: Pick<Adapter, 'enqueue'>;
+  /** Phone calls: admitted in the broker's transaction, then dialed after it commits. */
+  calls?: Adapter & {
+    dispatch(lease: JobLease, actionId: string): Promise<unknown>;
+  };
 };
 
 function result(action: JobAction): JobActionResult {
@@ -331,12 +335,14 @@ export class JobActionBroker {
         ? this.options.agent
         : request.kind === 'model'
           ? this.options.model
-          : this.options.tool;
+          : request.kind === 'call'
+            ? this.options.calls
+            : this.options.tool;
     if (!adapter)
       throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
     const outcome = await this.withAuthority(lease, () =>
       inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-        if (guard && request.kind !== 'tool') {
+        if (guard && request.kind !== 'tool' && request.kind !== 'call') {
           await admitJob(tx, lease);
           await guard(tx);
         }
@@ -344,7 +350,15 @@ export class JobActionBroker {
       }),
     );
     if (request.kind === 'tool' && outcome.status === 'pending') await this.options.wakeTools?.();
+    if (request.kind === 'call' && outcome.status === 'pending')
+      return this.dial(lease, outcome.actionId);
     return outcome;
+  }
+
+  /** The call is admitted and committed: hand it to the provider and read how that went. */
+  private async dial(lease: JobLease, actionId: string) {
+    await this.withAuthority(lease, async () => this.options.calls?.dispatch(lease, actionId));
+    return this.poll(lease, actionId);
   }
 
   async poll(lease: JobLease, actionId: string, guard?: JobActionGuard) {
@@ -374,6 +388,7 @@ export class JobActionBroker {
   }
 
   async dispatchRetry(lease: JobLease, actionId: string) {
+    let call = false;
     const outcome = await this.withAuthority(lease, () =>
       inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
         await admitJob(tx, lease);
@@ -383,7 +398,8 @@ export class JobActionBroker {
         if (!claimed)
           throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
         const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
-        if (!action.retry_of || action.kind !== 'tool') throw notFound('job action retry');
+        if (!action.retry_of || (action.kind !== 'tool' && action.kind !== 'call'))
+          throw notFound('job action retry');
         // An authorized resend still honors the stop rule; its prompted run is exempt from the gap.
         const refusal =
           action.effect_class === 'send' &&
@@ -397,10 +413,16 @@ export class JobActionBroker {
             error_code=${refusal},finished_at=clock_timestamp() where id=${action.id} returning *`;
           return result(refused ?? action);
         }
-        return result(await this.options.tool.retry(tx, lease, action));
+        call = action.kind === 'call';
+        const adapter = call ? this.options.calls : this.options.tool;
+        if (!adapter)
+          throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
+        return result(await adapter.retry(tx, lease, action));
       }),
     );
-    if (outcome.status === 'pending') await this.options.wakeTools?.();
+    if (outcome.status !== 'pending') return outcome;
+    if (call) return this.dial(lease, outcome.actionId);
+    await this.options.wakeTools?.();
     return outcome;
   }
 

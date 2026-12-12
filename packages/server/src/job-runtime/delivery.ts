@@ -133,7 +133,7 @@ export async function appendJobInbox(
     payload = withoutFocus;
   }
   // A person's or an outside delivery is claimed ahead of timers and trigger starts (§11.4).
-  const urgent = promptingDelivery(kind, payload);
+  const urgent = kind === 'call' || promptingDelivery(kind, payload);
   const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
     next_run_at=case when state='stuck' then null else
       greatest(retry_after,least(next_run_at,clock_timestamp())) end,

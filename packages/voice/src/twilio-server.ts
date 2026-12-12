@@ -3,7 +3,7 @@ import type { CustomerRuntimeApi } from '@retainer/shared';
 import twilio from 'twilio';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import { openCustomerCall } from './call.js';
+import { EARLY_FRAMES, openCustomerCall } from './call.js';
 import { uploadCallRecording } from './recording.js';
 import { decodeTwilioAudio, TwilioAudioEncoder } from './twilio-audio.js';
 
@@ -27,7 +27,12 @@ const start = z.object({
       sampleRate: z.literal(8000),
       channels: z.literal(1),
     }),
-    customParameters: z.object({ id: z.uuid(), admission: z.string().max(200), callSid }),
+    customParameters: z.object({
+      id: z.uuid(),
+      admission: z.string().max(200),
+      // Only an incoming call's TwiML knows its call. Twilio names a placed call here.
+      callSid: callSid.optional(),
+    }),
   }),
 });
 const message = z.discriminatedUnion('event', [
@@ -85,6 +90,8 @@ export function createTwilioVoiceSockets({
       if (ws.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ event, streamSid, ...payload }));
     };
+    // What is heard while the call is being claimed.
+    let early: Buffer[] = [];
     const marks = new Set<string>();
     const encoder = new TwilioAudioEncoder();
     let playingItem: string | undefined;
@@ -103,11 +110,12 @@ export function createTwilioVoiceSockets({
         if (event.event === 'connected' || event.event === 'dtmf') return;
         if (event.event === 'start') {
           const { start, streamSid: sid } = event;
-          const { id, admission, callSid } = start.customParameters;
+          const { id, admission, callSid: expected } = start.customParameters;
+          const { callSid } = start;
           if (
             streamSid ||
             sid !== start.streamSid ||
-            callSid !== start.callSid ||
+            (expected !== undefined && expected !== callSid) ||
             start.accountSid !== config.accountSid
           )
             throw new Error('Unexpected Twilio stream');
@@ -116,6 +124,7 @@ export function createTwilioVoiceSockets({
           void openCustomerCall({
             id,
             admission,
+            callSid,
             api,
             connect,
             record: (token) => uploadCallRecording(api, id, token),
@@ -166,14 +175,19 @@ export function createTwilioVoiceSockets({
           })
             .then((connected) => {
               call = connected;
+              for (const pcm of early) call?.audio(pcm);
+              early = [];
               if (ws.readyState !== WebSocket.OPEN) void call?.stop();
             })
             .catch(() => ws.close(1011));
           return;
         }
         if (!streamSid || event.streamSid !== streamSid) throw new Error('Unknown Twilio stream');
-        if (event.event === 'media')
-          call?.audio(decodeTwilioAudio(Buffer.from(event.media.payload, 'base64')));
+        if (event.event === 'media') {
+          const pcm = decodeTwilioAudio(Buffer.from(event.media.payload, 'base64'));
+          if (call) call.audio(pcm);
+          else if (early.length < EARLY_FRAMES) early.push(pcm);
+        }
         if (event.event === 'mark' && marks.delete(event.mark.name)) call?.played(event.mark.name);
         if (event.event === 'stop') ws.close();
       } catch {

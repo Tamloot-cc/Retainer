@@ -1,0 +1,980 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { checkJobPlan } from '@retainer/runner/job';
+import {
+  type CustomerFinish,
+  customerAgentDefinition,
+  JOB_CALL_OPERATION,
+  JOB_SDK_VERSION,
+  type JobEffectRequest,
+  type JobPlanRules,
+} from '@retainer/shared';
+import twilioSdk from 'twilio';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import type { Caller } from '../../src/caller.js';
+import { outboundCalls } from '../../src/customer-agents/calls.js';
+import { CustomerConversations } from '../../src/customer-agents/conversation.js';
+import {
+  type CustomerAgentOptions,
+  CustomerAgents,
+  type CustomerDialer,
+  CustomerSendRefused,
+} from '../../src/customer-agents/service.js';
+import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { JobEngine } from '../../src/job-runtime/engine.js';
+import type { JobLease } from '../../src/job-runtime/types.js';
+import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
+import { jobCapabilities } from '../../src/jobs/capabilities.js';
+import { jobSdkDescription } from '../../src/jobs/check.js';
+import { jobRecordActions } from '../../src/jobs/record-actions.js';
+import { jobRules } from '../../src/jobs/rules.js';
+import { Jobs } from '../../src/jobs/service.js';
+import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
+import { JobReads } from '../../src/reads/jobs.js';
+import { createRecord } from '../../src/records/service.js';
+import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
+import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { startTestApp } from '../helpers/app.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+const db = useTestDatabase({ perTestPools: true });
+// The clinic's number and the deployment's minutes are shared by the whole database.
+beforeEach(async () => {
+  await db.owner`truncate workspaces cascade`;
+});
+const origin = 'https://retainer.example.test';
+const voice = {
+  secret: 'job-calls-test-voice-secret',
+  origin: 'https://voice.example.test',
+  model: { provider: 'fake', model: 'voice' },
+};
+const twilio = { accountSid: `AC${'a'.repeat(32)}`, authToken: 'synthetic-twilio-auth-token' };
+const clinic = '+12025550137';
+const dana = '+12025550123';
+const sid = () => `CA${randomUUID().replaceAll('-', '')}`;
+const source =
+  "export async function main() { return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false }; }";
+
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('fixture row missing');
+  return value;
+}
+
+/** A clinic with one published agent that may call people, its number, and a dialer that records. */
+async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
+  const workspaceId = randomUUID();
+  const organizationId = randomUUID();
+  const userId = randomUUID();
+  const session = randomUUID();
+  await db.owner`insert into organizations(id,name) values(${organizationId},'Job calls')`;
+  await db.owner`insert into workspaces(id,organization_id,slug,name)
+    values(${workspaceId},${organizationId},${workspaceId},'Job calls')`;
+  await db.owner`insert into users(id,name,email) values(${userId},'Owner',${`${userId}@example.test`})`;
+  await db.owner`insert into organization_members(organization_id,user_id,role)
+    values(${organizationId},${userId},'member')`;
+  await db.owner`insert into workspace_members(organization_id,workspace_id,user_id,role)
+    values(${organizationId},${workspaceId},${userId},'admin')`;
+  await db.owner`insert into sessions(token,user_id,expires_at)
+    values(${session},${userId},now()+interval '1 hour')`;
+  const owner = {
+    workspaceId,
+    userId,
+    actor: { type: 'user', id: userId },
+    scopes: ['read', 'write', 'admin'],
+    person: { id: userId, name: 'Owner', check: { kind: 'session', token: session } },
+  } satisfies Caller;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    await seedWorkspace(tx, workspaceId);
+    await applyTemplate(tx, {
+      workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    });
+  });
+  const dialer = {
+    place: vi.fn<CustomerDialer['place']>(async () => ({ callSid: sid() })),
+    end: vi.fn<CustomerDialer['end']>(async () => undefined),
+  };
+  const customer = { voice, twilio, dialer, ...options };
+  const agents = new CustomerAgents(sql, {
+    accounts: false,
+    catalog: new ExtensionCatalog().runtime,
+    ...customer,
+  });
+  const { objects } = await agents.capabilities(owner);
+  const object = (name: string) => required(objects.find((entry) => entry.name === name));
+  const field = (name: string, key: string) =>
+    required(object(name).fields.find((entry) => entry.name === key)).id;
+  const definition = customerAgentDefinition.parse({
+    name: 'Clinic follow-up',
+    instructions: 'Book the visit.',
+    language: 'English',
+    knowledge: '',
+    event: object('conversation').id,
+    voice: {
+      greeting: 'Hello, how can I help?',
+      outboundGreeting: 'Hello, this is the clinic.',
+      style: '',
+    },
+    text: { style: '' },
+    records: { match: [field('person', 'phones')], brief: [field('person', 'name')] },
+    actions: [{ kind: 'end', name: 'end', description: 'End the call', channels: ['voice'] }],
+  });
+  const publish = async (value: typeof definition) => {
+    const proposal = await inWorkspace(sql, workspaceId, async (tx) => {
+      await lockSchemaShared(tx, workspaceId);
+      return agents.propose(tx, owner, value);
+    });
+    await agents.publish(owner, proposal.id, proposal.updatedAt);
+    return proposal.id;
+  };
+  const agentId = await publish(definition);
+  await assignCustomerNumber(db.owner, {
+    number: clinic,
+    providerId: `PN${'c'.repeat(32)}`,
+    workspace: workspaceId,
+    agent: agentId,
+    confirmWorkspace: workspaceId,
+  });
+  const [number] = await db.owner<{ id: string }[]>`select id from customer_numbers`;
+  const numberId = required(number).id;
+  const [personObject] = await db.owner<{ id: string }[]>`select id from object_types
+    where workspace_id=${workspaceId} and name_singular='person'`;
+  const person = async (first: string, ...numbers: string[]) =>
+    (
+      await createRecord(sql, owner, 'person', {
+        name: { first },
+        phones: {
+          primary: { number: numbers[0] },
+          additional: numbers.slice(1).map((value) => ({ number: value })),
+        },
+      })
+    ).id;
+  const app = startTestApp(db, {
+    publicOrigin: origin,
+    customerAgents: { ...customer, speechAvailable: false },
+  });
+  const conversations = new CustomerConversations(agents);
+  const calls = required(outboundCalls(sql, agents, origin, jobRules));
+  const engine = new JobEngine(sql, 'job-calls-test-ending-secret');
+  const unavailable = async () => {
+    throw new Error('this job has no tools');
+  };
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: { enqueue: unavailable, retry: unavailable },
+    recordWrite: jobRecordActions(sql),
+    calls,
+    agent: { enqueue: enqueueJobAgent },
+  });
+  const jobs = new Jobs(sql, { approvalSecret: 'job-calls-test-approval-secret' });
+  const api = createJobsApi(sql, jobs, {
+    catalog: new ExtensionCatalog().runtime,
+    agent: false,
+    model: false,
+    calls,
+  });
+
+  /** A signed Twilio callback for the latest placed call. */
+  const hook = async (
+    kind: 'status' | 'detection',
+    fields: Record<string, string>,
+    from = required(dialer.place.mock.lastCall)[0].callbacks,
+    sign = true,
+  ) => {
+    const url = required(from[kind]);
+    const params = { AccountSid: twilio.accountSid, ...fields };
+    const signature = twilioSdk.getExpectedTwilioSignature(twilio.authToken, url, params);
+    const { pathname, search } = new URL(url);
+    return app.app.request(pathname + search, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(sign && { 'x-twilio-signature': signature }),
+      },
+      body: new URLSearchParams(params),
+    });
+  };
+  const row = async (id?: string) => {
+    const [found] = await db.owner`select * from customer_conversations
+      where direction='outbound' ${id ? db.owner`and id=${id}` : db.owner``}
+      order by created_at desc,id desc limit 1`;
+    return required(found);
+  };
+  return {
+    workspaceId,
+    owner,
+    sql,
+    agents,
+    definition,
+    publish,
+    agentId,
+    numberId,
+    personObject: required(personObject).id,
+    dialer,
+    person,
+    app,
+    conversations,
+    calls,
+    engine,
+    broker,
+    jobs,
+    api,
+    hook,
+    row,
+  };
+}
+type World = Awaited<ReturnType<typeof clinicWorkspace>>;
+
+type PlanOptions = {
+  calls?: boolean;
+  model?: boolean;
+  records?: boolean;
+  maxSends?: number;
+  rules?: JobPlanRules;
+  source?: string;
+  intentSteps?: Record<string, { scope: 'job' | 'batch'; operation: string }>;
+};
+
+async function plan(world: World, options: PlanOptions = {}) {
+  const { jobs, owner, sql, workspaceId } = world;
+  const created = await jobs.createPlan(owner, 'one_off');
+  const planSource = options.source ?? source;
+  const version = await jobs.createVersion(owner, created.id, {
+    name: 'Book a visit',
+    goal: 'Book a visit',
+    completionCriteria: 'The visit is booked',
+    source: planSource,
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    grantCeiling: {
+      records:
+        options.records === false
+          ? []
+          : [{ objectTypeId: world.personObject, operation: 'records.get' }],
+      model: options.model ?? false,
+      ...(options.calls === false
+        ? {}
+        : { calls: { agentId: world.agentId, numberId: world.numberId } }),
+      tools: [],
+    },
+    limits: { maxRuns: 20, maxDays: 5, maxSends: options.maxSends ?? 5, runSeconds: 60 },
+    intentSteps: options.intentSteps ?? { call: { scope: 'job', operation: JOB_CALL_OPERATION } },
+    ...(options.rules ? { rules: options.rules } : {}),
+  });
+  const description = await jobSdkDescription(
+    sql,
+    workspaceId,
+    version,
+    new ExtensionCatalog().runtime,
+    { agent: options.model ?? false, model: false },
+  );
+  const checked = await checkJobPlan(planSource, description, AbortSignal.timeout(20_000));
+  await jobs.recordValidation(workspaceId, created.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: checked.artifact ?? {
+      sdkVersion: JOB_SDK_VERSION,
+      sourceDigest: version.source_digest,
+      sdkDigest: 'a'.repeat(64),
+      compiledDigest: createHash('sha256').update(planSource).digest('hex'),
+      javascript: planSource,
+    },
+  });
+  return { planId: created.id, version, checked };
+}
+
+/** Starts a job of a plan on one person and claims its first run. */
+async function job(world: World, focusRecordId: string, options: PlanOptions = {}) {
+  const made = await plan(world, options);
+  const input = { expectedVersionId: made.version.id, input: {}, focusRecordId };
+  const approval = await world.api.prepare(world.owner, made.planId, input);
+  const started = await world.jobs.start(
+    world.owner,
+    made.planId,
+    { ...input, approvalProof: approval.approvalProof },
+    randomUUID(),
+  );
+  const jobId = required(started.jobId);
+  const claim = required(await world.engine.claim(world.workspaceId, jobId));
+  return { ...made, approval, jobId, lease: claim.lease };
+}
+
+const place = (world: World, lease: JobLease, id: string, extra: object = {}, item = 'first') =>
+  world.broker.invoke(lease, {
+    kind: 'call',
+    operation: JOB_CALL_OPERATION,
+    intent: { scope: 'job', step: 'call', item },
+    input: { object: 'person', id, goal: 'Book the first visit next week.', ...extra },
+  } as JobEffectRequest);
+
+async function wait(world: World, lease: JobLease) {
+  const at = new Date(Date.now() + 86_400_000).toISOString();
+  const settled = await world.engine.settle(lease, {
+    ending: { kind: 'wait', next: { at, reason: 'Look again' } },
+    notes: {},
+    log: '',
+    changed: false,
+  });
+  expect(settled).toMatchObject({ state: expect.stringMatching(/waiting|running/) });
+}
+
+const deliveries = (jobId: string) =>
+  db.owner<{ payload: Record<string, unknown> }[]>`select payload from job_inbox
+    where job_id=${jobId} and kind='call' order by seq`;
+
+async function answer(world: World, finish: Partial<CustomerFinish> = {}) {
+  const { stream } = required(world.dialer.place.mock.lastCall)[0];
+  const claim = await world.conversations.claim(stream.id, stream.admission, voice.secret);
+  const done = () =>
+    world.conversations.finish(stream.id, claim.token, {
+      outcome: 'answered',
+      summary: 'They booked Tuesday at ten.',
+      transcript: [{ role: 'customer', text: 'Tuesday works', at: new Date().toISOString() }],
+      ...finish,
+    });
+  return { claim, done, id: stream.id };
+}
+
+it('places a call from a run, gives the agent its goal and person, and wakes the job once with the event', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const twin = await world.person('Twin', dana);
+  const j = await job(world, person);
+  expect(j.approval.permissions).toContain(`Call people as Clinic follow-up, from ${clinic}`);
+  const result = await place(world, j.lease, person);
+  expect(result).toMatchObject({ status: 'done', result: { conversationId: expect.any(String) } });
+  expect(world.dialer.place).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      from: clinic,
+      to: dana,
+      ringSeconds: 30,
+      stream: expect.objectContaining({ url: 'wss://voice.example.test/twilio' }),
+    }),
+  );
+  // The same intent reads the same action and dials nothing.
+  expect(await place(world, j.lease, person)).toMatchObject({
+    status: 'done',
+    actionId: result.actionId,
+  });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+  await wait(world, j.lease);
+
+  const { claim, done, id } = await answer(world);
+  expect(claim.session.opening).toEqual({
+    greeting: 'Hello, this is the clinic.',
+    outbound: true,
+  });
+  expect(claim.session.instructions).toContain('Book the first visit next week.');
+  expect(claim.session.instructions).toContain('Person to ask for: "Dana"');
+  // Someone else with the same number is not in the call's scope.
+  expect(claim.session.instructions).not.toContain('Twin');
+  expect((await world.row(id)).scope.map((entry: { id: string }) => entry.id)).toEqual([person]);
+  expect(claim.session.tools.map(({ name }) => name)).toEqual(['end', 'voicemail']);
+
+  const [one, two] = await Promise.all([done(), done()]);
+  expect(one).toEqual(two);
+  expect(await deliveries(j.jobId)).toEqual([
+    {
+      payload: {
+        conversationId: id,
+        actionId: result.actionId,
+        direction: 'outbound',
+        outcome: 'answered',
+        summary: 'They booked Tuesday at ten.',
+        eventId: one.eventId,
+      },
+    },
+  ]);
+  const links =
+    await db.owner`select link,record_id from event_links where event_id=${one.eventId ?? null}`;
+  expect(links).toContainEqual({ link: 'participant', record_id: person });
+  expect(links.some(({ record_id }) => record_id === twin)).toBe(false);
+  expect(await world.row(id)).toMatchObject({ status: 'logged', settled_for_jobs: true });
+  // The delivery is claimable now, before the wait is over.
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+  const context = await world.engine.context(next.lease);
+  expect(JSON.stringify(context)).toContain('They booked Tuesday at ten.');
+  const { items } = await new JobReads(world.sql).actions(world.owner, j.jobId, { limit: 10 });
+  expect(items).toMatchObject([
+    { operation: JOB_CALL_OPERATION, call: { outcome: 'answered', eventId: one.eventId } },
+  ]);
+});
+
+it.each([
+  ['no-answer', 'no_answer', 'No answer.'],
+  ['busy', 'busy', 'The line was busy.'],
+  ['completed', 'failed', 'The call failed.'],
+] as const)(
+  'settles a %s call as %s once, however often Twilio says so',
+  async (status, outcome, text) => {
+    const world = await clinicWorkspace();
+    const person = await world.person('Dana', dana);
+    const callSid = sid();
+    world.dialer.place.mockResolvedValue({ callSid });
+    const j = await job(world, person);
+    await place(world, j.lease, person);
+    expect(
+      (await world.hook('status', { CallSid: callSid, CallStatus: status }, undefined, false))
+        .status,
+    ).toBe(403);
+    // A callback naming another call changes nothing.
+    expect((await world.hook('status', { CallSid: sid(), CallStatus: status })).status).toBe(204);
+    expect(await deliveries(j.jobId)).toEqual([]);
+    const responses = await Promise.all(
+      [1, 2, 3].map(() => world.hook('status', { CallSid: callSid, CallStatus: status })),
+    );
+    expect(responses.map((response) => response.status)).toEqual([204, 204, 204]);
+    const sent = await deliveries(j.jobId);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload).toMatchObject({
+      outcome,
+      eventId: expect.any(String),
+      summary: `${text} The call was for: Book the first visit next week.`,
+    });
+    const { stream } = required(world.dialer.place.mock.lastCall)[0];
+    await expect(
+      world.conversations.claim(stream.id, stream.admission, voice.secret),
+    ).rejects.toMatchObject({ status: 401 });
+  },
+);
+
+it('hangs up on a mailbox while it rings or talks, and reports voicemail', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  const { done } = await answer(world);
+  expect((await world.hook('detection', { CallSid: callSid, AnsweredBy: 'human' })).status).toBe(
+    204,
+  );
+  expect(world.dialer.end).not.toHaveBeenCalled();
+  await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
+  expect(world.dialer.end).toHaveBeenCalledExactlyOnceWith(callSid);
+  // What the runtime makes of the greeting it heard does not matter.
+  await done();
+  const [sent] = await deliveries(j.jobId);
+  expect(sent?.payload).toMatchObject({ outcome: 'voicemail' });
+  expect(sent?.payload.summary).toContain('A mailbox answered.');
+  const bodies = await db.owner`select 1 from event_bodies`;
+  expect(bodies).toEqual([]);
+});
+
+it('never dials again after a lost answer, and settles the action from the first callback', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'unknown' });
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'unknown' });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+  const callSid = sid();
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'done' });
+  expect(await world.row()).toMatchObject({ provider_call_sid: callSid, outcome: 'no_answer' });
+  expect(await deliveries(j.jobId)).toHaveLength(1);
+});
+
+it('leaves a call nothing ever confirmed Unknown, but still tells the job', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+  await Promise.all([sweepCustomerAgents(world.sql), sweepCustomerAgents(world.sql)]);
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'unknown' });
+  const sent = await deliveries(j.jobId);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.payload).toMatchObject({ outcome: 'failed' });
+});
+
+it('fails a call Twilio refuses, with no event and no delivery', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new CustomerSendRefused('no', false, 21215));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  expect(await place(world, j.lease, person)).toMatchObject({
+    status: 'failed',
+    errorCode: 'twilio_21215',
+  });
+  expect(await world.row()).toMatchObject({ status: 'ended', event_id: null });
+  expect(await deliveries(j.jobId)).toEqual([]);
+});
+
+it('allows one call to a person at a time across jobs, and another only an hour after no answer', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValueOnce({ callSid });
+  const person = await world.person('Dana', dana);
+  const first = await job(world, person);
+  const second = await job(world, person);
+  const both = await Promise.all([
+    place(world, first.lease, person),
+    place(world, second.lease, person),
+  ]);
+  expect(both.map(({ status }) => status).sort()).toEqual(['done', 'failed']);
+  expect(both.find(({ status }) => status === 'failed')).toMatchObject({
+    errorCode: 'call_too_soon',
+  });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+  const loser = both[0]?.status === 'failed' ? first : second;
+  const [charged] = await db.owner`select send_count from jobs where id=${loser.jobId}`;
+  expect(charged).toEqual({ send_count: 0 });
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  expect(await place(world, loser.lease, person)).toMatchObject({ errorCode: 'call_too_soon' });
+  await db.owner`update customer_conversations set ended_at=ended_at-interval '61 minutes',
+    created_at=created_at-interval '61 minutes'`;
+  // The refused intent was never used up, so it may ask again.
+  expect(await place(world, loser.lease, person)).toMatchObject({ status: 'done' });
+});
+
+it('keeps one place and part of the day for people calling in', async () => {
+  const world = await clinicWorkspace({
+    limits: { simultaneousCalls: 3, callMinutes: 120, deploymentCallMinutes: 1200 },
+  });
+  const people = await Promise.all(
+    ['+12025550101', '+12025550102', '+12025550103'].map((number) => world.person('P', number)),
+  );
+  const started = await Promise.all(people.map(async (id) => ({ id, j: await job(world, id) })));
+  const results = await Promise.all(started.map(({ id, j }) => place(world, j.lease, id)));
+  expect(results.map(({ status }) => status).sort()).toEqual(['done', 'done', 'failed']);
+  expect(results.find(({ status }) => status === 'failed')).toMatchObject({
+    errorCode: 'calls_busy',
+  });
+  await expect(
+    world.conversations.admitPublished(world.workspaceId, world.agentId, 'voice', '+12025550109'),
+  ).resolves.toMatchObject({ id: expect.any(String) });
+});
+
+it('refuses an agent that cannot call, a removed number and a record with no single phone', async () => {
+  const world = await clinicWorkspace();
+  const two = await world.person('Two', '+12025550111', '+12025550112');
+  const none = (await createRecord(world.sql, world.owner, 'person', { name: { first: 'None' } }))
+    .id;
+  const j = await job(world, two);
+  expect(await place(world, j.lease, two)).toMatchObject({ errorCode: 'call_number_ambiguous' });
+  expect(await place(world, j.lease, none)).toMatchObject({ errorCode: 'call_no_number' });
+  expect(await place(world, j.lease, two, { number: '+12025550199' })).toMatchObject({
+    errorCode: 'call_no_number',
+  });
+  await db.owner`update customer_agents set pause_reason='manual'`;
+  expect(await place(world, j.lease, two, { number: '+12025550112' })).toMatchObject({
+    errorCode: 'call_agent_unavailable',
+  });
+  await db.owner`update customer_agents set pause_reason=null`;
+  await db.owner`update customer_numbers set unassigned_at=now()`;
+  expect(await place(world, j.lease, two, { number: '+12025550112' })).toMatchObject({
+    errorCode: 'call_number_unavailable',
+  });
+  await db.owner`update customer_numbers set unassigned_at=null`;
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  expect(await place(world, j.lease, two, { number: '+12025550112' })).toMatchObject({
+    status: 'done',
+  });
+  expect(world.dialer.place.mock.lastCall?.[0].to).toBe('+12025550112');
+});
+
+it('refuses a plan without the grant, and a record the plan may not read', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const without = await job(world, person, { calls: false });
+  await expect(place(world, without.lease, person)).rejects.toMatchObject({ status: 403 });
+  const blind = await job(world, person, { records: false });
+  await expect(place(world, blind.lease, person)).rejects.toMatchObject({ status: 403 });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('checks the plan: an agent that may call, a real number, and one intent per job', async () => {
+  const world = await clinicWorkspace();
+  await expect(
+    plan(world, { intentSteps: { call: { scope: 'batch', operation: JOB_CALL_OPERATION } } }),
+  ).rejects.toMatchObject({ message: expect.stringContaining('must use job scope') });
+  await expect(plan({ ...world, numberId: randomUUID() })).rejects.toMatchObject({
+    message: expect.stringContaining('phone number'),
+  });
+  const { outboundGreeting: _, ...inboundOnly } = world.definition.voice;
+  const quiet = await world.publish({
+    ...world.definition,
+    name: 'Front desk',
+    voice: inboundOnly,
+  });
+  await expect(plan({ ...world, agentId: quiet })).rejects.toMatchObject({
+    message: expect.stringContaining('outbound greeting'),
+  });
+  const capabilities = (calls: boolean) =>
+    jobCapabilities(world.sql, world.owner, {
+      catalog: new ExtensionCatalog().runtime,
+      model: false,
+      agent: false,
+      calls,
+    });
+  expect((await capabilities(true)).calls).toEqual({
+    agents: [{ agentId: world.agentId, name: 'Clinic follow-up' }],
+    numbers: [{ numberId: world.numberId, number: clinic, answeredBy: 'Clinic follow-up' }],
+  });
+  expect((await capabilities(false)).calls).toBeNull();
+});
+
+it('types retainer.calls.place only for a plan with the grant', async () => {
+  const world = await clinicWorkspace();
+  const calling = (scope: string) => `
+    export async function main({ retainer }: JobContext): Promise<JobReport> {
+      await retainer.calls.place({ scope: '${scope}', step: 'call', item: 'first' }, { object: 'person', id: 'x', goal: 'Book' });
+      return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+    }`;
+  const granted = await plan(world, { source: calling('job') });
+  expect(granted.checked.artifact, JSON.stringify(granted.checked)).toBeDefined();
+  expect((await plan(world, { source: calling('batch') })).checked.artifact).toBeUndefined();
+  expect(
+    (await plan(world, { source: calling('job'), calls: false })).checked.artifact,
+  ).toBeUndefined();
+});
+
+it('wakes the live job when the person calls back, and leaves a finished one alone', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  await wait(world, j.lease);
+  const [line] = await db.owner`select id from customer_agent_lines`;
+  const inbound = async (from: string) => {
+    const open = await world.conversations.admitPublished(
+      world.workspaceId,
+      world.agentId,
+      'voice',
+      from,
+    );
+    await db.owner`update customer_conversations set line_id=${line?.id} where id=${open.id}`;
+    const claim = await world.conversations.claim(open.id, open.admission, voice.secret);
+    await world.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'They called back to book.',
+      transcript: [],
+    });
+    return open.id;
+  };
+  await inbound('+12025550198');
+  expect(await deliveries(j.jobId)).toHaveLength(1);
+  const id = await inbound(dana);
+  const [, back] = await deliveries(j.jobId);
+  expect(back?.payload).toMatchObject({
+    conversationId: id,
+    actionId: null,
+    direction: 'inbound',
+    outcome: 'answered',
+    summary: 'They called back to book.',
+  });
+  await world.api.stop(world.owner, j.jobId);
+  await inbound(dana);
+  expect(await deliveries(j.jobId)).toHaveLength(2);
+});
+
+it('hangs up the live call of a job a person stops', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  const { stream } = required(world.dialer.place.mock.lastCall)[0];
+  await world.api.stop(world.owner, j.jobId);
+  expect(world.dialer.end).toHaveBeenCalledExactlyOnceWith(callSid);
+  await expect(
+    world.conversations.claim(stream.id, stream.admission, voice.secret),
+  ).rejects.toMatchObject({ status: 401 });
+  await world.hook('status', { CallSid: callSid, CallStatus: 'completed' });
+  expect(await world.row()).toMatchObject({ outcome: 'canceled', status: 'logged' });
+  expect(await deliveries(j.jobId)).toEqual([]);
+});
+
+it('hangs up when the job is stopped while Twilio is still answering the dial', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  let dialing!: () => void;
+  const started = new Promise<void>((resolve) => {
+    dialing = resolve;
+  });
+  let accept!: () => void;
+  const accepted = new Promise<void>((resolve) => {
+    accept = resolve;
+  });
+  world.dialer.place.mockImplementation(async () => {
+    dialing();
+    await accepted;
+    return { callSid };
+  });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const placing = place(world, j.lease, person).catch((error: unknown) => error);
+  await started;
+  await world.api.stop(world.owner, j.jobId);
+  expect(world.dialer.end).not.toHaveBeenCalled();
+  accept();
+  await placing;
+  expect(world.dialer.end).toHaveBeenCalledExactlyOnceWith(callSid);
+  const [action] = await db.owner`select status from job_actions where job_id=${j.jobId}`;
+  expect(action).toEqual({ status: 'done' });
+});
+
+it('spaces sends after a call, but not after one nobody answered', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValueOnce({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, { rules: { sendGapHours: 24 } });
+  await place(world, j.lease, person);
+  await wait(world, j.lease);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  // No answer wakes the job without lifting the gap, as a person's message would.
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+  await db.owner`update customer_conversations set ended_at=ended_at-interval '61 minutes'`;
+  expect(await place(world, next.lease, person, {}, 'second')).toMatchObject({ status: 'done' });
+  // This one may still be answered, so it holds the next send back.
+  expect(await place(world, next.lease, person, {}, 'third')).toMatchObject({
+    errorCode: 'send_gap',
+  });
+});
+
+it('dials again only when a person authorizes another attempt at an Unknown call', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const lost = await place(world, j.lease, person);
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+  await sweepCustomerAgents(world.sql);
+  await wait(world, j.lease);
+  const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
+  const replacement = await world.jobs.authorizeActionRetry(
+    world.owner,
+    j.jobId,
+    lost.actionId,
+    { acknowledgeUnknown: true, expectedRequestHash: action?.request_hash },
+    'again',
+  );
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+  const results = await Promise.all([
+    world.broker.dispatchRetry(next.lease, replacement.id),
+    world.broker.dispatchRetry(next.lease, replacement.id),
+  ]);
+  expect(results.some(({ status }) => status === 'done')).toBe(true);
+  expect(world.dialer.place).toHaveBeenCalledTimes(2);
+});
+
+it('lets the job’s agent call through a slot, and refuses the tool without the grant', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const session = async (calls: boolean) => {
+    const j = await job(world, person, {
+      calls,
+      model: true,
+      intentSteps: {
+        visit: { scope: 'batch', operation: 'agent.turn' },
+        ...(calls ? { call: { scope: 'job', operation: JOB_CALL_OPERATION } } : {}),
+      },
+    });
+    const runtimeSecret = 'job-calls-agent-runtime-secret';
+    const app = startTestApp(db, {
+      jobRuntime: Object.assign(world.broker, { agentTool: jobAgentTool(world.sql, world.broker) }),
+      agent: { runtimeSecret },
+    });
+    await world.broker.invoke(j.lease, {
+      kind: 'agent_call',
+      operation: 'agent.turn',
+      intent: { scope: 'batch', step: 'visit', item: 'one' },
+      input: {
+        instructions: 'Call the patient.',
+        slots: calls ? [{ scope: 'job', step: 'call', item: 'first' }] : [],
+      },
+    });
+    type Delivery = { sessionId: string; jobToken: string };
+    let deliver!: (task: Delivery) => void;
+    const delivery = new Promise<Delivery>((resolve) => {
+      deliver = resolve;
+    });
+    const stop = new AbortController();
+    const claim = required(
+      (await db.owner`select effects_until from job_runs where id=${j.lease.runId}`)[0],
+    );
+    const drive = jobAgentWorker({
+      sql: world.sql,
+      catalog: new ExtensionCatalog().runtime,
+      context: (lease) => world.broker.context(lease),
+      driver: {
+        async deliver(task) {
+          deliver(task);
+        },
+        async deliverCustomer() {
+          throw new Error('unexpected customer agent');
+        },
+      },
+    })({ lease: j.lease, effectsUntil: claim.effects_until }, stop.signal);
+    try {
+      const { sessionId, jobToken } = await Promise.race([
+        delivery,
+        drive.then(() => {
+          throw new Error('job agent worker ended before delivery');
+        }),
+      ]);
+      const url = `/v1/agent/runtime/sessions/${sessionId}`;
+      const claimed = await app.request(`${url}/claim`, {
+        key: runtimeSecret,
+        body: { job: jobToken },
+      });
+      expect(claimed.status, JSON.stringify(claimed.body)).toBe(200);
+      const answer = await app.request(`${url}/tools/place_call`, {
+        key: claimed.body.turnToken,
+        body: {
+          toolCallId: 'call-1',
+          input: {
+            slot: '0',
+            input: { object: 'person', id: person, goal: 'Book the first visit.' },
+          },
+        },
+      });
+      const tools = claimed.body.session.tools as { name: string; inputSchema: unknown }[];
+      return { tools, answer: answer.body };
+    } finally {
+      stop.abort();
+      await drive;
+    }
+  };
+  const without = await session(false);
+  expect(without.tools.map(({ name }) => name)).not.toContain('place_call');
+  expect(without.answer).toMatchObject({ ok: false });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  const granted = await session(true);
+  expect(granted.tools.map(({ name }) => name)).toContain('place_call');
+  expect(granted.answer, JSON.stringify(granted.answer)).toMatchObject({
+    ok: true,
+    output: { conversationId: expect.any(String) },
+  });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+});
+
+it('keeps what another person with the same number said out of the call', async () => {
+  const world = await clinicWorkspace();
+  const twin = await world.person('Twin', dana);
+  const first = await job(world, twin);
+  await place(world, first.lease, twin);
+  const { done } = await answer(world, { summary: 'Twin asked about a private result.' });
+  await done();
+  const person = await world.person('Dana', dana);
+  const second = await job(world, person);
+  await place(world, second.lease, person);
+  const { claim } = await answer(world);
+  expect(claim.session.instructions).not.toContain('private result');
+});
+
+it('hangs up a call that opened after its dial answer was lost', async () => {
+  const world = await clinicWorkspace();
+  world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+  world.dialer.end.mockRejectedValueOnce(new Error('timeout'));
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  const callSid = sid();
+  const { stream } = required(world.dialer.place.mock.lastCall)[0];
+  await world.conversations.claim(stream.id, stream.admission, voice.secret, undefined, callSid);
+  await world.api.stop(world.owner, j.jobId);
+  // The first attempt failed, so it tried again.
+  expect(world.dialer.end.mock.calls).toEqual([[callSid], [callSid]]);
+});
+
+it('settles a lost dial, a Stop and repeated callbacks at the same moment', async () => {
+  const world = await clinicWorkspace();
+  for (let round = 0; round < 5; round++) {
+    world.dialer.place.mockRejectedValueOnce(new Error('socket hang up'));
+    const person = await world.person('Dana', `+1202555020${round}`);
+    const j = await job(world, person);
+    await place(world, j.lease, person);
+    const callSid = sid();
+    const results = await Promise.all([
+      world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' }),
+      world.api.stop(world.owner, j.jobId),
+      world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' }),
+    ]);
+    expect([results[0].status, results[2].status]).toEqual([204, 204]);
+    const [action] = await db.owner`select status from job_actions where job_id=${j.jobId}`;
+    expect(action).toEqual({ status: 'done' });
+    expect((await world.row()).event_id).toBeTruthy();
+  }
+});
+
+it('tells the job the outcome when the event cannot be logged, and only once', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  await place(world, j.lease, person);
+  await db.owner`update object_types set status='archived' where workspace_id=${world.workspaceId}
+    and name_singular='conversation'`;
+  await db.owner`update workspaces set schema_version=schema_version+1 where id=${world.workspaceId}`;
+  await world.hook('status', { CallSid: callSid, CallStatus: 'busy' });
+  await world.hook('status', { CallSid: callSid, CallStatus: 'busy' });
+  const sent = await deliveries(j.jobId);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.payload).toMatchObject({ outcome: 'busy', eventId: null });
+  expect(await world.row()).toMatchObject({ status: 'log_failed' });
+});
+
+it('does not dial a reservation that expired, whose place another job may have taken', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const action = await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    world.calls.enqueue(tx, j.lease, {
+      kind: 'call',
+      operation: JOB_CALL_OPERATION,
+      intent: { scope: 'job', step: 'call', item: 'first' },
+      input: { object: 'person', id: person, goal: 'Book.' },
+    }),
+  );
+  await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
+  expect(await world.calls.dispatch(j.lease, action.id)).toBe('failed');
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('gives a call back to the job whose call rang, not to a newer one Twilio refused', async () => {
+  const world = await clinicWorkspace();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValueOnce({ callSid });
+  const person = await world.person('Dana', dana);
+  const rang = await job(world, person);
+  const refused = await job(world, person);
+  await place(world, rang.lease, person);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  await db.owner`update customer_conversations set ended_at=ended_at-interval '61 minutes'`;
+  world.dialer.place.mockRejectedValueOnce(new CustomerSendRefused('no', false, 21215));
+  await place(world, refused.lease, person);
+  const [line] = await db.owner`select id from customer_agent_lines`;
+  const open = await world.conversations.admitPublished(
+    world.workspaceId,
+    world.agentId,
+    'voice',
+    dana,
+  );
+  await db.owner`update customer_conversations set line_id=${line?.id} where id=${open.id}`;
+  const claim = await world.conversations.claim(open.id, open.admission, voice.secret);
+  await world.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: 'They called back.',
+    transcript: [],
+  });
+  expect(await deliveries(rang.jobId)).toHaveLength(2);
+  expect(await deliveries(refused.jobId)).toEqual([]);
+});

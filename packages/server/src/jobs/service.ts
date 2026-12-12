@@ -3,6 +3,7 @@ import {
   type Actor,
   checkInputSchema,
   inputSchema,
+  JOB_CALL_OPERATION,
   JOB_PLAN_LIVE_JOBS_MAX,
   JOB_SDK_VERSION,
   JOB_SWEEP_DEFAULT_STARTS,
@@ -52,6 +53,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
+import { jobCallsLabel } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -143,9 +145,12 @@ const sourceSchema = z.strictObject({
   rules: jobPlanRules.optional(),
 });
 function jobNotice(version: JobVersion, records: string[] = []) {
-  const sends = version.grant_ceiling.tools
-    .filter((tool) => tool.effectClass === 'send')
-    .map((tool) => tool.operation);
+  const sends = [
+    ...version.grant_ceiling.tools
+      .filter((tool) => tool.effectClass === 'send')
+      .map((tool) => tool.operation),
+    ...(version.grant_ceiling.calls ? ['phone calls'] : []),
+  ];
   const detail = [
     `${version.name}, version ${version.number} (${version.id}). ${version.goal}`,
     sends.length
@@ -237,6 +242,15 @@ function normalizeVersion(input: unknown) {
   const toolNames = version.grantCeiling.tools.map(({ operation }) => operation);
   if (new Set(toolNames).size !== toolNames.length)
     throw fieldError('a tool may be granted only once in a plan version');
+  const sends = new Set([
+    JOB_CALL_OPERATION,
+    ...version.grantCeiling.tools
+      .filter(({ effectClass }) => effectClass === 'send')
+      .map(({ operation }) => operation),
+  ]);
+  for (const [step, { scope, operation }] of Object.entries(version.intentSteps))
+    if (scope !== 'job' && sends.has(operation))
+      throw fieldError(`step "${step}" sends with ${operation}, so it must use job scope`);
   return version;
 }
 
@@ -408,6 +422,19 @@ export class Jobs {
         !schema.visibleObjectIds.includes(version.recordAction.objectTypeId))
     )
       throw fieldError('record actions require a shared plan and a visible record type');
+    const calls = version.grantCeiling.calls;
+    if (calls) {
+      const [found] = await tx<{ agent: boolean; number: boolean }[]>`select
+        exists(select 1 from customer_agents a join customer_agent_versions v
+          on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+          where a.workspace_id=${caller.workspaceId} and a.id=${calls.agentId}
+            and v.definition->'voice' ? 'outboundGreeting') as agent,
+        exists(select 1 from customer_numbers where workspace_id=${caller.workspaceId}
+          and id=${calls.numberId} and provider='twilio' and unassigned_at is null) as number`;
+      if (!found?.agent)
+        throw fieldError('calls needs a published customer agent with an outbound greeting');
+      if (!found.number) throw fieldError('calls needs a phone number of this workspace');
+    }
     const stop = version.rules?.stopWhen;
     if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
     // The named member's accounts come from their connections now, not from the payload.
@@ -1501,7 +1528,12 @@ export class Jobs {
         and requester_id=${access.userId} and status in ('queued','running')`;
       if ((pending?.count ?? 0) >= 3)
         throw new AppError(429, 'job_preview_limit', 'wait for one of your pending previews');
-      const permissions = jobAccess(await getSchema(tx, workspaceId), version.grant_ceiling);
+      const permissions = jobAccess(
+        await getSchema(tx, workspaceId),
+        version.grant_ceiling,
+        undefined,
+        await jobCallsLabel(tx, workspaceId, version.grant_ceiling),
+      );
       return createJobPreview(
         tx,
         workspaceId,
@@ -1605,7 +1637,12 @@ export class Jobs {
       completionCriteria: version.completion_criteria,
       focusLabel: record?.label ?? null,
       principalName: member?.user_name ?? identity.userId,
-      permissions: jobAccess(await getSchema(tx, caller.workspaceId), version.grant_ceiling),
+      permissions: jobAccess(
+        await getSchema(tx, caller.workspaceId),
+        version.grant_ceiling,
+        undefined,
+        await jobCallsLabel(tx, caller.workspaceId, version.grant_ceiling),
+      ),
       input: normalizedInput,
       version,
       draft,
@@ -1701,7 +1738,12 @@ export class Jobs {
       approvalProof,
       principalUserId: identity.userId,
       principalName: principal?.user_name ?? identity.userId,
-      permissions: jobAccess(schema, version.grant_ceiling),
+      permissions: jobAccess(
+        schema,
+        version.grant_ceiling,
+        undefined,
+        await jobCallsLabel(tx, workspaceId, version.grant_ceiling),
+      ),
     };
   }
 

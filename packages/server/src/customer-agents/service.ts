@@ -20,6 +20,8 @@ export class CustomerSendRefused extends Error {
   constructor(
     message: string,
     readonly retry: boolean,
+    /** The provider's numeric code, when it gave one. */
+    readonly code?: number,
   ) {
     super(message);
   }
@@ -74,6 +76,20 @@ export function customerOwnerConnection(
     : Promise.resolve(undefined);
 }
 
+/** Places and ends calls at the provider. `place` throws CustomerSendRefused on a definite refusal. */
+export type CustomerDialer = {
+  place(call: {
+    from: string;
+    to: string;
+    /** The voice runtime's stream, with the conversation and its one-use admission. */
+    stream: { url: string; id: string; admission: string };
+    callbacks: { status: string; detection?: string };
+    ringSeconds: number;
+    maxSeconds: number;
+  }): Promise<{ callSid: string }>;
+  end(callSid: string): Promise<void>;
+};
+
 export type VersionRow = {
   id: string;
   definition: CustomerAgentDefinition;
@@ -109,10 +125,14 @@ export type CustomerAgentOptions = {
     creates?: number;
   };
   speechAvailable?: boolean;
+  /** How calls an agent places ring, and whether Twilio listens for mailboxes (outbound spec §9). */
+  outbound?: { ringSeconds: number; detection: boolean };
   /** Hands WhatsApp message and close jobs to the agent runtime. */
   lineDriver?: CustomerLineDriver | undefined;
   /** Sends WhatsApp replies; defaults to Twilio with the operator's account. */
   lineSender?: CustomerMessageSender | undefined;
+  /** Places calls; defaults to Twilio with the operator's account. */
+  dialer?: CustomerDialer | undefined;
 };
 
 export function requireCustomerWrite(caller: Caller) {
@@ -406,7 +426,7 @@ export class CustomerAgents {
         }[]
       >`select c.created_at::text as stamp, c.id, c.agent_id, a.name as agent_name, c.channel,
           case when l.number_id is not null then 'number' when l.slug is not null then 'web' end as line,
-          c.caller_number, c.status, c.outcome, c.created_at, c.started_at, c.ended_at, c.event_id
+          c.direction, c.caller_number, c.status, c.outcome, c.created_at, c.started_at, c.ended_at, c.event_id
         from customer_conversations c
         left join customer_agents a on a.workspace_id = c.workspace_id and a.id = c.agent_id
         left join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id

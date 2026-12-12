@@ -380,10 +380,16 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <EntryTime at={conversation.started_at ?? conversation.created_at} />
-      <span>{conversation.channel === 'voice' ? 'Call' : 'Messages'}</span>
+      <span>
+        {conversation.channel !== 'voice'
+          ? 'Messages'
+          : conversation.direction === 'outbound'
+            ? 'Call to'
+            : 'Call'}
+      </span>
       {conversation.line && <Muted small>{lineLabel[conversation.line]}</Muted>}
       <span>{conversation.caller_number ?? 'Unknown caller'}</span>
-      {conversation.outcome && <Badge>{conversation.outcome}</Badge>}
+      {conversation.outcome && <Badge>{conversation.outcome.replaceAll('_', ' ')}</Badge>}
       {conversation.channel === 'text' && <Muted small>{sent} sent</Muted>}
       {uncertain > 0 && (
         <Badge tone="pending">{uncertain} uncertain: an action or reply may have happened</Badge>

@@ -148,6 +148,28 @@ retainer-ops number list
 
 Find the number on the published agent’s page. To move or retire it, run `retainer-ops number unassign <+E.164>` and update Twilio’s webhook as needed. Active calls can finish. Cap inbound usage per UTC day with `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
 
+### Calls that jobs place
+
+A published agent with an outbound greeting can also call people when an
+approved job asks it to. The settings above are enough: Retainer gives Twilio
+the stream and the callback addresses with each call. Proxy these paths on the
+API origin too, with `X-Twilio-Signature`:
+
+- `/customer-agents/hooks/twilio/status`
+- `/customer-agents/hooks/twilio/detection`
+
+In Twilio Console, under **Voice > Settings > Geo permissions**, allow only the
+countries you call. The number must be allowed to place calls.
+
+| Setting                                   | Value                                                       |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| `RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS` | How long the phone rings. Default `30`                      |
+| `RETAINER_CUSTOMER_OUTBOUND_DETECTION`    | `twilio` (default) hangs up on mailboxes Twilio hears, or `off` |
+
+Outbound calls use the same daily minutes and always leave room for people
+calling in. Retainer enforces no calling hours. The law on automated calls
+where you call is yours to check.
+
 ### WhatsApp on a customer agent's number
 
 The same number can take WhatsApp messages and WhatsApp calls. Messages

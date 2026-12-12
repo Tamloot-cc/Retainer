@@ -58,7 +58,8 @@ Version limits require `{ maxRuns, maxDays, maxSends }` as integers. Runs
 and days are positive and sends may be zero. `expires_at` is Start time
 plus `maxDays` elapsed days. Optional `runSeconds` defaults to 120 and is
 bounded by 600 seconds. A grant ceiling lists operation/object pairs, model
-permission, an optional `calendar: true` (the calendar read, below), and allowed
+permission, an optional `calendar: true` (the calendar read, below), an
+optional `calls: { agentId, numberId }` (phone calls, below), and allowed
 tool contracts. Its optional `triggerMember` lists
 the user ID and exact account bindings for automatic starts. The author
 gives only the user ID: preparing the version fills in that member's
@@ -721,7 +722,16 @@ its `coverage`, and per calendar `busy`, `busyBlocks` and `entries`), for
 the member the job acts for by default. It is admitted only by
 `calendar: true` in `grantCeiling`, which is optional and absent from versions
 and jobs that never had it. `details` is not accepted. The agent's tool is
-`get_calendar` with the same inputs. `job.previous` holds up to five ended jobs of the plan on the focus record
+`get_calendar` with the same inputs.
+`retainer.calls.place(intent, { object, id, goal, number? })` has the
+workspace's customer agent phone the record. It is admitted only by `calls` in
+`grantCeiling` plus `records.get` on the object, needs job scope, and is an
+action of kind `call`, operation `calls.place` and effect `send`. Done returns
+`{ conversationId }` and means the call was placed. Its result is a delivery
+of kind `call` with `{ conversationId, actionId, direction, outcome, summary,
+eventId }`, and `retainer.events.content` reads that event. The agent's tool is
+`place_call`, through a slot. See
+[customer-agents-outbound.md](customer-agents-outbound.md). `job.previous` holds up to five ended jobs of the plan on the focus record
 (`{ id, state, outcome, endedAt }`) and up to twenty of the plan's sends to
 it in any job (`{ at, operation, status, jobId }`), newest first, leaving
 out sends a rule refused. It is null with no focus. `job.sendAllowedAt` is
@@ -747,7 +757,7 @@ the plan's input by default, plus the focus record's context pack as
 `focus` when the job has a focus and its grant reads that object. The agent
 gets the read tools `records_get`, `records_query`, `records_context`,
 `records_timeline`, `events_content` and `job_history`, `get_calendar` when
-the grant has `calendar`, and
+the grant has `calendar`, and `place_call` (when the grant has `calls`) and
 `records_remember` among its intent slots. The plan can set
 `includeRunContext: false` and pass selected approved inputs and claimed
 deliveries explicitly through `input`. Then the visit gets no context pack

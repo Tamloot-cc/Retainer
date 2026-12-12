@@ -126,6 +126,7 @@ const capabilities = {
   model: false,
   agent: false,
   calendar: true,
+  calls: null,
   tools: [],
 };
 

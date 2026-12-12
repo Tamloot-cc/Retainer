@@ -203,6 +203,7 @@ export async function checkDefinition(
     const at = (field: string, message: string) => problem(`${path}.${field}`, message);
     if (names.has(action.name)) at('name', 'Action names must be unique');
     names.add(action.name);
+    if (action.name === 'voicemail') at('name', 'voicemail is reserved for calls the agent places');
     if (new Set(action.channels).size !== action.channels.length)
       at('channels', 'List each channel once');
     const argumentsUsed = new Map<string, string>();
@@ -306,6 +307,8 @@ function disclosure(schema: CompiledSchema, definition: CustomerAgentDefinition)
   ];
   return {
     match: definition.records.match.map(fieldLabel),
+    /** Jobs can have this agent call people, and whoever picks up can hear and change the same. */
+    calls: !!definition.voice.outboundGreeting,
     hear: [
       ...new Set([
         ...definition.records.brief.map(fieldLabel),

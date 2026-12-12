@@ -34,6 +34,7 @@ type Delivery = { id: string; receivedAt: string } & (
   | { kind: 'note'; payload: { author: Actor; text: string } }
   | { kind: 'action_retry'; payload: { actionId: string } }
   | { kind: 'expiry'; payload: { at: string } }
+  | { kind: 'call'; payload: { conversationId: string; actionId: string | null; direction: 'outbound' | 'inbound'; outcome: 'answered' | 'abandoned' | 'missed' | 'failed' | 'no_answer' | 'busy' | 'voicemail' | 'canceled'; summary: string; eventId: string | null } }
 );
 type EffectResult<T> =
   | { actionId: string; status: 'done'; result: T }
@@ -173,6 +174,9 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
       (tool) =>
         `(intent: Intent, name: ${JSON.stringify(tool.name)}, input: ${jsonSchemaTypeScript(tool.input)}): Promise<EffectResult<${jsonSchemaTypeScript(tool.output)}>>`,
     );
+  const callable = objects
+    .filter((object) => object.get && !object.schema.isEvent)
+    .map((object) => JSON.stringify(object.schema.name));
   const methods = Object.entries({
     get,
     query,
@@ -195,6 +199,7 @@ type JobContext = {
     records: { ${methods.join('\n')} };
     ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
     ${description.calendar ? 'calendar: { get(query: CalendarQuery): Promise<CalendarResult> };' : ''}
+    ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;

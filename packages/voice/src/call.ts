@@ -42,9 +42,13 @@ export type CallRecording = {
   seal(): Promise<void>;
 };
 
+/** Ten seconds of 20 ms frames. */
+export const EARLY_FRAMES = 500;
+
 export async function openCustomerCall({
   id,
   admission,
+  callSid,
   api,
   transport,
   connect,
@@ -53,15 +57,23 @@ export async function openCustomerCall({
 }: {
   id: string;
   admission: string;
+  /** The phone call Twilio's stream belongs to, so the API can end it. */
+  callSid?: string;
   api: Pick<CustomerRuntimeApi, 'claim' | 'action' | 'finish'>;
   transport: VoiceTransport;
   connect: (session: CustomerSession, event: (event: VoiceEvent) => void) => VoiceModel;
   record?: (token: string) => CallRecording;
-  timeout?: { claimMs?: number; actionMs?: number; goodbyeMs?: number; summaryMs?: number };
+  timeout?: {
+    claimMs?: number;
+    actionMs?: number;
+    goodbyeMs?: number;
+    summaryMs?: number;
+    openingMs?: number;
+  };
 }) {
   let claim: Awaited<ReturnType<CustomerRuntimeApi['claim']>>;
   try {
-    claim = await api.claim(id, admission, AbortSignal.timeout(timeout.claimMs ?? 1000));
+    claim = await api.claim(id, admission, AbortSignal.timeout(timeout.claimMs ?? 1000), callSid);
   } catch {
     transport.close('The call could not start. Please try again.');
     return;
@@ -71,7 +83,10 @@ export async function openCustomerCall({
     transport.close();
     return;
   }
-  const greeting = session.opening.greeting;
+  const { greeting, outbound } = session.opening;
+  // The person a call was placed to speaks first, often before the model is
+  // connected, so their first words wait here until it is.
+  let early: Buffer[] = [];
   const recording = session.recording ? record?.(token) : undefined;
   const transcript: CustomerFinish['transcript'] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
@@ -90,6 +105,7 @@ export async function openCustomerCall({
   let limit: NodeJS.Timeout;
   let hardLimit: NodeJS.Timeout;
   let greetingTimeout: NodeJS.Timeout | undefined;
+  let opening: NodeJS.Timeout | undefined;
   let silence: NodeJS.Timeout | undefined;
   let goodbye: NodeJS.Timeout | undefined;
   let playbackMark = false;
@@ -105,13 +121,15 @@ export async function openCustomerCall({
     clearTimeout(limit);
     clearTimeout(hardLimit);
     clearTimeout(greetingTimeout);
+    clearTimeout(opening);
     clearTimeout(silence);
     clearTimeout(goodbye);
     const outcome = forced ?? (speech ? 'answered' : 'abandoned');
     finishPromise = (async () => {
       if (disconnect)
         transport.close(outcome === 'failed' ? 'The call could not finish.' : undefined);
-      if (speech && ready && outcome !== 'failed') {
+      // A mailbox heard no conversation: nothing to summarize, and no audio is kept.
+      if (speech && ready && outcome !== 'failed' && outcome !== 'voicemail') {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, timeout.summaryMs ?? 3000);
           completeSummary = () => {
@@ -122,7 +140,7 @@ export async function openCustomerCall({
         });
       }
       live?.close();
-      await recording?.seal().catch(() => undefined);
+      if (outcome !== 'voicemail') await recording?.seal().catch(() => undefined);
       await api.finish(id, token, { outcome, summary, transcript, usage }).catch(() => undefined);
     })();
     return finishPromise;
@@ -135,6 +153,7 @@ export async function openCustomerCall({
   const requestGoodbye = (instructions: string, atLimit = false) => {
     if (ending || closed) return;
     ending = true;
+    clearTimeout(opening);
     clearTimeout(silence);
     if (!ready) {
       void finish('failed');
@@ -179,6 +198,10 @@ export async function openCustomerCall({
       live.toolResult(call.id, { outcome: 'refused' });
       return;
     }
+    if (tool.voicemail) {
+      void finish('voicemail');
+      return;
+    }
     if (tool.end) {
       live.toolResult(call.id, { outcome: 'done' });
       requestGoodbye('Say a naturally worded, short goodbye now.');
@@ -221,6 +244,18 @@ export async function openCustomerCall({
       case 'ready':
         if (ready) break;
         ready = true;
+        if (outbound) {
+          greeted = true;
+          clearTimeout(greetingTimeout);
+          for (const pcm of early) listen(pcm);
+          early = [];
+          // The model answers the person's first words by itself. If none come, it opens.
+          opening = setTimeout(
+            () => live.say(`Open the call now with words like: ${JSON.stringify(greeting)}`),
+            timeout.openingMs ?? 2000,
+          );
+          break;
+        }
         live.say(`Greet the customer now with this greeting: ${JSON.stringify(greeting)}`, {
           tools: false,
         });
@@ -245,6 +280,7 @@ export async function openCustomerCall({
       case 'speech':
         speech = true;
         speaking = true;
+        clearTimeout(opening);
         stopSilence();
         if (!ending) {
           clearingAudio = true;
@@ -294,6 +330,10 @@ export async function openCustomerCall({
         break;
     }
   };
+  const listen = (pcm: Buffer) => {
+    recording?.input(pcm);
+    live.audio(pcm);
+  };
   const remaining = Date.parse(session.limits.deadline) - Date.now();
   hardLimit = setTimeout(() => void finish(), Math.max(0, remaining));
   const reserve = Math.min(timeout.goodbyeMs ?? 6000, Math.ceil(remaining / 3));
@@ -312,10 +352,9 @@ export async function openCustomerCall({
   }
   return {
     audio(pcm: Buffer) {
-      if (greeted && !ending && !closed) {
-        recording?.input(pcm);
-        live.audio(pcm);
-      }
+      if (ending || closed) return;
+      if (greeted) listen(pcm);
+      else if (outbound && early.length < EARLY_FRAMES) early.push(pcm);
     },
     played(name: string) {
       if (ending && playbackMark && name === 'goodbye') void finish();

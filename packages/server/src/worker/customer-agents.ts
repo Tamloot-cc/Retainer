@@ -8,6 +8,7 @@ import {
   customerActor,
 } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
+import { endOutboundCall } from '../customer-agents/outbound.js';
 import { CUSTOMER_TEXT_MODEL, type CustomerMessageSender } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared } from '../db/tx.js';
@@ -82,6 +83,7 @@ async function endExpired(sql: Sql, workspace: string, id: string) {
         or (status='open' and deadline+interval '1 minute'<=now()))
       for no key update skip locked`;
     if (!expired) return;
+    if (expired.direction === 'outbound') return endOutboundCall(tx, expired, 'failed');
     const result: CustomerFinish = {
       outcome: expired.status === 'ringing' ? 'missed' : 'failed',
       summary: '',

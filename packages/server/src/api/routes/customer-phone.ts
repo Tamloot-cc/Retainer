@@ -3,6 +3,11 @@ import twilio from 'twilio';
 import { z } from 'zod';
 import type { CustomerConversations } from '../../customer-agents/conversation.js';
 import type { CustomerLines } from '../../customer-agents/lines.js';
+import {
+  callDetectionPath,
+  callStatusPath,
+  type OutboundCalls,
+} from '../../customer-agents/outbound.js';
 import { AppError } from '../../errors.js';
 import { readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -27,6 +32,20 @@ const message = z.object({
   Body: z.string().max(16_000).default(''),
   NumMedia: z.coerce.number().int().min(0).max(100).default(0),
 });
+
+const callSid = z.string().regex(/^CA[a-fA-F0-9]{32}$/);
+const callStatus = z.object({
+  AccountSid: z.string(),
+  CallSid: callSid,
+  CallStatus: z.enum(['completed', 'busy', 'no-answer', 'failed', 'canceled']),
+});
+const callDetection = z.object({
+  AccountSid: z.string(),
+  CallSid: callSid,
+  AnsweredBy: z.string().max(64),
+});
+/** The conversation a call's callback is about, in the URL Twilio signs. */
+const callQuery = z.object({ workspace: z.uuid(), conversation: z.uuid() });
 
 type Credentials = { accountSid: string; authToken: string };
 const plain = (value: string) => value.replace(/^whatsapp:/, '');
@@ -56,6 +75,7 @@ export function customerPhoneWebhook(
   conversations: CustomerConversations,
   lines: CustomerLines,
   publicOrigin: string,
+  calls?: OutboundCalls,
 ) {
   const credentials = conversations.agents.options.twilio;
   if (!credentials) return;
@@ -88,6 +108,31 @@ export function customerPhoneWebhook(
     c.header('Cache-Control', 'no-store');
     return c.body(response.toString(), 200, { 'Content-Type': 'text/xml; charset=utf-8' });
   });
+
+  if (calls) {
+    const callback = async <T extends { AccountSid: string }>(
+      c: Context<AppEnv>,
+      path: string,
+      schema: z.ZodType<T>,
+    ) => {
+      const form = schema.safeParse(await signedForm(c, path, publicOrigin, credentials));
+      const query = callQuery.safeParse(c.req.query());
+      if (!form.success || !query.success || form.data.AccountSid !== credentials.accountSid)
+        throw new AppError(400, 'invalid_request', 'Invalid Twilio call callback');
+      return { ...form.data, ...query.data };
+    };
+    app.post(callStatusPath, async (c) => {
+      const event = await callback(c, callStatusPath, callStatus);
+      await calls.status(event.workspace, event.conversation, event.CallSid, event.CallStatus);
+      return c.body(null, 204);
+    });
+    app.post(callDetectionPath, async (c) => {
+      const event = await callback(c, callDetectionPath, callDetection);
+      if (event.AnsweredBy.startsWith('machine') || event.AnsweredBy === 'fax')
+        await calls.machine(event.workspace, event.conversation, event.CallSid);
+      return c.body(null, 204);
+    });
+  }
 
   app.post(messagePath, async (c) => {
     const parsed = message.safeParse(await signedForm(c, messagePath, publicOrigin, credentials));

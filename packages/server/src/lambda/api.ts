@@ -57,7 +57,13 @@ export function createApiHandler(
     sql,
     ...extensions,
     jobRuntime: extensions.extensionCatalog
-      ? jobRuntimeFrom(config, sql, extensions.extensionCatalog.runtime, wakeExecutor)
+      ? jobRuntimeFrom(
+          config,
+          sql,
+          extensions.extensionCatalog.runtime,
+          wakeExecutor,
+          hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)?.dialer,
+        )
       : undefined,
     ...(restricted ? { restricted } : {}),
     webDir: config.RETAINER_WEB_DIR,
@@ -133,6 +139,6 @@ function hostedCustomerAgents(config: Config) {
     ...(config.RETAINER_AGENT_FUNCTION && {
       textPreview: lambdaCustomerPreview(config.RETAINER_AGENT_FUNCTION),
     }),
-    ...(egress && { lineSender: egress.send }),
+    ...(egress && { lineSender: egress.send, dialer: egress.dialer }),
   };
 }

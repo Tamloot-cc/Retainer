@@ -1,5 +1,5 @@
 import twilio from 'twilio';
-import { type CustomerMessageSender, CustomerSendRefused } from './service.js';
+import { type CustomerDialer, type CustomerMessageSender, CustomerSendRefused } from './service.js';
 
 /** Twilio's codes for a sender or account over its rate (sent again later). */
 const RATE_LIMITED = new Set([20429, 63018, 63038]);
@@ -19,5 +19,46 @@ export function twilioWhatsAppSender(accountSid: string, authToken: string): Cus
         throw new CustomerSendRefused(`Twilio refused the message (${code ?? status})`, false);
       throw error;
     }
+  };
+}
+
+/** Places and ends calls on the operator's Twilio account (outbound spec §6). */
+export function twilioDialer(accountSid: string, authToken: string): CustomerDialer {
+  const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });
+  return {
+    async place({ from, to, stream, callbacks, ringSeconds, maxSeconds }) {
+      const response = new twilio.twiml.VoiceResponse();
+      const media = response.connect().stream({ url: stream.url });
+      media.parameter({ name: 'id', value: stream.id });
+      media.parameter({ name: 'admission', value: stream.admission });
+      response.say('We could not finish this call. Please try again later.');
+      response.hangup();
+      try {
+        const { sid } = await client.calls.create({
+          from,
+          to,
+          twiml: response.toString(),
+          timeout: ringSeconds,
+          timeLimit: maxSeconds,
+          statusCallback: callbacks.status,
+          ...(callbacks.detection && {
+            machineDetection: 'Enable',
+            // Asynchronous, so the person hears the agent and not a silence.
+            asyncAmd: 'true',
+            asyncAmdStatusCallback: callbacks.detection,
+          }),
+        });
+        return { callSid: sid };
+      } catch (error) {
+        const { status, code } = error as { status?: number; code?: number };
+        // A 4xx answer is a definite refusal. After anything else a phone may be ringing.
+        if (status && status >= 400 && status < 500)
+          throw new CustomerSendRefused(`Twilio refused the call (${code ?? status})`, false, code);
+        throw error;
+      }
+    },
+    async end(callSid) {
+      await client.calls(callSid).update({ status: 'completed' });
+    },
   };
 }

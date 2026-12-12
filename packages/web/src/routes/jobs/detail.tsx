@@ -21,7 +21,14 @@ import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
 import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
-import { actionErrorText, actionText, lastRunText, stateReasonText, wokeText } from './plain.js';
+import {
+  actionErrorText,
+  actionText,
+  callText,
+  lastRunText,
+  stateReasonText,
+  wokeText,
+} from './plain.js';
 import { JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -392,6 +399,18 @@ function JobStory({
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{actionText(action, tools)}</span>
                         <ActionStatus action={action} />
+                        {callText(action) ? (
+                          <span className="text-muted-foreground">{callText(action)}</span>
+                        ) : null}
+                        {action.call?.eventId ? (
+                          <Link
+                            className="underline"
+                            to="/e/$id"
+                            params={{ id: action.call.eventId }}
+                          >
+                            Open call
+                          </Link>
+                        ) : null}
                       </div>
                       {action.status === 'failed' && actionErrorText(action.errorCode) ? (
                         <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>

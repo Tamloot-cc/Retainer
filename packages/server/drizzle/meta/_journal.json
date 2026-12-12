@@ -1807,6 +1807,20 @@
       "when": 1797070378402,
       "tag": "0257_job_message_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 258,
+      "version": "7",
+      "when": 1797083693802,
+      "tag": "0258_outbound_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 259,
+      "version": "7",
+      "when": 1797083696368,
+      "tag": "0259_outbound_call_budget",
+      "breakpoints": true
     }
   ]
 }

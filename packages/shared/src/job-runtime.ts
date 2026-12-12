@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
+import { customerOutcome } from './customer-agents.js';
 import { reviewAnswerOptionSchema } from './enrollments.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
@@ -130,6 +131,20 @@ const jobDeliverySchema = z.discriminatedUnion('kind', [
     kind: z.literal('expiry'),
     payload: z.strictObject({ at: timestamp }),
   }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('call'),
+    payload: z.strictObject({
+      conversationId: z.uuid(),
+      /** The job's call action, or null when the person called back. */
+      actionId: z.uuid().nullable(),
+      direction: z.enum(['outbound', 'inbound']),
+      outcome: customerOutcome,
+      summary: z.string(),
+      /** Null when the call could not be logged as an event. */
+      eventId: z.uuid().nullable(),
+    }),
+  }),
 ]);
 export type JobDelivery = z.infer<typeof jobDeliverySchema>;
 
@@ -223,11 +238,30 @@ export const jobReadRequestSchema = z.strictObject({
 
 export const jobEffectRequestSchema = z.strictObject({
   intent: jobIntentSchema,
-  kind: z.enum(['record_write', 'model', 'tool', 'agent_call']),
+  kind: z.enum(['record_write', 'model', 'tool', 'agent_call', 'call']),
   operation: z.string().min(1).max(160),
   input: z.json(),
 });
 export type JobEffectRequest = z.infer<typeof jobEffectRequestSchema>;
+
+/** The operation a plan's call step names, and the agent's tool for it. */
+export const JOB_CALL_OPERATION = 'calls.place';
+export const jobCallRequestSchema = z.strictObject({
+  object: z.string().min(1).describe('The object of the record to call, such as "person".'),
+  id: z.uuid().describe('The record to call.'),
+  goal: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2_000)
+    .describe('What the call should achieve, and what the caller needs to know for it.'),
+  number: z
+    .string()
+    .max(40)
+    .optional()
+    .describe('Which of the record’s numbers to call. Needed only when it holds several.'),
+});
+export type JobCallRequest = z.infer<typeof jobCallRequestSchema>;
 
 export const jobModelRequestSchema = z.strictObject({
   instructions: boundedText,
@@ -296,6 +330,8 @@ export const jobSdkDescriptionSchema = z.strictObject({
   agent: z.boolean().optional(),
   /** `retainer.calendar.get`: availability and meetings, as `get_calendar` reads them. */
   calendar: z.boolean().optional(),
+  /** `retainer.calls.place`: a customer agent phones a person. */
+  calls: z.boolean().optional(),
 });
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 

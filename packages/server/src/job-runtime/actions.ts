@@ -18,6 +18,7 @@ import {
   type JobThreadIdentity,
   type Json,
   jobThreadAccount,
+  SEND_REFUSALS,
   stepSchema,
 } from './types.js';
 
@@ -50,9 +51,11 @@ export async function reserveJobAction(
     operation.kind === 'tool'
       ? admission.authority.tools.find((tool) => tool.operation === operation.operation)
           ?.effectClass
-      : operation.kind === 'record_write'
-        ? 'write'
-        : 'read';
+      : operation.kind === 'call'
+        ? 'send'
+        : operation.kind === 'record_write'
+          ? 'write'
+          : 'read';
   if (!effect || (effect === 'send' && intent.scope !== 'job'))
     throw new AppError(422, 'invalid_intent', 'send intents require job scope');
   if (request.account && requestHash(request.account) !== requestHash(admission.account))
@@ -70,7 +73,10 @@ export async function reserveJobAction(
     if (prior.request_hash !== hash) throw intentConflict();
     return prior;
   }
-  const refusal = effect === 'send' ? await sendRefusal(tx, lease, request.rules) : null;
+  const refusal =
+    effect === 'send'
+      ? ((await sendRefusal(tx, lease, request.rules)) ?? (await request.refuse?.()) ?? null)
+      : null;
   if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
   const values = {
     hash,
@@ -101,12 +107,13 @@ export async function reserveJobAction(
   return action;
 }
 
-/** A send refused by the stop rule or send spacing: failed before anything was dispatched. */
+/** A send refused before anything was dispatched: by a plan rule, or a call with no room. */
 function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
   return (
     action.status === 'failed' &&
     action.dispatch_state === 'reserved' &&
-    (action.error_code === 'stop_rule' || action.error_code === 'send_gap')
+    !!action.error_code &&
+    SEND_REFUSALS.includes(action.error_code)
   );
 }
 

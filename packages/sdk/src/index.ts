@@ -256,6 +256,8 @@ export type CustomerDisclosure = {
   hear: string[];
   change: string[];
   accounts: string[];
+  /** Jobs can have this agent call people. */
+  calls?: boolean;
 };
 export type CustomerAgentItem = {
   id: string;
@@ -295,6 +297,9 @@ export type CustomerConversationItem = {
   channel: 'voice' | 'text';
   /** How the customer reached the agent: an assigned number, a web link, or neither. */
   line: 'number' | 'web' | null;
+  /** `outbound`: a job placed the call. */
+  direction: 'inbound' | 'outbound';
+  /** The customer's number, whoever called. */
   caller_number: string | null;
   status: string;
   outcome: string | null;

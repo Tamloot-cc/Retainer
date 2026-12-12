@@ -1,14 +1,18 @@
 import { z } from 'zod';
 import { verifyTurnstile } from '../customer-agents/links.js';
-import { type CustomerMessageSender, CustomerSendRefused } from '../customer-agents/service.js';
-import { twilioWhatsAppSender } from '../customer-agents/twilio.js';
+import {
+  type CustomerDialer,
+  type CustomerMessageSender,
+  CustomerSendRefused,
+} from '../customer-agents/service.js';
+import { twilioDialer, twilioWhatsAppSender } from '../customer-agents/twilio.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**
  * Customer agents' calls out of the hosted VPC (spec §9). The API and the
- * consolidator run without a route out, so they send WhatsApp replies through
- * Twilio and check Turnstile tokens through this IAM-invoked function. Only it
- * makes the request; the event cannot choose the host, account or secret.
+ * consolidator run without a route out, so they send WhatsApp replies, place
+ * calls and check Turnstile tokens through this IAM-invoked function. Only it
+ * makes the request; the event cannot choose the provider's host, account or secret.
  */
 const DEADLINE_MS = 12_000;
 
@@ -26,12 +30,39 @@ const eventSchema = z.strictObject({
       token: z.string().min(1).max(2048),
       remoteIp: z.string().max(64).optional(),
     }),
+    z.strictObject({
+      kind: z.literal('call'),
+      from: z.string().regex(/^\+[1-9]\d{6,14}$/),
+      to: z.string().regex(/^\+[1-9]\d{6,14}$/),
+      stream: z.strictObject({
+        url: z.url({ protocol: /^wss$/ }),
+        id: z.uuid(),
+        admission: z.string().max(200),
+      }),
+      callbacks: z.strictObject({
+        status: z.url({ protocol: /^https$/ }),
+        detection: z.url({ protocol: /^https$/ }).optional(),
+      }),
+      ringSeconds: z.number().int().min(5).max(120),
+      maxSeconds: z.number().int().min(1).max(600),
+    }),
+    z.strictObject({
+      kind: z.literal('end_call'),
+      callSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/),
+    }),
   ]),
 });
 
 const resultSchema = z.union([
   z.strictObject({ result: z.literal('sent') }),
-  z.strictObject({ result: z.literal('refused'), reason: z.string(), retry: z.boolean() }),
+  z.strictObject({
+    result: z.literal('refused'),
+    reason: z.string(),
+    retry: z.boolean(),
+    code: z.number().optional(),
+  }),
+  z.strictObject({ result: z.literal('placed'), callSid: z.string() }),
+  z.strictObject({ result: z.literal('ended') }),
   z.strictObject({ result: z.literal('verified'), success: z.boolean() }),
 ]);
 type Result = z.infer<typeof resultSchema>;
@@ -40,10 +71,12 @@ export function createCustomerEgressHandler(
   deps: {
     sender?: (accountSid: string, authToken: string) => CustomerMessageSender;
     verify?: typeof verifyTurnstile;
+    dialer?: (accountSid: string, authToken: string) => CustomerDialer;
   } = {},
 ) {
   const sender = deps.sender ?? twilioWhatsAppSender;
   const verify = deps.verify ?? verifyTurnstile;
+  const dialer = deps.dialer ?? twilioDialer;
   return async (event: unknown): Promise<Result> => {
     const { request, deadlineAt } = eventSchema.parse(event);
     if (deadlineAt - Date.now() <= 0) throw new Error('Customer egress deadline elapsed');
@@ -56,6 +89,14 @@ export function createCustomerEgressHandler(
     const authToken = process.env.RETAINER_TWILIO_AUTH_TOKEN;
     if (!accountSid || !authToken) throw new Error('Twilio is not configured');
     try {
+      if (request.kind === 'end_call') {
+        await dialer(accountSid, authToken).end(request.callSid);
+        return { result: 'ended' };
+      }
+      if (request.kind === 'call') {
+        const { kind: _, ...call } = request;
+        return { result: 'placed', ...(await dialer(accountSid, authToken).place(call)) };
+      }
       await sender(
         accountSid,
         authToken,
@@ -63,7 +104,12 @@ export function createCustomerEgressHandler(
       return { result: 'sent' };
     } catch (error) {
       if (error instanceof CustomerSendRefused)
-        return { result: 'refused', reason: error.message, retry: error.retry };
+        return {
+          result: 'refused',
+          reason: error.message,
+          retry: error.retry,
+          ...(error.code && { code: error.code }),
+        };
       // Anything else may have been sent: the caller records it as uncertain.
       throw error;
     }
@@ -86,7 +132,7 @@ async function call(
   return resultSchema.parse(JSON.parse(Buffer.from(result.Payload).toString('utf8')));
 }
 
-/** The API's and consolidator's side: a WhatsApp sender and a Turnstile check. */
+/** The callers' side: a WhatsApp sender, a dialer and a Turnstile check. */
 export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke = invokeLambda) {
   if (!functionName) return undefined;
   const send: CustomerMessageSender = async (message) => {
@@ -106,5 +152,17 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
       return false;
     }
   };
-  return { send, verify };
+  const dialer: CustomerDialer = {
+    async place(request) {
+      const result = await call(functionName, invoke, { kind: 'call', ...request });
+      if (result.result === 'refused')
+        throw new CustomerSendRefused(result.reason, result.retry, result.code);
+      if (result.result !== 'placed') throw new Error('Unexpected customer egress result');
+      return { callSid: result.callSid };
+    },
+    async end(callSid) {
+      await call(functionName, invoke, { kind: 'end_call', callSid });
+    },
+  };
+  return { send, verify, dialer };
 }

@@ -1,5 +1,6 @@
 import {
   type Actor,
+  type JOB_CALL_OPERATION,
   JOB_RUNTIME_LIMITS,
   type JOB_SDK_VERSION,
   type JobDeliveryKind,
@@ -57,6 +58,8 @@ export const ceilingSchema = z.strictObject({
   model: z.boolean(),
   /** Calendar availability, as the acting member could read it. Absent in versions that never granted it. */
   calendar: z.literal(true).optional(),
+  /** Phone people: the customer agent that speaks and the number it calls from. */
+  calls: z.strictObject({ agentId: z.uuid(), numberId: z.uuid() }).optional(),
   tools: z.array(toolSchema).max(20),
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
@@ -73,6 +76,7 @@ export type JobAuthority = {
   model: boolean;
   /** Absent on jobs started before the grant existed: they have none. */
   calendar?: true;
+  calls?: NonNullable<JobGrantCeiling['calls']>;
   tools: JobGrantCeiling['tools'];
   accounts: JobAccountBinding[];
 };
@@ -91,6 +95,7 @@ export type JobOperation =
   | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
   | { kind: 'model' | 'agent_call'; operation: string }
   | { kind: 'calendar_read'; operation: 'calendar.get' }
+  | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'tool'; operation: string };
 export type JobAdmission = {
   actor: Actor;
@@ -137,7 +142,8 @@ export type JobDeliverySource = {
     | 'expiry'
     | 'answer'
     | 'note'
-    | 'action_retry';
+    | 'action_retry'
+    | 'customer_call';
   sourceScope: string;
   sourceId: string;
   kind: Exclude<DeliveryKind, 'start'>;
@@ -268,7 +274,23 @@ export type JobActionRequest = {
   resolvedInput?: Json;
   extensionJobId?: string;
   account?: JobAccountBinding;
+  /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
+  refuse?: () => Promise<string | null>;
 };
+/**
+ * Why a send was refused before anything was dispatched. It is not charged,
+ * and the same intent may ask again later.
+ */
+export const SEND_REFUSALS = [
+  'stop_rule',
+  'send_gap',
+  'calls_busy',
+  'call_too_soon',
+  'call_no_number',
+  'call_number_ambiguous',
+  'call_agent_unavailable',
+  'call_number_unavailable',
+];
 export type JobDispatch = {
   providerIdempotencyKey?: string;
   providerDraftId?: string;

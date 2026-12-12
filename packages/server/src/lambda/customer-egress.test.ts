@@ -80,3 +80,46 @@ it('refuses stale events and fields the caller may not choose', async () => {
   expect(sender).not.toHaveBeenCalled();
   expect(hostedCustomerEgress(undefined)).toBeUndefined();
 });
+
+const call = {
+  from: '+972338269770',
+  to: '+12125550199',
+  stream: {
+    url: 'wss://voice.example.test/twilio',
+    id: '018ea59c-083b-7cb5-820a-3ea26199c3ac',
+    admission: 'admission',
+  },
+  callbacks: { status: 'https://retainer.example.test/status' },
+  ringSeconds: 30,
+  maxSeconds: 600,
+};
+
+it('places and ends calls, and tells a refusal from a lost answer', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const callSid = `CA${'a'.repeat(32)}`;
+  const place = vi.fn().mockResolvedValueOnce({ callSid });
+  place.mockRejectedValueOnce(new CustomerSendRefused('Not allowed', false, 21215));
+  place.mockRejectedValueOnce(new Error('socket hang up'));
+  const end = vi.fn().mockResolvedValue(undefined);
+  const handler = createCustomerEgressHandler({ dialer: () => ({ place, end }) });
+  const dialer = hostedCustomerEgress('retainer-customer-egress', through(handler))?.dialer;
+
+  await expect(dialer?.place(call)).resolves.toEqual({ callSid });
+  expect(place).toHaveBeenCalledWith(call);
+  const refusal = await dialer?.place(call).catch((error: unknown) => error);
+  expect(refusal).toBeInstanceOf(CustomerSendRefused);
+  expect(refusal).toMatchObject({ code: 21215 });
+  const lost = await dialer?.place(call).catch((error: unknown) => error);
+  expect(lost).toBeInstanceOf(Error);
+  expect(lost).not.toBeInstanceOf(CustomerSendRefused);
+
+  await dialer?.end(callSid);
+  expect(end).toHaveBeenCalledExactlyOnceWith(callSid);
+  await expect(
+    handler({
+      deadlineAt: Date.now() + 1000,
+      request: { kind: 'call', ...call, to: '12125550199' },
+    }),
+  ).rejects.toThrow();
+});

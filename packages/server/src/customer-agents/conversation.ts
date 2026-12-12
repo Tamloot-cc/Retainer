@@ -33,6 +33,7 @@ import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import { requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
+import { discardCallAudio, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -310,7 +311,7 @@ export class CustomerConversations {
         if (!invalid && runtime?.origin.startsWith('https://')) {
           const [usage] = await tx<{ recent: number; reserved: string }[]>`
             select (select count(*)::int from customer_conversations
-              where provider_call_sid is not null and caller_number is not distinct from ${number}::text
+              where provider_call_sid is not null and direction = 'inbound' and caller_number is not distinct from ${number}::text
                 and created_at >= now() - interval '1 hour') as recent,
               retainer_customer_phone_seconds()::text as reserved`;
           if (
@@ -361,6 +362,8 @@ export class CustomerConversations {
     admission: string,
     runtimeCredential: string | undefined,
     signal?: AbortSignal,
+    /** The call Twilio's signed stream names. */
+    callSid?: string,
   ) {
     const voice = isRuntimeCredential(this.agents.options.voice?.secret, runtimeCredential);
     const text = isRuntimeCredential(this.agents.options.text?.secret, runtimeCredential);
@@ -375,6 +378,9 @@ export class CustomerConversations {
       verifyCustomerSecret(row.admission_hash, credential.secret);
       if (
         row.status !== 'ringing' ||
+        row.hangup_reason ||
+        (row.job_id && (await jobStopped(tx, row.job_id))) ||
+        (callSid && row.provider_call_sid && row.provider_call_sid !== callSid) ||
         row.admission_expires_at <= new Date() ||
         row.deadline <= new Date() ||
         !(row.channel === 'voice' ? voice : text)
@@ -382,6 +388,13 @@ export class CustomerConversations {
         throw customerUnauthorized();
       await this.admitTester(tx, row);
       const { definition, contracts } = await conversationVersion(tx, row);
+      // A call that rang is given its full length from the moment it is answered.
+      if (row.direction === 'outbound')
+        row.deadline = new Date(Date.now() + definition.voice.maxSeconds * 1000);
+      const [called] = row.called_record_id
+        ? await tx<{ label: string | null }[]>`select label from records
+            where id = ${row.called_record_id} and deleted_at is null`
+        : [];
       const schema = await getSchema(tx, row.workspace_id);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
@@ -397,7 +410,9 @@ export class CustomerConversations {
             schema,
             definition,
             scope,
-            row.caller_number,
+            // A call is for one person. Others may share the number, so only the history
+            // on that call's own records is given to it.
+            row.direction === 'outbound' ? null : row.caller_number,
             row.agent_id,
           );
           if (row.channel === 'voice') {
@@ -445,6 +460,7 @@ export class CustomerConversations {
           definition.voice.record &&
           !!this.agents.options.speechAvailable,
         !!row.preview_by,
+        row.goal === null ? undefined : { goal: row.goal, person: called?.label ?? null },
       );
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))
@@ -453,7 +469,8 @@ export class CustomerConversations {
       ensureTime();
       const token = mintConversation(credential.workspaceId, id);
       const [claimed] = await tx<{ id: string }[]>`update customer_conversations
-        set status = 'open', admission_hash = null,
+        set status = 'open', admission_hash = null, deadline = ${row.deadline},
+          provider_call_sid = coalesce(provider_call_sid, ${callSid ?? null}),
           started_at = ${line ? tx`coalesce(started_at, clock_timestamp())` : tx`clock_timestamp()`},
           token_hash = ${token.hash}, scope = ${prepared.scope && tx.json(jsonValue(prepared.scope))}
         where id = ${id} and status = 'ringing' and least(deadline,admission_expires_at) > clock_timestamp()
@@ -523,6 +540,17 @@ export class CustomerConversations {
           const eventId = await closeLineConversation(tx, row, result);
           return { outcome: result.outcome, eventId };
         }
+        // Twilio heard a mailbox, whatever the runtime made of it. No audio is kept.
+        if (row.direction === 'outbound') {
+          if (row.hangup_reason === 'machine') result = { ...result, outcome: 'voicemail' };
+          if (result.outcome === 'voicemail') await discardCallAudio(tx, id);
+          if (isUnanswered(result.outcome) || (result.outcome === 'failed' && !result.summary))
+            result = {
+              ...result,
+              summary: unansweredSummary(result.outcome, row.goal ?? ''),
+              ...(result.outcome === 'voicemail' && { transcript: [] }),
+            };
+        }
         const textHistory =
           row.preview_by && row.channel === 'text'
             ? [...row.text_history, ...result.transcript].slice(-24)
@@ -547,7 +575,8 @@ export class CustomerConversations {
         });
         const { definition } = await conversationVersion(tx, ended);
         const eventId =
-          ended.preview_by || (await callRecordingLogsEvent(tx, id))
+          ended.preview_by ||
+          (result.outcome !== 'voicemail' && (await callRecordingLogsEvent(tx, id)))
             ? null
             : await logCustomerEvent(tx, ended, definition, customerActor(ended, definition.name));
         return { outcome: result.outcome, eventId };

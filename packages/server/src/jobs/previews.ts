@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Actor,
+  JOB_CALL_OPERATION,
   JOB_CHECK_SECONDS,
   type JobPlan,
   type JobPreviewEvidence,
@@ -128,6 +129,7 @@ export const previewFailure = (code: string): PreviewOutcome => ({
 const stopReasons = new Map<string, string>([
   ['agent.turn', 'Dry runs do not call the agent'],
   ['model.generate', 'Dry runs do not call a model'],
+  [JOB_CALL_OPERATION, 'Dry runs do not call anyone'],
   ...jobReadRequestSchema.shape.operation.options.map(
     (operation) => [operation, 'Dry runs read only the sample record'] as const,
   ),

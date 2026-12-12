@@ -3793,6 +3793,24 @@
               "type": "boolean",
               "const": true
             },
+            "calls": {
+              "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "numberId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["agentId", "numberId"],
+              "additionalProperties": false
+            },
             "tools": {
               "maxItems": 20,
               "type": "array",
@@ -4453,6 +4471,24 @@
                   "description": "true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.",
                   "type": "boolean",
                   "const": true
+                },
+                "calls": {
+                  "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "numberId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["agentId", "numberId"],
+                  "additionalProperties": false
                 },
                 "tools": {
                   "maxItems": 20,
@@ -6201,7 +6237,16 @@
             },
             "outcome": {
               "type": "string",
-              "enum": ["answered", "abandoned", "missed", "failed"]
+              "enum": [
+                "answered",
+                "abandoned",
+                "missed",
+                "failed",
+                "no_answer",
+                "busy",
+                "voicemail",
+                "canceled"
+              ]
             },
             "actions": {
               "type": "array",
