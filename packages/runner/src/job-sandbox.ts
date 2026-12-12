@@ -22,6 +22,9 @@ const retainer = Object.freeze({
   events: Object.freeze({
     content: (object, id) => read('events.content', { object, id }),
   }),
+  calendar: Object.freeze({
+    get: (query) => read('calendar.get', plain(query)),
+  }),
   tools: Object.freeze({
     call: (intent, name, input) => effect(intent, 'tool', name, input),
     dispatchRetry: (actionId) => ask({ kind: 'dispatch-retry', actionId }),

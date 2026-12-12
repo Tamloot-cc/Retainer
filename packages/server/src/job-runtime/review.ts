@@ -69,6 +69,7 @@ export function jobAccess(
           (connection === 'member' ? sendsFrom.fallback : undefined);
         return account ? `${label} from ${account}` : label;
       }),
+      ...(grant.calendar ? ['Read calendar availability and meetings'] : []),
       ...(grant.model ? ['Use a model'] : []),
     ]),
   ];

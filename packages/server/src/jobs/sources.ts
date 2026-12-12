@@ -176,6 +176,7 @@ export function authorityFor(
     scopes: write ? ['read', 'write'] : ['read'],
     records: version.grant_ceiling.records,
     model: version.grant_ceiling.model,
+    ...(version.grant_ceiling.calendar ? { calendar: true as const } : {}),
     tools: version.grant_ceiling.tools,
     accounts,
   };

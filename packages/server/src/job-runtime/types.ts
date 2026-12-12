@@ -55,6 +55,8 @@ const recordGrant = z.strictObject({ operation: z.string().min(1), objectTypeId:
 export const ceilingSchema = z.strictObject({
   records: z.array(recordGrant).max(100),
   model: z.boolean(),
+  /** Calendar availability, as the acting member could read it. Absent in versions that never granted it. */
+  calendar: z.literal(true).optional(),
   tools: z.array(toolSchema).max(20),
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
@@ -69,6 +71,8 @@ export type JobAuthority = {
   scopes: ('read' | 'write')[];
   records: JobGrantCeiling['records'];
   model: boolean;
+  /** Absent on jobs started before the grant existed: they have none. */
+  calendar?: true;
   tools: JobGrantCeiling['tools'];
   accounts: JobAccountBinding[];
 };
@@ -86,6 +90,7 @@ export type JobLease = { workspaceId: string; jobId: string; runId: string; fenc
 export type JobOperation =
   | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
   | { kind: 'model' | 'agent_call'; operation: string }
+  | { kind: 'calendar_read'; operation: 'calendar.get' }
   | { kind: 'tool'; operation: string };
 export type JobAdmission = {
   actor: Actor;

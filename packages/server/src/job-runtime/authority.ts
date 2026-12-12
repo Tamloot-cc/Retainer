@@ -119,6 +119,8 @@ export async function checkOperation(
       )
     )
       return admission;
+  } else if (op.kind === 'calendar_read') {
+    if (authority.calendar === true && scopes.includes('read')) return admission;
   } else if (op.kind === 'tool') {
     const tool = authority.tools.find((grant) => grant.operation === op.operation);
     const account =

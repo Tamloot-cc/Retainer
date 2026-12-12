@@ -49,6 +49,12 @@ export const jobGrantCeiling = z.strictObject({
     )
     .max(100),
   model: z.boolean(),
+  calendar: z
+    .literal(true)
+    .optional()
+    .describe(
+      'true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.',
+    ),
   tools: z
     .array(
       z.strictObject({
@@ -383,6 +389,8 @@ export type JobCapabilities = {
   member: { id: string; name: string } | null;
   model: boolean;
   agent: boolean;
+  /** Calendar availability can be granted (`grantCeiling.calendar`). */
+  calendar: boolean;
   tools: (JobGrantCeiling['tools'][number] & {
     label: string;
     inputSchema: unknown;

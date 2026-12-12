@@ -139,7 +139,7 @@ export async function planPrevious(
 
 /**
  * The grant a live job takes when it moves to a new version (§11.1): the
- * version's records, model and tools, for the same member. A job a trigger
+ * version's records, model, calendar and tools, for the same member. A job a trigger
  * started takes the version's named accounts when it names the same member;
  * otherwise it keeps the accounts it was bound to. Returns null when a
  * granted tool has no bound account.
@@ -155,5 +155,13 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  return { ...old, records: grant.records, model: grant.model, tools: grant.tools, accounts };
+  const { calendar: _calendar, ...kept } = old;
+  return {
+    ...kept,
+    records: grant.records,
+    model: grant.model,
+    ...(grant.calendar ? { calendar: true as const } : {}),
+    tools: grant.tools,
+    accounts,
+  };
 }

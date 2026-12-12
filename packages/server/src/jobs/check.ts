@@ -68,6 +68,7 @@ export function jobSdkDescription(
       input: inputSchema.parse(version.input_schema),
       model: grant.model && available.model,
       agent,
+      ...(grant.calendar ? { calendar: true } : {}),
     });
   });
 }
