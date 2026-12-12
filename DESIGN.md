@@ -66,12 +66,15 @@
 
 - Distinguish an empty workspace, no matches and a completed queue.
   Offer a first step, a way to change the search or a simple all-clear.
-- Show progress where content will appear. Wait for a successful result
-  before showing an empty state.
+- Show progress where content will appear. Only declare a list empty
+  when every source that can contribute items has loaded successfully.
+- If part of a page fails, keep the working sections usable. Never silently
+  broaden a search or switch views when a filter fails to load.
 - Keep existing content visible while refreshing the same view. If the
   refresh fails, identify what may be out of date.
 - Explain what failed and how to recover where the problem occurred.
-  Keep drafts and filters intact. Offer retry only when it's safe.
+  Keep drafts and filters intact. Give one recovery action for failures
+  the user experiences as one problem. Offer retry only when it's safe.
 
 ## Undo and destructive actions
 
