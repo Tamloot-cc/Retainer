@@ -180,14 +180,21 @@ export class Resend {
     if (!result.success) throw new ResendError('provider_invalid_response');
     return result.data;
   }
-  /** The team's one verified domain with receiving on (spec §4.2, step 5). */
+  /**
+   * The domain workspace addresses go on (spec §4.2, step 5): always one named `inbox.…`,
+   * so setup never puts a workspace on a domain with the team's own mail.
+   */
   async receivingDomain(): Promise<string> {
     const page = await this.request('GET', ['domains'], domainList, { query: { limit: '100' } });
-    const receiving = page.data.filter(
-      (d) => d.status === 'verified' && d.capabilities?.receiving === 'enabled',
+    const domains = page.data.map((d) => ({ ...d, name: d.name.toLowerCase() }));
+    const usable = domains.filter(
+      (d) =>
+        d.name.startsWith('inbox.') &&
+        d.status === 'verified' &&
+        d.capabilities?.receiving === 'enabled',
     );
-    const domain = receiving[0]?.name.toLowerCase();
-    if (page.has_more || receiving.length !== 1 || !domain || !/^[a-z0-9.-]+$/.test(domain))
+    const domain = usable[0]?.name;
+    if (page.has_more || usable.length !== 1 || !domain || !/^[a-z0-9.-]+$/.test(domain))
       throw new Refusal('domain_not_configured');
     return domain;
   }
