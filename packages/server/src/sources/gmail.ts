@@ -12,6 +12,7 @@ import { normalizeEmail } from '../records/derive.js';
 import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { routeJobGmailMessage } from './job-gmail.js';
+import { liveThreadFocus } from './job-messages.js';
 import { missingEventFields } from './policy.js';
 
 const channel = 'gmail';
@@ -135,18 +136,13 @@ export async function appendGmailMessage(
   const { workspaceId } = context;
   if (!binding.plan?.destinations.email?.fields.medium) return { kind: 'no_match' as const };
   const { object, medium, value } = gmailConversationSchema(context.schema, binding.plan);
-  await lockJobThread(tx, workspaceId, {
+  const thread = {
     provider: channel,
-    connectionId: binding.connectionId,
+    accountId: binding.connectionId,
     providerThreadId: input.threadId,
-  });
-  const owner = await findJobThreadOwner(
-    tx,
-    workspaceId,
-    channel,
-    binding.connectionId,
-    input.threadId,
-  );
+  };
+  await lockJobThread(tx, workspaceId, thread);
+  const owner = await findJobThreadOwner(tx, workspaceId, thread);
   const participants = await matchGmailPeople(tx, context, input, binding.plan, {
     connectionId: binding.connectionId,
     occurredAt: input.occurredAt,
@@ -162,16 +158,8 @@ export async function appendGmailMessage(
       ))
   )
     return { kind: 'no_match' as const };
-  const ownedFocus = owner?.focusRecordId;
-  const [ownedRecord] =
-    !participants.length && ownedFocus
-      ? await tx<
-          { id: string }[]
-        >`select r.id from records r join object_types o on o.id=r.object_type_id
-        where r.workspace_id=${workspaceId} and r.id=${ownedFocus} and r.deleted_at is null
-          and r.merged_into_id is null and r.private_to_user is null and o.status='active'`
-      : [];
-  const links = ownedRecord ? [{ recordId: ownedRecord.id }] : participants;
+  const focus = participants.length ? undefined : await liveThreadFocus(tx, workspaceId, owner);
+  const links = focus ? [{ recordId: focus }] : participants;
 
   const identity = gmailIdentity(input, binding);
   const [prior] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`

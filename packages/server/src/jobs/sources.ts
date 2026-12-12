@@ -544,6 +544,8 @@ export class JobSources {
         and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
         and t.after_position<c.position and t.source_spec->>'objectTypeId'=c.object_type_id::text)
       and not exists(select 1 from gmail_deliveries g where g.workspace_id=c.workspace_id and g.message_id=c.record_id)
+      and not exists(select 1 from source_revisions s where s.workspace_id=c.workspace_id and s.event_id=c.record_id
+        and s.settled_for_jobs)
       order by c.position limit ${batch}`;
     for (const event of events)
       await routeJobEvent(tx, workspaceId, {

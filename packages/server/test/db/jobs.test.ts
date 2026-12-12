@@ -908,7 +908,7 @@ async function dispatch(f: Fixture, run: ClaimedJobRun, actionId: string, connec
   return inWorkspace(f.sql, f.workspaceId, async (tx) => {
     await claimJobThread(tx, run.lease, actionId, {
       provider: 'gmail',
-      connectionId,
+      accountId: connectionId,
       providerThreadId: 'thread',
     });
     return submitJobAction(tx, run.lease, actionId, { providerDraftId: 'draft' });
@@ -1279,7 +1279,7 @@ describe('Jobs transaction engine', () => {
 
   it('takes the same advisory lock for provider claims and existing Gmail imports', async () => {
     const { sql, workspaceId } = await fixture();
-    const identity = { provider: 'gmail', connectionId: randomUUID(), providerThreadId: 'thread' };
+    const identity = { provider: 'gmail', accountId: randomUUID(), providerThreadId: 'thread' };
     await inWorkspace(sql, workspaceId, async (tx) => {
       const locks = () => tx<{ classid: string; objid: string }[]>`
         select classid::text,objid::text from pg_locks where locktype='advisory' and pid=pg_backend_pid()
@@ -1291,11 +1291,11 @@ describe('Jobs transaction engine', () => {
         tx,
         workspaceId,
         identity.provider,
-        identity.connectionId,
+        identity.accountId,
         identity.providerThreadId,
       );
       expect(await locks()).toEqual(claimed);
-      await lockJobThread(tx, workspaceId, { ...identity, connectionId: randomUUID() });
+      await lockJobThread(tx, workspaceId, { ...identity, accountId: randomUUID() });
       expect(await locks()).toHaveLength(2);
     });
   });
@@ -1379,7 +1379,7 @@ describe('Jobs transaction engine', () => {
     await inWorkspace(f.sql, f.workspaceId, (tx) =>
       claimJobThread(tx, run.lease, action.id, {
         provider: 'gmail',
-        connectionId: required(binding.connectionId),
+        accountId: required(binding.connectionId),
         providerThreadId: 'thread',
       }),
     );

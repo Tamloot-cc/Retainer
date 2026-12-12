@@ -354,7 +354,34 @@ every reply. An email never changes, so its event and citations hold.
   and the hour's margin covers clock skew. The next poll imports the email if
   it went out. No new state or screen.
 
-### 4.7 Configuration and self-hosting
+### 4.7 Replies wake the Job that wrote
+
+A reply to mail a Job sent with `inbox_send_email` or `inbox_reply` wakes that
+Job and no other, whoever replied ([jobs.md](jobs.md) §5.2). The source sets
+`threads`, the send tools name their `message`
+([extensions-tools.md](extensions-tools.md) §2), and the import passes the
+email's direction.
+
+- **`inbox_reply`:** the server reads the thread from the reply reference and
+  claims it before the call is queued. If another live Job owns the thread, the
+  call fails with `job_thread_owned` and nothing is sent.
+- **`inbox_send_email`:** Resend's send answer has only the email ID, and its docs
+  give no way to get the thread from it. The poll lists the sent email in its
+  thread like any other, as `<thread>:<email>`, and that match names the Job. It
+  needs no extra Resend request and works whichever email is imported first.
+  The poll reserves a page of 100 emails before it queues their imports, so this
+  could miss only a thread that gained over 100 emails before the first poll saw
+  it. That is accepted.
+
+This relies on the ID a send returns being the ID the thread lists, which
+Resend's webhook docs imply (`inbox.draft.sent` and `inbox.email.sent` carry the
+same `email_id` beside the thread) but the API reference doesn't state.
+
+Outbound mail wakes no Job, and a Conversation trigger doesn't see it. After
+a lost answer (`unknown_outcome`) the email ID is unknown, so a reply to that
+email is routed as a new message.
+
+### 4.8 Configuration and self-hosting
 
 One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
 a receiving domain named `inbox.…` and its verified MX, SPF and DKIM. The domain comes from the
@@ -362,7 +389,7 @@ team (§4.2, step 5), so a self-hoster brings their own team, domain and key
 and changes no code. Without the key, setup and the send tools fail
 `provider_not_configured`.
 
-### 4.8 Alternatives considered
+### 4.9 Alternatives considered
 
 | Alternative | Why not |
 |---|---|
@@ -379,7 +406,9 @@ and changes no code. Without the key, setup and the send tools fail
 
 ## 5. Data model, API and platform changes
 
-No table, column, migration or trigger kind. Two changes outside the bundle:
+The first release added no table, column, migration or trigger kind. Reply routing
+(§4.7) later added the general `threads` and `message` contracts and one migration.
+Two other changes outside the bundle:
 the source recovery listing also returns each item's `state`, and the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
 (`packages/server/src/launcher/docker.ts`) and the launcher credentials
 (`packages/server/src/extension-launcher.ts`), to the Compose extensions
@@ -434,6 +463,12 @@ environment (retainer-cloud), as treg did.
    (`source_accounts` is upserted on workspace, registration, provider and
    namespace in `packages/server/src/sources/service.ts`, `verify`), so old
    items stay usable.
+10. A reply to mail a Job sent wakes only that Job: from someone other than its
+    focus record, imported before the sent email, arriving while the send is still
+    being recorded, and with a wake trigger on Conversations enabled. The Job's own
+    mail wakes nothing. Of two Jobs replying in one thread at once, one is refused.
+    After the Job ends, a reply reaches the event triggers. IDs from one workspace
+    never match a Job in another.
 
 
 ## 7. Rollout

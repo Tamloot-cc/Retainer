@@ -46,6 +46,7 @@ import {
   sourceUnavailableSchema,
 } from './contract.js';
 import { carrySourceEventCorrections } from './corrections.js';
+import { claimedMessageThread, liveThreadFocus } from './job-messages.js';
 import {
   compareRevision,
   missingEventFields,
@@ -69,6 +70,7 @@ type Item = {
   id: string;
   account_id: string;
   external_id: string;
+  thread_id: string | null;
   state: string;
   provider_revision: string | null;
 };
@@ -234,7 +236,7 @@ export class Sources {
       return { disconnected: true };
     });
   }
-  private usable(binding: Binding, item: Item) {
+  private usable(binding: Binding, item: Pick<Item, 'account_id'>) {
     if (item.account_id !== binding.account_id) throw notFound('source item');
   }
   async connection(caller: Caller, id: string) {
@@ -684,7 +686,7 @@ export class Sources {
     context: WriteContext,
     policy: SourcePolicy,
     participants: SourceEventInput['event']['participants'],
-  ) {
+  ): Promise<{ handle: string; recordId?: string }[]> {
     const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
     const binding = declaration && policy.plan.destinations[declaration.key];
     if (!declaration || !binding || !declaration.match || !binding.fields[declaration.match])
@@ -859,6 +861,15 @@ export class Sources {
           )
         )
           throw new AppError(422, 'invalid_source_field', 'Use declared event and field keys.');
+        if (
+          !!policy.threads !== (input.outbound !== undefined) ||
+          (policy.threads && !item.thread_id)
+        )
+          throw new AppError(
+            422,
+            'invalid_source_message',
+            'a threaded source names its items <thread>:<message> and says whether each is outbound',
+          );
         if (!destination) return { skipped: true, sourceItemId: item.id };
         const revisionKey =
           input.providerRevision !== undefined
@@ -975,6 +986,17 @@ export class Sources {
           if (missingEventFields(normalized.object, normalized.fields))
             return { skipped: true, sourceItemId: item.id };
           requireBindingCreation(policy.plan, policy.event);
+          const thread =
+            policy.threads && item.thread_id
+              ? await claimedMessageThread(tx, caller.workspaceId, {
+                  provider: manifest.name,
+                  installationId: id,
+                  connectionId: run.connectionId ?? null,
+                  sourceAccountId: binding.account_id,
+                  threadId: item.thread_id,
+                  outbound: !!input.outbound,
+                })
+              : undefined;
           for (const participant of normalized.participants)
             await tx`select pg_advisory_xact_lock(21066::int4,hashtext(${JSON.stringify([caller.workspaceId, participant.email])}))`;
           // Writers cite source records before taking target locks. Block new citations before retracting old claims.
@@ -985,6 +1007,12 @@ export class Sources {
             policy,
             normalized.participants,
           );
+          const about = [...input.event.about];
+          // A sender nobody knows still shows on the record the thread's job is about.
+          if (thread && !participants.some(({ recordId }) => recordId)) {
+            const focus = await liveThreadFocus(tx, caller.workspaceId, thread.owner);
+            if (focus) about.push(focus);
+          }
           const event = await logEvent(
             tx,
             { ...context, sourceItemId: item.id },
@@ -996,7 +1024,7 @@ export class Sources {
               ...(input.event.summary !== undefined ? { summary: input.event.summary } : {}),
               fields: normalized.fields,
               participants,
-              about: input.event.about,
+              about,
             },
             { resolveHandles: false },
           );
@@ -1017,6 +1045,8 @@ export class Sources {
           values(${caller.workspaceId},${item.id},${event.id},${normalized.digest},${input.providerRevision ?? null},${current?.event_id ?? null}) returning id`;
           if (!revision) throw new Error('source revision insert returned no row');
           if (current) await carrySourceEventCorrections(tx, context, current.event_id, event.id);
+          if (await thread?.settle(event.id))
+            await tx`update source_revisions set settled_for_jobs=true where id=${revision.id}`;
           const invalidated = current
             ? await retractEventClaims(tx, context, [current.event_id])
             : emptyInvalidation();

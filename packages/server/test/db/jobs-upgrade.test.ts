@@ -96,7 +96,7 @@ const controlledTools = {
     if (request.operation === 'mail_send')
       await claimJobThread(tx, lease, action.id, {
         provider: 'mail',
-        connectionId: required(binding.connectionId),
+        accountId: required(binding.connectionId),
         providerThreadId: threadId,
       });
     const submitted = await submitJobAction(tx, lease, action.id);
@@ -411,13 +411,11 @@ async function reply(focus: string, threadId: string, messageId: string) {
       eventId: event.id,
       objectTypeId: objects.conversation,
       linkedRecordIds: [focus],
-      owner: await findJobThreadOwner(
-        tx,
-        workspaceId,
-        'mail',
-        required(binding.connectionId),
-        threadId,
-      ),
+      owner: await findJobThreadOwner(tx, workspaceId, {
+        provider: 'mail',
+        accountId: required(binding.connectionId),
+        providerThreadId: threadId,
+      }),
     });
   });
   return event.id;

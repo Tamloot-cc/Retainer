@@ -1740,6 +1740,7 @@ export class ExtensionQueue {
     let status: 'succeeded' | 'failed' = result.status === 'succeeded' ? 'succeeded' : 'failed';
     let code: string | null = result.status === 'succeeded' ? null : (result.code ?? 'tool_failed');
     let output: unknown = null;
+    let providerMessageId: string | undefined;
     if (status === 'succeeded') {
       const fn = this.manifest({
         ...installation,
@@ -1751,6 +1752,9 @@ export class ExtensionQueue {
           throw new Error('output too large');
         validateInput(fn.trigger.outputSchema, result.output ?? null);
         output = result.output ?? null;
+        const { message } = fn.trigger;
+        // The output schema just checked requires this property and makes it a string.
+        if (message) providerMessageId = (output as Record<string, string>)[message.id];
       } catch {
         status = 'failed';
         code = 'invalid_output';
@@ -1769,7 +1773,7 @@ export class ExtensionQueue {
           calendarRefusals.has(code));
       const outcome =
         status === 'succeeded'
-          ? { status: 'done' as const, result: z.json().parse(output) }
+          ? { status: 'done' as const, result: z.json().parse(output), providerMessageId }
           : {
               status: knownFailure ? ('failed' as const) : ('unknown' as const),
               errorCode: code ?? 'tool_failed',

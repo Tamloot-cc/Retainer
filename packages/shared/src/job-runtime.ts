@@ -91,7 +91,8 @@ const jobDeliverySchema = z.discriminatedUnion('kind', [
     kind: z.literal('reply'),
     payload: z.strictObject({
       eventId: z.uuid(),
-      connectionId: z.uuid(),
+      /** Null when the mailbox belongs to the workspace, not to a member's connection. */
+      connectionId: z.uuid().nullable(),
       threadId: z.string().min(1),
     }),
   }),

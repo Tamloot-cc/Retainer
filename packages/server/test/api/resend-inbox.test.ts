@@ -4,6 +4,22 @@ import { RESEND_INBOX, resendInboxManifest } from '@retainer/runner/resend-inbox
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { installedTools } from '../../src/extensions/tools.js';
+import {
+  appendJobInbox,
+  createJob,
+  findJobThreadOwner,
+  saveReceipt,
+} from '../../src/job-runtime/delivery.js';
+import { JobEngine } from '../../src/job-runtime/engine.js';
+import { closeJob, lockJob } from '../../src/job-runtime/state.js';
+import type { JobAuthority, JobLease } from '../../src/job-runtime/types.js';
+import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
+import { jobRecordActions } from '../../src/jobs/record-actions.js';
+import { jobRules } from '../../src/jobs/rules.js';
+import { JobSources } from '../../src/jobs/sources.js';
+import { jobToolBinding, jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { VERSION } from '../../src/version.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
@@ -41,6 +57,8 @@ function fakeResend() {
   const replayed = new Map<string, unknown>();
   /** Sends and replies whose answer is lost after Resend delivered. */
   const lost = { answers: 0 };
+  /** Runs after Resend delivered a send, before its answer returns. */
+  const delivered: { hook?: (sent: { thread: string; email: string }) => Promise<void> } = {};
   const drafts = new Map<string, { inbox: string; to: string[]; subject: string; text: string }>();
   const latest = (thread: { emails: Email[] }) => thread.emails.at(-1)?.received_at ?? '';
   const inboxOf = (key: string) =>
@@ -141,6 +159,7 @@ function fakeResend() {
         html: null,
         attachments: [],
       });
+      await delivered.hook?.(sent);
       return remember({ id: sent.email });
     }
     return Response.json({}, { status: 404 });
@@ -151,7 +170,7 @@ function fakeResend() {
     lost.answers--;
     throw new TypeError('fetch failed');
   }
-  return { inboxes, threads, calls, lost, deliver, handle: flaky };
+  return { inboxes, threads, calls, lost, delivered, deliver, handle: flaky };
 }
 
 beforeEach(() => vi.stubEnv('RESEND_INBOX_API_KEY', 'team-key'));
@@ -327,9 +346,15 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
         await db.owner<{ value: { id: string; address: string } }[]>`
           select value from extension_kv where installation_id=${id} and key='inbox'`
       )[0]?.value;
-    return { workspace, keys, id, drain, poll, pollOnly, tool, events, content, kvInbox };
+    /** Claims and runs one queued extension job. */
+    async function run(job: string) {
+      const claimed = await queue.claim(workspace.id, job, 'resend-inbox-run');
+      if (!claimed) throw new Error('missing claim');
+      await executor.execute(claimed);
+    }
+    return { workspace, keys, id, drain, poll, pollOnly, run, tool, events, content, kvInbox };
   }
-  return { app, resend, setups, workspace };
+  return { app, catalog, queue, resend, setups, workspace };
 }
 
 describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
@@ -632,5 +657,481 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
       (await db.owner`select last_error from extension_installations where id=${a.id}`)[0]
         ?.last_error,
     ).toBe('provider_not_configured');
+  });
+});
+
+/** Jobs that write from one workspace's inbox, through the real action ledger. */
+async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
+  const { app, catalog, queue, resend } = d;
+  const { sql } = app;
+  const w = await d.workspace(`Clinic ${randomUUID().slice(0, 8)}`);
+  await w.drain();
+  const workspaceId = w.workspace.id;
+  const inbox = await w.kvInbox();
+  if (!inbox) throw new Error('missing inbox');
+
+  const userId = randomUUID();
+  const actor = { type: 'user' as const, id: userId };
+  await db.owner`insert into users(id,name,email) values(${userId},'Operator',${`${userId}@example.com`})`;
+  await db.owner`insert into organization_members(organization_id,user_id,role)
+    select organization_id,${userId},'member' from workspaces where id=${workspaceId}`;
+  await db.owner`insert into workspace_members(organization_id,workspace_id,user_id,role)
+    select organization_id,id,${userId},'admin' from workspaces where id=${workspaceId}`;
+
+  const tools = (
+    await inWorkspace(sql, workspaceId, (tx) => installedTools(tx, catalog.runtime))
+  ).filter((tool) => tool.effect === 'send');
+  const [account] = tools.map((tool) => jobToolBinding(tool));
+  if (!account) throw new Error('missing send tools');
+  const grants = tools.map(jobToolGrant);
+  const engine = new JobEngine(sql, 'resend-inbox-ending-secret', { rules: jobRules });
+  const sources = new JobSources(sql);
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobExtensionTools(catalog.runtime, queue),
+    recordWrite: jobRecordActions(sql),
+  });
+  const types = Object.fromEntries(
+    (
+      await db.owner<{ id: string; name: string }[]>`
+        select id,name_singular as name from object_types where workspace_id=${workspaceId}`
+    ).map(({ id, name }) => [name, id]),
+  );
+  const limits = { maxRuns: 40, maxDays: 45, maxSends: 10, runSeconds: 300 };
+
+  /** An approved shared plan that may send from the inbox, with an optional Conversation trigger. */
+  async function plan(mode?: 'wake' | 'start') {
+    const planId = randomUUID();
+    const versionId = randomUUID();
+    const ceiling = {
+      records: [],
+      model: false,
+      tools: grants,
+      triggerMember: { userId, accounts: [account] },
+    };
+    await db.owner.begin(async (tx) => {
+      const by = tx.json(actor);
+      await tx`insert into job_plans(id,workspace_id,kind,created_by)
+        values(${planId},${workspaceId},'shared',${by})`;
+      await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
+          source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,rules,validation,
+          consented_by,consent_digest,consented_at,approved_by,approved_at,created_by)
+        values(${versionId},${workspaceId},${planId},1,'Follow up','Get an answer','Answered','source',
+          'digest','2','{"type":"object","properties":{}}',
+          ${tx.json({
+            send: { scope: 'job', operation: 'inbox_send_email' },
+            reply: { scope: 'job', operation: 'inbox_reply' },
+          })},${tx.json(ceiling as never)},${tx.json(limits)},'{}',
+          '{"status":"valid","sourceDigest":"digest","sdkVersion":"2"}',
+          ${userId},'consent',now(),${by},now(),${by})`;
+      await tx`update job_plans set status='active',active_version_id=${versionId},
+          feed_position=coalesce((select position from change_counters where workspace_id=${workspaceId}),0)
+        where id=${planId}`;
+      if (mode)
+        await tx`insert into job_triggers(workspace_id,plan_id,mode,source_kind,source_spec,key_mode,
+            after_position,created_by)
+          values(${workspaceId},${planId},${mode},'record_event',${tx.json({
+            kind: 'record_event',
+            objectTypeId: types.conversation as string,
+            ...(mode === 'start' ? { focus: { objectTypeId: types.person as string } } : {}),
+          })},${mode === 'start' ? 'record' : null},
+            (select feed_position from job_plans where id=${planId}),${by})`;
+    });
+    const authority: JobAuthority = {
+      basis: 'shared_plan',
+      trigger: true,
+      principalUserId: userId,
+      questionRecipientUserId: userId,
+      scopes: ['read', 'write'],
+      records: [],
+      model: false,
+      tools: grants,
+      accounts: [account as NonNullable<typeof account>],
+    };
+    return { planId, versionId, authority };
+  }
+  async function person(name: string, email?: string) {
+    const created = await app.request<{ id: string }>('/v1/objects/person/records', {
+      key: w.keys.admin,
+      body: { values: { name, ...(email ? { emails: email } : {}) } },
+    });
+    expect(created.status).toBe(201);
+    return created.body.id;
+  }
+  async function claim(jobId: string) {
+    const run = await engine.claim(workspaceId, jobId);
+    if (!run) throw new Error('nothing to claim');
+    return run;
+  }
+  /** A live job of the plan on a record, in its first run. */
+  async function start(p: Awaited<ReturnType<typeof plan>>, focus: string) {
+    const jobId = await inWorkspace(sql, workspaceId, async (tx) => {
+      const job = await createJob(tx, workspaceId, {
+        planId: p.planId,
+        planKind: 'shared',
+        versionId: p.versionId,
+        keyMode: 'record',
+        focusRecordId: focus,
+        input: {},
+        limits,
+        authority: p.authority,
+        startedBy: actor,
+      });
+      const receipt = await saveReceipt(
+        tx,
+        workspaceId,
+        { planId: p.planId, sourceKind: 'test', sourceScope: 'test', sourceId: randomUUID() },
+        'hash',
+        'started',
+        job.id,
+      );
+      await appendJobInbox(tx, workspaceId, job, receipt, 'start', { focusRecordId: focus });
+      return job.id;
+    });
+    return { jobId, lease: (await claim(jobId)).lease };
+  }
+  const invoke = (lease: JobLease, step: 'send' | 'reply', input: Record<string, string>) =>
+    broker.invoke(lease, {
+      intent: { scope: 'job', step, item: randomUUID() },
+      kind: 'tool',
+      operation: step === 'send' ? 'inbox_send_email' : 'inbox_reply',
+      input,
+    });
+  /** Sends as the job's code would and waits for the result. */
+  async function send(lease: JobLease, step: 'send' | 'reply', input: Record<string, string>) {
+    const { actionId } = await invoke(lease, step, input);
+    const [row] = await db.owner<{ extension_job_id: string }[]>`
+      select extension_job_id from job_actions where id=${actionId}`;
+    if (!row) throw new Error('missing action');
+    await w.run(row.extension_job_id);
+    const result = await broker.poll(lease, actionId);
+    expect(result.status).toBe('done');
+    const { emailId } = result.result as { emailId: string };
+    const thread = [...resend.threads].find(([, t]) => t.emails.some((e) => e.id === emailId))?.[0];
+    if (!thread) throw new Error('missing thread');
+    return { emailId, thread };
+  }
+  const settle = (lease: JobLease, ending: 'wait' | 'finish') =>
+    engine.settle(lease, {
+      ending: ending === 'wait' ? { kind: 'wait' } : { kind: 'finish', outcome: 'Done' },
+      notes: {},
+      log: '',
+      changed: false,
+    });
+  const receive = (from: string, thread?: string) =>
+    resend.deliver(
+      inbox.id,
+      {
+        direction: 'inbound',
+        from,
+        to: [inbox.address],
+        cc: [],
+        reply_to: [],
+        subject: 'Re: your visit',
+        text: 'Thursday works.',
+        html: null,
+        attachments: [],
+      },
+      thread,
+    );
+  /** What reached a job after its start. */
+  const woke = (jobId: string) =>
+    db.owner<{ kind: string; payload: Record<string, unknown> }[]>`
+      select kind,payload from job_inbox where job_id=${jobId} and kind<>'start' order by seq`;
+  /** Every import, then the change feed, until both are quiet. */
+  async function sync() {
+    await w.poll();
+    while (await sources.process(workspaceId));
+  }
+  const eventOf = async (email: string) =>
+    (await w.events()).find(({ external_id }) => external_id.endsWith(`:${email}`));
+  return {
+    ...w,
+    ...{ workspaceId, inbox, account, engine, sources, broker },
+    ...{ plan, person, claim, start, invoke, send, settle, receive, woke, sync, eventOf },
+  };
+}
+
+describe('Replies to mail a Job sent from the inbox', () => {
+  const visit = { subject: 'Your visit', body: 'When can you come?' };
+
+  it('wakes only the job that sent the mail, whoever replied', async () => {
+    const d = await deployment();
+    const w = await jobInbox(d);
+    const plan = await w.plan();
+    const child = await w.person('Noa');
+    await w.person('Dana', 'parent@example.com');
+    const sender = await w.start(plan, child);
+    const other = await w.start(plan, await w.person('Eli'));
+    const { thread } = await w.send(sender.lease, 'send', { to: 'parent@example.com', ...visit });
+    await w.settle(sender.lease, 'wait');
+    await w.settle(other.lease, 'wait');
+    await w.sync();
+    expect(await w.woke(sender.jobId)).toEqual([]);
+
+    const answer = w.receive('Dana Levi <parent@example.com>', thread);
+    await w.sync();
+    const event = await w.eventOf(answer.email);
+    const reply = {
+      kind: 'reply',
+      payload: { eventId: event?.event_id, connectionId: null, threadId: thread },
+    };
+    expect(await w.woke(sender.jobId)).toEqual([reply]);
+    expect(await w.woke(other.jobId)).toEqual([]);
+
+    // The woken run answers in the thread, and the next message is a reply to it too.
+    const run = await w.claim(sender.jobId);
+    expect(run.deliveries).toEqual([expect.objectContaining(reply)]);
+    expect((await w.broker.context(run.lease)).deliveries).toEqual([
+      expect.objectContaining(reply),
+    ]);
+    await w.send(run.lease, 'reply', { replyReference: event?.item ?? '', body: 'See you then.' });
+    await w.settle(run.lease, 'wait');
+    w.receive('stranger@example.com', thread);
+    await w.sync();
+    expect((await w.woke(sender.jobId)).map(({ kind }) => kind)).toEqual(['reply', 'reply']);
+    expect(await w.woke(other.jobId)).toEqual([]);
+
+    // Importing the same mail again changes nothing.
+    await w.sync();
+    expect(await w.woke(sender.jobId)).toHaveLength(2);
+  });
+
+  it('delivers once with a wake trigger on, and its own mail never wakes the job', async () => {
+    const w = await jobInbox(await deployment());
+    const plan = await w.plan('wake');
+    const watcher = await w.plan('wake');
+    const noa = await w.person('Noa', 'noa@example.com');
+    const { jobId, lease } = await w.start(plan, noa);
+    const watching = await w.start(watcher, noa);
+    const { thread } = await w.send(lease, 'send', { to: 'noa@example.com', ...visit });
+    await w.settle(lease, 'wait');
+    await w.settle(watching.lease, 'wait');
+    await w.sync();
+    expect(await w.woke(jobId)).toEqual([]);
+    expect(await w.woke(watching.jobId)).toEqual([]);
+
+    w.receive('noa@example.com', thread);
+    await w.sync();
+    expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual(['reply']);
+    expect(await w.woke(watching.jobId)).toEqual([]);
+
+    // A new thread belongs to no job, so both triggers see it.
+    const fresh = w.receive('noa@example.com');
+    await w.sync();
+    const event = {
+      kind: 'event',
+      payload: { recordId: (await w.eventOf(fresh.email))?.event_id },
+    };
+    expect((await w.woke(jobId)).slice(1)).toEqual([event]);
+    expect(await w.woke(watching.jobId)).toEqual([event]);
+  });
+
+  it('finds the job when the reply is imported before the sent mail', async () => {
+    const w = await jobInbox(await deployment());
+    const { jobId, lease } = await w.start(await w.plan('wake'), await w.person('Noa'));
+    const sent = await w.send(lease, 'send', { to: 'parent@example.com', ...visit });
+    await w.settle(lease, 'wait');
+    const answer = w.receive('parent@example.com', sent.thread);
+    await w.pollOnly();
+    const imports = await db.owner<{ id: string; email: string }[]>`
+      select j.id,split_part(i.external_id,':',2) as email from extension_jobs j
+      join source_items i on i.id=j.source_item_id
+      where j.installation_id=${w.id} and j.status='queued'`;
+    expect(imports).toHaveLength(2);
+    await w.run(imports.find(({ email }) => email === answer.email)?.id ?? '');
+    expect(await w.eventOf(sent.emailId)).toBeUndefined();
+    expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual(['reply']);
+    await w.sync();
+    expect(await w.eventOf(sent.emailId)).toBeDefined();
+    expect(await w.woke(jobId)).toHaveLength(1);
+  });
+
+  it('holds a reply that arrives while the send is still being recorded', async () => {
+    const d = await deployment();
+    const w = await jobInbox(d);
+    const noa = await w.person('Noa', 'noa@example.com');
+    const { jobId, lease } = await w.start(await w.plan('wake'), noa);
+    let answer = '';
+    let imports: string[] = [];
+    d.resend.delivered.hook = async ({ thread }) => {
+      d.resend.delivered.hook = undefined;
+      answer = w.receive('noa@example.com', thread).email;
+      imports = (await w.poll())
+        .filter(({ functionId }) => functionId === RESEND_INBOX.import)
+        .map(({ status }) => status)
+        .sort();
+    };
+    await w.send(lease, 'send', { to: 'noa@example.com', ...visit });
+    // The sent mail is imported; the reply waits for another try.
+    expect(imports).toEqual(['queued', 'succeeded']);
+    expect(await w.eventOf(answer)).toBeUndefined();
+    await w.settle(lease, 'wait');
+    await db.owner`update extension_jobs set available_at=now()
+      where installation_id=${w.id} and status='queued'`;
+    await w.sync();
+    expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual(['reply']);
+  });
+
+  it('gives one thread to one of two jobs that write in it at the same time', async () => {
+    const w = await jobInbox(await deployment());
+    const plan = await w.plan();
+    const jobs = [
+      await w.start(plan, await w.person('Noa')),
+      await w.start(plan, await w.person('Eli')),
+    ];
+    const first = w.receive('parent@example.com');
+    await w.sync();
+    const replyReference = (await w.eventOf(first.email))?.item ?? '';
+    const results = await Promise.allSettled(
+      jobs.map(({ lease }) => w.invoke(lease, 'reply', { replyReference, body: 'Hello' })),
+    );
+    expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { code: 'job_thread_owned' },
+    });
+    const winner = results.findIndex(({ status }) => status === 'fulfilled');
+    for (const { lease } of jobs) await w.settle(lease, 'wait');
+    w.receive('parent@example.com', first.thread);
+    await w.sync();
+    expect((await w.woke(jobs[winner]?.jobId ?? '')).map(({ kind }) => kind)).toEqual(['reply']);
+    expect(await w.woke(jobs[1 - winner]?.jobId ?? '')).toEqual([]);
+  });
+
+  it('claims no thread for a reply to mail that is no longer available', async () => {
+    const w = await jobInbox(await deployment());
+    const { lease } = await w.start(await w.plan(), await w.person('Noa'));
+    const first = w.receive('parent@example.com');
+    await w.sync();
+    const replyReference = (await w.eventOf(first.email))?.item ?? '';
+    await db.owner`update source_items set state='unavailable' where id=${replyReference}`;
+    const { actionId } = await w.invoke(lease, 'reply', { replyReference, body: 'Hello' });
+    const [row] = await db.owner<{ extension_job_id: string }[]>`
+      select extension_job_id from job_actions where id=${actionId}`;
+    await w.run(row?.extension_job_id ?? '');
+    expect(await w.broker.poll(lease, actionId)).toMatchObject({ errorCode: 'not_in_inbox' });
+    expect(
+      await db.owner`select 1 from job_threads where workspace_id=${w.workspaceId}`,
+    ).toHaveLength(0);
+  });
+
+  it('refuses a reply in a thread another live job started with new mail', async () => {
+    const w = await jobInbox(await deployment());
+    const plan = await w.plan();
+    const owner = await w.start(plan, await w.person('Noa'));
+    const other = await w.start(plan, await w.person('Eli'));
+    const { emailId } = await w.send(owner.lease, 'send', { to: 'parent@example.com', ...visit });
+    await w.sync();
+    const replyReference = (await w.eventOf(emailId))?.item ?? '';
+    await expect(
+      w.invoke(other.lease, 'reply', { replyReference, body: 'Hello' }),
+    ).rejects.toMatchObject({ code: 'job_thread_owned' });
+    await w.send(owner.lease, 'reply', { replyReference, body: 'Any news?' });
+  });
+
+  it('routes a reply after the job ended to the triggers, and the next writer takes the thread', async () => {
+    const w = await jobInbox(await deployment());
+    const plan = await w.plan('start');
+    const noa = await w.person('Noa');
+    const ended = await w.start(plan, noa);
+    const { thread } = await w.send(ended.lease, 'send', { to: 'parent@example.com', ...visit });
+    await w.settle(ended.lease, 'finish');
+    const answer = w.receive('parent@example.com', thread);
+    await w.sync();
+    expect(await w.woke(ended.jobId)).toEqual([]);
+    // Nobody knows the sender, so the event links to the ended job's record and starts a job on it.
+    const event = await w.eventOf(answer.email);
+    const started = await db.owner<{ id: string; focus_record_id: string }[]>`
+      select id,focus_record_id from jobs where workspace_id=${w.workspaceId} and id<>${ended.jobId}`;
+    expect(started).toEqual([{ id: expect.any(String), focus_record_id: noa }]);
+    const next = await w.claim(started[0]?.id ?? '');
+    expect(next.deliveries).toEqual([
+      expect.objectContaining({
+        kind: 'start',
+        payload: expect.objectContaining({ eventId: event?.event_id }),
+      }),
+    ]);
+    await w.send(next.lease, 'reply', { replyReference: event?.item ?? '', body: 'Great.' });
+    await w.settle(next.lease, 'wait');
+    w.receive('parent@example.com', thread);
+    await w.sync();
+    expect((await w.woke(started[0]?.id ?? '')).map(({ kind }) => kind)).toEqual(['reply']);
+    expect(await w.woke(ended.jobId)).toEqual([]);
+  });
+
+  it('leaves a reply to the triggers when the job ends while it is imported', async () => {
+    const d = await deployment();
+    const w = await jobInbox(d);
+    const noa = await w.person('Noa', 'noa@example.com');
+    const { jobId, lease } = await w.start(await w.plan('start'), noa);
+    const { thread } = await w.send(lease, 'send', { to: 'noa@example.com', ...visit });
+    await w.settle(lease, 'wait');
+    await w.sync();
+    w.receive('noa@example.com', thread);
+    // The ending holds the job's row, uncommitted, until the import waits for it.
+    let importing: Promise<unknown> = Promise.resolve();
+    await inWorkspace(d.app.sql, w.workspaceId, async (tx) => {
+      const [self] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      const job = await lockJob(tx, w.workspaceId, jobId);
+      if (!job || !self) throw new Error('missing job');
+      await closeJob(tx, job, 'stopped', 'test');
+      importing = w.poll();
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.owner<{ waiting: boolean }[]>`
+            select exists(select 1 from pg_stat_activity
+              where ${self.pid}=any(pg_blocking_pids(pid))) as waiting`;
+          expect(row?.waiting).toBe(true);
+        },
+        { timeout: 10_000 },
+      );
+    });
+    await importing;
+    await w.sync();
+    expect(await w.woke(jobId)).toEqual([]);
+    expect(
+      await db.owner`select focus_record_id from jobs
+        where workspace_id=${w.workspaceId} and id<>${jobId}`,
+    ).toEqual([{ focus_record_id: noa }]);
+  });
+
+  it('never finds a thread owner in another workspace', async () => {
+    const d = await deployment();
+    const a = await jobInbox(d);
+    const b = await jobInbox(d);
+    const jobA = await a.start(await a.plan(), await a.person('Noa'));
+    const jobB = await b.start(await b.plan(), await b.person('Noa'));
+    const { thread, emailId } = await a.send(jobA.lease, 'send', {
+      to: 'parent@example.com',
+      ...visit,
+    });
+    await a.settle(jobA.lease, 'wait');
+    await b.settle(jobB.lease, 'wait');
+    await a.sync();
+    const owner = (workspaceId: string) =>
+      inWorkspace(d.app.sql, workspaceId, (tx) =>
+        findJobThreadOwner(
+          tx,
+          workspaceId,
+          { provider: a.account.provider, accountId: a.id, providerThreadId: thread },
+          [emailId],
+        ),
+      );
+    expect(await owner(a.workspaceId)).toMatchObject({ jobId: jobA.jobId, live: true });
+    expect(await owner(b.workspaceId)).toBeUndefined();
+
+    // The same thread and message IDs in B's inbox are B's own mail.
+    await db.owner`insert into source_items(workspace_id,account_id,external_id)
+      select ${b.workspaceId},account_id,${`${thread}:${emailId}`} from source_bindings
+      where installation_id=${b.id}`;
+    const email = d.resend.threads.get(thread);
+    if (!email) throw new Error('missing thread');
+    email.inbox = b.inbox.id;
+    const answer = b.receive('parent@example.com', thread);
+    await b.sync();
+    expect(await b.eventOf(answer.email)).toBeDefined();
+    expect(await b.woke(jobB.jobId)).toEqual([]);
+    expect(await a.woke(jobA.jobId)).toEqual([]);
   });
 });

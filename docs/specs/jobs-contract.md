@@ -38,7 +38,7 @@ Postgres can enforce their identities independently.
 | `job_inbox` | `id`, `plan_id`, `job_id`, `receipt_id`, per-job `seq`, `kind`, `payload`, `cause`, `cause_depth`, `received_at`, nullable `run_id`, nullable `handled_at`. Unique `(workspace_id, job_id, seq)` and `(workspace_id, job_id, receipt_id)`. Tenant FKs from `(workspace_id, plan_id, job_id)` and `(workspace_id, plan_id, receipt_id)` prove the plan match. `(workspace_id, job_id, run_id)` links a batch. `handled_at` requires a run. |
 | `job_runs` | `id` (also the batch ID), `job_id`, `number`, `version_id` (the plan version the run used), `state` (`leased`, `retry_due`, `settled`, `failed`, `fenced`), `attempt`, `fence`, `lease_until`, `effects_until`, `retry_until`, `available_at`, `claimed_at`, `finished_at`, `final_reason` (`time_limit`, `run_limit`, null), `timer_at_claim`, `timer_reason_at_claim`, `notes_at_claim`, `focus_at_claim`, `cause`, `cause_depth`, `reported_ending`, `report_hash`, `settlement_result`, `log_line`, `changed`, `failure_code`. Unique `(workspace_id, job_id, number)` and one partial unique open run (`leased`, `retry_due`) per job. `running` on the job means work is due or leased. The run row distinguishes the two. |
 | `job_actions` | `id`, `job_id`, `first_run_id`, `intent_key`, `kind` (`record_write`, `model`, `tool`, `agent_call`), `operation`, `request_hash`, `request`, `resolved_input`, `account_binding`, `status` (`pending`, `done`, `failed`, `unknown`), `effect_class`, `dispatch_nonce`, `dispatch_state` (`reserved`, `submitted`), `dispatch_at`, `extension_job_id`, `provider_idempotency_key`, `provider_draft_id`, `provider_message_id`, `provider_thread_id`, `result`, `error_code`, `retry_of`, `created_by`, `created_at`, `finished_at`. Unique `(workspace_id, job_id, intent_key)` and unique non-null `extension_job_id`. One authorized replacement per original action row. `agent_call` is written starting in PR 2. A send a plan rule refused is `failed` with `error_code` `stop_rule` or `send_gap` and `dispatch_state` `reserved`. It charges no send, and a later admission of the same intent key reuses the row. `records.remember` is a `record_write`. |
-| `job_threads` | `provider`, `connection_id`, `provider_thread_id`, `job_id`, `first_action_id`, `created_at`. Unique `(workspace_id, provider, connection_id, provider_thread_id)`. A live job's claim cannot be taken. Once its job has ended, the claim passes to the next job that sends in the thread, and until then a message in the thread is routed as a new message (§2). Key by connected account, never by the CRM thread group. |
+| `job_threads` | `provider`, `account_id`, `provider_thread_id`, `job_id`, `first_action_id`, `created_at`. Unique `(workspace_id, provider, account_id, provider_thread_id)`. `account_id` is the member's connection, or the installation of a workspace-connected extension. A live job's claim cannot be taken. Once its job has ended, the claim passes to the next job that sends in the thread, and until then a message in the thread is routed as a new message (§2). Key by connected account, never by the CRM thread group. |
 | `job_sweeps` | `id`, `plan_id`, `trigger_id` (FK includes plan ID, cascades), `tick_at`, `cursor` (the last record ID read), `matched`, `started`, `skipped_live`, `skipped_stop`, `skipped_reentry`, `capped`, `started_at`, nullable `finished_at`. Unique `(workspace_id, plan_id, trigger_id, tick_at)`. One row per sweep tick. Counts are non-negative and add up across pages. Index open rows by `(workspace_id, started_at)`. |
 
 Use `job_questions` with `id`, `job_id`, nullable `record_id`,
@@ -673,7 +673,7 @@ type Intent = { scope: 'batch' | 'job'; step: string; item: string };
 type NextLook = { reason: string } & ({ at: string } | { delayMs: number });
 type Delivery = { id: string; receivedAt: string } & (
   | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string; eventId?: string } }
-  | { kind: 'reply'; payload: { eventId: string; connectionId: string; threadId: string } }
+  | { kind: 'reply'; payload: { eventId: string; connectionId: string | null; threadId: string } }
   | { kind: 'event'; payload: { recordId: string; triggerId?: string } }
   | { kind: 'timer'; payload: { at: string; reason: string } }
   | { kind: 'answer'; payload: { questionId: string; text?: string; option?: string } }
@@ -860,10 +860,9 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
 - **Gmail.** Header qualification may use `findJobThreadOwner` as a read.
   In the admitted evidence-write transaction, Gmail holds the exclusive
   schema lock and shared Jobs configuration lock before taking
-  `lockJobThread(tx, workspaceId, { provider: 'gmail', connectionId, providerThreadId })`.
+  `lockJobThread(tx, workspaceId, { provider: 'gmail', accountId, providerThreadId })`.
   Recheck ownership there and keep the thread lock through evidence and
-  routing. Use the connection ID as `account` and the provider thread ID as
-  `thread`. An owned inbound message routes only to the owner with payload
+  routing. Use the connection ID as `accountId`. An owned inbound message routes only to the owner with payload
   `{ eventId, connectionId, threadId }`. Any other inbound message, including
   one under a terminal owner (linked to its focus record), selects the plans
   with an enabled event trigger on its type and calls `routeJobEvent` once
@@ -872,6 +871,23 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
   `sourceScope: 'gmail/' + connectionId` and the provider message ID as
   `sourceId`. The adapter owns inbound/sent classification and mailbox import
   dedupe. The provider broker uses the same thread lock when claiming ownership.
+- **Threaded sources.** A managed source with `source.threads`
+  ([extensions-tools.md](extensions-tools.md) §2) routes in
+  `sources/job-messages.ts`, inside the import transaction and under the same
+  thread lock. A reply tool's call claims its thread in `job_threads` before the
+  send is queued, or fails with `409 job_thread_owned`. A new email's thread is
+  not known then. Its action keeps the provider's message ID, and
+  `findJobThreadOwner` also matches the messages the source has listed in the
+  thread, so the owner is found whichever message is imported first. While a new
+  email is sent but its ID is not recorded, an inbound message in a thread with
+  other messages and no owner fails with `503 job_send_in_flight`, and the import
+  retries. A reply goes to the owner with `sourceKind: 'source_message'`, the
+  source account as `sourceScope`, the event ID as `sourceId` and payload
+  `{ eventId, connectionId, threadId }`, where `connectionId` is null for a
+  workspace mailbox. Replies and outbound messages set
+  `source_revisions.settled_for_jobs`, which `JobSources.process` skips. Other
+  inbound messages reach `routeJobEvent` through the change feed. A message whose
+  participants match nobody links to the owner's focus record, live or ended.
 - **Schedules.** `JobSources.process` reads due `job_triggers` rows and
   rechecks the enabled trigger and its active version under locks. It takes
   the latest elapsed UTC tick, uses the trigger ID for `sourceScope` and its

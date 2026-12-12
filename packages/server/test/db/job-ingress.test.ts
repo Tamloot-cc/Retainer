@@ -516,7 +516,7 @@ describe('Jobs ingress against Postgres', () => {
           ${db.owner.json({ connectionId: mailbox.connectionId })},'send','self-ledger',${db.owner.json(system)})
         returning id`;
     if (!firstAction) throw new Error('fixture action insert failed');
-    await db.owner`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
+    await db.owner`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
       values(${gmail.ws},'gmail',${mailbox.connectionId},'owned',${owned.id},${firstAction.id})`;
 
     const message = {

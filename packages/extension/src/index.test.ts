@@ -283,6 +283,54 @@ describe('strict extension contracts', () => {
       }),
     ).toThrow('local sourceItemId');
   });
+  it('lets only a send tool of a threaded source name its message', () => {
+    const { source, functions } = sourceRelease();
+    const text = { type: 'string', maxLength: 100 };
+    const release = (change: {
+      threads?: boolean;
+      effect?: string;
+      message?: { id: string; replyTo?: string };
+      required?: string[];
+    }) =>
+      defineExtension({
+        ...fixture(),
+        source: { ...source, ...(change.threads === false ? {} : { threads: true }) },
+        bindings: sourceBindings,
+        functions: [
+          ...functions,
+          {
+            ...functions[1],
+            universalId: 'a8ba5f5f-6f0c-4a3c-9c43-0a2e53b7f5d1',
+            name: 'send_message',
+            inputSchema: { type: 'object', properties: { to: text }, additionalProperties: false },
+            trigger: {
+              kind: 'tool',
+              title: 'Send',
+              effect: change.effect ?? 'send',
+              connection: 'workspace',
+              outputSchema: {
+                type: 'object',
+                properties: { id: text },
+                required: change.required ?? ['id'],
+                additionalProperties: false,
+              },
+              message: change.message ?? { id: 'id', replyTo: 'to' },
+            },
+          },
+        ],
+      });
+    expect(release({}).functions.at(-1)?.trigger).toMatchObject({
+      message: { id: 'id', replyTo: 'to' },
+    });
+    for (const change of [
+      { threads: false },
+      { effect: 'write' },
+      { message: { id: 'missing' } },
+      { message: { id: 'id', replyTo: 'missing' } },
+      { required: [] },
+    ])
+      expect(() => release(change)).toThrow('a message tool sends through a threaded source');
+  });
   it('lets a source release offer the deletion policy as an installation choice', () => {
     const { source, functions } = sourceRelease();
     const choice = {

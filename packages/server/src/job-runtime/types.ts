@@ -93,9 +93,14 @@ export type JobAdmission = {
   account: JobAccountBinding | null;
   scopes: readonly ('read' | 'write')[];
 };
+/** The connected account a job writes from: the member's connection, or the workspace's installation. */
+export const jobThreadAccount = (
+  binding: Pick<JobAccountBinding, 'connectionId' | 'installationId'>,
+) => binding.connectionId ?? binding.installationId;
 export type JobThreadIdentity = {
   provider: string;
-  connectionId: string;
+  /** `jobThreadAccount` of the account that holds the thread. */
+  accountId: string;
   providerThreadId: string;
 };
 export type RecordTransition = {
@@ -119,7 +124,15 @@ export type DeliveryReceipt = {
 };
 export type JobDeliverySource = {
   planId: string;
-  sourceKind: 'record_event' | 'gmail' | 'timer' | 'expiry' | 'answer' | 'note' | 'action_retry';
+  sourceKind:
+    | 'record_event'
+    | 'gmail'
+    | 'source_message'
+    | 'timer'
+    | 'expiry'
+    | 'answer'
+    | 'note'
+    | 'action_retry';
   sourceScope: string;
   sourceId: string;
   kind: Exclude<DeliveryKind, 'start'>;
