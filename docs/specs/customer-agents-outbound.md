@@ -232,6 +232,9 @@ are refunded when the call ends, as today.
 | A person stops the job                  | Cancels at Twilio                       | Ends the call at Twilio               | Nothing          |
 | The sweep                               | Past the admission: ends `failed`       | Past the deadline: ends `failed`      | Nothing          |
 
+Archiving a paused plan and discarding its held work stop jobs the same way. A
+plan's own stop rule does not hang up: the call may be what made it match.
+
 Each move is one guarded update. **Stopping a job hangs up its call,** so
 there is always a way to end one. A job that finishes by itself leaves its
 call running, and the result is then only an event.
