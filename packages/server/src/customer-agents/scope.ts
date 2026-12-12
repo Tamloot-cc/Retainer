@@ -38,16 +38,31 @@ export async function resolveScope(
   const phoneFields = definition.records.match.flatMap(
     (id) => activeField(schema, id)?.field.id ?? [],
   );
+  return linkedScope(
+    tx,
+    workspace,
+    schema,
+    definition,
+    tx`select distinct i.record_id as id, true as matched from record_identifiers i
+      join records r on r.workspace_id = i.workspace_id and r.id = i.record_id
+      where i.workspace_id = ${workspace} and i.kind = 'phone' and i.value = ${number}
+        and i.field_id = any(${phoneFields}::uuid[]) and r.deleted_at is null`,
+  );
+}
+
+/** Root records and the records they link to through the version's declared links. */
+async function linkedScope(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  roots: ReturnType<Tx>,
+): Promise<CustomerScope> {
   const edges = definition.records.links.flatMap((id) => relationEdge(schema, id) ?? []);
   const forward = edges.filter((edge) => !edge.inverse).map((edge) => edge.id);
   const inverse = edges.filter((edge) => edge.inverse).map((edge) => edge.id);
   const rows = await tx<{ id: string; object_type_id: string; matched: boolean }[]>`
-    with matched as materialized (
-      select distinct i.record_id as id from record_identifiers i
-      join records r on r.workspace_id = i.workspace_id and r.id = i.record_id
-      where i.workspace_id = ${workspace} and i.kind = 'phone' and i.value = ${number}
-        and i.field_id = any(${phoneFields}::uuid[]) and r.deleted_at is null
-    ), scoped as (
+    with matched as materialized (${roots}), scoped as (
       select id from matched
       union
       select l.target_record_id from record_links l join matched m on m.id = l.source_record_id
@@ -56,7 +71,7 @@ export async function resolveScope(
       select l.source_record_id from record_links l join matched m on m.id = l.target_record_id
         where l.workspace_id = ${workspace} and l.field_id = any(${inverse}::uuid[])
     )
-    select r.id, r.object_type_id, (m.id is not null) as matched
+    select r.id, r.object_type_id, coalesce(m.matched, false) as matched
     from scoped s join records r on r.id = s.id left join matched m on m.id = s.id
     where r.workspace_id = ${workspace} and r.deleted_at is null
       and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
@@ -67,6 +82,45 @@ export async function resolveScope(
     object: row.object_type_id,
     matched: row.matched,
   }));
+}
+
+/** The numbers of one record in the phone fields a version matches. */
+export async function callableNumbers(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  record: string,
+) {
+  const fields = definition.records.match.flatMap((id) => activeField(schema, id)?.field.id ?? []);
+  const rows = await tx<{ value: string }[]>`select distinct value from record_identifiers
+    where workspace_id=${workspace} and record_id=${record} and kind='phone'
+      and field_id=any(${fields}::uuid[]) order by value`;
+  return rows.flatMap(({ value }) => customerNumber(value) ?? []);
+}
+
+/**
+ * The scope of a call an agent places (outbound spec §7): the record called,
+ * the job's focus record, and what either links to, one step. Another record
+ * that shares the number is left out.
+ */
+export async function scopeOfCall(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  called: string,
+  focus: string | null,
+): Promise<CustomerScope> {
+  return linkedScope(
+    tx,
+    workspace,
+    schema,
+    definition,
+    tx`select id, id = ${called} as matched from records
+      where workspace_id = ${workspace} and id = any(${focus ? [called, focus] : [called]}::uuid[])
+        and deleted_at is null and private_to_user is null`,
+  );
 }
 
 export function boundedBrief(entries: unknown[]) {

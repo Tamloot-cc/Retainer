@@ -278,6 +278,11 @@ identity. Previews log no event and simulate writes and extension tools.
 number to a published agent. Assignment is serialized with admission.
 Each inbound call binds the line and provider Call SID to one conversation,
 including calls the API could not admit and logged as missed.
+A job can also have an agent call someone. That is a `job_actions` row of kind
+`call` and a conversation with `direction` `outbound`, stored together and
+dialed once, after they commit. The conversation is locked before the job.
+When the call ends, its event and a `call` delivery to the job commit together.
+See [Outbound calls](docs/specs/customer-agents-outbound.md).
 See [Customer agents](docs/specs/customer-agents.md).
 
 #### Events
@@ -1641,6 +1646,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
 | `POST /customer-agents/hooks/twilio/call` | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
+| `POST /customer-agents/hooks/twilio/status`, `/detection` | Twilio's signed reports on a call a job placed: how it ended, and whether a mailbox answered |
 | `/v1/customer-agents/*` | List, read, publish, pause and preview customer agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 

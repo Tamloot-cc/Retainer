@@ -6,21 +6,20 @@ import {
 } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
+import { type CallForJobs, deliverJobCall } from '../job-runtime/calls.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
 import { CUSTOMER_AGENT_CHANNEL, logEvent, mediumFields } from './events.js';
 
-export type CustomerEventRow = {
-  id: string;
-  workspace_id: string;
+export type CustomerEventRow = CallForJobs & {
   agent_id: string | null;
   version_id: string | null;
-  caller_number: string | null;
+  called_record_id: string | null;
   preview_by: Actor | null;
-  channel: 'voice' | 'text';
   started_at: Date | null;
   created_at: Date;
   finish: CustomerFinish | null;
@@ -45,12 +44,16 @@ export async function logCustomerEvent(
   const schema = await getSchema(tx, workspace);
   const object =
     schema.objectsByUniversalId.get(definition.event) ?? schema.objectsById.get(definition.event);
-  if (!object?.isEvent || object.state.status !== 'active') {
+  const cannotLog = async () => {
     await tx`update customer_conversations set status = 'log_failed'
       where id = ${row.id} and status = 'ended'`;
     await tx`update customer_agents set pause_reason = 'schema_changed', updated_at = now()
       where id = ${row.agent_id} and active_version_id = ${row.version_id} and pause_reason is null`;
+    await deliverJobCall(tx, row, { ...finish, eventId: null });
     return null;
+  };
+  if (!object?.isEvent || object.state.status !== 'active') {
+    return cannotLog();
   }
   const changes = await ChangeCollector.forCaller(
     tx,
@@ -67,7 +70,22 @@ export async function logCustomerEvent(
         and r.workspace_id = source.workspace_id
     where a.conversation_id = ${row.id} and r.deleted_at is null and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
     order by r.id, source.id limit 200`;
-  const about = [...new Set(touched.map(({ id }) => id))];
+  // A job chose whom to call, so that person is the participant, and its focus is linked too.
+  const [call] =
+    row.direction === 'outbound'
+      ? await tx<{ called: string | null; focus: string | null }[]>`select
+          (select r.id from records source join records r on r.workspace_id=source.workspace_id
+              and r.id=coalesce(source.merged_into_id,source.id)
+            where source.workspace_id=${workspace} and source.id=${row.called_record_id}
+              and r.deleted_at is null and r.private_to_user is null) as called,
+          (select r.id from jobs j join records source on source.workspace_id=j.workspace_id and source.id=j.focus_record_id
+              join records r on r.workspace_id=source.workspace_id and r.id=coalesce(source.merged_into_id,source.id)
+            where j.workspace_id=${workspace} and j.id=${row.job_id} and r.deleted_at is null
+              and r.private_to_user is null and r.object_type_id=any(${schema.entityTypeIds}::uuid[])) as focus`
+      : [];
+  const about = [
+    ...new Set([...touched.map(({ id }) => id), ...(call?.focus ? [call.focus] : [])]),
+  ];
   const survivors = new Map(touched.map(({ original_id, id }) => [original_id, id]));
   const matched = new Set<string>();
   const createdContacts = new Set<string>();
@@ -78,35 +96,50 @@ export async function logCustomerEvent(
     if (entry.createdContact) createdContacts.add(id);
   }
   const participants = matched.size ? matched : createdContacts;
-  const recordId = participants.size === 1 ? participants.values().next().value : undefined;
+  const recordId =
+    call?.called ?? (participants.size === 1 ? participants.values().next().value : undefined);
   const occurredAt = row.started_at ?? row.created_at;
   const medium = row.channel === 'voice' ? 'call' : 'message';
   const fields = mediumFields(object, medium);
-  const { id } = await logEvent(
-    tx,
-    {
-      workspaceId: workspace,
-      actor,
-      schema,
-      changes,
-      confidenceThreshold: 0.5,
-    },
-    {
-      type: object.name,
-      channel: CUSTOMER_AGENT_CHANNEL,
-      externalId: row.id,
-      title: definition.name,
-      summary: finish.summary,
-      occurredAt: occurredAt.toISOString(),
-      fields,
-      participants:
-        row.caller_number || recordId
-          ? [{ handle: row.caller_number ?? undefined, recordId, role: 'customer' }]
-          : [],
-      about,
-    },
-    { resolveHandles: false },
-  );
+  const write = (on: Tx) =>
+    logEvent(
+      on,
+      {
+        workspaceId: workspace,
+        actor,
+        schema,
+        changes,
+        confidenceThreshold: 0.5,
+      },
+      {
+        type: object.name,
+        channel: CUSTOMER_AGENT_CHANNEL,
+        externalId: row.id,
+        title: definition.name,
+        summary: finish.summary,
+        occurredAt: occurredAt.toISOString(),
+        fields,
+        participants:
+          row.caller_number || recordId
+            ? [{ handle: row.caller_number ?? undefined, recordId, role: 'customer' }]
+            : [],
+        about,
+      },
+      { resolveHandles: false },
+    );
+  let id: string;
+  try {
+    ({ id } =
+      row.direction === 'outbound'
+        ? await tx.savepoint((savepoint) => write(savepoint as unknown as Tx))
+        : await write(tx));
+  } catch (error) {
+    // The type changed under it, such as a new required field. A job waits for this call's
+    // result, so it hears the outcome with no event. Other calls are tried again later.
+    if (row.direction !== 'outbound' || !(error instanceof AppError) || error.status >= 500)
+      throw error;
+    return cannotLog();
+  }
   const body = skipBody
     ? ''
     : (bodyOverride ?? transcriptText(finish.transcript)).slice(0, EVENT_CONTENT_MAX);
@@ -124,5 +157,6 @@ export async function logCustomerEvent(
       where id=${row.id} and source='call'`;
   }
   await tx`update customer_conversations set status = 'logged', event_id = ${id} where id = ${row.id} and status = 'ended'`;
+  await deliverJobCall(tx, row, { ...finish, eventId: id });
   return id;
 }

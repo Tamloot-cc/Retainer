@@ -196,6 +196,9 @@ const configSchema = z
     RETAINER_CUSTOMER_DEPLOYMENT_REPLIES: z.coerce.number().int().positive().default(5000),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
+    /** Calls agents place (outbound spec §9): the ring time, and who listens for mailboxes. */
+    RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
+    RETAINER_CUSTOMER_OUTBOUND_DETECTION: z.enum(['twilio', 'off']).default('twilio'),
     RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
     RETAINER_CUSTOMER_WRITES: z.coerce.number().int().positive().default(10),
     RETAINER_CUSTOMER_CREATES: z.coerce.number().int().positive().default(3),
@@ -715,6 +718,10 @@ export function customerApiConfig(config: Config, verify?: VerifyCustomerChallen
         },
       }),
     ...(turnstile && { turnstile }),
+    outbound: {
+      ringSeconds: config.RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS,
+      detection: config.RETAINER_CUSTOMER_OUTBOUND_DETECTION === 'twilio',
+    },
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
       deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,

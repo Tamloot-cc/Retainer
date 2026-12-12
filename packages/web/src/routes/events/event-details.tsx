@@ -598,7 +598,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
   if (!event.conversation) return null;
   return (
     <Row>
-      <Badge>{event.conversation.outcome}</Badge>
+      <Badge>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
       {session.agentAvailable && canMutate(session) && (
         <Button
           size="small"

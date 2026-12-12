@@ -1,8 +1,16 @@
+import { twilioCallSid } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import twilio from 'twilio';
 import { z } from 'zod';
 import type { CustomerConversations } from '../../customer-agents/conversation.js';
 import type { CustomerLines } from '../../customer-agents/lines.js';
+import {
+  CALL_STATUSES,
+  callDetectionPath,
+  callStatusPath,
+  type OutboundCalls,
+} from '../../customer-agents/outbound.js';
+import { streamTwiml } from '../../customer-agents/twilio.js';
 import { AppError } from '../../errors.js';
 import { readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -14,7 +22,7 @@ const address = z.string().regex(/^(?:whatsapp:)?\+[1-9][0-9]{7,14}$/);
 const whatsappAddress = z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/);
 const inbound = z.object({
   AccountSid: z.string(),
-  CallSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/),
+  CallSid: twilioCallSid,
   Direction: z.literal('inbound'),
   To: address,
   From: z.string().max(64).optional(),
@@ -27,6 +35,19 @@ const message = z.object({
   Body: z.string().max(16_000).default(''),
   NumMedia: z.coerce.number().int().min(0).max(100).default(0),
 });
+
+const callStatus = z.object({
+  AccountSid: z.string(),
+  CallSid: twilioCallSid,
+  CallStatus: z.enum(CALL_STATUSES),
+});
+const callDetection = z.object({
+  AccountSid: z.string(),
+  CallSid: twilioCallSid,
+  AnsweredBy: z.string().max(64),
+});
+/** The conversation a call's callback is about, in the URL Twilio signs. */
+const callQuery = z.object({ workspace: z.uuid(), conversation: z.uuid() });
 
 type Credentials = { accountSid: string; authToken: string };
 const plain = (value: string) => value.replace(/^whatsapp:/, '');
@@ -56,6 +77,7 @@ export function customerPhoneWebhook(
   conversations: CustomerConversations,
   lines: CustomerLines,
   publicOrigin: string,
+  calls?: OutboundCalls,
 ) {
   const credentials = conversations.agents.options.twilio;
   if (!credentials) return;
@@ -72,22 +94,45 @@ export function customerPhoneWebhook(
       key: credentials.authToken,
       whatsapp: To.startsWith('whatsapp:'),
     });
-    const response = new twilio.twiml.VoiceResponse();
+    let twiml: string;
     if (admission) {
       const url = new URL('/twilio', admission.origin);
       url.protocol = 'wss:';
-      const stream = response.connect().stream({ url: url.href });
-      stream.parameter({ name: 'id', value: admission.id });
-      stream.parameter({ name: 'admission', value: admission.admission });
-      stream.parameter({ name: 'callSid', value: CallSid });
-      response.say('We could not finish this call. Please try again later.');
+      twiml = streamTwiml({ ...admission, url: url.href, callSid: CallSid });
     } else {
+      const response = new twilio.twiml.VoiceResponse();
       response.say('This line is unavailable right now. Please try again later.');
+      response.hangup();
+      twiml = response.toString();
     }
-    response.hangup();
     c.header('Cache-Control', 'no-store');
-    return c.body(response.toString(), 200, { 'Content-Type': 'text/xml; charset=utf-8' });
+    return c.body(twiml, 200, { 'Content-Type': 'text/xml; charset=utf-8' });
   });
+
+  if (calls) {
+    const callback = async <T extends { AccountSid: string }>(
+      c: Context<AppEnv>,
+      path: string,
+      schema: z.ZodType<T>,
+    ) => {
+      const form = schema.safeParse(await signedForm(c, path, publicOrigin, credentials));
+      const query = callQuery.safeParse(c.req.query());
+      if (!form.success || !query.success || form.data.AccountSid !== credentials.accountSid)
+        throw new AppError(400, 'invalid_request', 'Invalid Twilio call callback');
+      return { ...form.data, ...query.data };
+    };
+    app.post(callStatusPath, async (c) => {
+      const event = await callback(c, callStatusPath, callStatus);
+      await calls.status(event.workspace, event.conversation, event.CallSid, event.CallStatus);
+      return c.body(null, 204);
+    });
+    app.post(callDetectionPath, async (c) => {
+      const event = await callback(c, callDetectionPath, callDetection);
+      if (event.AnsweredBy.startsWith('machine') || event.AnsweredBy === 'fax')
+        await calls.machine(event.workspace, event.conversation, event.CallSid);
+      return c.body(null, 204);
+    });
+  }
 
   app.post(messagePath, async (c) => {
     const parsed = message.safeParse(await signedForm(c, messagePath, publicOrigin, credentials));

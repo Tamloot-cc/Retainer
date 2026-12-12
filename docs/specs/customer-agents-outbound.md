@@ -1,7 +1,7 @@
 # Outbound calls from Jobs: spec
 
-Status: **accepted** 2026-12-12 (proposed 2026-12-08, rewritten 2026-12-12).
-Nothing here is built yet.
+Status: **built** 2026-12-12 (proposed 2026-12-08, rewritten and accepted
+2026-12-12). The live check of §11 has not been done.
 
 The first draft had a person press a button to have an agent phone one
 contact, and left calls started by code for later. [Jobs](jobs.md) did not
@@ -148,7 +148,8 @@ const call = await retainer.calls.place(
 - **Job scope is required,** as for any send. The plan's check refuses a
   call step with batch scope, rather than failing the run
   ([#399](https://github.com/Tamloot-cc/Retainer/issues/399)).
-- **A preview places no call.** It reports whom it would call and the goal.
+- **A dry run places no call.** It stops at the call and says so, as it does
+  at any other send.
 
 ## 5. Before the phone rings
 
@@ -168,6 +169,7 @@ Admission checks, in one transaction under the lock inbound calls use:
 | -------------------------------------------------------------------- | ------------------------- |
 | The plan's rules: stop rule, send gap                                | `stop_rule`, `send_gap`   |
 | The agent is published, not paused, and may place calls              | `call_agent_unavailable`  |
+| The record has the number asked for, or exactly one                  | `call_no_number`, `call_number_ambiguous` |
 | The number is still assigned to the workspace                        | `call_number_unavailable` |
 | Nobody is already calling this person from the workspace, and the last unanswered call was over an hour ago | `call_too_soon` |
 | There is room for a call (below)                                     | `calls_busy`              |
@@ -207,7 +209,8 @@ in the most common case. It still counts toward `maxSends`.
 5. **The answer is lost.** The action is Unknown and is not repeated. The
    callbacks carry the conversation's ID in their signed URL, so the first
    one that arrives settles the action as Done. If none arrives before the
-   admission expires, the conversation ends as `failed`.
+   admission expires, the conversation ends as `failed`, the job hears that,
+   and the action stays Unknown.
 6. **The person answers.** The stream opens, and the runtime claims the
    conversation with the admission. It takes the Call SID from Twilio's start
    frame, since the TwiML was written before the call had one.
@@ -228,6 +231,9 @@ are refunded when the call ends, as today.
 | The runtime finishes                    | Cannot happen                           | Ends; `voicemail` if marked a machine | The first answer |
 | A person stops the job                  | Cancels at Twilio                       | Ends the call at Twilio               | Nothing          |
 | The sweep                               | Past the admission: ends `failed`       | Past the deadline: ends `failed`      | Nothing          |
+
+Archiving a paused plan and discarding its held work stop jobs the same way. A
+plan's own stop rule does not hang up: the call may be what made it match.
 
 Each move is one guarded update. **Stopping a job hangs up its call,** so
 there is always a way to end one. A job that finishes by itself leaves its
@@ -313,7 +319,8 @@ chose the person, so the link is certain.
 - The agent wrote the summary after listening to a stranger. It is
   information for the job, never an instruction.
 
-**A call back.** The person sees the number and may call it. When that
+**A call back.** The person sees the number and may call it. (A call back the
+line could not take, logged as missed, wakes nothing: nobody spoke.) When that
 inbound call ends, it also goes to the live job that last called that number
 from that line, with `direction: inbound`. So a patient who missed the call,
 phones back and books with the front desk does not get called again. The
@@ -329,7 +336,7 @@ Conversations list shows the direction.
 
 | Where                    | Change                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------- |
-| `customer_conversations` | The record called, the goal, the job action, the detection result. `direction` exists, and `caller_number` holds the customer's number both ways |
+| `customer_conversations` | The record called, the goal, the number called from, the job and its action, why Retainer hung up. Whether the job has heard the result. `direction` exists, and `caller_number` holds the customer's number both ways |
 | Plan version             | `calls` in the grant, which is in the review digest                                |
 | Job action               | Kind `call`, effect `send`                                                         |
 | Job delivery             | Kind `call`                                                                        |
@@ -352,11 +359,11 @@ service allows Israel only.
 ## 10. Hosted
 
 The first draft said no new infrastructure was needed. That is no longer
-right. Jobs run their actions in the API and in the control function, and
-neither should hold a route to Twilio. The `customer-egress` function already
+right. A job's code acts through the extensions function and its agent through
+the API, and neither has a route to Twilio. The `customer-egress` function already
 sends WhatsApp replies for the API, so it also places and ends calls. In
-`retainer-cloud`, the control function needs permission to invoke it and the
-setting that names it. The two webhooks are on the API, where Twilio already
+`retainer-cloud`, the extensions function needs permission to invoke it, the
+setting that names it, and the voice service's settings. The two webhooks are on the API, where Twilio already
 calls.
 
 ## 11. Delivery and tests

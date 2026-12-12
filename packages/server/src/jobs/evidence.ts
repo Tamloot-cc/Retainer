@@ -25,6 +25,7 @@ export async function readJobEventContent(
         select 1 from job_inbox i where i.workspace_id=b.workspace_id and i.job_id=${lease.jobId}
           and (i.run_id=${lease.runId} or i.handled_at is not null)
           and ((i.kind='reply' and i.payload->>'eventId'=b.event_id::text)
+            or (i.kind='call' and i.payload->>'eventId'=b.event_id::text)
             or (i.kind='event' and i.payload->>'recordId'=b.event_id::text)
             or (i.kind='start' and i.payload->>'eventId'=b.event_id::text))
       ) or b.event_id in (

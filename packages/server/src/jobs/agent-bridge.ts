@@ -2,11 +2,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   AGENT_TASK_LIMITS,
   calendarQuerySchema,
+  JOB_CALL_OPERATION,
   JOB_RUNTIME_LIMITS,
   type JobEffectRequest,
   type JobRuntimeContext,
   jobAgentAnswerSchema,
   jobAgentRequestSchema,
+  jobCallRequestSchema,
   TIMELINE_ITEM_KINDS,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -71,6 +73,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
         !step ||
         step.scope !== slot.scope ||
         (!recordWrites.includes(step.operation) &&
+          !(step.operation === JOB_CALL_OPERATION && version?.authority.calls) &&
           !version?.authority.tools.some((tool) => tool.operation === step.operation))
       );
     })
@@ -201,6 +204,15 @@ const calendarTool = {
     'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
   inputSchema: calendarInput,
 };
+const { $schema: _callDraft, ...callInput } = z.toJSONSchema(jobCallRequestSchema);
+/** Offered when the job's grant has `calls` and the plan supplied a slot for it. */
+const callTool = {
+  name: 'place_call',
+  operation: JOB_CALL_OPERATION,
+  description:
+    'Have the approved customer agent phone a person, using a supplied intent slot. Done means the phone is ringing, not that anyone answered: end the visit waiting, and the result wakes this job as a call delivery. A calls_busy or call_too_soon refusal means wait and try again later.',
+  input: callInput,
+};
 const historyTool = {
   kind: 'retainer',
   name: 'job_history',
@@ -253,6 +265,7 @@ const recordMutationInput = {
 const reservedToolNames = new Set([
   historyTool.name,
   calendarTool.name,
+  callTool.name,
   ...recordReadTools.map(({ name }) => name),
   ...mutations.map(({ name }) => name),
 ]);
@@ -273,6 +286,7 @@ function availableTools(
         ...tool,
         input: tool.operation === 'records.remember' ? rememberInput : recordMutationInput,
       })),
+    ...(authority.calls ? [callTool] : []),
     ...extensionTools.flatMap((tool) => {
       if (reservedToolNames.has(tool.name) || !jobToolReady(tool)) return [];
       const grant = authority.tools.find((entry) => matchesJobTool(tool, entry));
@@ -513,12 +527,18 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         ),
       };
     const mutation = mutations.find((tool) => tool.name === name);
-    const operation = mutation?.operation ?? name;
+    const call = name === callTool.name;
+    const operation = mutation?.operation ?? (call ? JOB_CALL_OPERATION : name);
     const selected = slotRequest.parse(input);
     const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
       const { action, grant } = await admitJobAgentParent(tx, parent);
       await guard(tx);
-      if (!mutation && !grant.authority.tools.some((tool) => tool.operation === operation))
+      if (
+        !mutation &&
+        !(call
+          ? grant.authority.calls
+          : grant.authority.tools.some((tool) => tool.operation === operation))
+      )
         throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
       const request = jobAgentRequestSchema.parse(action.resolved_input);
       const slot = /^\d+$/.test(selected.slot) ? request.slots?.[Number(selected.slot)] : undefined;
@@ -536,7 +556,7 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       lease,
       {
         intent,
-        kind: mutation ? 'record_write' : 'tool',
+        kind: mutation ? 'record_write' : call ? 'call' : 'tool',
         operation,
         input: selected.input,
       },

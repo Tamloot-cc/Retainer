@@ -8,5 +8,10 @@ export async function lockPhoneIngress(tx: Tx, workspace?: string) {
   // Schema edits can take a long time. Wait for this workspace before
   // reserving anything under the deployment lock.
   if (workspace) await lockSchemaShared(tx, workspace);
+  await lockPhoneBudget(tx);
+}
+
+/** The deployment-wide lock under which calls in and out take their places. */
+export async function lockPhoneBudget(tx: Tx) {
   await tx`select pg_advisory_xact_lock(17236, 0)`;
 }

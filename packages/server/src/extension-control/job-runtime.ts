@@ -1,5 +1,7 @@
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
-import type { Config } from '../config.js';
+import { accountsMode, accountsOrigin, type Config, customerApiConfig } from '../config.js';
+import { outboundCalls } from '../customer-agents/calls.js';
+import { CustomerAgents, type CustomerDialer } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -16,10 +18,22 @@ export function jobRuntimeFrom(
   sql: Sql,
   catalog: RuntimeCatalog,
   wakeTools?: () => Promise<void>,
+  dialer?: CustomerDialer,
 ) {
   const secret = config.RETAINER_JOB_ENDING_SECRET;
   if (!secret) return undefined;
   const agent = !!agentTaskDriver(config);
+  const calls = outboundCalls(
+    sql,
+    new CustomerAgents(sql, {
+      ...customerApiConfig(config),
+      catalog,
+      accounts: !!config.RETAINER_AUTH_SECRET,
+      dialer,
+    }),
+    accountsMode(config) ? accountsOrigin(config) : config.RETAINER_PUBLIC_ORIGIN,
+    jobRules,
+  );
   const broker = new JobActionBroker({
     sql,
     engine: new JobEngine(sql, secret, {
@@ -29,6 +43,7 @@ export function jobRuntimeFrom(
     tool: jobExtensionTools(catalog, new ExtensionQueue(sql, catalog)),
     ...(wakeTools ? { wakeTools } : {}),
     recordWrite: jobRecordActions(sql),
+    ...(calls ? { calls } : {}),
     ...(agent ? { agent: { enqueue: enqueueJobAgent } } : {}),
     ...(config.RETAINER_MODEL_ORIGIN || config.RETAINER_MODEL_API_KEY
       ? { model: { enqueue: reserveModelAction } }

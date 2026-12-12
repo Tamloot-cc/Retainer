@@ -83,6 +83,9 @@ describe('sendNoun', () => {
       sendNoun({ tools: [tool('gmail_send_email', 'send'), tool('whatsapp_send', 'send')] }),
     ).toBe('message');
     expect(sendNoun({ tools: [tool('calendar_list', 'read')] })).toBeNull();
+    const calls = { agentId: 'agent', numberId: 'number' };
+    expect(sendNoun({ tools: [tool('calendar_list', 'read')], calls })).toBe('call');
+    expect(sendNoun({ tools: [tool('gmail_send_email', 'send')], calls })).toBe('message or call');
   });
 });
 

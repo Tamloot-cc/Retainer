@@ -21,7 +21,14 @@ import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
 import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
-import { actionErrorText, actionText, lastRunText, stateReasonText, wokeText } from './plain.js';
+import {
+  actionErrorText,
+  actionText,
+  callText,
+  lastRunText,
+  stateReasonText,
+  wokeText,
+} from './plain.js';
 import { JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -151,7 +158,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           <dt className="font-medium">Usage</dt>
           <dd>
             {job.runsStarted} of {job.limits.maxRuns} runs
-            {noun ? `, ${job.sendCount} of ${job.limits.maxSends} messages` : ''}
+            {noun
+              ? `, ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? 'messages or calls' : 'messages'}`
+              : ''}
           </dd>
         </dl>
         <details className="text-sm">
@@ -391,7 +400,21 @@ function JobStory({
                     <li key={action.id} className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{actionText(action, tools)}</span>
-                        <ActionStatus action={action} />
+                        {/* A call that was placed says how it went, not that placing it is done. */}
+                        {callText(action) ? (
+                          <span className="text-muted-foreground">{callText(action)}</span>
+                        ) : (
+                          <ActionStatus action={action} />
+                        )}
+                        {action.call?.eventId ? (
+                          <Link
+                            className="underline"
+                            to="/e/$id"
+                            params={{ id: action.call.eventId }}
+                          >
+                            Open call
+                          </Link>
+                        ) : null}
                       </div>
                       {action.status === 'failed' && actionErrorText(action.errorCode) ? (
                         <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>

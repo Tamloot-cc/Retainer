@@ -30,7 +30,34 @@ const session = (seconds: number, silenceSeconds: number): CustomerSession => ({
   ],
 });
 
-async function fixture(seconds = 120, silenceSeconds = 60, actionMs = 50) {
+const outboundSession = (): CustomerSession => ({
+  ...session(120, 60),
+  recording: true,
+  opening: { greeting: 'Hello, this is the clinic', outbound: true },
+  tools: [
+    {
+      name: 'voicemail',
+      description: '',
+      effect: 'none',
+      voicemail: true,
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+    {
+      name: 'book',
+      description: '',
+      effect: 'write',
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+  ],
+});
+
+async function fixture(
+  seconds = 120,
+  silenceSeconds = 60,
+  actionMs = 50,
+  outbound = false,
+  early: Buffer[] = [],
+) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   let emit: (value: VoiceEvent) => void = () => undefined;
   const model = {
@@ -43,12 +70,22 @@ async function fixture(seconds = 120, silenceSeconds = 60, actionMs = 50) {
   };
   const transport = { play: vi.fn(), clear: vi.fn(() => 0), mark: vi.fn(), close: vi.fn() };
   const api = {
-    claim: vi.fn().mockResolvedValue({ token: 'conv', session: session(seconds, silenceSeconds) }),
+    claim: vi.fn().mockResolvedValue({
+      token: 'conv',
+      session: outbound ? outboundSession() : session(seconds, silenceSeconds),
+    }),
     action: vi.fn().mockResolvedValue({ outcome: 'done' }),
     finish: vi.fn().mockResolvedValue({ outcome: 'answered', eventId: null }),
   };
+  const recording = {
+    input: vi.fn(),
+    output: vi.fn(),
+    clear: vi.fn(),
+    seal: vi.fn(async () => {}),
+  };
   const call = await openCustomerCall({
     id: 'id',
+    record: () => recording,
     admission: 'admitted',
     api,
     transport,
@@ -62,8 +99,9 @@ async function fixture(seconds = 120, silenceSeconds = 60, actionMs = 50) {
     emit(value);
     await vi.advanceTimersByTimeAsync(0);
   };
+  for (const pcm of early) call?.audio(pcm);
   await event({ type: 'ready' });
-  return { call, api, transport, model, event };
+  return { recording, call, api, transport, model, event };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -196,5 +234,54 @@ it('does not hold a call open when the model returns no greeting', async () => {
     'id',
     'conv',
     expect.objectContaining({ outcome: 'failed' }),
+  );
+});
+
+it('lets the person a call was placed to speak first, keeping what they said before the model was ready', async () => {
+  const hello = Buffer.from([1, 2, 3, 4]);
+  const { model, event, recording } = await fixture(120, 60, 50, true, [hello]);
+  expect(model.audio).toHaveBeenCalledExactlyOnceWith(hello);
+  expect(recording.input).toHaveBeenCalledExactlyOnceWith(hello);
+  await event({ type: 'speech' });
+  await vi.advanceTimersByTimeAsync(3000);
+  // The model answers speech by itself; Retainer asks for no second opening.
+  expect(model.say).not.toHaveBeenCalled();
+});
+
+it('opens a placed call itself after two seconds of silence', async () => {
+  const { call, model, api } = await fixture(120, 60, 50, true);
+  await vi.advanceTimersByTimeAsync(1900);
+  expect(model.say).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(model.say).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('Hello, this is the clinic'),
+  );
+  await call?.stop();
+  expect(api.finish).toHaveBeenCalledWith(
+    'id',
+    'conv',
+    expect.objectContaining({ outcome: 'abandoned' }),
+  );
+});
+
+it('hangs up on a mailbox in silence, with no summary and no saved audio', async () => {
+  const { model, event, transport, api, recording } = await fixture(120, 60, 50, true);
+  await event({ type: 'speech' });
+  await event({
+    type: 'response',
+    calls: [
+      { id: 'vm', name: 'voicemail', input: {} },
+      { id: 'book', name: 'book', input: {} },
+    ],
+  });
+  expect(transport.close).toHaveBeenCalledOnce();
+  expect(model.say).not.toHaveBeenCalled();
+  expect(model.summarize).not.toHaveBeenCalled();
+  expect(recording.seal).not.toHaveBeenCalled();
+  expect(api.action).not.toHaveBeenCalled();
+  expect(api.finish).toHaveBeenCalledExactlyOnceWith(
+    'id',
+    'conv',
+    expect.objectContaining({ outcome: 'voicemail' }),
   );
 });

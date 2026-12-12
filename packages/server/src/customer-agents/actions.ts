@@ -231,6 +231,14 @@ export class CustomerActions {
           );
         return { ...prior, workspace: row.workspace_id, action, channel: row.channel };
       }
+      // A mailbox answered, or the job was stopped. The line may take a moment to close.
+      if (row.hangup_reason)
+        return {
+          result: {
+            outcome: 'refused',
+            reason: 'The call is ending',
+          } satisfies CustomerActionResult,
+        };
       if (!action || action.kind === 'end')
         return {
           result: {

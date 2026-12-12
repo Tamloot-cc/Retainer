@@ -7,10 +7,12 @@ import {
   WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
 import type { Caller } from '../../caller.js';
+import type { OutboundCalls } from '../../customer-agents/outbound.js';
 import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
+import { jobCallsLabel } from '../../job-runtime/calls.js';
 import { jobAccess } from '../../job-runtime/review.js';
 import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
@@ -41,9 +43,19 @@ function receipt(row: Awaited<ReturnType<Jobs['start']>>): JobStartReceipt {
 export function createJobsApi(
   sql: Sql,
   service: Jobs,
-  options: { catalog: RuntimeCatalog; model: boolean; agent: boolean },
+  options: {
+    catalog: RuntimeCatalog;
+    model: boolean;
+    agent: boolean;
+    /** Phone calls: present when this deployment can place them. */
+    calls?: { hangUp: OutboundCalls['hangUp'] };
+  },
 ): JobsApi & JobDraftTools {
   const reads = new JobReads(sql);
+  /** Ends the calls of a plan's jobs that a person just stopped. */
+  const hangUp = async (caller: Caller, planId: string) => {
+    await options.calls?.hangUp(caller.workspaceId, { planId });
+  };
   async function getVersion(caller: Caller, planId: string, id: string) {
     const version = (await reads.plan(caller, planId)).versions.find((v) => v.id === id);
     if (!version) throw new AppError(404, 'not_found', 'job plan version not found');
@@ -66,14 +78,19 @@ export function createJobsApi(
         const accounts = await jobAccountLabels(tx, caller.workspaceId, bindings);
         return {
           accounts: accounts.map(({ label, provider }) => ({ label, provider })),
-          access: jobAccess(await getSchema(tx, caller.workspaceId), grant, { accounts }),
+          access: jobAccess(
+            await getSchema(tx, caller.workspaceId),
+            grant,
+            { accounts },
+            await jobCallsLabel(tx, caller.workspaceId, grant),
+          ),
         };
       },
       caller.userId,
     );
   }
   return {
-    capabilities: (caller) => jobCapabilities(sql, caller, options),
+    capabilities: (caller) => jobCapabilities(sql, caller, { ...options, calls: !!options.calls }),
     proposeDraft: async (caller, surface, draft, key) => {
       const { reference, legacy } = await service.proposeDraft(caller, surface, draft, key);
       return legacy ?? reference;
@@ -100,6 +117,11 @@ export function createJobsApi(
         ),
         inWorkspace(sql, workspaceId, async (tx) => ({
           schema: await getSchema(tx, workspaceId),
+          callsLabel: await jobCallsLabel(
+            tx,
+            workspaceId,
+            jobGrantCeiling.parse(version.grant_ceiling),
+          ),
           triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),
         })),
       ]);
@@ -114,6 +136,7 @@ export function createJobsApi(
         review.kind,
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
+        presentation.callsLabel,
       );
       return {
         ...status,
@@ -169,6 +192,7 @@ export function createJobsApi(
     },
     archive: async (caller, plan) => {
       const archived = await service.archive(caller, plan);
+      await hangUp(caller, plan);
       if (caller.cli) return { id: archived.id, status: archived.status };
       return reads.plan(caller, plan);
     },
@@ -176,11 +200,16 @@ export function createJobsApi(
       await service.pause(caller, plan, version, paused);
       return reads.plan(caller, plan);
     },
-    held: (caller, plan, input) => service.held(caller, plan, input),
+    held: async (caller, plan, input) => {
+      const changed = await service.held(caller, plan, input);
+      await hangUp(caller, plan);
+      return changed;
+    },
     runNow: async (caller, plan, input, key) =>
       receipt(await service.runNow(caller, plan, input, key)),
     withdrawVersion: async (caller, plan, version) => {
       await service.withdrawVersion(caller, plan, version);
+      await hangUp(caller, plan);
       return getVersion(caller, plan, version);
     },
     addTrigger: async (caller, id, input) => {
@@ -195,8 +224,11 @@ export function createJobsApi(
     previewTrigger: (caller, plan, source) => service.previewTrigger(caller, plan, source),
     planStats: (caller, plan) => service.planStats(caller, plan),
     planSweeps: (caller, plan, page) => service.planSweeps(caller, plan, page),
-    controlPlanJobs: (caller, plan, version, control) =>
-      service.controlPlanJobs(caller, plan, version, control),
+    controlPlanJobs: async (caller, plan, version, control) => {
+      const changed = await service.controlPlanJobs(caller, plan, version, control);
+      if (control === 'stop') await hangUp(caller, plan);
+      return changed;
+    },
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
     prepareBulkStart: async (caller, planId, input) => {
       const prepared = await service.prepareBulkStart(caller, planId, input);
@@ -280,6 +312,7 @@ export function createJobsApi(
       ),
     stop: async (caller, job) => {
       await service.stop(caller, job);
+      await options.calls?.hangUp(caller.workspaceId, { jobId: job });
       return reads.job(caller, job);
     },
     retry: async (caller, job) => {

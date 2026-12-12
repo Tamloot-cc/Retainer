@@ -10,7 +10,13 @@ import { installedTools } from '../extensions/tools.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
-import type { JobAction, JobAuthority, JobLease, JobRun } from '../job-runtime/types.js';
+import {
+  type JobAction,
+  type JobAuthority,
+  type JobLease,
+  type JobRun,
+  SEND_REFUSALS,
+} from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { providerId } from '../sources/gmail.js';
 import { gmailReplyTarget, resolveGmailRecipients } from '../sources/gmail-compose.js';
@@ -119,7 +125,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
       // A send a plan rule refused resolves its envelope again, as a new one does.
       const [existing] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
         and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, request.intent)}
-        and not (status='failed' and dispatch_state='reserved' and error_code in ('stop_rule','send_gap'))`;
+        and not (status='failed' and dispatch_state='reserved' and error_code=any(${SEND_REFUSALS}::text[]))`;
       const operation = { kind: 'tool', operation: send } as const;
       if (existing)
         return queueReserved(

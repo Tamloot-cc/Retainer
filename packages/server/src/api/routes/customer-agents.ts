@@ -5,6 +5,7 @@ import {
   customerLineReply,
   recordingPartSchema,
   sealRecordingSchema,
+  twilioCallSid,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -52,12 +53,17 @@ export function customerRuntimeRoutes(
   });
   app.post(`${runtime}/claim`, async (c) => {
     const credential = auth(c.req.header('authorization'));
-    const { admission } = await readBody(
+    const { admission, callSid } = await readBody(
       c,
-      z.strictObject({ admission: z.string().max(200) }),
+      z.strictObject({
+        admission: z.string().max(200),
+        callSid: twilioCallSid.optional(),
+      }),
       1024,
     );
-    return c.json(await conversations.claim(idParam(c), admission, credential, c.req.raw.signal));
+    return c.json(
+      await conversations.claim(idParam(c), admission, credential, c.req.raw.signal, callSid),
+    );
   });
   app.post(`${runtime}/actions/:name`, async (c) => {
     const token = auth(c.req.header('authorization'));

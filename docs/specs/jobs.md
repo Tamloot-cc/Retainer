@@ -771,6 +771,9 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 | `retainer.calendar.get`                    | What `get_calendar` returns: busy intervals, meetings and availability coverage for members and calendars     | `calendar: true` in the grant    |
 | `retainer.records.remember`                | A fact on a record, with the job's agent as the actor. Returns `{ factId }`. Not on an event type             | `records.remember` on the object |
 
+- **A call is a send, not a read:** `retainer.calls.place`, granted by `calls`
+  in the plan. Its result arrives as a delivery
+  ([customer-agents-outbound.md](customer-agents-outbound.md)).
 - **The context pack fits a token budget:** 2,000 by default, 16,000 at
   most. It shows linked records and events of other types, as it does for
   any agent in the workspace. Records private to a person stay out.

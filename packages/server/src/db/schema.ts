@@ -5161,6 +5161,16 @@ export const customerConversations = pgTable(
     }>(),
     channel: text('channel').notNull(),
     direction: text('direction').notNull().default('inbound'),
+    /** A call an agent placed (outbound spec §9): whom, from which number, why, and for which job. */
+    calledRecordId: uuid('called_record_id'),
+    fromNumberId: uuid('from_number_id'),
+    goal: text('goal'),
+    jobId: uuid('job_id'),
+    jobActionId: uuid('job_action_id'),
+    /** Why Retainer hung up: a mailbox answered, or a person stopped the job. */
+    hangupReason: text('hangup_reason'),
+    /** The call reached its job, so the change feed leaves its event alone. */
+    settledForJobs: boolean('settled_for_jobs').notNull().default(false),
     callerNumber: text('caller_number'),
     status: text('status').notNull(),
     admissionHash: text('admission_hash'),
@@ -5206,9 +5216,29 @@ export const customerConversations = pgTable(
     uniqueIndex('customer_conversations_call_sid_uq')
       .on(t.providerCallSid)
       .where(sql`${t.providerCallSid} is not null`),
-    index('customer_conversations_inbound_calls_idx')
+    uniqueIndex('customer_conversations_job_action_uq')
+      .on(t.jobActionId)
+      .where(sql`${t.jobActionId} is not null`),
+    index('customer_conversations_number_idx')
+      .on(t.fromNumberId)
+      .where(sql`${t.fromNumberId} is not null`),
+    index('customer_conversations_job_idx').on(t.jobId).where(sql`${t.jobId} is not null`),
+    index('customer_conversations_outbound_idx')
+      .on(t.workspaceId, t.callerNumber, t.createdAt)
+      .where(sql`${t.direction} = 'outbound'`),
+    tenantFk(
+      'customer_conversations_number_fk',
+      [t.workspaceId, t.fromNumberId],
+      [customerNumbers.workspaceId, customerNumbers.id],
+    ),
+    check(
+      'customer_conversations_outbound',
+      sql`(${t.direction} = 'outbound') = (${t.jobActionId} is not null) and (${t.direction} = 'inbound' or num_nonnulls(${t.calledRecordId}, ${t.fromNumberId}, ${t.goal}, ${t.jobId}, ${t.callerNumber}) = 5)`,
+    ),
+    check('customer_conversations_hangup', sql`${t.hangupReason} in ('machine','stopped')`),
+    index('customer_conversations_phone_budget_idx')
       .on(t.createdAt)
-      .where(sql`${t.providerCallSid} is not null`),
+      .where(sql`${t.providerCallSid} is not null or ${t.direction} = 'outbound'`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
     // One message conversation accepts new messages per sender on a line (spec §5.4).
     uniqueIndex('customer_conversations_line_sender_uq')
@@ -6005,7 +6035,7 @@ export const jobActions = pgTable(
     index('job_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)
       .where(sql`${t.providerMessageId} is not null`),
-    check('job_action_kind', sql`${t.kind} in ('record_write','model','tool','agent_call')`),
+    check('job_action_kind', sql`${t.kind} in ('record_write','model','tool','agent_call','call')`),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
       'job_action_dispatch',

@@ -1,7 +1,13 @@
 import type { JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { jobClock } from './state.js';
-import type { JobAuthority, JobLease, JobRules, JobVersion } from './types.js';
+import {
+  type JobAuthority,
+  type JobLease,
+  type JobRules,
+  type JobVersion,
+  SEND_REFUSALS,
+} from './types.js';
 
 /** Five failed runs in a row across a plan's jobs pause the plan (jobs-upgrade §11.2). */
 export const PLAN_FAILURE_PAUSE = 5;
@@ -18,6 +24,8 @@ const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry'] as 
  */
 export function promptingDelivery(kind: string, payload: Record<string, unknown>) {
   if ((PROMPTING_KINDS as readonly string[]).includes(kind)) return true;
+  // A conversation is like the person writing. A call nobody answered is like a timer.
+  if (kind === 'call') return payload.outcome === 'answered';
   return kind === 'start' && (payload.eventId !== undefined || payload.triggerId === undefined);
 }
 
@@ -31,14 +39,17 @@ export async function promptedRun(tx: Tx, lease: JobLease) {
 
 /**
  * The plan's last send to one focus record, in any job: a pending or Unknown
- * send counts as sent, a failed or refused one does not.
+ * send counts as sent, a failed or refused one does not. Neither does a call
+ * nobody answered: the person received nothing.
  */
 async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: string) {
   const [row] = await tx<{ at: Date | null }[]>`
     select max(a.created_at) as at from job_actions a join jobs j
       on j.workspace_id=a.workspace_id and j.id=a.job_id
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
-      and a.effect_class='send' and a.status in ('pending','done','unknown')`;
+      and a.effect_class='send' and a.status in ('pending','done','unknown')
+      and not exists(select 1 from customer_conversations c where c.workspace_id=a.workspace_id
+        and c.job_action_id=a.id and c.outcome not in ('answered','abandoned'))`;
   return row?.at ?? null;
 }
 
@@ -119,7 +130,7 @@ export async function planPrevious(
   >`select a.created_at,a.operation,a.status,a.job_id from job_actions a join jobs j
       on j.workspace_id=a.workspace_id and j.id=a.job_id
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
-      and a.effect_class='send' and (a.error_code is null or a.error_code not in ('stop_rule','send_gap'))
+      and a.effect_class='send' and (a.error_code is null or a.error_code<>all(${SEND_REFUSALS}::text[]))
     order by a.created_at desc,a.id desc limit 20`;
   return {
     jobs: jobs.map((row) => ({
@@ -155,12 +166,13 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  const { calendar: _calendar, ...kept } = old;
+  const { calendar: _calendar, calls: _calls, ...kept } = old;
   return {
     ...kept,
     records: grant.records,
     model: grant.model,
     ...(grant.calendar ? { calendar: true as const } : {}),
+    ...(grant.calls ? { calls: grant.calls } : {}),
     tools: grant.tools,
     accounts,
   };

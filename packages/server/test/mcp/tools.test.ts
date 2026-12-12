@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
-import { FIELD_TYPES, FIELD_VALUE_FORMATS } from '@retainer/shared';
+import { CUSTOMER_UNANSWERED, FIELD_TYPES, FIELD_VALUE_FORMATS } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
 import { schemaOperationSchema } from '../../src/schema-engine/operations.js';
@@ -424,6 +424,13 @@ describe('the discover_schema guide', () => {
               'record_change',
               'record_event',
               'send_gap',
+              // Phone calls: the agent's tool, the outcomes and the refusals.
+              'place_call',
+              ...CUSTOMER_UNANSWERED,
+              'calls_busy',
+              'call_too_soon',
+              'call_no_number',
+              'call_number_ambiguous',
               // The first-party tool operations its worked example grants.
               'gmail_send_email',
               'google_calendar_create_event',

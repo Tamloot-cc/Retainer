@@ -16,6 +16,7 @@ import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
 import { CustomerActions } from '../customer-agents/actions.js';
+import { outboundCalls } from '../customer-agents/calls.js';
 import { CustomerConversations } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
 import { CustomerLinks } from '../customer-agents/links.js';
@@ -41,6 +42,7 @@ import { Files } from '../files/service.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
+import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
 import { hostedSetup } from '../mcp/hosted-setup.js';
@@ -290,6 +292,27 @@ export function createApp(deps: AppDeps) {
     deps.extensionOAuthClients,
   );
   const routinesAvailable = deps.routines?.available === true && !!deps.runTokens;
+  const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
+  const { textPreview, ...customerOptions } = deps.customerAgents ?? {};
+  const runtimeSecret = deps.agent?.runtimeSecret;
+  const preview =
+    textPreview ??
+    (runtimeSecret && customerOrigin
+      ? httpCustomerPreview(customerOrigin, runtimeSecret)
+      : undefined);
+  const customerAgents = new CustomerAgents(deps.sql, {
+    catalog: extensions.catalog.runtime,
+    accounts: !!deps.accountsSecret,
+    ...customerOptions,
+    speechAvailable: !!deps.fileStorage && !!deps.customerAgents?.speechAvailable,
+    ...(runtimeSecret &&
+      preview && {
+        text: { secret: runtimeSecret, model: CUSTOMER_TEXT_MODEL, preview },
+      }),
+  });
+  const calls = deps.restricted
+    ? undefined
+    : outboundCalls(deps.sql, customerAgents, publicOrigin, jobRules);
   const jobs = deps.restricted
     ? undefined
     : (deps.jobs ??
@@ -305,6 +328,7 @@ export function createApp(deps: AppDeps) {
               catalog: extensions.catalog.runtime,
               model: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
               agent: !!deps.jobRuntime.agentTool,
+              ...(calls && { calls }),
             },
           )
         : undefined));
@@ -372,24 +396,6 @@ export function createApp(deps: AppDeps) {
       : undefined;
   if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
   const recordings = deps.recordings ?? recordingOptions();
-  const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
-  const { textPreview, ...customerOptions } = deps.customerAgents ?? {};
-  const runtimeSecret = deps.agent?.runtimeSecret;
-  const preview =
-    textPreview ??
-    (runtimeSecret && customerOrigin
-      ? httpCustomerPreview(customerOrigin, runtimeSecret)
-      : undefined);
-  const customerAgents = new CustomerAgents(deps.sql, {
-    catalog: extensions.catalog.runtime,
-    accounts: !!deps.accountsSecret,
-    ...customerOptions,
-    speechAvailable: !!deps.fileStorage && !!deps.customerAgents?.speechAvailable,
-    ...(runtimeSecret &&
-      preview && {
-        text: { secret: runtimeSecret, model: CUSTOMER_TEXT_MODEL, preview },
-      }),
-  });
   const customerConversations = new CustomerConversations(customerAgents);
   const customerLines = new CustomerLines(
     deps.sql,
@@ -398,7 +404,7 @@ export function createApp(deps: AppDeps) {
     customerConversations,
   );
   if (publicOrigin && !deps.restricted) {
-    customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin);
+    customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
       app,
       new CustomerLinks(customerConversations, new URL(publicOrigin).origin),

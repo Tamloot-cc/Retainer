@@ -26,9 +26,10 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { jobCallsLabel } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
-import type { JobAccountBinding, JobAuthority } from '../job-runtime/types.js';
+import { type JobAccountBinding, type JobAuthority, SEND_REFUSALS } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -176,13 +177,14 @@ function versionAccess(
   grant: JobPlanVersion['grantCeiling'],
   kind: JobPlan['kind'],
   accounts: JobAccountLabel[],
+  callsLabel: string | undefined,
 ) {
   const fallback = grant.triggerMember
     ? undefined
     : kind === 'one_off'
       ? 'the owner’s account'
       : 'the account of the member who starts it';
-  return jobAccess(schema, grant, { accounts, fallback });
+  return jobAccess(schema, grant, { accounts, fallback }, callsLabel);
 }
 
 function presentPlan(row: PlanRow): JobPlan {
@@ -204,6 +206,7 @@ export function presentJobVersion(
   kind: JobPlan['kind'],
   caller: Caller,
   schema: CompiledSchema,
+  callsLabel?: string,
 ): JobPlanVersion {
   const digest = jobReviewDigest(row);
   const triggerMember = row.grant_ceiling.triggerMember;
@@ -234,8 +237,8 @@ export function presentJobVersion(
     ...(row.record_action ? { recordAction: row.record_action } : {}),
     ...(row.rules ? { rules: row.rules } : {}),
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
-    permissions: jobAccess(schema, row.grant_ceiling),
-    access: versionAccess(schema, row.grant_ceiling, kind, row.accounts),
+    permissions: jobAccess(schema, row.grant_ceiling, undefined, callsLabel),
+    access: versionAccess(schema, row.grant_ceiling, kind, row.accounts, callsLabel),
     ...(row.source ? { source: row.source } : {}),
     approvalDigest: digest,
     approvedAt: row.approved_at?.toISOString() ?? null,
@@ -492,7 +495,17 @@ export class JobReads {
         ...presentPlan(plan),
         operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
-        versions: versions.map((version) => presentJobVersion(version, plan.kind, caller, schema)),
+        versions: await Promise.all(
+          versions.map(async (version) =>
+            presentJobVersion(
+              version,
+              plan.kind,
+              caller,
+              schema,
+              await jobCallsLabel(tx, caller.workspaceId, version.grant_ceiling),
+            ),
+          ),
+        ),
         triggers: await readJobTriggers(tx, caller.workspaceId, id, canReview),
       };
     });
@@ -533,13 +546,19 @@ export class JobReads {
       return {
         ...presentJob(job),
         completionCriteria: job.completion_criteria,
-        access: jobAccess(await getSchema(tx, caller.workspaceId), authority, { accounts }),
+        access: jobAccess(
+          await getSchema(tx, caller.workspaceId),
+          authority,
+          { accounts },
+          await jobCallsLabel(tx, caller.workspaceId, authority),
+        ),
         expiresAt: job.expires_at.toISOString(),
         question: question ? presentQuestion(question) : null,
         notes: job.notes,
         limits: job.limits,
         runsStarted: job.runs_started,
         sendCount: job.send_count,
+        calls: !!authority.calls,
         canControl,
       };
     });
@@ -618,13 +637,19 @@ export class JobReads {
           finished_at: Date | null;
           error_code: string | null;
           retry_request_hash: string | null;
+          call: JobActionView['call'] | null;
           stamp: string;
         }[]
       >`select a.id,a.first_run_id,a.operation,a.effect_class,a.status,a.created_at,a.finished_at,a.error_code,a.created_at::text as stamp,
         case when ${canRetry} and a.status='unknown' and a.effect_class='send' and not exists (
           select 1 from job_actions retry where retry.workspace_id=a.workspace_id and retry.retry_of=a.id
-        ) then a.request_hash end as retry_request_hash
-        from job_actions a where a.workspace_id=${caller.workspaceId} and a.job_id=${id}
+            and not (retry.status='failed' and retry.dispatch_state='reserved'
+              and retry.error_code=any(${SEND_REFUSALS}::text[]))
+        ) then a.request_hash end as retry_request_hash,
+        case when c.id is not null then jsonb_build_object('outcome',c.outcome,'eventId',c.event_id) end as call
+        from job_actions a left join customer_conversations c
+          on c.workspace_id=a.workspace_id and c.job_action_id=a.id
+        where a.workspace_id=${caller.workspaceId} and a.job_id=${id}
         and ${after(tx, tx`a.created_at`, tx`a.id`, cursor, true)}
         order by a.created_at desc,a.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
@@ -641,6 +666,7 @@ export class JobReads {
             finishedAt: row.finished_at?.toISOString() ?? null,
             errorCode: row.error_code,
             retryRequestHash: row.retry_request_hash,
+            ...(row.call ? { call: row.call } : {}),
           }),
         ),
       };

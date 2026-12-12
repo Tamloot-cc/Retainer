@@ -81,6 +81,8 @@ export const customerAgentDefinition = z.strictObject({
   event: z.uuid(),
   voice: z.strictObject({
     greeting: z.string().trim().min(1).max(1000),
+    /** How the agent opens a call it placed. A version without one cannot place calls. */
+    outboundGreeting: z.string().trim().min(1).max(1000).optional(),
     style: z.string().max(1000).default(''),
     voice: z.string().trim().min(1).max(100).optional(),
     maxSeconds: z.number().int().min(1).max(600).default(600),
@@ -104,7 +106,18 @@ export const customerTranscript = z
     }),
   )
   .max(250);
-export const customerOutcome = z.enum(['answered', 'abandoned', 'missed', 'failed']);
+/** How a call an agent placed ended when nobody spoke with it (outbound spec §8). */
+/** Twilio's ID for one phone call. */
+export const twilioCallSid = z.string().regex(/^CA[a-fA-F0-9]{32}$/);
+export const CUSTOMER_UNANSWERED = ['no_answer', 'busy', 'voicemail', 'canceled'] as const;
+export const customerOutcome = z.enum([
+  'answered',
+  'abandoned',
+  'missed',
+  'failed',
+  ...CUSTOMER_UNANSWERED,
+]);
+export type CustomerOutcome = z.infer<typeof customerOutcome>;
 export const customerFinish = z.strictObject({
   outcome: customerOutcome,
   summary: z.string().max(1000).default(''),
@@ -153,11 +166,14 @@ export type CustomerTool = {
   };
   effect: 'read' | 'write' | 'send' | 'none';
   end?: true;
+  /** Ends a call the agent placed, in silence, because a mailbox or recording answered. */
+  voicemail?: true;
 };
 export type CustomerSession = {
   instructions: string;
   tools: CustomerTool[];
-  opening: { greeting: string } | { history: CustomerTranscript };
+  /** `outbound`: the agent placed the call, so the person speaks first. */
+  opening: { greeting: string; outbound?: true } | { history: CustomerTranscript };
   limits: { deadline: string; silenceSeconds: number; replyLength: number; steps: number };
   model: CustomerModel;
   recording: boolean;

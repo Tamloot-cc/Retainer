@@ -12,6 +12,7 @@ import {
   type CommentPage,
   type ContextPack,
   calendarResponseSchema,
+  customerOutcome,
   type DashboardSummary,
   type DeleteImpact,
   type DeleteRecordResult,
@@ -225,7 +226,7 @@ const eventDetails = response<EventDetails>()(
         direction: z.enum(['inbound', 'outbound']),
         durationMs: z.number(),
         messages: z.number(),
-        outcome: z.enum(['answered', 'abandoned', 'missed', 'failed']),
+        outcome: customerOutcome,
         actions: z.array(
           z.object({
             name: text,

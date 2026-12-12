@@ -1,5 +1,6 @@
 import { cronFields } from '@retainer/extension';
 import {
+  type CustomerOutcome,
   JOB_SWEEP_DEFAULT_STARTS,
   type JobActionView,
   type JobCapabilities,
@@ -87,9 +88,10 @@ export function scheduleText(cron: string) {
 /** "1 job", "3 jobs". */
 export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
-/** What a send is called on this plan: an email when every send tool is Gmail. */
-export function sendNoun(grant: Pick<JobGrantCeiling, 'tools'>) {
+/** What a send is called on this plan: an email when every send tool is Gmail, a call when it only calls. */
+export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls'>) {
   const sends = grant.tools.filter(({ effectClass }) => effectClass === 'send');
+  if (grant.calls) return sends.length ? 'message or call' : 'call';
   if (!sends.length) return null;
   return sends.every(({ operation }) => operation === 'gmail_send_email') ? 'email' : 'message';
 }
@@ -313,6 +315,7 @@ const wokeWords = {
   note: 'a person sent a note',
   action_retry: 'a person authorized a retry',
   expiry: 'it reached its time limit',
+  call: 'a phone call ended',
 } as const;
 
 /** What woke a run, in words. */
@@ -355,6 +358,13 @@ export const lastRunText = (reason: 'time_limit' | 'run_limit' | null) =>
 const errorWords: Record<string, string> = {
   send_gap: 'Not sent: too soon after the last message',
   stop_rule: 'Not sent: the record matches the stop rule',
+  calls_busy: 'Not called: too many calls right now, or the day’s minutes are used up',
+  call_too_soon: 'Not called: this person is on a call, or did not answer within the last hour',
+  call_no_number: 'Not called: the record has no such phone number',
+  call_number_ambiguous: 'Not called: the record has several phone numbers',
+  call_agent_unavailable:
+    'Not called: the calling agent is paused, unpublished or may not place calls',
+  call_number_unavailable: 'Not called: the number to call from is no longer assigned',
 };
 
 /** An action's failure in words. Unknown codes read as a plain failure. */
@@ -363,8 +373,27 @@ export function actionErrorText(code: string | null) {
   return errorWords[code] ?? 'It failed';
 }
 
+const callWords: Record<CustomerOutcome, string> = {
+  answered: 'Answered',
+  abandoned: 'Picked up, said nothing',
+  no_answer: 'No answer',
+  busy: 'Busy',
+  voicemail: 'A mailbox answered',
+  canceled: 'Stopped before anyone answered',
+  missed: 'Missed',
+  failed: 'The call failed',
+};
+
+/** How a job's phone call went. Null before Retainer knows a phone rang. */
+export function callText({ status, call }: Pick<JobActionView, 'status' | 'call'>) {
+  if (!call || status === 'failed') return null;
+  if (call.outcome) return callWords[call.outcome];
+  return status === 'done' ? 'On the call' : null;
+}
+
 const operationWords: Record<string, string> = {
   gmail_send_email: 'Send an email',
+  'calls.place': 'Call a person',
   google_calendar_create_event: 'Book a calendar entry',
   'records.patch': 'Update a record',
   'records.upsert': 'Save a record',

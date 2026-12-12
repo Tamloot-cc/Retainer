@@ -177,6 +177,7 @@ export function authorityFor(
     records: version.grant_ceiling.records,
     model: version.grant_ceiling.model,
     ...(version.grant_ceiling.calendar ? { calendar: true as const } : {}),
+    ...(version.grant_ceiling.calls ? { calls: version.grant_ceiling.calls } : {}),
     tools: version.grant_ceiling.tools,
     accounts,
   };
@@ -547,6 +548,8 @@ export class JobSources {
       and not exists(select 1 from gmail_deliveries g where g.workspace_id=c.workspace_id and g.message_id=c.record_id)
       and not exists(select 1 from source_revisions s where s.workspace_id=c.workspace_id and s.event_id=c.record_id
         and s.settled_for_jobs)
+      and not exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id and v.event_id=c.record_id
+        and v.settled_for_jobs)
       order by c.position limit ${batch}`;
     for (const event of events)
       await routeJobEvent(tx, workspaceId, {
