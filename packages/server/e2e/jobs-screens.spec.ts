@@ -593,6 +593,20 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(confirmDiscard).toHaveCount(0);
   await expect(more).toBeFocused();
   await expect(planActions.getByText('Paused after failures')).toBeVisible();
+
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
+  await expect(confirmDiscard).toBeVisible();
+  // A plan resumed elsewhere no longer offers this confirmation.
+  await request(`/v1/job-plans/${planId}/resume`, { expectedVersionId: versionId });
+  await page.evaluate('window.dispatchEvent(new Event("visibilitychange"))');
+  await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
+  await expect(confirmDiscard).toHaveCount(0);
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Pause plan', exact: true }).click();
+  await expect(planActions.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(confirmDiscard).toHaveCount(0);
+
   await page.setViewportSize({ width: 1280, height: 900 });
   await planActions.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(planActions.getByText('Active', { exact: true })).toBeVisible();

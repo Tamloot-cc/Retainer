@@ -67,6 +67,8 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
             },
           }
         : undefined;
+  if (selection && !confirmation) setSelection(undefined);
+
   return (
     <div className="space-y-3">
       <fieldset className="flex flex-wrap items-center gap-2">
