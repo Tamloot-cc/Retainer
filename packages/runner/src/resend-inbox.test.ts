@@ -908,6 +908,20 @@ describe('sending', () => {
     expectOnlyOwnPaths(h);
   });
 
+  it('adds right-to-left HTML to Hebrew mail and replies, next to the plain text', async () => {
+    const { h, reference } = await withMail();
+    const body = 'שלום דנה,\nSee <you> soon\n03-6308888';
+    const html =
+      '<div dir="rtl" style="white-space:pre-wrap"><div dir="rtl">שלום דנה,</div>' +
+      '<div dir="ltr">See &lt;you&gt; soon</div><div dir="rtl">03-6308888</div></div>';
+    await h.run(RESEND_INBOX.send, { to: 'dana@example.com', subject: 'היי', body });
+    await h.run(RESEND_INBOX.reply, { replyReference: reference, body });
+    expect(h.resendCalls.map((c) => c.body).filter(Boolean)).toEqual([
+      { to: ['dana@example.com'], subject: 'היי', text: body, html },
+      { text: body, html },
+    ]);
+  });
+
   it('refuses a job older than the key window with no Resend request', async () => {
     const h = await installed();
     h.reset();

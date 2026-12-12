@@ -22,6 +22,7 @@ export * from './recordings.js';
 export * from './roles.js';
 export * from './routine-flow.js';
 export * from './routines.js';
+export * from './rtl-email.js';
 export * from './schema.js';
 export * from './sign-in.js';
 export * from './sources.js';

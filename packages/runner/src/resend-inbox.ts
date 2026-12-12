@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { type ExecutionResult, type Invocation, isRetryLater } from '@retainer/extension';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
-import { EVENT_CONTENT_MAX } from '@retainer/shared';
+import { EVENT_CONTENT_MAX, rtlEmailHtml } from '@retainer/shared';
 import { convert } from 'html-to-text';
 import { z } from 'zod';
 import { apiFetch, readBounded, retryAfterSeconds, transient } from './outcome.js';
@@ -228,13 +228,13 @@ export class Resend {
         }),
       email: (thread: string, email: string) =>
         this.request('GET', [...base, 'threads', id(thread), 'emails', id(email)], resendEmail),
-      createDraft: (body: { to: string[]; subject: string; text: string }, key: string) =>
+      createDraft: (body: { to: string[]; subject: string } & EmailBody, key: string) =>
         this.request('POST', [...base, 'drafts'], createdId, { body, idempotencyKey: key }),
       sendDraft: (draft: string, key: string) =>
         this.request('POST', [...base, 'drafts', id(draft), 'send'], createdId, {
           idempotencyKey: key,
         }),
-      reply: (thread: string, email: string, body: { text: string }, key: string) =>
+      reply: (thread: string, email: string, body: EmailBody, key: string) =>
         this.request(
           'POST',
           [...base, 'threads', id(thread), 'emails', id(email), 'reply'],
@@ -719,6 +719,13 @@ function sendKey(runId: string, now: number) {
   return (phase: string) => `retainer-resend-inbox:${runId}:${phase}`;
 }
 
+/** The plain text, with an HTML copy for right-to-left text so mail apps align it. */
+type EmailBody = { text: string; html?: string };
+function emailBody(text: string): EmailBody {
+  const html = rtlEmailHtml(text);
+  return html ? { text, html } : { text };
+}
+
 /** Runs one keyed phase of a send. */
 type SendPhase = <T>(
   request: () => Promise<T>,
@@ -769,7 +776,7 @@ async function sendEmail(
   const draft = await phase(
     () =>
       client.createDraft(
-        { to: [input.to], subject: input.subject, text: input.body },
+        { to: [input.to], subject: input.subject, ...emailBody(input.body) },
         key('draft'),
       ),
     'send_failed', // A draft alone delivers nothing.
@@ -803,7 +810,7 @@ async function reply(
   const { thread, email } = splitReference(item.externalId);
   const client = resend.inbox(inbox.id);
   const sent = await phase(
-    () => client.reply(thread, email, { text: input.body }, key('reply')),
+    () => client.reply(thread, email, emailBody(input.body), key('reply')),
     'unknown_outcome',
   );
   return { emailId: sent.id, from: inbox.address };
