@@ -11,6 +11,7 @@
 
 ## Buttons and actions
 
+- Use links to navigate and buttons to act.
 - Group actions by decision. Give each group at most one primary action.
   Keep independent decisions in separate groups.
 - Lead with a verb. Aim for one to three words. Let the surrounding text
@@ -27,13 +28,20 @@
 - Put actions below explanatory text. Reserve inline actions for short
   headings, individual values and list items. Allow 12–16 px between text
   and its action group and 8 px between buttons.
+- Keep actions in a stable order and position as their state changes.
+  Show progress on the action itself and prevent duplicate submissions.
+- Hide actions the user lacks permission to perform. For a temporarily
+  unavailable action, explain what would make it available.
 - Keep each group on one line when it fits. Adapt to the available space
   in the page, panel or dialog. If essential actions still won't fit,
   stack them deliberately at full width. Preserve readable labels and
-  comfortable touch targets.
+  touch targets of at least 44 × 44 CSS pixels on touch devices.
 
-## Keyboard shortcuts
+## Keyboard navigation and shortcuts
 
+- Make every action reachable by keyboard. Keep focus visible and move
+  through controls in reading order. If a focused item disappears, move
+  focus to the next relevant item.
 - Give frequent actions familiar shortcuts. Use the same keys for the same
   intent across screens. Keep every action available by mouse and touch.
 - Use ⌘/Ctrl+Enter to submit multiline input. Enter adds a line in forms.
@@ -46,6 +54,7 @@
   button already names the action. Use the platform's key labels.
 - Let ? open the searchable shortcuts dialog. Show the current screen's
   shortcuts alongside workspace shortcuts. Only advertise available actions.
+  Keep the same reference reachable by touch.
 - Scope shortcuts to the active screen, dialog or editor. Pause single-key
   commands while typing. Respect text composition, native controls, browser
   shortcuts and assistive technology.
@@ -53,35 +62,27 @@
   action. Avoid shortcuts that directly delete, grant access or start work
   with external consequences.
 
-### Web app shortcuts
+## Empty, loading and error states
 
-- Record tables use C to open creation, J/K to move, Enter to open the
-  focused record, X to toggle its selection and / to focus view search.
-  Creation and selection follow write permissions. J/K and X apply to
-  ungrouped tables. Activity supports / and J/K plus Enter through its
-  existing search and card titles.
-- The workspace Calendar uses T for Today, J/K for the next/previous
-  period and D/W/M for Day, Week and Month. Agenda uses the view menu and
-  moves by week. Record calendars keep their date and scheduling controls.
-- The account menu opens the shortcut reference on touch. In a modal,
-  picker or menu, use that layer's hints and controls. The account menu
-  supports ? and the view and theme keys. A record side sheet shows its
-  own shortcuts.
-- In chat, the mention or skill picker handles Enter before the composer.
-  In WhatsApp, the send chord belongs to the reply field and follows the
-  same consent, delivery and retry checks as Send. Consent, publishing,
-  access changes and other consequential actions use their visible
-  controls. Inline field edits and comment edits keep their existing
-  Cmd/Ctrl+Enter binding alongside Cmd/Ctrl+S when they show Save.
+- Distinguish an empty workspace, no matches and a completed queue.
+  Offer a first step, a way to change the search or a simple all-clear.
+- Show progress where content will appear. Wait for a successful result
+  before showing an empty state.
+- Keep existing content visible while refreshing the same view. If the
+  refresh fails, identify what may be out of date.
+- Explain what failed and how to recover where the problem occurred.
+  Keep drafts and filters intact. Offer retry only when it's safe.
 
-## Open questions
+## Undo and destructive actions
 
-### Empty, loading and error states
+- Prefer undo for reversible changes. Separate destructive actions from
+  routine ones and label the consequence in words.
+- Before an irreversible action, name the target, scope and effect.
+  Use the action itself as the confirmation label.
 
-### Keyboard navigation and focus
+## Right-to-left and mixed-language content
 
-### Mobile layouts and touch targets
-
-### Right-to-left and mixed-language content
-
-### Undo and destructive actions
+- Follow the interface direction for layout and the content direction
+  for user-written text. Mirror directional controls with navigation.
+- Keep names, dates, addresses and identifiers readable in mixed text.
+  Preserve their order when displayed or copied.
