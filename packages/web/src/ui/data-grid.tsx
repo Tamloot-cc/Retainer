@@ -136,7 +136,7 @@ export function DataGrid({
       aria-label={label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: lets keyboard users scroll a wide grid.
       tabIndex={0}
-      className="@container min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="@container min-h-0 min-w-0 flex-1 overflow-auto scroll-pt-10 pointer-coarse:scroll-pt-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <table
         className="border-separate border-spacing-0 text-sm"

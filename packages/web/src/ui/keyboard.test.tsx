@@ -94,10 +94,11 @@ it('pauses page keys during composition and in native inputs and recognizes acti
     fireEvent.keyDown(document.body, { key: 'j', keyCode: 229 });
     fireEvent.keyDown(document.body, { key: 'j', altKey: true });
     fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+    fireEvent.keyDown(document.body, { key: '/', shiftKey: true });
   } finally {
     document.removeEventListener('keydown', read);
   }
-  expect(accepted).toEqual([false, false, false, false, true]);
+  expect(accepted).toEqual([false, false, false, false, true, true]);
   expect(hasShortcutLayer()).toBe(true);
   expect(hasShortcutLayer('[data-shortcut-sheet]')).toBe(false);
 });

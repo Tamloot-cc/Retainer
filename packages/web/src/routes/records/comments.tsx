@@ -227,7 +227,8 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
           comment={comment}
           onDone={() => {
             flushSync(() => setEditing(false));
-            editButton.current?.focus({ preventScroll: true });
+            if (document.activeElement === document.body)
+              editButton.current?.focus({ preventScroll: true });
           }}
         />
       ) : (

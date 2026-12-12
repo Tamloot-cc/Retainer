@@ -1022,11 +1022,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               quiet
               title="No records found"
               description={
-                effective.filter
-                  ? 'No records match these filters.'
-                  : isEvent
-                    ? `Ask your agent to log ${object.labelPlural.toLowerCase()}, and they will show up here.`
-                    : `Ask your agent to add records${canMutate(session) ? ', or create one with the New button' : ', and they will show up here'}.`
+                input.search
+                  ? 'No records match this search.'
+                  : effective.filter
+                    ? 'No records match these filters.'
+                    : isEvent
+                      ? `Ask your agent to log ${object.labelPlural.toLowerCase()}, and they will show up here.`
+                      : `Ask your agent to add records${canMutate(session) ? ', or create one with the New button' : ', and they will show up here'}.`
               }
             />
           </Inset>

@@ -107,12 +107,16 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   await score.press('ControlOrMeta+s');
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   await pick('Active', 'Yes');
-  await edit('Renewal date', () =>
-    page.getByLabel('Renewal date', { exact: true }).fill('2026-12-01'),
-  );
-  await edit('Meeting at', () =>
-    page.getByLabel('Meeting at', { exact: true }).fill('2026-12-01T14:30'),
-  );
+  for (const [label, value] of [
+    ['Renewal date', '2026-12-01'],
+    ['Meeting at', '2026-12-01T14:30'],
+  ] as const) {
+    await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
+    const date = page.getByLabel(label, { exact: true });
+    await date.fill(value);
+    await date.press('ControlOrMeta+s');
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  }
   await edit('Budget', async () => {
     await page.getByLabel('Amount', { exact: true }).fill('0.000001');
     await page.getByRole('button', { name: 'Currency USD' }).click();

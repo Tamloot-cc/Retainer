@@ -41,7 +41,7 @@ export function isPageKey(event: KeyboardEvent) {
     !event.metaKey &&
     !event.ctrlKey &&
     !event.altKey &&
-    (!event.shiftKey || event.key === HELP_SHORTCUT) &&
+    (!event.shiftKey || event.key === HELP_SHORTCUT || event.key === '/') &&
     !(
       event.target instanceof HTMLElement &&
       (event.target.isContentEditable ||
@@ -75,7 +75,7 @@ export function submitOnShortcut(
     !form.contains(event.target) ||
     event.target.closest('select, [role="combobox"], [role="listbox"], [aria-expanded="true"]') ||
     (event.target instanceof HTMLInputElement &&
-      ['file', 'range', 'color', 'date', 'datetime-local', 'time'].includes(event.target.type))
+      ['file', 'range', 'color'].includes(event.target.type))
   )
     return;
   const submitter = form.querySelector<HTMLButtonElement>('button[type="submit"]');

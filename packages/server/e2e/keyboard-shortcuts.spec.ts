@@ -78,6 +78,8 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await listSearch.pressSequentially('cjk?');
   await expect(listSearch).toHaveValue('cjk?');
   await expect(help).toHaveCount(0);
+  await listSearch.fill('No matching name');
+  await expect(page.getByText('No records match this search.')).toBeVisible();
   await listSearch.fill('Dana');
   await expect(second).toBeVisible();
   await expect(first).toHaveCount(0);
@@ -104,6 +106,43 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(
     page.getByRole('dialog', { name: 'Noa Peretz' }).getByText('Product lead'),
   ).toBeVisible();
+});
+
+test('keeps keyboard-focused rows below the sticky column header', async ({
+  page,
+  retainer: r,
+}) => {
+  for (let n = 0; n < 18; n++) {
+    await r.request('/objects/person/records', { values: { name: `Keyboard person ${n}` } });
+  }
+  await page.setViewportSize({ width: 1280, height: 460 });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/person`);
+  const table = page.getByRole('table');
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(18);
+  await keys(page).press('k');
+  await expect(rows.last().getByRole('link')).toBeFocused();
+  for (let n = 0; n < 12; n++) await keys(page).press('k');
+  const focused = rows.nth(5);
+  await expect(focused.getByRole('link')).toBeFocused();
+  const rowBox = await focused.boundingBox();
+  const headerBox = await table.getByRole('columnheader').nth(1).boundingBox();
+  if (!rowBox || !headerBox) throw new Error('Expected a visible focused row and column header');
+  expect(rowBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
+});
+
+test('submits a new task while its date field has focus', async ({ page, retainer: r }) => {
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/task`);
+  await page.getByRole('button', { name: 'New task', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New task', exact: true });
+  await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill('Check shifted dates');
+  await dialog.getByRole('button', { name: 'Due date', exact: true }).click();
+  const date = dialog.getByLabel('Due date', { exact: true }).and(dialog.locator('input'));
+  await date.fill('2030-06-21');
+  await date.press('ControlOrMeta+Enter');
+  await expect(page.getByRole('dialog', { name: 'Check shifted dates' })).toBeVisible();
 });
 
 test('Calendar keys and its menu use the active period and yield to the date picker', async ({
