@@ -509,14 +509,30 @@ describe('setup', () => {
     expect(h.kv.size).toBe(0);
   });
 
-  it('needs exactly one verified receiving domain and reports the plan limit', async () => {
+  it('uses the inbox. domain in a team that also receives its own mail', async () => {
+    const h = harness();
+    h.setDomains(
+      ['mail.example.com', 'Inbox.example.com', 'notinbox.example.com'].map((name) => ({
+        name,
+        status: 'verified',
+        capabilities: { receiving: 'enabled' },
+      })),
+    );
+    expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
+    expect(h.kv.get('inbox')?.value).toMatchObject({ address: 'acme@inbox.example.com' });
+  });
+
+  it('needs exactly one usable receiving domain and reports the plan limit', async () => {
+    const receiving = (name: string) => ({
+      name,
+      status: 'verified',
+      capabilities: { receiving: 'enabled' },
+    });
     for (const domains of [
       [],
-      [{ name: DOMAIN, status: 'pending', capabilities: { receiving: 'enabled' } }],
-      [
-        { name: DOMAIN, status: 'verified', capabilities: { receiving: 'enabled' } },
-        { name: 'b.example.com', status: 'verified', capabilities: { receiving: 'enabled' } },
-      ],
+      [{ ...receiving(DOMAIN), status: 'pending' }],
+      [receiving('a.example.com'), receiving('b.example.com')],
+      [receiving('inbox.example.com'), receiving('inbox.example.org')],
     ]) {
       const h = harness();
       h.setDomains(domains);

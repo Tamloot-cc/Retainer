@@ -92,7 +92,7 @@ Setup fails, and the installation shows the reason, when:
 | Code | When |
 |---|---|
 | `provider_not_configured` | The deployment has no `RESEND_INBOX_API_KEY` (§4.6). |
-| `domain_not_configured` | The key's Resend team doesn't have exactly one verified domain with receiving on. |
+| `domain_not_configured` | The key's Resend team has no usable receiving domain, or more than one (§4.2, step 5). |
 | `address_invalid` | The slug is longer than 64 characters or isn't a valid local part. |
 | `address_reserved` | The slug is `postmaster`, `abuse`, `hostmaster`, `webmaster` or `mailer-daemon`. |
 | `address_taken` | Resend has an inbox at that address that this workspace didn't create (§4.2). |
@@ -215,17 +215,19 @@ or migration.
 3. Read the workspace's ID, `slug` and `name` from `sdk.me()` (`GET /v1/me`,
    `packages/server/src/auth/session.ts`). The run envelope has no slug.
 4. Check the local part: at most 64 characters, not reserved (§3.1).
-5. `GET /domains`, keep the verified ones with receiving on. Exactly one must
-   remain, or fail `domain_not_configured`. The domain comes from the team,
-   never from configuration.
+5. `GET /domains`, keep the verified ones with receiving on. If there are
+   several, keep only those named `inbox.…`, so the bundle can share a team
+   that receives other mail. Exactly one must remain, or fail
+   `domain_not_configured`. The domain comes from the team, never from
+   configuration.
 6. `POST /inboxes` with the address, `from_name` (the workspace name with
    `: < >` and line breaks removed, cut to 78 characters) and
    `name: "retainer:<workspaceId>"`.
    - On 409, `GET /inboxes/<address>`. Adopt it only if its `name` is exactly
      `retainer:<workspaceId>`. That covers a setup that died after Resend
      created the inbox and before step 7 committed it. A missing or different
-     name fails `address_taken`. Because the team belongs to one deployment
-     (§4.5), no other deployment can make a matching inbox.
+     name fails `address_taken`. Workspace IDs are unique, so another
+     deployment can't make a matching inbox.
 7. Write KV `inbox` = `{ id, address }` with `expectedRevision: null` (create
    only). On a revision conflict, reread and proceed only if the binding
    matches. Verify with `{ accountId: id, sharing: 'workspace' }` at
@@ -310,10 +312,12 @@ every reply. An email never changes, so its event and citations hold.
    `POST /inboxes` and `GET /inboxes/<address>`, every path is under
    `/inboxes/<own id>/`, built from KV. A unit test drives every function and
    tool against a fake Resend and fails on any other request.
-4. **A dedicated Resend team per deployment**, holding only the inbox
-   subdomain. Its key can't reach Tamloot's own team (`tamloot.cc`,
-   `mail.tamloot.cc` and `agent@mail.tamloot.cc`), and that team's keys can't
-   reach workspace mail.
+4. **A dedicated Resend team is recommended, but hosted shares Tamloot's**
+   (owner decision, 2026-12-12: another team needs a paid plan). The hosted key
+   can therefore also reach `tamloot.cc`, `mail.tamloot.cc` and
+   `agent@mail.tamloot.cc`, and that team's other full-access keys can reach
+   workspace mail. The bundle still touches only its own inbox (safeguards 2
+   and 3), so the added exposure is a leaked or misused key.
 5. **The key reaches only this bundle's runs** as `RESEND_INBOX_API_KEY`,
    separate from any other Resend key a deployment holds. Tool outputs, run
    errors and logs never include the key, request headers or raw Resend
@@ -348,7 +352,8 @@ every reply. An email never changes, so its event and citations hold.
 ### 4.7 Configuration and self-hosting
 
 One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
-one receiving domain and verified MX, SPF and DKIM. The domain comes from the
+one receiving domain, or one named `inbox.…` among several, and verified MX,
+SPF and DKIM. The domain comes from the
 team (§4.2, step 5), so a self-hoster brings their own team, domain and key
 and changes no code. Without the key, setup and the send tools fail
 `provider_not_configured`.
@@ -429,9 +434,9 @@ environment (retainer-cloud), as treg did.
 
 ## 7. Rollout
 
-- **Resend:** a new team (say "Retainer workspace inboxes") with the domain
-  `inbox.tamloot.cc`, receiving on, and its MX, SPF and DKIM records in the
-  `tamloot.cc` zone. `retainer.tamloot.cc` can't take MX alongside the app's
+- **Resend:** done 2026-12-12. `inbox.tamloot.cc` is verified in Tamloot's
+  existing team (§4.5, safeguard 4), receiving on, with its MX, SPF and DKIM
+  records in the `tamloot.cc` zone. `retainer.tamloot.cc` can't take MX alongside the app's
   hostname record. Any other deployment, such as staging, gets its own team
   and subdomain.
 - **retainer-cloud:** a `RESEND_INBOX_API_KEY` production secret, applied as
@@ -441,10 +446,15 @@ environment (retainer-cloud), as treg did.
   release descriptor before release.
 - **Workspace deletion runbook:** keep the workspace ID with the deletion
   request. After confirming the permanent purge, the operator deletes the
-  mailbox named `retainer:<workspaceId>` in the dedicated team and verifies
+  mailbox named `retainer:<workspaceId>` in the Resend team and verifies
   its removal. Cancel retirement if the workspace is restored during the
   grace period (`packages/server/src/workspaces/deletion.ts`).
-- **Before release, on the staging team:** install, outside mail in, a send
+- **Checked against the real API on 2026-12-12**, with two temporary
+  workspaces and mailboxes on `inbox.tamloot.cc`, since deleted: criterion 6,
+  outside mail in, a send, a threaded reply, thread ordering, and one delivery
+  when a send or reply repeats its idempotency key. Not checked: a send through
+  an approved Job on hosted.
+- **The checks were:** install, outside mail in, a send
   and a threaded reply; criterion 6 against the real API; and the beta checks:
   thread ordering and `received_at` moving with a new email, and idempotency
   keys holding on draft, send and reply.
