@@ -2594,6 +2594,10 @@ export const sourceItems = pgTable(
     workspaceId: workspaceId(),
     accountId: uuid('account_id').notNull(),
     externalId: text('external_id').notNull(),
+    /** The thread of a threaded source's message, whose external ID is `<thread>:<message>`. */
+    threadId: text('thread_id').generatedAlwaysAs(
+      sql`case when strpos(external_id, ':') > 1 then split_part(external_id, ':', 1) end`,
+    ),
     state: text('state').notNull().default('reserved'),
     providerRevision: text('provider_revision'),
     taskWriteRevision: integer('task_write_revision').notNull().default(0),
@@ -2605,6 +2609,9 @@ export const sourceItems = pgTable(
   (t) => [
     unique('source_items_ws_id_uq').on(t.workspaceId, t.id),
     unique('source_items_identity_uq').on(t.workspaceId, t.accountId, t.externalId),
+    index('source_items_thread_idx')
+      .on(t.workspaceId, t.accountId, t.threadId)
+      .where(sql`${t.threadId} is not null`),
     tenantFk(
       'source_items_account_fk',
       [t.workspaceId, t.accountId],
@@ -2632,6 +2639,8 @@ export const sourceRevisions = pgTable(
     contentDigest: text('content_digest').notNull(),
     providerRevision: text('provider_revision'),
     isCurrent: boolean('is_current').notNull().default(true),
+    /** The import delivered this message to its thread's job, or the account sent it: no event trigger sees it. */
+    settledForJobs: boolean('settled_for_jobs').notNull().default(false),
     previousEventId: uuid('previous_event_id'),
     createdAt: createdAt(),
   },
@@ -5965,6 +5974,9 @@ export const jobActions = pgTable(
       foreignColumns: [t.workspaceId, t.jobId, t.id],
     }),
     index('job_actions_first_run_idx').on(t.firstRunId),
+    index('job_actions_provider_message_idx')
+      .on(t.workspaceId, t.providerMessageId)
+      .where(sql`${t.providerMessageId} is not null`),
     check('job_action_kind', sql`${t.kind} in ('record_write','model','tool','agent_call')`),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
@@ -6077,14 +6089,15 @@ export const jobThreads = pgTable(
   {
     workspaceId: workspaceId(),
     provider: text('provider').notNull(),
-    connectionId: uuid('connection_id').notNull(),
+    /** The member's connection, or the installation of a workspace-connected extension. */
+    accountId: uuid('account_id').notNull(),
     providerThreadId: text('provider_thread_id').notNull(),
     jobId: uuid('job_id').notNull(),
     firstActionId: uuid('first_action_id').notNull(),
     createdAt: createdAt(),
   },
   (t) => [
-    primaryKey({ columns: [t.workspaceId, t.provider, t.connectionId, t.providerThreadId] }),
+    primaryKey({ columns: [t.workspaceId, t.provider, t.accountId, t.providerThreadId] }),
     foreignKey({
       name: 'job_threads_action_fk',
       columns: [t.workspaceId, t.jobId, t.firstActionId],

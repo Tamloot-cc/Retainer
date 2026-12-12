@@ -137,6 +137,18 @@ const toolTrigger = z.strictObject({
   effect: z.enum(['read', 'write', 'send']),
   connection: z.enum(['workspace', 'member']),
   outputSchema: inputSchema,
+  /**
+   * A send tool of a threaded source (`source.threads`): where its call names the
+   * provider's message, so a reply wakes the Job that sent it.
+   */
+  message: z
+    .strictObject({
+      /** The output property with the sent message's provider ID. */
+      id: z.string().min(1).max(100),
+      /** The input property with the source item ID of the message it replies to. */
+      replyTo: z.string().min(1).max(100).optional(),
+    })
+    .optional(),
 });
 /** Server-provided input for a record button. */
 export const recordButtonInputSchema: InputSchema = {
@@ -440,6 +452,11 @@ const manifestSchema = z.strictObject({
       event: bindingKeySchema,
       people: bindingKeySchema.optional(),
       revisionOrder: z.enum(['integer', 'timestamp', 'opaque']),
+      /**
+       * The source's items are messages: each external ID is `<thread ID>:<message ID>`,
+       * and each import says whether the message is outbound.
+       */
+      threads: z.literal(true).optional(),
       /** Server-managed derived task identities; only the pinned ingestion functions may reconcile them. */
       tasks: bindingKeySchema.optional(),
     })
@@ -1005,6 +1022,20 @@ function validManifest(value: unknown): ExtensionManifest {
     checkFunction(fn);
     if (fn.trigger.kind === 'tool' && fn.trigger.connection !== manifest.connection)
       throw new Error('unsupported_manifest: tool connection must match the release');
+    if (fn.trigger.kind === 'tool' && fn.trigger.message) {
+      const { message, effect, outputSchema } = fn.trigger;
+      if (
+        effect !== 'send' ||
+        !manifest.source?.threads ||
+        outputSchema.properties?.[message.id]?.type !== 'string' ||
+        !outputSchema.required?.includes(message.id) ||
+        (message.replyTo !== undefined &&
+          fn.inputSchema.properties?.[message.replyTo]?.type !== 'string')
+      )
+        throw new Error(
+          'unsupported_manifest: a message tool sends through a threaded source and names its own properties',
+        );
+    }
     if (
       fn.secrets &&
       (new Set(fn.secrets).size !== fn.secrets.length ||
@@ -1100,10 +1131,17 @@ export function defineFunction(value: unknown) {
 }
 export function defineTool(value: unknown) {
   bounded(value);
-  const { title, effect, connection, outputSchema, ...fn } = toolDefinition.parse(value);
+  const { title, effect, connection, outputSchema, message, ...fn } = toolDefinition.parse(value);
   const tool = {
     ...fn,
-    trigger: { kind: 'tool' as const, title, effect, connection, outputSchema },
+    trigger: {
+      kind: 'tool' as const,
+      title,
+      effect,
+      connection,
+      outputSchema,
+      ...(message ? { message } : {}),
+    },
   };
   checkFunction(tool);
   return tool;

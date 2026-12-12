@@ -74,9 +74,17 @@ export const sendWhatsApp = defineTool({
 | `description`                 | Written for an agent: what it does and when to use it                                                      |
 | `effect`                      | `read` (answers a question), `write` (changes Retainer records only) or `send` (acts outside Retainer)     |
 | `inputSchema`, `outputSchema` | Use the extension platform's bounded JSON Schema subset. Retainer validates values against them and uses them to generate routine SDK types. |
+| `message`                     | For a `send` tool of a threaded source: `id` is the output property with the sent message's provider ID, and `replyTo` the input property with the source item ID it answers. See below |
 | `connection`                  | Matches the release's `workspace` or `member` connection mode; a `member` tool runs in manual runs and enrollments |
 | `secrets`, `scopes`           | As for any function (`extensions.md` §5)                                                                   |
 | `uses`                        | Declares a model call, as functions do today                                                               |
+
+**Replies to a Job's messages.** A messaging extension declares
+`source.threads: true`. Its source items are then named
+`<thread ID>:<message ID>`, its scan reserves every message of a thread, and each
+import says whether the message is `outbound`. With `message` on its send tools,
+a reply in a thread a Job wrote in wakes that Job ([jobs.md](jobs.md) §5.2). The
+bundle needs no other code for it.
 
 ## 3. The run result carries an output
 

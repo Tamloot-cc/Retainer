@@ -43,6 +43,8 @@ export const sourceEventSchema = z.strictObject({
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
+  /** Whether the account sent the message; only a threaded source says. */
+  outbound: z.boolean().optional(),
   event: z.strictObject({
     binding: z.string().min(1).max(40),
     occurredAt: isoDateTimeSchema,

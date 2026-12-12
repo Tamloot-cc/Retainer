@@ -21,6 +21,8 @@ export type InstalledTool = RoutineToolDescription & {
   releaseDigest: string;
   inputSchema: JsonSchemaSubset;
   outputSchema: JsonSchemaSubset;
+  /** How a send tool of a threaded source names its provider message. */
+  message?: { id: string; replyTo?: string };
 };
 
 type InstallationRow = {
@@ -83,6 +85,7 @@ export async function installedTools(tx: Tx, catalog: RuntimeCatalog): Promise<I
         registrationId: row.registration_id,
         functionId: fn.universalId,
         releaseDigest: row.release_digest,
+        ...(fn.trigger.message ? { message: fn.trigger.message } : {}),
       });
     }
   }

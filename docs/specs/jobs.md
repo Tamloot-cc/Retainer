@@ -338,8 +338,11 @@ the event's ID. The dispatcher then starts the job as for a record change.
 
 - **A reply goes to the job that wrote.** The action log records the thread
   each job wrote in. A message in that thread reaches that job and no other
-  while the job is live. Scope thread ownership to the workspace, provider
-  and connected account. A second live job must start a separate thread if
+  while the job is live. This covers Gmail and any extension that sends
+  through a threaded source, such as Resend Inbox
+  ([extensions-tools.md](extensions-tools.md) §2). Scope thread ownership to
+  the workspace, provider and connected account: the member's connection, or
+  the installation when the workspace owns the mailbox. A second live job must start a separate thread if
   the first owns the thread. It does not matter who replied. When a parent
   answers about their child's appointment, the child is the focus record and
   the parent is the sender, and the job still gets the reply.
@@ -356,7 +359,10 @@ the event's ID. The dispatcher then starts the job as for a record change.
   object that passes the trigger's filter and the plan's stop rule (§5.3).
   The filter is what keeps every email from anyone from starting a
   follow-up. One routing function serves the change feed and the Gmail
-  import (`job-runtime/events.ts`).
+  import (`job-runtime/events.ts`). A threaded source's import delivers the
+  replies itself and leaves the other inbound messages to the change feed. It
+  marks each reply and each outbound message (`source_revisions.settled_for_jobs`),
+  and the feed skips those, so no trigger wakes a job a second time.
 - **Every inbound message counts,** not only the first of a thread. A message
   in a thread a colleague started, or in a thread no live job owns, reaches
   the event triggers. If two plans follow Dana and she writes, both jobs
@@ -365,9 +371,11 @@ the event's ID. The dispatcher then starts the job as for a record change.
 - **A person can tell a live job something new,** such as "also mention the
   discount". It is a delivery from a person, like an answer with no
   question, and the job gets a run.
-- **A job's own change does not come back to it.** An email it sent that the
-  mailbox sync imports later can wake it once. The run finds nothing new
-  and says so (§9).
+- **A job's own change does not come back to it.** Outbound mail, the job's
+  own or anyone's, wakes no job when the mailbox sync imports it.
+- **A send with an unknown outcome owns no thread.** When the provider's answer
+  to a new email is lost, Retainer never learns its message ID. A reply to it is
+  routed like any new message.
 
 ### 5.3 Does it start a job?
 

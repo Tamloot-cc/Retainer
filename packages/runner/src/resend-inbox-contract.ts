@@ -56,12 +56,20 @@ export function resendInboxManifest(build: {
     description: string,
     input: ReturnType<typeof objectInput>,
     output: ReturnType<typeof objectInput>,
+    message?: { id: string; replyTo?: string },
   ) =>
     fn(
       universalId,
       name,
       description,
-      { kind: 'tool', title, effect, connection: 'workspace', outputSchema: output },
+      {
+        kind: 'tool',
+        title,
+        effect,
+        connection: 'workspace',
+        outputSchema: output,
+        ...(message ? { message } : {}),
+      },
       input,
     );
   const sent = objectInput(
@@ -109,6 +117,7 @@ export function resendInboxManifest(build: {
       event: 'email',
       people: 'person',
       revisionOrder: 'opaque',
+      threads: true,
     },
     bindings: [
       {
@@ -241,6 +250,7 @@ export function resendInboxManifest(build: {
           ['to', 'subject', 'body'],
         ),
         sent,
+        { id: 'emailId' },
       ),
       tool(
         RESEND_INBOX.reply,
@@ -256,6 +266,7 @@ export function resendInboxManifest(build: {
           ['replyReference', 'body'],
         ),
         sent,
+        { id: 'emailId', replyTo: 'replyReference' },
       ),
     ] as ExtensionManifest['functions'],
   });

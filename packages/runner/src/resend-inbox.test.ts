@@ -738,6 +738,7 @@ describe('importing', () => {
     expect(event).toMatchObject({
       sourceItemId: item?.sourceItemId,
       expectedRevisionId: null,
+      outbound: false,
       event: {
         binding: 'email',
         title: 'Quote request',

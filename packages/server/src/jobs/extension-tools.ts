@@ -1,12 +1,21 @@
 import type { JobEffectRequest } from '@retainer/shared';
+import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { reserveJobAction } from '../job-runtime/actions.js';
-import { accessLost, admitJob } from '../job-runtime/authority.js';
-import type { JobAction, JobLease, JobRun } from '../job-runtime/types.js';
+import { claimJobThread, reserveJobAction } from '../job-runtime/actions.js';
+import { accessLost, admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+import { lockJobThread } from '../job-runtime/delivery.js';
+import {
+  type JobAction,
+  type JobAuthority,
+  type JobLease,
+  type JobRun,
+  jobThreadAccount,
+} from '../job-runtime/types.js';
+import { threadMessages } from '../sources/job-messages.js';
 import type { JobActionGuard } from './action-broker.js';
 import { jobGmailActions } from './gmail-actions.js';
 import { jobRules } from './rules.js';
@@ -62,10 +71,48 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
     return saved;
   }
 
+  /** The thread a call replies in, when its tool names the message it replies to. */
+  async function replyThread(tx: Tx, lease: JobLease, request: JobEffectRequest) {
+    const [job] = await tx<{ authority: JobAuthority }[]>`
+      select authority from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+    const grant = job?.authority.tools.find(({ operation }) => operation === request.operation);
+    if (grant?.effectClass !== 'send') return;
+    const account = job?.authority.accounts.find(
+      ({ registrationId }) => registrationId === grant.registrationId,
+    );
+    const tool = (await installedTools(tx, catalog)).find(
+      (candidate) =>
+        candidate.installationId === account?.installationId && matchesJobTool(candidate, grant),
+    );
+    const replyTo = tool?.message?.replyTo;
+    const item = z.uuid().safeParse(replyTo && (request.input as Record<string, unknown>)[replyTo]);
+    if (!account || !item.success) return;
+    // An item outside the account claims nothing: the tool itself refuses it.
+    const [target] = await tx<{ account_id: string; thread_id: string }[]>`
+      select i.account_id,i.thread_id from source_items i join source_bindings b
+        on b.workspace_id=i.workspace_id and b.account_id=i.account_id
+      where i.workspace_id=${lease.workspaceId} and i.id=${item.data} and i.thread_id is not null
+        and b.installation_id=${account.installationId}
+        and b.connection_id is not distinct from ${account.connectionId}::uuid`;
+    if (!target) return;
+    return {
+      identity: {
+        provider: account.provider,
+        accountId: jobThreadAccount(account),
+        providerThreadId: target.thread_id,
+      },
+      sourceAccountId: target.account_id,
+    };
+  }
+
   return {
     async enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest, guard?: JobActionGuard) {
       const operation = { kind: 'tool', operation: request.operation } as const;
       if (request.operation === 'gmail_send_email') return gmail.enqueue(tx, lease, request, guard);
+      // Grant locks, then thread, then job and action, as a thread claim takes them.
+      await lockJobAdmission(tx, lease);
+      const thread = await replyThread(tx, lease, request);
+      if (thread) await lockJobThread(tx, lease.workspaceId, thread.identity);
       await admitJob(tx, lease, operation);
       await guard?.(tx);
       const action = await reserveJobAction(tx, lease, {
@@ -74,6 +121,19 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         operation,
         input: request.input,
       });
+      if (thread && action.status === 'pending' && action.dispatch_state === 'reserved')
+        await claimJobThread(
+          tx,
+          lease,
+          action.id,
+          thread.identity,
+          await threadMessages(
+            tx,
+            lease.workspaceId,
+            thread.sourceAccountId,
+            thread.identity.providerThreadId,
+          ),
+        );
       return enqueueReserved(tx, lease, action);
     },
     retry: enqueueReserved,

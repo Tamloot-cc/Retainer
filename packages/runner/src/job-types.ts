@@ -27,7 +27,7 @@ type Ending =
 type JobReport = { ending: Ending; endingProof?: string; notes: JsonObject; log: string; changed: boolean };
 type Delivery = { id: string; receivedAt: string } & (
   | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string; eventId?: string } }
-  | { kind: 'reply'; payload: { eventId: string; connectionId: string; threadId: string } }
+  | { kind: 'reply'; payload: { eventId: string; connectionId: string | null; threadId: string } }
   | { kind: 'event'; payload: { recordId: string; triggerId?: string } }
   | { kind: 'timer'; payload: { at: string; reason: string } }
   | { kind: 'answer'; payload: { questionId: string; text?: string; option?: string } }

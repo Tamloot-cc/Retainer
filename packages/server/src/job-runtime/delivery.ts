@@ -4,19 +4,20 @@ import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { promptingDelivery } from './plan-rules.js';
 import { closeJob, fenceJobRun } from './state.js';
-import type {
-  DeliveryKind,
-  DeliveryReceipt,
-  JobAuthority,
-  JobDeliverySource,
-  JobInput,
-  JobLimits,
-  JobThreadIdentity,
-  JobView,
-  KeyMode,
-  PlanKind,
-  RecordTransition,
-  TriggerSource,
+import {
+  type DeliveryKind,
+  type DeliveryReceipt,
+  type JobAuthority,
+  type JobDeliverySource,
+  type JobInput,
+  type JobLimits,
+  type JobThreadIdentity,
+  type JobView,
+  type KeyMode,
+  liveJobStates,
+  type PlanKind,
+  type RecordTransition,
+  type TriggerSource,
 } from './types.js';
 
 type ReceiptIdentity = {
@@ -47,13 +48,13 @@ export async function lockJobConfiguration(tx: Tx, workspaceId: string, exclusiv
   else await tx`select pg_advisory_xact_lock_shared(21435,hashtext(${workspaceId}))`;
 }
 
-/** Gmail import and provider thread claims serialize on this account-scoped key. */
+/** Message imports and provider thread claims serialize on this account-scoped key. */
 export async function lockJobThread(
   tx: Tx,
   workspaceId: string,
-  { provider, connectionId, providerThreadId }: JobThreadIdentity,
+  { provider, accountId, providerThreadId }: JobThreadIdentity,
 ) {
-  const key = JSON.stringify([workspaceId, provider, connectionId, providerThreadId]);
+  const key = JSON.stringify([workspaceId, provider, accountId, providerThreadId]);
   await tx`select pg_advisory_xact_lock(21437,hashtext(${key}))`;
 }
 
@@ -67,7 +68,7 @@ export function lockThread(
 ) {
   return lockJobThread(tx, workspaceId, {
     provider,
-    connectionId: account,
+    accountId: account,
     providerThreadId: thread,
   });
 }
@@ -331,18 +332,37 @@ export async function moveJobsForRecord(
   }
 }
 
+type JobThreadOwner = {
+  jobId: string;
+  planId: string;
+  live: boolean;
+  focusRecordId: string | null;
+};
+
+/**
+ * The job that owns a provider thread. A job that starts a thread may learn only
+ * its message's ID from the provider. The source then lists that message in the
+ * thread, so `messageIds`, the messages known to be in it, name the job too.
+ */
 export async function findJobThreadOwner(
   tx: Tx,
   workspaceId: string,
-  provider: string,
-  account: string,
-  thread: string,
+  { provider, accountId, providerThreadId }: JobThreadIdentity,
+  messageIds: readonly string[] = [],
 ) {
-  const [row] = await tx<
-    { jobId: string; planId: string; live: boolean; focusRecordId: string | null }[]
-  >`
-    select j.id as "jobId",j.plan_id as "planId",j.state in ('running','waiting','needs_you','stuck') as live,
-      j.focus_record_id as "focusRecordId" from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
-    where t.workspace_id=${workspaceId} and t.provider=${provider} and t.connection_id=${account} and t.provider_thread_id=${thread}`;
+  const [row] = await tx<JobThreadOwner[]>`
+    select j.id as "jobId",j.plan_id as "planId",j.state=any(${[...liveJobStates]}::text[]) as live,
+      j.focus_record_id as "focusRecordId"
+    from (
+      select job_id,0 as rank,first_action_id as action_id from job_threads
+      where workspace_id=${workspaceId} and provider=${provider} and account_id=${accountId}
+        and provider_thread_id=${providerThreadId}
+      union all
+      select job_id,1,id from job_actions
+      where workspace_id=${workspaceId} and provider_message_id=any(${[...messageIds]}::text[])
+        and account_binding->>'provider'=${provider}
+        and coalesce(account_binding->>'connectionId',account_binding->>'installationId')=${accountId}
+    ) t join jobs j on j.workspace_id=${workspaceId} and j.id=t.job_id
+    order by live desc,t.rank,t.action_id limit 1`;
   return row;
 }

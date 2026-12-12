@@ -47,6 +47,8 @@ export type SourceEventImport = {
   providerRevision?: string;
   expectedRevisionId: string | null;
   contentDigest?: string;
+  /** Whether the account sent the message. Required from a threaded source, refused from others. */
+  outbound?: boolean;
   event: {
     binding: string;
     occurredAt: string;

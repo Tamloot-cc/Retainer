@@ -1063,6 +1063,7 @@ type SourceEventImport = {
   contentDigest?: string; // checked against the server's canonical digest when supplied
   providerRevision?: string;
   expectedRevisionId: string | null; // null means create only
+  outbound?: boolean; // required from a source with `threads`, refused from others
   event: {
     binding: string; // the declared event binding key
     occurredAt: string;

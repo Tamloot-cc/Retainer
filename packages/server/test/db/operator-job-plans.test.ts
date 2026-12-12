@@ -175,7 +175,7 @@ async function seed(
       values(${workspace.id},${planId},${jobId},${receiptId},1,'start','{}',${runId},now())`;
     await tx`insert into job_questions(workspace_id,job_id,recipient_user_id,question,closed_at)
       values(${workspace.id},${jobId},${randomUUID()},'Send it?',now())`;
-    await tx`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
+    await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
       values(${workspace.id},'gmail',${randomUUID()},${randomUUID()},${jobId},${toolAction})`;
     return { planId, versionId, jobId, runId, sessionId, agentRunId, toolCallId };
   });

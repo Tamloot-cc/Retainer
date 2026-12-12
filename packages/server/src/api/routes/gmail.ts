@@ -421,13 +421,11 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
             occurredAt: input.occurredAt,
           });
           const owner = input.threadId
-            ? await findJobThreadOwner(
-                tx,
-                caller.workspaceId,
-                'gmail',
-                binding.connectionId,
-                input.threadId,
-              )
+            ? await findJobThreadOwner(tx, caller.workspaceId, {
+                provider: 'gmail',
+                accountId: binding.connectionId,
+                providerThreadId: input.threadId,
+              })
             : undefined;
           if (
             (!people.length && !owner) ||
@@ -579,7 +577,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
     const job = prepared.job;
     const threadIdentity = (providerThreadId: string) => ({
       provider: 'gmail',
-      connectionId: binding.connectionId,
+      accountId: binding.connectionId,
       providerThreadId,
     });
     let dispatchNonce: string | null = null;

@@ -676,6 +676,7 @@ async function importEmail(
     // An email never changes, so one revision per email.
     providerRevision: email.id,
     expectedRevisionId: item.revisionId,
+    outbound: email.direction === 'outbound',
     event: {
       binding: 'email',
       occurredAt: new Date(email.received_at).toISOString(),

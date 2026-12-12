@@ -17,6 +17,7 @@ import {
   type JobOperation,
   type JobThreadIdentity,
   type Json,
+  jobThreadAccount,
   stepSchema,
 } from './types.js';
 
@@ -235,6 +236,7 @@ export async function claimJobThread(
   lease: JobLease,
   actionId: string,
   identity: JobThreadIdentity,
+  messageIds: readonly string[] = [],
 ): Promise<void> {
   await lockJobAdmission(tx, lease);
   await lockJobThread(tx, lease.workspaceId, identity);
@@ -243,26 +245,20 @@ export async function claimJobThread(
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   if (
     !account ||
-    account.connectionId !== identity.connectionId ||
+    jobThreadAccount(account) !== identity.accountId ||
     account.provider !== identity.provider ||
     action.effect_class !== 'send'
   )
     throw new AppError(403, 'job_account_forbidden', 'this thread is outside the job account');
   if (action.provider_thread_id && action.provider_thread_id !== identity.providerThreadId)
     throw intentConflict();
-  const owner = await findJobThreadOwner(
-    tx,
-    lease.workspaceId,
-    identity.provider,
-    identity.connectionId,
-    identity.providerThreadId,
-  );
+  const owner = await findJobThreadOwner(tx, lease.workspaceId, identity, messageIds);
   if (owner?.live && owner.jobId !== lease.jobId)
     throw new AppError(409, 'job_thread_owned', 'the thread belongs to a different job');
   // A thread whose job ended passes to this job, so a reply after a restart comes here (§8.2).
-  await tx`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
-    values(${lease.workspaceId},${identity.provider},${identity.connectionId},${identity.providerThreadId},${lease.jobId},${actionId})
-    on conflict (workspace_id,provider,connection_id,provider_thread_id) do update
+  await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
+    values(${lease.workspaceId},${identity.provider},${identity.accountId},${identity.providerThreadId},${lease.jobId},${actionId})
+    on conflict (workspace_id,provider,account_id,provider_thread_id) do update
       set job_id=excluded.job_id,first_action_id=excluded.first_action_id
       where job_threads.job_id<>excluded.job_id`;
   await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
