@@ -2,6 +2,7 @@ import { voiceAgentDefinition } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
+import { DraftCard } from '../agent/draft-card.js';
 import { BuildPreview, BuildProblems } from '../builds/preview.js';
 
 export default function VoiceAgentChatBlock({
@@ -40,12 +41,12 @@ export default function VoiceAgentChatBlock({
       <BuildPreview draftId={prepare.data.draftId} feature="voice_agent" title={parsed.data.name} />
     );
   return (
-    <div className="space-y-2">
+    <DraftCard>
       <h2 className="text-sm font-semibold">{parsed.data.name}</h2>
       {canMutate(session) && (
         <Button
-          size="small"
-          variant="outline"
+          touch
+          variant="primary"
           disabled={prepare.isPending}
           onClick={() => prepare.mutate(parsed.data)}
         >
@@ -54,6 +55,6 @@ export default function VoiceAgentChatBlock({
       )}
       {prepare.error && <Notice error>{prepare.error.message}</Notice>}
       {prepare.data && !prepare.data.ok && <BuildProblems problems={prepare.data.problems} />}
-    </div>
+    </DraftCard>
   );
 }

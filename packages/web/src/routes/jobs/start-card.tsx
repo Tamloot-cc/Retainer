@@ -97,7 +97,7 @@ function waitingMessage({
     return 'This job plan failed validation. Ask the assistant to revise it.';
   if (!writable) return 'A workspace member with write access can start the job.';
   if (validation === 'pending') return 'Checking the job plan…';
-  return 'Preparing the Start card…';
+  return 'Preparing the job…';
 }
 
 function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
@@ -201,6 +201,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
         <>
           {reviewLink}
           <Button
+            variant="primary"
             disabled={!writable || start.isPending || review.isFetching}
             onClick={() => start.mutate(prepared.approvalProof)}
           >

@@ -236,6 +236,13 @@ it('exposes Jobs plan controls and browser-held bulk approval through REST and t
     input: {},
     records: [{ id: record.id }],
   });
+  const withInput = await client.prepareJobBulkStart(plan.id, {
+    ...review.input,
+    input: { parameter: 'Added guidance' },
+  });
+  expect(summary.scopeProof).toMatch(/^[0-9a-f]{64}$/);
+  expect(withInput.scopeProof).toBe(summary.scopeProof);
+  expect(withInput.approvalProof).not.toBe(summary.approvalProof);
   expect((await req(`${reviewPath}/confirm`, { approvalProof: 'f'.repeat(64) })).status).toBe(409);
   const confirmed = await req(`${reviewPath}/confirm`, { approvalProof: summary.approvalProof });
   expect(confirmed.status).toBe(202);

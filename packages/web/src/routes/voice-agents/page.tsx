@@ -1,63 +1,45 @@
 import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { AudioLines, MessageSquarePlus, Pause, Play, Sparkles } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
-  ActionGroup,
   Badge,
   Button,
   CopyButton,
   Empty,
   EntryTime,
-  ItemCard,
-  ItemCards,
   Loading,
   Muted,
   Notice,
   Page,
   Stack,
 } from '../../ui/index.js';
+import { AutomationRow, EditWithAgent, NewAutomation } from '../agent/automation.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { canStart } from '../agent/chats-search.js';
+import { DraftCard } from '../agent/draft-card.js';
 import { BuildProblems } from '../builds/preview.js';
 import { useRoutineChat } from '../routines/agent-chat.js';
-import { QueryError } from '../state.js';
-import { CustomerDisclosurePanel, CustomerPreview } from './preview.js';
-
-const key = (workspace: string) => [workspace, 'voice-agents'];
-const eyebrow = { eyebrow: 'Voice agents', eyebrowLink: { to: '/voice-agents' } } as const;
+import { byCursor, QueryError, ReadMore } from '../state.js';
+import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
-  return agent.active_version_id ? (
-    <Badge tone="success">Published</Badge>
-  ) : (
-    <Badge tone="pending">Proposal</Badge>
-  );
+  return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
 }
 
 export function VoiceAgentsPage() {
   const { session } = useWorkspace();
+  const inChat = canStart('voice_agent', session);
   const agents = useQuery({
-    queryKey: key(session.workspace.id),
+    queryKey: voiceAgentsKey(session.workspace.id),
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgents(context.signal)),
   });
   const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
   return (
-    <Page
-      title="Voice agents"
-      description="Build, try and publish an agent that answers your customers."
-      actions={
-        session.agentAvailable &&
-        canMutate(session) && (
-          <Button asChild>
-            <Link to="/chat" search={{ new: 'voice_agent' }}>
-              <MessageSquarePlus size={14} /> New voice agent
-            </Link>
-          </Button>
-        )
-      }
-    >
+    <Page title="Voice agents" actions={inChat && <NewAutomation kind="voice_agent" />}>
       <Stack>
         {agents.error ? (
           <QueryError
@@ -70,34 +52,31 @@ export function VoiceAgentsPage() {
         ) : null}
         {agents.isPending ? (
           <Loading>Loading voice agents…</Loading>
-        ) : data ? (
-          <>
-            {(!data.availability.voice || !data.availability.text) && (
-              <Muted>
-                {!data.availability.voice &&
-                  'Test calls need a configured voice runtime and model. '}
-                {!data.availability.text && 'Typed previews need a configured agent runtime.'}
-              </Muted>
-            )}
-            {data.agents.length ? (
-              <ItemCards label="Voice agents">
-                {data.agents.map((agent) => (
-                  <ItemCard
-                    key={agent.id}
-                    icon={<AudioLines size={18} />}
-                    title={agent.name}
-                    status={<Status agent={agent} />}
-                    link={{ to: '/voice-agents/$id', params: { id: agent.id } }}
-                  />
-                ))}
-              </ItemCards>
-            ) : !agents.error ? (
-              <Empty
-                title="No voice agents yet"
-                description="Describe what the agent should do in chat."
-              />
-            ) : null}
-          </>
+        ) : data?.agents.length ? (
+          <ul
+            aria-label="Voice agents"
+            className="divide-y divide-border rounded-xl border border-border"
+          >
+            {data.agents.map((agent) => (
+              <li key={agent.id}>
+                <AutomationRow
+                  name={agent.name}
+                  target={{ to: '/voice-agents/$id', params: { id: agent.id } }}
+                >
+                  <Status agent={agent} />
+                </AutomationRow>
+              </li>
+            ))}
+          </ul>
+        ) : agents.isSuccess ? (
+          <Empty
+            title="No voice agents yet"
+            description={
+              inChat
+                ? 'Start in chat. Describe how the agent should help your customers.'
+                : undefined
+            }
+          />
         ) : null}
       </Stack>
     </Page>
@@ -105,7 +84,7 @@ export function VoiceAgentsPage() {
 }
 
 const reasonText: Readonly<Record<string, string>> = {
-  admin: 'A workspace admin paused this agent.',
+  admin: 'New calls and messages are paused.',
   account_owner_unavailable:
     'The account owner needs to reconnect before an admin publishes a new version.',
   tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
@@ -116,7 +95,7 @@ export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const agentKey = key(session.workspace.id);
+  const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
@@ -143,47 +122,45 @@ export function VoiceAgentPage() {
   ) : null;
   if (!data)
     return (
-      <Page title="Voice agent" {...eyebrow}>
+      <Page
+        title="Voice agent"
+        breadcrumbs={<AutomationBreadcrumbs kind="voice_agent" current="Voice agent" />}
+      >
         {failure ?? <Loading>Loading voice agent…</Loading>}
       </Page>
     );
   const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = data;
   const active = versions.find((version) => version.id === agent.active_version_id);
   const admin = !failure && canMutate(session, 'admin');
+  const current = proposals.filter(
+    (p) => p.base_version_id === undefined || p.base_version_id === agent.active_version_id,
+  );
+  const previous = proposals.filter((p) => !current.includes(p));
   return (
     <Page
       title={agent.name}
-      {...eyebrow}
+      breadcrumbs={<AutomationBreadcrumbs kind="voice_agent" current={agent.name} />}
       actions={
         !failure && session.agentAvailable && canMutate(session) ? (
-          <Button
-            touch
-            disabled={edit.isPending}
-            onClick={() =>
+          <EditWithAgent
+            pending={edit.isPending}
+            onEdit={() =>
               edit.mutate(
                 `I want to edit voice agent ${id}. Read it with get_voice_agent, then ask me what to change.`,
               )
             }
-          >
-            <Sparkles size={15} aria-hidden /> Edit with agent
-          </Button>
+          />
         ) : null
       }
     >
       <Stack>
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <Status agent={agent} />
-        </div>
-        {failure}
-        {agent.pause_reason && <Notice>{reasonText[agent.pause_reason]}</Notice>}
-        {(publish.error || pause.error || edit.error) && (
-          <Notice error>{(publish.error ?? pause.error ?? edit.error)?.message}</Notice>
-        )}
-        {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
-          <ActionGroup>
+          {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
             <Button
-              variant="outline"
-              disabled={pause.isPending}
+              touch
+              variant={agent.pause_reason ? 'primary' : 'outline'}
+              disabled={pause.isPending || publish.isPending}
               onClick={() => pause.mutate(!agent.pause_reason)}
             >
               {agent.pause_reason ? (
@@ -191,70 +168,117 @@ export function VoiceAgentPage() {
               ) : (
                 <Pause size={15} aria-hidden />
               )}
-              {agent.pause_reason ? 'Resume agent' : 'Pause agent'}
+              {agent.pause_reason ? 'Resume' : 'Pause'}
             </Button>
-          </ActionGroup>
+          )}
+        </div>
+        {failure}
+        {agent.pause_reason && (
+          <Muted>{reasonText[agent.pause_reason] ?? 'Review the agent before resuming.'}</Muted>
         )}
-        {active && (
-          <section className="space-y-2 rounded-lg border border-border p-4">
-            <h2 className="font-semibold">Published version</h2>
-            <p className="whitespace-pre-wrap text-sm">{active.definition.instructions}</p>
-          </section>
+        {(pause.error || edit.error) && (
+          <Notice error>{(pause.error ?? edit.error)?.message}</Notice>
         )}
-        {active && (
-          <section className="space-y-2 rounded-lg border border-border p-4">
-            <h2 className="font-semibold">Phone numbers</h2>
-            {phoneNumbers.length ? (
-              <ul className="space-y-1">
-                {phoneNumbers.map((number) => (
-                  <li key={number} className="flex flex-wrap items-center gap-2">
-                    <a className="text-sm underline" href={`tel:${number}`}>
-                      {number}
-                    </a>
-                    {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                An operator can assign a phone number to this agent.
-              </p>
-            )}
-          </section>
-        )}
-        {active && (
-          <WebLinks
-            id={id}
-            links={webLinks}
-            admin={admin}
-            available={data.webLinksAvailable}
-            onChange={refresh}
-          />
-        )}
-        <Conversations id={id} />
-        {proposals.map((proposal) => (
-          <section key={proposal.id} className="space-y-3 rounded-lg border border-border p-4">
-            <h2 className="font-semibold">Proposal · {proposal.definition.name}</h2>
-            <p className="whitespace-pre-wrap text-sm">{proposal.definition.instructions}</p>
-            <CustomerDisclosurePanel disclosure={proposal.check.disclosure} />
+        {current.map((proposal, index) => (
+          <DraftCard
+            key={proposal.id}
+            notice={
+              publish.error &&
+              publish.variables === proposal.id && <Notice error>{publish.error.message}</Notice>
+            }
+            actions={
+              admin &&
+              !proposal.check.problems.length && (
+                <Button
+                  variant="primary"
+                  disabled={publish.isPending || pause.isPending}
+                  onClick={() => publish.mutate(proposal.id)}
+                >
+                  {publish.isPending && publish.variables === proposal.id
+                    ? 'Publishing…'
+                    : agent.pause_reason
+                      ? 'Publish and resume'
+                      : 'Publish proposal'}
+                </Button>
+              )
+            }
+          >
+            <h2 className="font-semibold wrap-anywhere">
+              {current.length > 1 && index === 0 ? 'Latest proposal' : 'Proposal'}
+              {proposal.definition.name !== agent.name && (
+                <>
+                  {' '}
+                  · <bdi>{proposal.definition.name}</bdi>
+                </>
+              )}
+            </h2>
+            <VoiceDefinition
+              definition={proposal.definition}
+              disclosure={proposal.check.disclosure}
+              warnings={proposal.check.warnings}
+            />
             <BuildProblems problems={proposal.check.problems} />
-            <BuildProblems warning problems={proposal.check.warnings} />
             {!proposal.check.problems.length && canMutate(session) && (
               <CustomerPreview id={id} proposalId={proposal.id} definition={proposal.definition} />
             )}
-            {admin && (
-              <ActionGroup>
-                <Button
-                  variant="primary"
-                  disabled={publish.isPending || proposal.check.problems.length > 0}
-                  onClick={() => publish.mutate(proposal.id)}
-                >
-                  Publish proposal
-                </Button>
-              </ActionGroup>
-            )}
-          </section>
+          </DraftCard>
         ))}
+        {previous.length > 0 && (
+          <details className="text-sm space-y-3">
+            <summary className="cursor-pointer pointer-coarse:min-h-11">
+              Outdated proposals ({previous.length})
+            </summary>
+            <Muted small>
+              These were based on a previous version. Edit the current version to publish changes.
+            </Muted>
+            {previous.map((p) => (
+              <DraftCard key={p.id}>
+                <h3 dir="auto" className="font-semibold wrap-anywhere">
+                  {p.definition.name}
+                </h3>
+                <VoiceDefinition definition={p.definition} disclosure={p.check.disclosure} />
+              </DraftCard>
+            ))}
+          </details>
+        )}
+        {active && (
+          <section className="space-y-3 border-t border-border pt-4">
+            <h2 className="font-semibold">Published version</h2>
+            <VoiceDefinition definition={active.definition} />
+          </section>
+        )}
+        {active && (
+          <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
+            <section className="min-w-0 space-y-3">
+              <h2 className="font-semibold">Phone numbers</h2>
+              {phoneNumbers.length ? (
+                <ul className="space-y-1">
+                  {phoneNumbers.map((number) => (
+                    <li key={number} className="flex flex-wrap items-center gap-2">
+                      <a className="text-sm underline" href={`tel:${number}`}>
+                        {number}
+                      </a>
+                      {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  An operator can assign a phone number to this agent.
+                </p>
+              )}
+            </section>
+            <WebLinks
+              key={id}
+              id={id}
+              links={webLinks}
+              admin={admin}
+              available={data.webLinksAvailable}
+              onChange={refresh}
+            />
+          </div>
+        )}
+        {active && <Conversations id={id} />}
       </Stack>
     </Page>
   );
@@ -281,11 +305,9 @@ function WebLinks({
     onSuccess: onChange,
   });
   return (
-    <section className="space-y-2 rounded-lg border border-border p-4">
+    <section className="min-w-0 space-y-3">
       <h2 className="font-semibold">Web links</h2>
-      <p className="text-sm text-muted-foreground">
-        Anyone with a link can open a page and talk to this agent in their browser.
-      </p>
+      <p className="text-sm text-muted-foreground">Anyone with the link can call this agent.</p>
       {links.length > 0 && (
         <ul className="space-y-2">
           {links.map((link) => (
@@ -293,15 +315,20 @@ function WebLinks({
               <a className="underline [overflow-wrap:anywhere]" href={callUrl(link.slug)}>
                 {callUrl(link.slug)}
               </a>
-              <CopyButton value={callUrl(link.slug)} label="Copy link" />
+              <CopyButton
+                className="pointer-coarse:size-11"
+                value={callUrl(link.slug)}
+                label="Copy link"
+              />
               {admin && (
                 <Button
+                  touch
                   size="small"
                   variant="outline"
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(link.id)}
                 >
-                  Remove
+                  Remove link
                 </Button>
               )}
             </li>
@@ -309,16 +336,22 @@ function WebLinks({
         </ul>
       )}
       {!available ? (
-        <Muted small>Web links need a voice runtime and Cloudflare Turnstile keys.</Muted>
+        <details className="text-sm">
+          <summary className="cursor-pointer pointer-coarse:min-h-11">
+            Web links unavailable
+          </summary>
+          <Muted small>Set up voice and Cloudflare Turnstile to add web links.</Muted>
+        </details>
       ) : (
         admin && (
           <Button
+            touch
             size="small"
             variant="outline"
             disabled={add.isPending}
             onClick={() => add.mutate()}
           >
-            Add web link
+            {add.isPending ? 'Adding…' : 'Add web link'}
           </Button>
         )
       )}
@@ -331,18 +364,23 @@ const lineLabel = { number: 'Phone or WhatsApp', web: 'Web link' } as const;
 
 function Conversations({ id }: { id: string }) {
   const { session } = useWorkspace();
-  const query = useQuery({
-    queryKey: [...key(session.workspace.id), id, 'conversations'],
+  const query = useInfiniteQuery({
+    ...byCursor,
+    queryKey: [...voiceAgentsKey(session.workspace.id), id, 'conversations'],
     queryFn: (context) =>
       readWithStaleData(context, () =>
-        api.customerConversations({ agentId: id, limit: 20 }, context.signal),
+        api.customerConversations(
+          { agentId: id, limit: 20, cursor: context.pageParam },
+          context.signal,
+        ),
       ),
   });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const conversations = data?.pages.flatMap((page) => page.conversations) ?? [];
   return (
-    <section className="space-y-2 rounded-lg border border-border p-4">
+    <section className="min-w-0 space-y-3">
       <h2 className="font-semibold">Conversations</h2>
-      {query.error ? (
+      {query.error && !query.isFetchNextPageError ? (
         <QueryError
           error={query.error}
           title={data ? 'Couldn’t refresh conversations' : 'Couldn’t load conversations'}
@@ -353,15 +391,20 @@ function Conversations({ id }: { id: string }) {
       ) : null}
       {query.isPending ? (
         <Loading>Loading conversations…</Loading>
-      ) : data?.conversations.length ? (
+      ) : conversations.length ? (
         <ul className="divide-y divide-border text-sm">
-          {data.conversations.map((conversation) => (
+          {conversations.map((conversation) => (
             <ConversationRow key={conversation.id} conversation={conversation} />
           ))}
         </ul>
       ) : query.isSuccess ? (
         <Muted small>No calls or messages yet.</Muted>
       ) : null}
+      <ReadMore
+        query={query}
+        label="Earlier conversations"
+        failure="Couldn’t load earlier conversations"
+      />
     </section>
   );
 }
@@ -388,11 +431,13 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
             : 'Call'}
       </span>
       {conversation.line && <Muted small>{lineLabel[conversation.line]}</Muted>}
-      <span>{conversation.caller_number ?? 'Unknown caller'}</span>
+      <bdi>{conversation.caller_number ?? 'Unknown caller'}</bdi>
       {conversation.outcome && <Badge>{conversation.outcome.replaceAll('_', ' ')}</Badge>}
       {conversation.channel === 'text' && <Muted small>{sent} sent</Muted>}
       {uncertain > 0 && (
-        <Badge tone="pending">{uncertain} uncertain: an action or reply may have happened</Badge>
+        <Badge tone="pending">
+          {uncertain} uncertain {uncertain === 1 ? 'reply' : 'replies'}
+        </Badge>
       )}
       {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
       {done > 0 && (

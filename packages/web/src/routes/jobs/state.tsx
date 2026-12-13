@@ -50,7 +50,7 @@ export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'paus
         {plan.pausedReason === 'failures' ? 'Paused after failures' : 'Paused'}
       </Badge>
     );
-  if (plan.status === 'draft') return <Badge>Not approved yet</Badge>;
+  if (plan.status === 'draft') return <Badge>Draft</Badge>;
   if (plan.status === 'archived') return <Badge>Archived</Badge>;
   return <Badge tone="success">Active</Badge>;
 }

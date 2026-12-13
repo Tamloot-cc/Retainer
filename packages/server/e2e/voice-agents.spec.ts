@@ -47,19 +47,29 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('We are open on weekdays.', { exact: false })).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Talk to it' }).click();
+  await expect(page.getByRole('button', { name: 'Start test call' })).toBeEnabled();
   await page.getByRole('button', { name: 'Start test call' }).click();
   await expect(page.getByText('Call connected')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeDisabled();
   await page.getByRole('button', { name: 'End test call' }).click();
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
-  await page.getByRole('button', { name: 'Propose', exact: true }).click();
+  await page.getByRole('button', { name: 'Save proposal', exact: true }).click();
   await page.getByRole('link', { name: 'Open voice agent' }).click();
   await expect(page.getByText('What a caller or sender can access')).toBeVisible();
   await expect(
     page.getByText(/dates and summaries of recent conversations with this agent/i),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Start test call' }).click();
+  await expect(page.getByText('Call connected')).toBeVisible();
+  const agentDetails = '**/v1/voice-agents/*';
+  await page.route(agentDetails, (route) => route.abort());
+  await refreshVisiblePage(page);
+  await expect(page.getByText('Couldn’t refresh this voice agent')).toBeVisible();
+  await expect(page.getByText('Call connected')).toBeVisible();
+  await page.getByRole('button', { name: 'End test call' }).click();
+  await page.unroute(agentDetails);
+  await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('button', { name: 'Publish proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
   await expect(
@@ -139,7 +149,14 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
     route.fulfill({
       contentType: 'application/javascript',
       body: `window.turnstile = {
-        render(_element, options) { queueMicrotask(() => options.callback('test-token')); return 'test'; },
+        render(element, options) {
+          const check = document.createElement('div');
+          check.style.cssText = 'width:100%;min-width:300px;height:65px';
+          check.setAttribute('aria-label', 'Browser check');
+          element.append(check);
+          queueMicrotask(() => options.callback('test-token'));
+          return 'test';
+        },
         reset() {},
         remove() {},
       };`,
@@ -158,14 +175,21 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
       body: JSON.stringify({ error: { code: 'maintenance' } }),
     });
   });
+  await page.setViewportSize({ width: 320, height: 760 });
   await page.goto(new URL(href, retainer.url).href);
   await expect(
     page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Talk' })).toBeVisible();
+  const check = await page.getByLabel('Browser check').boundingBox();
+  if (!check) throw new Error('Missing browser check');
+  expect(check.x + check.width).toBeLessThanOrEqual(312);
   expect(attempts.GET).toBe(2);
-  if (shots) await page.screenshot({ path: `${shots}/public-call-page.png` });
+  if (shots) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.screenshot({ path: `${shots}/public-call-page.png` });
+  }
   await page.getByRole('button', { name: 'Talk' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
@@ -178,4 +202,122 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
     select count(*) filter (where event_id is not null)::int as logged from customer_conversations
     where preview_by is not null`;
   expect(previews?.logged).toBe(0);
+});
+
+for (const role of ['user', 'writer'] as const) {
+  test(`voice draft on a phone offers the right action for ${role}`, async ({
+    page,
+    retainer: r,
+  }) => {
+    const [type] = await r.owner<
+      { universal_id: string }[]
+    >`select universal_id from object_types where name_singular='conversation'`;
+    const draft = await r.request(
+      '/builds',
+      {
+        feature: 'voice_agent',
+        definition: {
+          name: 'Bookings',
+          language: 'English',
+          instructions:
+            'Start by asking what day works. Offer two available times and let the caller choose. Repeat the date and time before booking. If neither time works, ask about another day. Close by telling the caller how to reschedule their visit.',
+          event: type?.universal_id,
+          voice: { greeting: 'How can I help?' },
+        },
+      },
+      r.keys[role],
+    );
+    await signIn(page, r.url, r.keys[role]);
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto(`${r.url}${draft.previewPath}`);
+    await expect(page.getByText('What a caller or sender can access')).toBeVisible();
+    const more = page.getByRole('button', { name: 'Show full instructions' });
+    await more.press('Enter');
+    await expect(page.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await page.getByRole('button', { name: 'Show less' }).click();
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    const publish = page.getByRole('button', { name: 'Publish agent' });
+    const shots = process.env.RETAINER_SCREENSHOT_DIR;
+    if (shots) await more.blur();
+    if (role === 'writer') {
+      await expect(publish).toHaveCount(0);
+      if (shots)
+        await page.screenshot({ path: `${shots}/voice-draft-writer-phone.png`, fullPage: true });
+      await page.getByRole('button', { name: 'Propose for approval' }).click();
+      await page.getByRole('link', { name: 'Open voice agent' }).click();
+      await expect(page.getByRole('heading', { name: 'Proposal' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Publish proposal' })).toHaveCount(0);
+      return;
+    }
+    if (shots) {
+      await page.evaluate("window.scrollTo(0,0); document.querySelector('main')?.scrollTo(0,0)");
+      await page.screenshot({ path: `${shots}/voice-draft-phone.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.screenshot({ path: `${shots}/voice-draft-desktop.png`, fullPage: true });
+      await page.setViewportSize({ width: 320, height: 760 });
+    }
+    await page.evaluate("document.documentElement.dir = 'rtl'");
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    if (shots)
+      await page.screenshot({ path: `${shots}/voice-draft-phone-rtl.png`, fullPage: true });
+    await publish.click();
+    await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Open voice agent' }).click();
+    await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Voice agents' })
+      .click();
+    await expect(page.getByRole('link', { name: /Bookings.*Published/ })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/voice-list-phone.png` });
+    await page.getByRole('link', { name: 'New voice agent' }).click();
+    await expect(page.getByRole('button', { name: 'Remove Voice agent skill' })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/voice-chat-phone.png` });
+  });
+}
+
+test('a failed publish leaves the exact saved proposal available for retry', async ({
+  page,
+  retainer: r,
+}) => {
+  const [type] = await r.owner<
+    { universal_id: string }[]
+  >`select universal_id from object_types where name_singular='conversation'`;
+  const draft = await r.request(
+    '/builds',
+    {
+      feature: 'voice_agent',
+      definition: {
+        name: 'Support',
+        language: 'English',
+        instructions: 'Help callers.',
+        event: type?.universal_id,
+        voice: { greeting: 'Hello.' },
+      },
+    },
+    r.keys.user,
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}${draft.previewPath}`);
+  const attempts: string[] = [];
+  await page.route('**/voice-agents/*/publish', async (route) => {
+    attempts.push(route.request().postDataJSON().proposalId);
+    if (attempts.length === 1) return route.abort();
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Publish agent' }).click();
+  await expect(page.getByText('Proposal saved')).toBeVisible();
+  await expect(page.getByText('Agent published')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open voice agent' }).click();
+  await page.getByRole('button', { name: 'Publish proposal' }).click();
+  await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+  expect(attempts).toEqual([expect.any(String), attempts[0]]);
 });

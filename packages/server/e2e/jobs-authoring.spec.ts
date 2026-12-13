@@ -263,11 +263,19 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     },
     { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
   );
-  await page.goto(`${accounts.url}/app/w/browser-jobs/chat`);
+  await page.goto(`${accounts.url}/app/w/browser-jobs/jobs`);
+  await page.getByRole('link', { name: 'New job', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New job' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove Job skill' })).toBeVisible();
+  if (process.env.JOBS_SCREENSHOTS_DIR) {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.screenshot({ path: join(process.env.JOBS_SCREENSHOTS_DIR, 'job-chat-phone.png') });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   await send(page, 'Prepare a one-off job for this handoff.');
   const messages = page.getByRole('region', { name: 'Messages' });
   await expect(messages.getByText('I drafted the handoff job.')).toBeVisible();
-  await expect(messages.getByText('Checking this version in the sandbox…')).toBeVisible();
+  await expect(messages.getByText('Checking the plan…')).toBeVisible();
   const firstLink = await messages.getByRole('link', { name: 'Open review' }).getAttribute('href');
   const firstId = firstLink?.split('/').at(-1);
   if (!firstLink || !firstId) throw new Error('Missing the inline review link');
@@ -324,6 +332,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(
     page.getByText('Checks the handoff once and stops when it is checked.'),
   ).toBeVisible();
+  await page.getByText('Instructions and completion').click();
   await expect(page.getByText('Check the revised handoff')).toBeVisible();
   await expect(page.getByText('Up to 1 run, 1 day')).toBeVisible();
   await expect(page.getByText('No records or tools')).toBeVisible();
@@ -332,8 +341,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(page.getByText('Plan code')).toBeVisible();
 
   await page.getByRole('button', { name: 'Dry run' }).click();
-  await page.getByLabel('Reason', { exact: false }).check();
-  await page.getByRole('textbox', { name: 'Reason value' }).fill('Browser sample');
+  await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('Browser sample');
   await page.getByRole('button', { name: 'Run preview' }).click();
   await expect(page.getByText('Dry run queued')).toBeVisible();
   expect(await accounts.runJobPreview(workspaceId)).toBe(true);
@@ -458,7 +466,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     // The proposed schedule reads plainly once on the card.
     await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
     await expect(page.getByText('0 8 * * *')).toHaveCount(0);
-    await expect(page.getByText('Waiting for the named member’s account consent')).toBeVisible();
+    await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
 
@@ -482,6 +490,12 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
       page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
+    // This admin cannot edit the schedule owner's inputs. No empty form or repeated review.
+    await page.getByRole('link', { name: 'View plan' }).click();
+    await page.getByRole('button', { name: 'Run now' }).click();
+    await expect(page.getByRole('link', { name: 'Open job', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goBack();
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({

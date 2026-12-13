@@ -66,7 +66,7 @@ async function capture(page: Page, name: string) {
       await page.waitForTimeout(150);
       await page.screenshot({
         path: join(shots, `${name}-${label}-${scheme}.png`),
-        fullPage: true,
+        fullPage: name !== '6-record-action',
       });
     }
   }
@@ -190,7 +190,17 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     source: `export async function main({ job }: JobContext): Promise<JobReport> {
       return { ending: { kind: 'finish', outcome: 'All pre-treatment tasks are done' }, notes: {}, log: String(job.id), changed: false };
     }`,
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guidance: {
+          type: 'string',
+          description:
+            'Anything to keep in mind for this patient, such as tone, pace or what to avoid.',
+        },
+      },
+      additionalProperties: false,
+    },
     grantCeiling: {
       records: [
         { operation: 'records.get', objectTypeId: person.id },
@@ -215,7 +225,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       },
       sendGapHours: 72,
     },
-    recordAction: { objectTypeId: person.id, label: 'Start follow-up' },
+    recordAction: { objectTypeId: person.id, label: 'מעקב אחרי ייעוץ' },
     intentSteps: {},
   } satisfies JobPlanVersionInput;
   const triggers: Omit<JobTriggerInput, 'expectedVersionId'>[] = [
@@ -258,6 +268,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
   const card = page.getByText('Shared job plan').locator('xpath=ancestor::*[.//dt][1]');
   await expect(page.getByRole('heading', { name: 'Pre-treatment follow-up' })).toBeVisible();
+  await capture(page, '1-review-card');
+  const timing = card.getByText('Sun–Thu at 09:00 · up to 100 jobs');
+  await expect(timing).toBeVisible();
+  await timing.click();
+  const instructions = card.getByText('Instructions and rules');
+  await instructions.click();
   await expect(
     page
       .getByText(
@@ -265,9 +281,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       )
       .first(),
   ).toBeVisible();
-  await expect(
-    page.getByText('Matches 6 tasks now. For example:', { exact: false }).first(),
-  ).toBeVisible();
+  await expect(page.getByText('Matches 6 tasks now.').first()).toBeVisible();
+  const examples = card.getByText(/For example: X-ray for Dana/);
+  await expect(examples).toBeHidden();
+  await card.getByText('See examples').first().click();
+  await expect(examples).toBeVisible();
+  await card.getByText('See examples').first().click();
   await expect(
     page
       .getByText(
@@ -284,10 +303,13 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   ).toBeVisible();
   await expect(page.getByText(/sweep/i)).toHaveCount(0);
   await expect(card).toBeVisible();
-  await capture(page, '1-review-card');
+  await capture(page, '1-review-expanded');
+  await timing.click();
+  await instructions.click();
 
   await page.getByRole('button', { name: 'Allow account access and approve' }).click();
   await expect(page.getByText('Version approved')).toBeVisible();
+  await capture(page, '1-approved');
   await page.getByRole('button', { name: 'Enable all 2 triggers' }).click();
   await expect(
     page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
@@ -530,7 +552,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     jobsSection.getByText('1 done: All pre-treatment tasks are done', { exact: true }),
   ).toBeVisible();
   await expect(jobsSection.getByText('1 stopped', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry 1 Stuck job' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry 1 stuck job' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop 4 live jobs' })).toBeVisible();
   const stuck = page.getByRole('list', { name: 'Stuck jobs' });
   await expect(stuck.getByText('Avi Mizrahi')).toBeVisible();
@@ -562,9 +584,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(group.getByRole('link', { name: 'See all 7 jobs' })).toBeVisible();
   await capture(page, '2-jobs-list');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(
-    page.getByText('This plan paused itself after five runs in a row failed.'),
-  ).toBeVisible();
+  await expect(page.getByText('Paused after five failed runs.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await capture(page, '3-plan-page-paused');
   const planActions = page.getByRole('group', { name: 'Plan actions' });
@@ -616,8 +636,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.evaluate('window.dispatchEvent(new Event("visibilitychange"))');
   await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
-  await more.click();
-  await page.getByRole('menuitem', { name: 'Pause plan', exact: true }).click();
+  await expect(planActions.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await planActions.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(planActions.getByText('Paused', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
 
@@ -643,7 +663,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const recordJobs = page.getByRole('list', { name: 'Jobs on this record' });
   await expect(recordJobs.getByText('Pre-treatment follow-up')).toBeVisible();
   await expect(recordJobs.getByText('X-ray on Thursday; hygienist still open')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start follow-up' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'מעקב אחרי ייעוץ' })).toBeVisible();
   await capture(page, '5-record-page');
 
   // A revision says how many live jobs move to it.
@@ -657,6 +677,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText('4 live jobs continue on this version at their next run.'),
   ).toBeVisible();
+  await page.getByText('Instructions and rules').click();
   await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
   await capture(page, '1-review-card-revision');
   await page.goto(`${app}/jobs/plans/${planId}`);
@@ -687,4 +708,64 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await note.press('ControlOrMeta+Enter');
   await expect(page.getByText('Note sent', { exact: true })).toBeVisible();
   await expect(note).toHaveValue('');
+
+  const question = 'Should I call again or wait for Dana to reply?';
+  const jobId = jobs.Dana;
+  const patientId = patients.Dana;
+  if (!jobId || !patientId) throw new Error('Missing the seeded job or patient');
+  await set('Dana', { state: 'needs_you' });
+  await sql`insert into job_questions(workspace_id,job_id,record_id,recipient_user_id,question,options)
+    values (${workspaceId},${jobId},${patientId},${admin.id},${question},
+      ${sql.json(['Call again', 'Wait for a reply'])})`;
+  await page.reload();
+  await expect(page.getByText(question)).toBeVisible();
+  await capture(page, '4-job-question');
+  await page.getByRole('combobox', { name: 'Choose an option' }).selectOption('Wait for a reply');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(page.getByText(question)).toHaveCount(0);
+  expect(await sql`select answer from job_questions where job_id=${jobId}`).toEqual([
+    { answer: { option: 'Wait for a reply' } },
+  ]);
+
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+    values: { name: 'Dana Amir', patientStatus: 'consulted' },
+  });
+  await page.goto(`${app}/r/${record.id}`);
+  const followUp = page.getByRole('button', { name: 'מעקב אחרי ייעוץ' });
+  await followUp.click();
+  const modal = page.getByRole('dialog', { name: 'מעקב אחרי ייעוץ' });
+  const guidance = modal.getByRole('textbox', { name: 'Guidance (optional)' });
+  await expect(guidance).toBeVisible();
+  await expect(modal.getByText('Dana Amir')).toBeVisible();
+  await expect(modal.getByRole('checkbox')).toHaveCount(0);
+  await expect(modal.getByRole('button', { name: 'Review job' })).toHaveCount(0);
+  await modal.getByRole('button', { name: 'Cancel' }).click();
+  await expect(followUp).toBeFocused();
+  await followUp.click();
+  const startJob = modal.getByRole('button', { name: 'Start job' });
+  await expect(startJob).toBeVisible();
+  await capture(page, '6-record-action');
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.evaluate("document.documentElement.dir = 'rtl'");
+  if (shots)
+    await page.screenshot({
+      path: join(shots, '6-record-action-phone-rtl.png'),
+      animations: 'disabled',
+    });
+  await modal.getByRole('button', { name: 'About Guidance' }).click();
+  await expect(page.getByRole('tooltip')).toContainText('tone, pace');
+  await page.keyboard.press('Escape');
+  await expect(guidance).toBeVisible();
+  await guidance.fill('עדיף בבוקר');
+  await expect(startJob).toBeInViewport();
+  expect(
+    await page.evaluate(
+      `(() => {const el = document.querySelector('[role="dialog"]'); return el.scrollWidth <= el.clientWidth})()`,
+    ),
+  ).toBe(true);
+  await startJob.click();
+  await expect(modal.getByText('Job started')).toBeVisible();
+  expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
+    { input: { guidance: 'עדיף בבוקר' } },
+  ]);
 });

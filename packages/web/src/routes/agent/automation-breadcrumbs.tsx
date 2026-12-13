@@ -2,12 +2,13 @@ import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-/** Jobs › plan › the current page; the plan crumb shows only when `planId` is given. */
-export function JobsBreadcrumbs({
+export function AutomationBreadcrumbs({
+  kind,
   planId,
   planName,
   current,
 }: {
+  kind: 'job' | 'voice_agent';
   planId?: string;
   planName?: string | null;
   current: string;
@@ -16,8 +17,11 @@ export function JobsBreadcrumbs({
     <nav aria-label="Breadcrumb" className="min-w-0 text-muted-foreground">
       <ol className="flex items-center gap-1">
         <li className="shrink-0">
-          <Link to="/jobs" className="hover:underline">
-            Jobs
+          <Link
+            to={kind === 'job' ? '/jobs' : '/voice-agents'}
+            className="inline-flex items-center pointer-coarse:min-h-11 hover:underline"
+          >
+            {kind === 'job' ? 'Jobs' : 'Voice agents'}
           </Link>
         </li>
         {planId ? (

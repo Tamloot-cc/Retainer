@@ -1,16 +1,19 @@
 import { type InputSchema, type JobPrepareInput, jobPrepareInput } from '@retainer/shared';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { Checkbox, Input, Label, Notice, Textarea } from '../../ui/index.js';
+import { InfoHint } from '../../ui/tooltip.js';
 
 type JobInput = JobPrepareInput['input'];
 
 export function JobInputForm({
   schema,
   children,
+  disabled = false,
   onSubmit,
 }: {
   schema: InputSchema;
   children?: ReactNode;
+  disabled?: boolean;
   onSubmit: (input: JobInput) => void;
 }) {
   const [error, setError] = useState<string>();
@@ -20,6 +23,12 @@ export function JobInputForm({
     try {
       const values: Record<string, unknown> = {};
       for (const [key, field] of Object.entries(schema.properties ?? {})) {
+        if (
+          !schema.required?.includes(key) &&
+          inlineText(field) &&
+          !String(form.get(key) ?? '').trim()
+        )
+          continue;
         if (form.has(`null:${key}`)) values[key] = null;
         else if (form.has(key)) values[key] = readValue(key, field, String(form.get(key)));
       }
@@ -32,22 +41,24 @@ export function JobInputForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit}>
-      {Object.entries(schema.properties ?? {}).map(([key, field]) => (
-        <JobInputField
-          key={key}
-          name={key}
-          field={field}
-          required={schema.required?.includes(key) ?? false}
-        />
-      ))}
+      <fieldset disabled={disabled} className="min-w-0 space-y-3 empty:hidden">
+        {Object.entries(schema.properties ?? {}).map(([key, field]) => (
+          <JobInputField
+            key={key}
+            name={key}
+            field={field}
+            required={schema.required?.includes(key) ?? false}
+          />
+        ))}
+      </fieldset>
       {error ? <Notice error>{error}</Notice> : null}
       {children}
     </form>
   );
 }
 
-function fieldLabel(key: string): string {
-  const words = key.replaceAll('-', ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+export function fieldLabel(key: string): string {
+  const words = key.replace(/[-_]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -76,6 +87,9 @@ function isObject(value: unknown): boolean {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// Nullable fields distinguish omitted, explicit null and empty text.
+const inlineText = (field: InputSchema) => field.type === 'string' && !field.nullable;
+
 function JobInputField({
   name,
   field,
@@ -89,6 +103,26 @@ function JobInputField({
   const [included, setIncluded] = useState(required);
   const onlyNull = field.type === 'null';
   const [isNull, setIsNull] = useState(onlyNull);
+  if (!required && inlineText(field)) {
+    const label = fieldLabel(name);
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor={id}>
+            <span className="wrap-anywhere">
+              {label} <span className="font-normal text-muted-foreground">(optional)</span>
+            </span>
+          </Label>
+          {field.description && (
+            <InfoHint label={label}>
+              <bdi>{field.description}</bdi>
+            </InfoHint>
+          )}
+        </div>
+        <Textarea prose rows={3} id={id} name={name} dir="auto" maxLength={field.maxLength} />
+      </div>
+    );
+  }
   const description = field.description ? `${id}-description` : undefined;
   const props = { id, name, 'aria-describedby': description };
   return (

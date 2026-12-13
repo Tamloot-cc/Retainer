@@ -1,8 +1,13 @@
-import type { JobDraftReview } from '@retainer/shared';
+import {
+  JOB_SWEEP_DEFAULT_STARTS,
+  type JobDraftReview,
+  type JobTriggerSource,
+} from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { ActionGroup, Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import {
   approveLabel,
@@ -11,16 +16,18 @@ import {
   JobApproval,
   preparedDetails,
 } from './approval.js';
-import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
-import { rulesText, sendNoun, triggerText } from './plain.js';
+import { count, rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
 import { JobTriggers, TriggerMatches } from './triggers.js';
 
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
   return (
-    <Page title="Review job draft" breadcrumbs={<JobsBreadcrumbs current="Review draft" />}>
+    <Page
+      title="Review draft"
+      breadcrumbs={<AutomationBreadcrumbs kind="job" current="Review draft" />}
+    >
       <Stack>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>
@@ -54,7 +61,13 @@ export function StoredJobDraftCard({
       />
     );
   if (!query.data) return <Loading>Loading job draft…</Loading>;
-  return <DraftReview draft={query.data} standalone={standalone} />;
+  return <DraftReview key={draftId} draft={query.data} standalone={standalone} />;
+}
+
+function sweepSummary(source: JobTriggerSource) {
+  return source.kind === 'schedule' && source.records
+    ? `${scheduleText(source.cron)} · up to ${count(source.records.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS, 'job')}`
+    : undefined;
 }
 
 function reviewStatus(draft: JobDraftReview) {
@@ -68,14 +81,12 @@ function reviewStatus(draft: JobDraftReview) {
   if (draft.stale)
     return 'The active version changed. Ask the author to read it and refine this draft.';
   if (draft.validation.status === 'invalid') return 'This version failed validation.';
-  if (draft.validation.status === 'pending') return 'Checking this version in the sandbox…';
-  if (draft.version.consent && !draft.version.consent.granted)
-    return draft.version.consent.canGrant
-      ? 'This version needs access to your account.'
-      : 'Waiting for the named member’s account consent';
-  if (draft.canApprove && draft.proposals.length)
-    return 'Approve this version, then choose which triggers to enable.';
-  return 'Ready for review';
+  if (draft.validation.status === 'pending') return 'Checking the plan…';
+  if (draft.version.consent && !draft.version.consent.granted && !draft.version.consent.canGrant)
+    return `Waiting for account access from ${draft.version.consent.member}`;
+  if (!draft.canApprove && !draft.canStart && !canGrantConsent(draft.version.consent))
+    return draft.kind === 'shared' ? 'Waiting for admin approval' : 'Waiting for the job owner';
+  return undefined;
 }
 
 function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
@@ -119,6 +130,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   const when = pending
     ? sources.map(({ source, mode, keyMode }) => ({
         text: triggerText(source, objects, mode, keyMode),
+        summary: sweepSummary(source),
         note: (
           <TriggerMatches planId={draft.planId} source={source} objects={objects} predict={false} />
         ),
@@ -162,17 +174,19 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
         error={error?.message}
         actions={
           <>
-            {draft.canPreview && !jobId ? <JobPreview key={version.id} version={version} /> : null}
-            {!standalone ? (
-              <Link to="/jobs/drafts/$draftId" params={{ draftId }}>
+            {pending && draft.canPreview && !jobId ? (
+              <JobPreview key={version.id} version={version} />
+            ) : null}
+            {!standalone && !jobId && draft.state !== 'approved' ? (
+              <Link
+                className="inline-flex items-center underline pointer-coarse:min-h-11"
+                to="/jobs/drafts/$draftId"
+                params={{ draftId }}
+              >
                 Open review
               </Link>
             ) : null}
-            {draft.state === 'approved' ? (
-              <Link to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
-                View plan
-              </Link>
-            ) : null}
+            {draft.state === 'approved' && <ApprovedPlanActions draft={draft} />}
             {draft.successor ? (
               <Link to="/jobs/drafts/$draftId" params={{ draftId: draft.successor.draftId }}>
                 Open revised draft
@@ -211,7 +225,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 }
                 onClick={() => approve.mutate()}
               >
-                {approveLabel(canConsent)}
+                {approve.isPending ? 'Approving…' : approveLabel(canConsent)}
               </Button>
             ) : null}
           </>
@@ -229,12 +243,11 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
       {!pending && draft.triggers.length ? (
         <JobTriggers planId={draft.planId} triggers={draft.triggers} title="Plan triggers" />
       ) : null}
-      {!pending && draft.proposals.length ? <ProposedTriggers draft={draft} /> : null}
     </div>
   );
 }
 
-function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
+function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const client = useQueryClient();
@@ -248,41 +261,75 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
     },
     onSettled: () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
   });
-  if (!proposals.length) return null;
   return (
-    <section className="space-y-2">
-      <h3 className="font-semibold">Proposed triggers</h3>
-      {draft.canActivate && remaining.length > 1 ? (
-        <Button
-          variant="primary"
-          disabled={activate.isPending}
-          onClick={() => activate.mutate(remaining.map((p) => p.index))}
+    <div className="min-w-0 w-full space-y-3">
+      {proposals.length > 0 && (
+        <section className="space-y-1">
+          <h3 className="text-sm font-semibold">Proposed triggers</h3>
+          <ul className="divide-y divide-border">
+            {proposals.map(({ index, input, triggerId }) => {
+              const summary = sweepSummary(input.source);
+              const text = triggerText(input.source, objects, input.mode, input.keyMode).join(' ');
+              return (
+                <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                  <div className="min-w-0 basis-40 flex-1 wrap-anywhere">
+                    {summary ? (
+                      <details>
+                        <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
+                          {summary}
+                        </summary>
+                        <p>{text}</p>
+                      </details>
+                    ) : (
+                      text
+                    )}
+                  </div>
+                  {triggerId ? (
+                    <Badge>Applied</Badge>
+                  ) : draft.canActivate && remaining.length > 1 ? (
+                    <Button
+                      touch
+                      size="small"
+                      disabled={activate.isPending}
+                      onClick={() => activate.mutate([index])}
+                    >
+                      {activate.isPending &&
+                      activate.variables.length === 1 &&
+                      activate.variables[0] === index
+                        ? 'Enabling…'
+                        : 'Enable trigger'}
+                    </Button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {activate.error && <Notice error>{activate.error.message}</Notice>}
+      <ActionGroup className="justify-end gap-3">
+        <Link
+          className="inline-flex items-center text-sm underline pointer-coarse:min-h-11"
+          to="/jobs/plans/$planId"
+          params={{ planId: draft.planId }}
         >
-          Enable all {remaining.length} triggers
-        </Button>
-      ) : null}
-      {activate.error ? <Notice error>{activate.error.message}</Notice> : null}
-      <ul className="divide-y divide-border">
-        {proposals.map(({ index, input, triggerId }) => (
-          <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span className="min-w-0 flex-1">
-              {triggerText(input.source, objects, input.mode, input.keyMode).join(' ')}
-            </span>
-            {triggerId ? (
-              <Badge>Applied</Badge>
-            ) : draft.canActivate ? (
-              <Button
-                variant="outline"
-                size="small"
-                disabled={activate.isPending}
-                onClick={() => activate.mutate([index])}
-              >
-                Enable trigger
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
+          View plan
+        </Link>
+        {draft.canActivate && remaining.length > 0 && (
+          <Button
+            touch
+            variant="primary"
+            disabled={activate.isPending}
+            onClick={() => activate.mutate(remaining.map((p) => p.index))}
+          >
+            {activate.isPending && activate.variables.length === remaining.length
+              ? 'Enabling…'
+              : remaining.length === 1
+                ? 'Enable trigger'
+                : `Enable all ${remaining.length} triggers`}
+          </Button>
+        )}
+      </ActionGroup>
+    </div>
   );
 }

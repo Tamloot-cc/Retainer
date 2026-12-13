@@ -1,10 +1,10 @@
+import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
   type JobHeldResult,
   type JobPlanDetail,
   type JobPlanVersion,
   type JobRunNowInput,
-  objectInput,
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -12,11 +12,10 @@ import { Archive, Ellipsis, Pause, Play, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
-import { JobApproval } from './approval.js';
+import { JobAccess } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
-import { sendNoun } from './plain.js';
 import { PlanStatusBadge } from './state.js';
 
 export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
@@ -33,9 +32,9 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const setActive = useMutation({
     mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
       pause ? api.pauseJobPlan(plan.id, versionId) : api.resumeJobPlan(plan.id, versionId),
-    onSuccess: (plan) => {
-      setMessage(plan.status === 'paused' ? 'Plan paused' : 'Plan resumed');
-      void client.invalidateQueries({ queryKey });
+    onSuccess: () => {
+      setMessage(undefined);
+      return client.invalidateQueries({ queryKey });
     },
   });
   async function discard(expectedVersionId: string) {
@@ -89,11 +88,22 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
         ) : null}
         {active &&
         plan.triggers.some(
-          ({ source, status }) => source.kind === 'schedule' && status === 'enabled',
+          ({ source, status }) =>
+            source.kind === 'schedule' && !source.records && status === 'enabled',
         ) ? (
-          <RunSchedule version={version} />
+          <RunSchedule key={version.id} version={version} />
         ) : null}
-        {active || paused || canArchive ? (
+        {active && (
+          <Button
+            touch
+            disabled={setActive.isPending}
+            onClick={() => setActive.mutate({ versionId: version.id, pause: true })}
+          >
+            <Pause size={15} aria-hidden />
+            Pause
+          </Button>
+        )}
+        {paused || canArchive ? (
           <Menu
             label="More plan actions"
             align="end"
@@ -103,15 +113,6 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
               </Button>
             }
           >
-            {active ? (
-              <MenuAction
-                disabled={setActive.isPending}
-                onSelect={() => setActive.mutate({ versionId: version.id, pause: true })}
-              >
-                <Pause size={15} aria-hidden />
-                Pause plan
-              </MenuAction>
-            ) : null}
             {paused ? (
               <MenuAction destructive onSelect={() => setSelection('discard')}>
                 <Trash2 size={15} aria-hidden />
@@ -197,86 +198,98 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [uncertain, setUncertain] = useState(false);
   const schema = inputSchema.safeParse(version.inputSchema);
   const canSupplyInputs = version.consent?.canGrant && version.consent.granted;
   const start = useMutation({
-    mutationFn: (input: JobRunNowInput['input']) =>
+    mutationFn: ({ input, key }: { input: JobRunNowInput['input']; key: string }) =>
       api.runJobScheduleNow(version.planId, { expectedVersionId: version.id, input }, key),
-    onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+    onError: (error) => {
+      if (!(error instanceof RetainerApiError) || error.status >= 500 || error.status === 408)
+        setUncertain(true);
+    },
+    onSuccess: async () => {
+      setUncertain(false);
+      setOpen(false);
+      await client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) });
+    },
   });
-  const close = () => {
-    start.reset();
-    setKey(crypto.randomUUID());
-    setOpen(false);
-  };
   if (!schema.success) return null;
-  const hasInputs = Object.keys(schema.data.properties ?? {}).length > 0;
+  const hasInputs = canSupplyInputs && Object.keys(schema.data.properties ?? {}).length > 0;
+  function run(input: JobRunNowInput['input']) {
+    if (!start.isPending) start.mutate({ input, key: crypto.randomUUID() });
+  }
+  function retry() {
+    if (!start.isPending && start.variables) start.mutate(start.variables);
+  }
   return (
     <>
-      <Button type="button" touch onClick={() => setOpen(true)}>
+      {start.data && (
+        <Link
+          className="inline-flex items-center min-h-8 text-sm underline pointer-coarse:min-h-11"
+          to="/jobs/$jobId"
+          params={{ jobId: start.data.jobId }}
+        >
+          Open job
+        </Link>
+      )}
+      <Button
+        variant="primary"
+        touch
+        disabled={start.isPending}
+        onClick={() => {
+          if (hasInputs) setOpen(true);
+          else if (uncertain) retry();
+          else run({});
+        }}
+      >
         <Play size={15} aria-hidden />
-        Run now
+        {start.isPending
+          ? 'Starting…'
+          : uncertain
+            ? hasInputs
+              ? 'Check previous run'
+              : 'Try again'
+            : 'Run now'}
       </Button>
-      {open ? (
-        <JobDialog title="Run schedule now" pending={start.isPending} onClose={close}>
-          {start.data ? (
+      {start.error && !open && <Notice error>{start.error.message}</Notice>}
+      {open && (
+        <JobDialog title={version.name} pending={start.isPending} onClose={() => setOpen(false)}>
+          <p className="text-sm">
+            Run once as <bdi>{version.consent?.member}</bdi>.
+          </p>
+          {version.access.length > 0 && (
+            <div className="text-sm">
+              <JobAccess access={version.access} />
+            </div>
+          )}
+          {start.error && <Notice error>{start.error.message}</Notice>}
+          {uncertain ? (
             <>
-              <Notice>Job started</Notice>
-              <Link to="/jobs/$jobId" params={{ jobId: start.data.jobId }} className="underline">
-                Open job
-              </Link>
-              <Button type="button" className="mt-3 w-fit" onClick={close}>
-                Done
-              </Button>
+              <p className="text-sm">Try again to recover the run with the same inputs.</p>
+              <ActionGroup className="justify-end">
+                <Button disabled={start.isPending} onClick={() => setOpen(false)}>
+                  Close for now
+                </Button>
+                <Button variant="primary" disabled={start.isPending} onClick={retry}>
+                  {start.isPending ? 'Starting…' : 'Try again'}
+                </Button>
+              </ActionGroup>
             </>
           ) : (
-            <>
-              <JobApproval
-                details={{
-                  title: 'Start one job using the active schedule’s approval.',
-                  name: version.name,
-                  description: version.description,
-                  goal: version.goal,
-                  completion: version.completionCriteria,
-                  source: version.source,
-                  member: version.consent?.member ?? 'The schedule’s consenting member',
-                  accounts: version.consent?.accounts,
-                  access: version.access,
-                  limits: version.limits,
-                  sendNoun: sendNoun(version.grantCeiling),
-                }}
-              />
-              {hasInputs ? (
-                <p className="text-sm text-muted-foreground">
-                  {canSupplyInputs
-                    ? 'Add optional starting inputs for this run.'
-                    : `Run the schedule as approved. Only ${version.consent?.member ?? 'the consenting member'} can add starting inputs.`}
-                </p>
-              ) : null}
-              <JobInputForm
-                schema={canSupplyInputs ? schema.data : objectInput({})}
-                onSubmit={(input) => start.mutate(input)}
-              >
-                {start.error ? <Notice error>{start.error.message}</Notice> : null}
-                <Button type="submit" disabled={start.isPending}>
-                  {start.isPending ? 'Starting…' : 'Run schedule'}
+            <JobInputForm schema={schema.data} disabled={start.isPending} onSubmit={run}>
+              <ActionGroup className="justify-end">
+                <Button disabled={start.isPending} onClick={() => setOpen(false)}>
+                  Cancel
                 </Button>
-              </JobInputForm>
-              <Button
-                type="button"
-                className="w-fit"
-                variant="outline"
-                autoFocus
-                disabled={start.isPending}
-                onClick={close}
-              >
-                Cancel
-              </Button>
-            </>
+                <Button variant="primary" type="submit" disabled={start.isPending}>
+                  {start.isPending ? 'Starting…' : 'Run now'}
+                </Button>
+              </ActionGroup>
+            </JobInputForm>
           )}
         </JobDialog>
-      ) : null}
+      )}
     </>
   );
 }
@@ -285,15 +298,15 @@ type Confirmation = {
   label: string;
   description: string;
   decide: () => Promise<void>;
-  /** Primary for a step that undoes nothing, such as retrying Stuck jobs. */
-  variant?: 'destructive' | 'primary';
 };
 
 export function PlanConfirmation(props: Confirmation) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   return (
     <>
-      <Button onClick={(event) => setTrigger(event.currentTarget)}>{props.label}</Button>
+      <Button touch onClick={(event) => setTrigger(event.currentTarget)}>
+        {props.label}
+      </Button>
       {trigger ? (
         <PlanConfirmationDialog {...props} returnFocus={trigger} onClose={() => setTrigger(null)} />
       ) : null}
@@ -305,7 +318,6 @@ function PlanConfirmationDialog({
   label,
   description,
   decide,
-  variant = 'destructive',
   returnFocus,
   onClose,
 }: Confirmation & { returnFocus: HTMLElement | null; onClose: () => void }) {
@@ -323,7 +335,11 @@ function PlanConfirmationDialog({
         <Button autoFocus disabled={mutation.isPending} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant={variant} disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+        <Button
+          variant="destructive"
+          disabled={mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
           {mutation.isPending ? 'Saving…' : label}
         </Button>
       </ActionGroup>

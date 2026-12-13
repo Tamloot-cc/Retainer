@@ -14,6 +14,7 @@ import { api, WorkspaceContext } from '../../api/client.js';
 import { router } from '../extensions/test-router.js';
 import { JobsPage } from './list.js';
 import { JobPlanPage } from './plan.js';
+import { JobPlanControls } from './plan-controls.js';
 import { RecordJobs } from './record-start.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
@@ -236,9 +237,7 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
     .spyOn(api, 'retryJobPlanJobs')
     .mockResolvedValue({ planId: 'clinic', affectedJobs: 2 });
   show(<JobPlanPage />);
-  expect(
-    await screen.findByText('This plan paused itself after five runs in a row failed.'),
-  ).toBeTruthy();
+  expect(await screen.findByText('Paused after five failed runs.')).toBeTruthy();
   expect(
     screen.getByText(/ask the agent to fix the plan, approve the fix, then resume/i),
   ).toBeTruthy();
@@ -258,10 +257,8 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(await screen.findByText('4 done: All pre-treatment tasks are done')).toBeTruthy();
   const stuck = await screen.findByRole('list', { name: 'Stuck jobs' });
   expect(within(stuck).getByText(/Its runs failed twice in a row/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry 2 Stuck jobs' }));
-  fireEvent.click(
-    within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry 2 Stuck jobs' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Retry 2 stuck jobs' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(await screen.findByText('2 jobs put back in line')).toBeTruthy();
   expect(retry).toHaveBeenCalledWith('clinic', 'clinic-v1');
   expect(screen.getByRole('button', { name: 'Stop 5 live jobs' })).toBeTruthy();
@@ -400,3 +397,101 @@ it.each([
     }
   },
 );
+
+it('runs an approved schedule with no inputs in one click, retaining its key across a retry', async () => {
+  const run = vi
+    .spyOn(api, 'runJobScheduleNow')
+    .mockRejectedValueOnce(new Error('Connection interrupted'))
+    .mockResolvedValue({ jobId: 'job', receiptId: 'receipt' });
+  const plan = detail({
+    triggers: [
+      {
+        id: 'daily',
+        mode: 'start',
+        status: 'enabled',
+        source: { kind: 'schedule', cron: '0 9 * * *' },
+      },
+    ],
+  });
+  show(<JobPlanControls plan={plan} />);
+  const button = screen.getByRole('button', { name: 'Run now' });
+  fireEvent.click(button);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(await screen.findByText('Connection interrupted')).toBeTruthy();
+  fireEvent.click(button);
+  expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
+    '/jobs/job',
+  );
+  expect(run).toHaveBeenCalledWith(
+    'clinic',
+    { expectedVersionId: 'clinic-v1', input: {} },
+    expect.any(String),
+  );
+  expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
+  fireEvent.click(button);
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+  expect(run.mock.calls[2]?.[2]).not.toBe(run.mock.calls[0]?.[2]);
+});
+
+it('replays the same schedule inputs and key after closing an uncertain run', async () => {
+  const run = vi
+    .spyOn(api, 'runJobScheduleNow')
+    .mockRejectedValueOnce(new Error('Connection interrupted'))
+    .mockResolvedValueOnce({ jobId: 'job', receiptId: 'receipt' });
+  const [version] = detail().versions;
+  if (!version) throw new Error('Missing fixture version');
+  show(
+    <JobPlanControls
+      plan={detail({
+        triggers: [
+          {
+            id: 'daily',
+            mode: 'start',
+            status: 'enabled',
+            source: { kind: 'schedule', cron: '0 9 * * *' },
+          },
+        ],
+        versions: [
+          {
+            ...version,
+            consent: {
+              canGrant: true,
+              granted: true,
+              member: 'Ada',
+              accounts: [],
+              bindingDigest: 'reviewed',
+            },
+            inputSchema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: { guidance: { type: 'string' } },
+            },
+          },
+        ],
+      })}
+    />,
+  );
+  const actions = within(screen.getByRole('group', { name: 'Plan actions' }));
+  fireEvent.click(actions.getByRole('button', { name: 'Run now' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Guidance (optional)' }), {
+    target: { value: 'Evenings' },
+  });
+  fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+  await dialog.findByText('Connection interrupted');
+  fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
+  fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
+  await screen.findByRole('link', { name: 'Open job' });
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenNthCalledWith(
+    1,
+    'clinic',
+    {
+      expectedVersionId: 'clinic-v1',
+      input: { guidance: 'Evenings' },
+    },
+    expect.any(String),
+  );
+  expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
+});

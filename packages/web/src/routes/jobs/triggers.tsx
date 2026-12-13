@@ -58,10 +58,19 @@ export function TriggerMatches({
       ? ` The next run would start ${wouldStart} job${wouldStart === 1 ? '' : 's'}.`
       : '';
   return (
-    <p className="text-sm text-muted-foreground">
-      Matches {countOf(objects, objectId, matched)} now.{starts}
-      {names.length ? ` For example: ${names.join(', ')}.` : ''}
-    </p>
+    <div className="text-sm text-muted-foreground">
+      <p>
+        Matches {countOf(objects, objectId, matched)} now.{starts}
+      </p>
+      {names.length > 0 && (
+        <details>
+          <summary className="cursor-pointer underline underline-offset-2 pointer-coarse:min-h-11">
+            See examples
+          </summary>
+          <p>For example: {names.join(', ')}.</p>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -103,6 +112,7 @@ export function JobTriggers({
               </div>
               {trigger.status === 'enabled' && canMutate(session, 'admin') ? (
                 <Button
+                  touch
                   variant="outline"
                   size="small"
                   disabled={disable.isPending}

@@ -786,8 +786,8 @@ test.describe('customer preview reply drafts', () => {
     await message.press('ControlOrMeta+Enter');
     await expect(page.getByRole('alert')).toContainText('Couldn’t reach Retainer');
     await expect(message).toHaveValue('And tomorrow?');
-    await page.getByRole('radio', { name: 'Number on a record' }).check();
-    const number = page.getByRole('textbox', { name: /International phone number/ });
+    await page.getByRole('checkbox', { name: 'Use a number on a record' }).check();
+    const number = page.getByRole('textbox', { name: /Phone number with country code/ });
     await number.fill('+12025550137');
     await expect(message).toHaveValue('And tomorrow?');
     await mainLink(page, 'Home').click();
@@ -795,7 +795,7 @@ test.describe('customer preview reply drafts', () => {
     await expect(message).toHaveValue('And tomorrow?');
     await expect(number).toHaveValue('+12025550137');
     // The simulated agent has no matching customer for this number.
-    await page.getByRole('radio', { name: 'Unknown number' }).check();
+    await page.getByRole('checkbox', { name: 'Use a number on a record' }).uncheck();
     await expect(message).toHaveValue('And tomorrow?');
     await message.press('ControlOrMeta+Enter');
     await expect(message).toHaveValue('');

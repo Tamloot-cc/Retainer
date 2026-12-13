@@ -275,28 +275,29 @@ A voice agent is the fourth kind built in the chat
 | Guide      | `get_guide("voice_agents")`, with the action catalogue                          |
 | Draft      | A `retainer-voice-agent` fence: the settings of §4.1 as JSON                    |
 | Check      | `check_voice_agent`: records, links, bindings, effects, account owner, sizes    |
-| Preview    | **Talk to it** and **Chat with it** (§4.4)                                      |
-| Keep       | **Propose**; an admin publishes on the Voice agents page and attaches a line    |
-| Kept as    | A proposal. No line answers until it is published                               |
-| Edit later | **Edit with the agent**: a new proposal, the published version answers on       |
+| Preview    | **Start test call** and **Chat with it** (§4.4)                                |
+| Keep       | Save a proposal for review or, as an admin, publish directly from the draft    |
+| Kept as    | A saved proposal leaves the current version in place. Publishing activates the reviewed version |
+| Edit later | **Edit with agent** opens a new draft while the current version stays live       |
 
 The builder reads the guide, inspects the workspace schema and drafts the
 instructions, records, brief and actions for the requested job. If the job
 needs something the catalogue cannot do, the builder says so before it
 presents the draft.
 
-A conversation's event has **Edit with the agent** too. It opens the chat
+A conversation's event has **Edit with agent** too. It opens the chat
 with that conversation's text, so a person can say "it should have offered
 a callback here" and get a new proposal.
 
-The Voice agents page lists agents with their lines, their state and
-recent conversations, and has a **New** button into the chat
+The Voice agents page lists agents and their status. Open an agent to
+manage phone numbers and web links or browse recent conversations.
+**New voice agent** opens a focused chat
 ([chat-builds.md](chat-builds.md) §5.2).
 
 ### 4.4 Trying it
 
 The preview runs the draft from the person's browser, on the real
-runtimes. **Talk to it** is a call. **Chat with it** is typed, and shows
+runtimes. **Start test call** uses the microphone. **Chat with it** shows
 each action the agent ran. Typing is the quick way to check what the agent
 knows and does. Talking checks how it sounds.
 

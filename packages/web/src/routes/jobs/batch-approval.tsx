@@ -11,12 +11,16 @@ export function JobBatchApproval({
   evidence,
   pending,
   error,
+  startLabel,
+  status,
   onStart,
   cancel,
 }: {
   evidence: PreparedJobBatch;
   pending: boolean;
   error: Error | null;
+  startLabel?: string;
+  status?: string;
   onStart: () => void;
   cancel?: ReactNode;
 }) {
@@ -30,11 +34,14 @@ export function JobBatchApproval({
       records={evidence.records}
       input={evidence.input}
       error={error?.message}
+      status={status}
       actions={
         <>
           {cancel}
-          <Button type="button" disabled={pending} onClick={onStart}>
-            {pending ? 'Starting…' : count === 1 ? 'Start job' : `Start ${count} jobs`}
+          <Button variant="primary" type="button" disabled={pending} onClick={onStart}>
+            {pending
+              ? 'Starting…'
+              : (startLabel ?? (count === 1 ? 'Start job' : `Start ${count} jobs`))}
           </Button>
         </>
       }

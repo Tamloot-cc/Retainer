@@ -1,50 +1,123 @@
-import type { CustomerDisclosure, CustomerPreviewReply } from '@retainer/sdk';
+import type { CustomerDisclosure, CustomerPreviewReply, FeatureBuildProblem } from '@retainer/sdk';
 import type { CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
-import { useIsMutating, useMutation } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../../api/client.js';
-import { Button, Muted, Notice, Radio } from '../../ui/index.js';
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
+import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { api, useWorkspace } from '../../api/client.js';
+import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { Instructions, ReviewFields } from '../agent/automation.js';
 import { useDraft } from '../draft.js';
 import { browserCustomerCall } from './audio.js';
 
-export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDisclosure }) {
+export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
+
+export function VoiceDefinition({
+  definition,
+  disclosure,
+  warnings = [],
+}: {
+  definition: VoiceAgentDefinition;
+  disclosure?: CustomerDisclosure;
+  warnings?: FeatureBuildProblem[];
+}) {
+  const { voice, language, instructions, knowledge } = definition;
+  const access =
+    disclosure &&
+    ([
+      ['Matches', disclosure.match],
+      ['Can hear', disclosure.hear],
+      ['Can change or call', disclosure.change],
+      ['Accounts', disclosure.accounts],
+    ] as const);
+  const settings = [
+    ['Outbound', voice.outboundGreeting],
+    ['Voice', voice.voice],
+    ['Speaking style', voice.style],
+    ['Writing style', definition.text.style],
+  ] as const;
   return (
-    <section className="space-y-2 text-sm">
-      <p className="font-medium">What a caller or sender can access</p>
-      <dl className="grid gap-2 sm:grid-cols-2">
-        {(
-          [
-            ['Matching phone fields', disclosure.match],
-            ['Can read or hear', disclosure.hear],
-            ['Can change or call', disclosure.change],
-            ['Account owners', disclosure.accounts],
-          ] as const
-        ).map(([label, entries]) => (
-          <div key={label}>
-            <dt className="font-medium">{label}</dt>
-            <dd className="text-muted-foreground">
-              {entries.length > 1 ? (
-                <ul className="list-disc ps-4">
-                  {[...new Set(entries)].map((entry) => (
-                    <li key={entry}>{entry}</li>
-                  ))}
-                </ul>
-              ) : (
-                (entries[0] ?? 'None')
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {disclosure.calls && (
-        <p>
-          This agent can also place calls. A job decides whom it calls and why, and whoever picks up
-          can hear and change the same.
-        </p>
+    <>
+      <ReviewFields>
+        <dt>Instructions</dt>
+        <dd className="whitespace-pre-wrap" dir="auto">
+          <Instructions text={instructions} />
+        </dd>
+        <dt>Language</dt>
+        <dd dir="auto">{language}</dd>
+        <dt>Recording</dt>
+        <dd>{voice.record ? 'On when available' : 'Off'}</dd>
+      </ReviewFields>
+      <details className="text-sm space-y-2">
+        <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
+          Greeting and settings
+        </summary>
+        <ReviewFields>
+          <dt>Greeting</dt>
+          <dd dir="auto">{voice.greeting}</dd>
+          {settings.map(([label, value]) =>
+            value ? (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd dir="auto">{value}</dd>
+              </Fragment>
+            ) : null,
+          )}
+          {knowledge && (
+            <>
+              <dt>Knowledge</dt>
+              <dd dir="auto" className="whitespace-pre-wrap">
+                {knowledge}
+              </dd>
+            </>
+          )}
+          <dt>Call length</dt>
+          <dd>Up to {voice.maxSeconds} seconds</dd>
+        </ReviewFields>
+      </details>
+      {access && (
+        <section className="space-y-2 text-sm">
+          <h3 className="font-medium">What a caller or sender can access</h3>
+          <ReviewFields>
+            {access.map(([label, entries]) =>
+              entries.length ? (
+                <Fragment key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <ul className="space-y-1">
+                      {[...new Set(entries)].map((entry) => (
+                        <li key={entry}>
+                          <bdi>{entry}</bdi>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </Fragment>
+              ) : null,
+            )}
+          </ReviewFields>
+          {disclosure.calls && (
+            <p>Jobs can place calls through this agent. Anyone who answers has the same access.</p>
+          )}
+        </section>
       )}
-    </section>
+      {warnings.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
+            Suggestions ({warnings.length})
+          </summary>
+          <ul className="space-y-1 pt-2 wrap-anywhere">
+            {warnings.map(({ path, message }) => (
+              <li key={path + message}>
+                {path && <bdi>{path} · </bdi>}
+                {message}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -57,6 +130,13 @@ export function CustomerPreview({
   definition: VoiceAgentDefinition;
   proposalId?: string;
 }) {
+  const { session } = useWorkspace();
+  const agents = useQuery({
+    queryKey: voiceAgentsKey(session.workspace.id),
+    queryFn: ({ signal }) => api.voiceAgents(signal),
+    staleTime: 60000,
+  });
+  const { voice, text: typed } = agents.data?.availability ?? { voice: true, text: true };
   const heading = useId();
   const phoneId = useId();
   const messageId = useId();
@@ -135,9 +215,14 @@ export function CustomerPreview({
       clear(revision);
     },
   });
-  const choose = (value: boolean) => {
-    setIdentify(value);
-    if (draft) write({ text, identify: value, number });
+  // Another customer starts a new test, so nothing from the last one carries over.
+  const changeCustomer = (next: { identify: boolean; number: string }) => {
+    setIdentify(next.identify);
+    setNumber(next.number);
+    reply.reset();
+    call.reset();
+    setConnected(null);
+    if (draft) write({ text, ...next });
     setHistory([]);
     setConversationId(undefined);
     setTrace([]);
@@ -145,113 +230,107 @@ export function CustomerPreview({
   const error = mode === 'voice' ? call.error : reply.error;
 
   usePageShortcuts(
-    mode === 'text' && identityReady && !sending
+    typed && mode === 'text' && identityReady && !sending
       ? { label: 'Voice agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
       : undefined,
   );
   return (
     <section aria-labelledby={heading} className="space-y-3 border-t border-border pt-3">
-      <h3 id={heading} className="font-medium">
-        Try {definition.name}
+      <h3 id={heading} className="sr-only">
+        Test agent
       </h3>
-      <Muted small>
-        Record reads use your access. Writes and extension tools return examples. Preview audio goes
-        to the voice model and is excluded from recordings.
-      </Muted>
-      <fieldset
-        disabled={callOpen || call.isPending || sending}
-        className="flex flex-wrap gap-3 text-sm"
-      >
-        <legend className="font-medium">Test customer</legend>
-        <Radio
-          name={phoneId}
-          checked={!identify}
-          onChange={() => choose(false)}
-          label="Unknown number"
-        />
-        <Radio
-          name={phoneId}
-          checked={identify}
-          onChange={() => choose(true)}
-          label="Number on a record"
-        />
-        {identify && (
-          <label htmlFor={phoneId} className="flex flex-wrap items-center gap-2">
-            International phone number (include + and country code)
-            <input
-              id={phoneId}
-              name="number"
-              className="rounded border border-border bg-background px-2 py-1"
-              type="tel"
-              value={number}
-              onChange={(event) => {
-                setNumber(event.target.value);
-                if (draft) write({ text, identify, number: event.target.value });
-                setHistory([]);
-                setConversationId(undefined);
-                setTrace([]);
-              }}
-            />
-          </label>
-        )}
-      </fieldset>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="small"
-          type="button"
-          variant="outline"
-          aria-pressed={mode === 'voice'}
-          onClick={() => setMode('voice')}
-        >
-          Talk to it
-        </Button>
-        <Button
-          size="small"
-          type="button"
-          variant="outline"
-          aria-pressed={mode === 'text'}
-          disabled={callOpen || call.isPending}
-          onClick={() => setMode('text')}
-        >
-          Chat with it
-        </Button>
-      </div>
-      {mode === 'voice' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="small"
-            type="button"
-            disabled={!identityReady || call.isPending}
-            onClick={() => {
-              if (callOpen) {
-                endCall.current?.();
-                setCallOpen(false);
-                setConnected(null);
-              } else {
-                setConnected(null);
-                call.mutate();
-              }
-            }}
+      {!voice && !typed ? (
+        <Muted small>Voice and chat tests are unavailable in this workspace.</Muted>
+      ) : (
+        <>
+          <Muted small>
+            Tests can read records but won’t make changes or send messages.
+            {voice && ' Test calls aren’t recorded.'}
+          </Muted>
+          <fieldset
+            disabled={callOpen || call.isPending || sending}
+            className="min-w-0 space-y-2 text-sm"
           >
-            {callOpen ? 'End test call' : call.isPending ? 'Connecting…' : 'Start test call'}
-          </Button>
-          <span role="status" className="text-sm">
-            {connected}
-          </span>
-        </div>
+            <legend className="sr-only">Test customer</legend>
+            <Checkbox
+              label="Use a number on a record"
+              checked={identify}
+              onChange={(event) => changeCustomer({ identify: event.target.checked, number })}
+            />
+            {identify && (
+              <label htmlFor={phoneId} className="block space-y-1">
+                Phone number with country code
+                <input
+                  id={phoneId}
+                  name="number"
+                  className="block w-full max-w-xs rounded border border-border bg-background px-2 py-1 pointer-coarse:min-h-11"
+                  type="tel"
+                  dir="ltr"
+                  placeholder="+12025550123"
+                  value={number}
+                  onChange={(event) => changeCustomer({ identify, number: event.target.value })}
+                />
+                {!identityReady && number && <span>Use + followed by 8 to 15 digits.</span>}
+              </label>
+            )}
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-2">
+            {(voice || callOpen) && (
+              <Button
+                touch
+                disabled={!identityReady || call.isPending || sending}
+                onClick={() => {
+                  setMode('voice');
+                  setConnected(null);
+                  if (callOpen) {
+                    endCall.current?.();
+                    setCallOpen(false);
+                  } else call.mutate();
+                }}
+              >
+                {callOpen ? <PhoneOff size={15} aria-hidden /> : <Phone size={15} aria-hidden />}
+                {callOpen ? 'End test call' : call.isPending ? 'Connecting…' : 'Start test call'}
+              </Button>
+            )}
+            {typed && (
+              <Button
+                touch
+                aria-expanded={mode === 'text'}
+                disabled={callOpen || call.isPending}
+                onClick={() => setMode(mode === 'text' ? null : 'text')}
+              >
+                <MessageSquare size={15} aria-hidden />
+                Chat with it
+              </Button>
+            )}
+            <span role="status" className="text-sm">
+              {connected}
+            </span>
+          </div>
+          {(!voice || !typed) && (
+            <Muted small>
+              {voice ? 'Chat tests' : 'Test calls'} are unavailable in this workspace.
+            </Muted>
+          )}
+        </>
       )}
-      {mode === 'text' && (
+      {typed && mode === 'text' && (
         <div className="space-y-2">
           <ol aria-live="polite" className="space-y-2 text-sm">
             {history.map((turn) => (
-              <li key={turn.key} className="whitespace-pre-wrap rounded bg-muted/50 p-2">
+              <li
+                key={turn.key}
+                className="whitespace-pre-wrap wrap-anywhere rounded bg-muted/50 p-2"
+              >
                 <strong>{turn.role === 'agent' ? definition.name : 'You'}</strong> {turn.text}
               </li>
             ))}
           </ol>
           {trace.length > 0 && (
             <details className="text-sm">
-              <summary>Actions ({trace.length})</summary>
+              <summary className="cursor-pointer pointer-coarse:min-h-11">
+                Actions ({trace.length})
+              </summary>
               <ul className="space-y-2 pt-2">
                 {trace.map(({ name, result, key }) => (
                   <li key={key}>
@@ -292,7 +371,8 @@ export function CustomerPreview({
               className="block min-h-16 w-full rounded border border-border bg-background p-2 text-sm"
             />
             <Button
-              size="small"
+              touch
+              variant="primary"
               type="submit"
               disabled={!identityReady || sending || !text.trim()}
               shortcut={identityReady && !sending ? SUBMIT_SHORTCUT : null}
@@ -302,7 +382,7 @@ export function CustomerPreview({
           </form>
         </div>
       )}
-      {error && <Notice error>{error.message}</Notice>}
+      {mode && error && <Notice error>{error.message}</Notice>}
     </section>
   );
 }

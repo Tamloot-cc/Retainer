@@ -1,11 +1,11 @@
 import type { JobPlan } from '@retainer/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, MessageSquarePlus } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { EntryList } from '../../ui/entry.js';
 import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
+import { AutomationRow, NewAutomation } from '../agent/automation.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { jobsKey } from './model.js';
@@ -77,13 +77,7 @@ export function JobsPage() {
               </Link>
             </Button>
           ) : null}
-          {inChat ? (
-            <Button variant="primary" asChild touch>
-              <Link to="/chat" search={{ new: 'job' }}>
-                <MessageSquarePlus size={14} /> New job
-              </Link>
-            </Button>
-          ) : null}
+          {inChat && <NewAutomation kind="job" />}
         </>
       }
     >
@@ -91,7 +85,9 @@ export function JobsPage() {
         {empty ? (
           <Empty
             title="No jobs yet"
-            description={inChat ? 'Describe work you want to hand off in a new chat.' : undefined}
+            description={
+              inChat ? 'Start a job in chat. Describe the task and when it’s done.' : undefined
+            }
           />
         ) : null}
         {(
@@ -184,36 +180,14 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
   const title = plan.name ?? 'Untitled plan';
   return (
     <section aria-label={title}>
-      <Link
-        to="/jobs/plans/$planId"
-        params={{ planId: plan.id }}
-        className="flex items-center gap-3 px-4 py-3 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+      <AutomationRow
+        target={{ to: '/jobs/plans/$planId', params: { planId: plan.id } }}
+        name={title}
+        description={plan.description}
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-          <div className="min-w-0 flex-1">
-            <h3 dir="auto" className="break-words font-medium">
-              {title}
-            </h3>
-            {plan.description ? (
-              <p
-                dir="auto"
-                className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground"
-              >
-                {plan.description}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 sm:max-w-[45%] sm:justify-end">
-            {stats.data ? <LiveCounts stats={stats.data} /> : null}
-            <PlanStatusBadge plan={plan} />
-          </div>
-        </div>
-        <ChevronRight
-          size={16}
-          className="shrink-0 text-muted-foreground rtl:rotate-180"
-          aria-hidden
-        />
-      </Link>
+        {stats.data && <LiveCounts stats={stats.data} />}
+        <PlanStatusBadge plan={plan} />
+      </AutomationRow>
       {stuck.length ? (
         <div className="mx-4 mb-3 rounded-lg border border-warning/40 px-3">
           <EntryList label={`Jobs of ${title}`}>
