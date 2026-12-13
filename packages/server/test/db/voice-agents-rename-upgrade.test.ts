@@ -83,13 +83,17 @@ it('moves customer agents, their links and their stored names to voice agents', 
           operations, is_destructive, requested_by)
         values (${ws}, 'applied', '[]', ${stored}::jsonb, '[]', false, ${actor}::jsonb)`;
 
-    const chat = (tools: string[], block: string) =>
+    const chat = (tools: object[], block: string) =>
       sql`insert into agent_sessions (workspace_id, kind, client, owner, tools, system_blocks, limits)
-        values (${ws}, 'chat', 'whatsapp', 'user:1',
-          ${JSON.stringify(tools.map((name) => ({ kind: 'retainer', name })))}::jsonb,
+        values (${ws}, 'chat', 'whatsapp', 'user:1', ${JSON.stringify(tools)}::jsonb,
           ${JSON.stringify([block])}::jsonb, '{}')`;
-    await chat(['search', 'get_customer_agent'], 'Read get_guide("customer_agents").');
-    await chat(['search'], 'Our customer agents work on Sundays.');
+    const search = { kind: 'retainer', name: 'search' };
+    const extensionTool = { kind: 'extension', name: 'ext_customer_agent_lookup' };
+    await chat(
+      [extensionTool, { kind: 'retainer', name: 'get_customer_agent' }, search],
+      'Read get_guide("customer_agents").',
+    );
+    await chat([search], 'Our customer agents work on Sundays.');
 
     await retryingDeadlocks(() => runMigrations(url));
 
@@ -132,16 +136,10 @@ it('moves customer agents, their links and their stored names to voice agents', 
 
     expect(await sql`select tools, system_blocks from agent_sessions order by id`).toEqual([
       {
-        tools: [
-          { kind: 'retainer', name: 'search' },
-          { kind: 'retainer', name: 'get_voice_agent' },
-        ],
+        tools: [extensionTool, { kind: 'retainer', name: 'get_voice_agent' }, search],
         system_blocks: ['Read get_guide("voice_agents").'],
       },
-      {
-        tools: [{ kind: 'retainer', name: 'search' }],
-        system_blocks: ['Our customer agents work on Sundays.'],
-      },
+      { tools: [search], system_blocks: ['Our customer agents work on Sundays.'] },
     ]);
 
     // The rules are back: links, the usage kind, and an event's fixed channel.
