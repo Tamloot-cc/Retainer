@@ -650,6 +650,7 @@ export const test = base.extend<
                 inputTokens: 0,
                 outputTokens: 0,
               }),
+              promised: async () => ({ inputTokens: 0, outputTokens: 0 }),
             };
           },
         })

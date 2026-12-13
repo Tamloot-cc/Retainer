@@ -1282,5 +1282,11 @@ message. The typed preview shows its actions and marks simulated results.
 An admin reviews the disclosed fields, actions and account owners before
 publishing a proposal. **Edit with the agent** starts a new proposal.
 Under **Phone numbers**, the published agent shows each number the operator
-assigned. Select a number to dial it. The Conversations list follows with
-the remaining Lines work.
+assigned. Select a number to dial it. The Conversations list follows.
+
+**What the agent did** shows one conversation as a timeline: what the agent
+knew at the start, what was said, each hand-off to its backend model, each
+action with its input and result, and waits of three seconds or more before a
+reply. A hand-off that ran no action stands out. It is closed until opened, and
+sits on the conversation's event (5.6). A conversation with no event has it in
+the Conversations list.
