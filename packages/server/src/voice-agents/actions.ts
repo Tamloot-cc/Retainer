@@ -22,6 +22,7 @@ import {
   writeFields,
 } from '../records/write.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -59,7 +60,10 @@ type ActionContext = {
 
 const refused = (reason: string): Execution => ({ result: { outcome: 'refused', reason } });
 
-function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, value: unknown) {
+export function callerValue(
+  binding: Extract<CustomerBinding, { source: 'caller' }>,
+  value: unknown,
+) {
   switch (binding.type) {
     case 'string':
     case 'full_name': // The record value validator splits the name into first and last.
@@ -71,9 +75,17 @@ function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, va
     case 'boolean':
       return z.boolean().parse(value);
     case 'datetime':
-      return z.iso.datetime({ offset: true }).parse(value);
+      if (!z.iso.datetime({ offset: true }).safeParse(value).success)
+        throw new AppError(
+          422,
+          'invalid_date',
+          'Give the date and time in ISO 8601 with Z or a UTC offset, such as 2026-12-13T09:30:00+02:00',
+        );
+      return value;
     case 'date':
-      return z.iso.date().parse(value);
+      if (!z.iso.date().safeParse(value).success)
+        throw new AppError(422, 'invalid_date', 'Give a real date as YYYY-MM-DD');
+      return value;
     case 'phone': {
       const phone = typeof value === 'string' ? value.trim() : '';
       if (!customerPhone.test(phone))
@@ -85,6 +97,21 @@ function callerValue(binding: Extract<CustomerBinding, { source: 'caller' }>, va
       return phone;
     }
   }
+}
+
+/** A tool takes one address or number as text, so it gets the record's primary one. */
+function toolValue(field: FieldState, value: unknown) {
+  if (field.type !== 'emails' && field.type !== 'phones') return value;
+  const primary = (value as { primary?: string | { number: string } | null } | null)?.primary;
+  if (!primary)
+    throw new AppError(
+      422,
+      'no_address',
+      field.type === 'emails'
+        ? 'No email address is on file for this record. Ask for one or offer to take a message'
+        : 'No phone number is on file for this record. Ask for one or offer to take a message',
+    );
+  return typeof primary === 'string' ? primary : primary.number;
 }
 
 function filterOutputs(action: Extract<CustomerAction, { kind: 'tool' }>, output: unknown) {
@@ -164,7 +191,8 @@ async function resolveInputs(
             'unknown_handle',
             'The record is no longer available for this binding',
           );
-        values[key] = info ? (record.data[info.field.key] ?? null) : record.id;
+        const stored = info ? (record.data[info.field.key] ?? null) : record.id;
+        values[key] = info && action.kind === 'tool' ? toolValue(info.field, stored) : stored;
         break;
       }
       case 'slot': {
@@ -309,9 +337,14 @@ export class CustomerActions {
               throw error;
             execution = refused(
               error instanceof AppError &&
-                ['unknown_handle', 'unknown_slot', 'slot_unavailable', 'invalid_phone'].includes(
-                  error.code,
-                )
+                [
+                  'unknown_handle',
+                  'unknown_slot',
+                  'slot_unavailable',
+                  'invalid_phone',
+                  'invalid_date',
+                  'no_address',
+                ].includes(error.code)
                 ? error.message
                 : 'The action could not be performed with these arguments',
             );

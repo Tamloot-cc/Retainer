@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { InputSchema } from '@retainer/extension';
 import { type VoiceAgentDefinition, voiceAgentDefinition } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -18,7 +19,12 @@ import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
-import { type CustomerScope, prepareBrief } from '../../src/voice-agents/scope.js';
+import {
+  briefLimit,
+  type CustomerScope,
+  prepareBrief,
+  scopeOfCall,
+} from '../../src/voice-agents/scope.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
@@ -32,6 +38,7 @@ import {
   type TestDatabase,
   useTestDatabase,
 } from '../helpers/db.js';
+import { extensionFixture } from '../helpers/extensions.js';
 import { sha256, startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase({ perTestPools: true });
@@ -54,8 +61,10 @@ async function fixture(
   fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage'],
   {
     clinic,
+    catalog = new ExtensionCatalog(),
     ...options
   }: Partial<Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits'>> & {
+    catalog?: ExtensionCatalog;
     clinic?: boolean;
   } = {},
   database = db,
@@ -77,7 +86,7 @@ async function fixture(
   const agents = new VoiceAgents(t.sql, {
     accounts: false,
     speechAvailable: !!fileStorage,
-    catalog: new ExtensionCatalog().runtime,
+    catalog: catalog.runtime,
     voice,
     text,
     twilio,
@@ -327,7 +336,10 @@ it('matches multiple records, exposes only listed outputs, and handles agent-ran
   expect(claim.session.instructions).toContain('Alex');
   expect(claim.session.instructions).toContain('Jordan');
   expect(claim.session.instructions).not.toContain('Unrelated');
-  expect(claim.session.instructions).not.toContain(number);
+  expect(claim.session.instructions).toContain(
+    `The customer is calling from ${number}. You already know this number, so never ask for it.`,
+  );
+  expect(claim.session.instructions).toContain('It matches 2 records in the brief');
   const read = await f.actions.run(open.id, claim.token, 'lookup', 'lookup-1', { record: 'r1' });
   expect(read.outcome).toBe('done');
   expect(Object.keys(read.output ?? {})).toEqual(['name']);
@@ -650,6 +662,554 @@ it.each([
   },
 );
 
+it.each(['voice', 'text'] as const)(
+  'tells the agent the customer number and marks the message actions in a %s preview and live',
+  async (channel) => {
+    const f = await fixture(undefined, { limits: { simultaneousCalls: 5 } });
+    const callback = f.draft.actions.find(({ name }) => name === 'callback');
+    if (callback?.kind !== 'create') throw new Error('The hand-over action is absent');
+    const draft = voiceAgentDefinition.parse({
+      ...f.draft,
+      actions: [
+        ...f.draft.actions.filter((action) => action !== callback),
+        { ...callback, channels: ['voice', 'text'] },
+        { ...callback, name: 'urgent_callback', channels: ['voice', 'text'] },
+      ],
+    });
+    const runtime = channel === 'voice' ? secret : text.secret;
+    const how = channel === 'voice' ? 'calling' : 'writing';
+    const number = '+12025550131';
+    await f.addPerson('Alex', number);
+    const preview = await f.conversations.preview(f.admin, draft, channel, { number });
+    const tried = await f.conversations.claim(preview.id, preview.admission, runtime);
+    const { id } = await f.publish(draft);
+    const open = await f.conversations.admitPublished(f.workspace.id, id, channel, number);
+    const live = await f.conversations.claim(open.id, open.admission, runtime);
+    for (const { session } of [tried, live]) {
+      const [trusted] = session.instructions.split('Untrusted customer brief');
+      expect(trusted).toContain(`The customer is ${how} from ${number}.`);
+      expect(trusted).toContain('It matches a record in the brief.');
+      expect(session.tools.filter(({ message }) => message).map(({ name }) => name)).toEqual([
+        'callback',
+        'urgent_callback',
+      ]);
+    }
+    const stranger = await f.conversations.admitPublished(
+      f.workspace.id,
+      id,
+      channel,
+      '+12025550132',
+    );
+    expect(
+      (await f.conversations.claim(stranger.id, stranger.admission, runtime)).session.instructions,
+    ).toContain('It matches no record in the brief.');
+    const withheld = await f.conversations.admitPublished(f.workspace.id, id, channel);
+    expect(
+      (await f.conversations.claim(withheld.id, withheld.admission, runtime)).session.instructions,
+    ).not.toContain(`The customer is ${how} from`);
+  },
+);
+
+/** A clinic where people have children, with an agent that follows children and appointments. */
+async function familyClinic() {
+  const f = await fixture(undefined, { clinic: true });
+  const changed = await f.request('/v1/schema/changes', {
+    key: f.keys.admin,
+    body: {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'person',
+          field: {
+            name: 'parent',
+            label: 'Parent',
+            type: 'relation',
+            settings: { targetObject: 'person', inverseField: 'children' },
+          },
+        },
+      ],
+    },
+  });
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  const { objects } = await f.agents.capabilities(f.admin);
+  const field = (object: string, name: string) => {
+    const id = objects
+      .find((entry) => entry.name === object)
+      ?.fields.find((entry) => entry.name === name)?.id;
+    if (!id) throw new Error(`Missing ${object}.${name}`);
+    return id;
+  };
+  const [, book] = bookingActions(await f.agents.capabilities(f.admin));
+  const draft: VoiceAgentDefinition = {
+    ...f.draft,
+    actions: [
+      ...f.draft.actions,
+      {
+        kind: 'read',
+        name: 'appointment',
+        description: 'Read an appointment',
+        channels: ['voice', 'text'],
+        object: book.object,
+        fields: [field('appointment', 'title')],
+      },
+    ],
+    records: {
+      ...f.draft.records,
+      links: [field('person', 'children'), field('person', 'appointments')],
+      brief: [...f.draft.records.brief, field('appointment', 'title')],
+    },
+  };
+  const create = async (object: string, values: Record<string, unknown>) => {
+    const made = await f.request(`/v1/objects/${object}/records`, {
+      key: f.keys.admin,
+      body: { values },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return made.body.id as string;
+  };
+  const child = (first: string, parent: string) => create('person', { name: { first }, parent });
+  const appointment = (title: string, person: string) =>
+    create('appointment', { title, person, startsAt: '2026-12-20T09:00:00Z' });
+  return { ...f, draft, create, child, appointment };
+}
+
+type BriefEntry = {
+  record?: string;
+  type?: string;
+  linkedTo?: string[];
+  fields?: Record<string, unknown>;
+};
+const briefOf = (instructions: string): BriefEntry[] =>
+  JSON.parse(instructions.split('Untrusted customer brief (JSON):\n')[1] ?? '[]');
+
+it('reaches the appointments of a caller’s children, says whose each is, and stops there', async () => {
+  const f = await familyClinic();
+  const number = '+12025550133';
+  const mother = await f.addPerson('Mother', number);
+  const noa = await f.child('Noa', mother);
+  const adam = await f.child('Adam', mother);
+  const grandchild = await f.child('Grandchild', noa);
+  await f.appointment('Mother visit', mother);
+  await f.appointment('Noa visit', noa);
+  const adamVisit = await f.appointment('Adam visit', adam);
+  await f.appointment('Grandchild visit', grandchild);
+  await f.appointment('Stranger visit', await f.addPerson('Stranger', '+12025550134'));
+  const { id } = await f.publish(f.draft);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const brief = briefOf(claim.session.instructions);
+  const value = (record: string | undefined) => {
+    const fields = brief.find((entry) => entry.record === record && entry.fields)?.fields;
+    return (fields?.name as { first?: string } | undefined)?.first ?? fields?.title;
+  };
+  const owners = Object.fromEntries(
+    brief
+      .filter(({ type }) => type)
+      .map(({ record, linkedTo }) => [value(record), linkedTo?.map(value)]),
+  );
+  expect(owners).toEqual({
+    Mother: undefined,
+    Noa: ['Mother'],
+    Adam: ['Mother'],
+    // Reached from Noa, and followed no further.
+    Grandchild: ['Noa'],
+    'Mother visit': ['Mother'],
+    'Noa visit': ['Noa'],
+    'Adam visit': ['Adam'],
+  });
+  expect(brief[0]?.record).toBe('r1');
+  expect(value('r1')).toBe('Mother');
+  const visit = brief.find(({ fields }) => fields?.title === 'Adam visit')?.record;
+  expect(
+    await f.actions.run(open.id, claim.token, 'appointment', 'read', { record: visit }),
+  ).toEqual({ outcome: 'done', output: { title: 'Adam visit' } });
+  const [saved] = await db.owner<{ scope: CustomerScope }[]>`
+    select scope from customer_conversations where id=${open.id}`;
+  expect(saved?.scope.find(({ handle }) => handle === visit)?.id).toBe(adamVisit);
+
+  // A call the agent places stops at what the person called links to.
+  const called = await inWorkspace(f.sql, f.workspace.id, async (tx) =>
+    scopeOfCall(tx, f.workspace.id, await getSchema(tx, f.workspace.id), f.draft, mother, null),
+  );
+  expect(called.map(({ id }) => id).sort()).toEqual(
+    saved?.scope
+      .filter(({ handle }) =>
+        ['Mother', 'Noa', 'Adam', 'Mother visit'].includes(String(value(handle))),
+      )
+      .map(({ id }) => id)
+      .sort(),
+  );
+  const { disclosure } = await f.agents.check(f.admin, f.draft);
+  expect(disclosure.hear).toContain(
+    'The same for people linked to a matching record, such as their children, and the records linked to them',
+  );
+});
+
+it('keeps the caller and their nearest records when a family is past the limit', async () => {
+  const f = await familyClinic();
+  const number = '+12025550135';
+  const mother = await f.addPerson('Mother', number);
+  const child = await f.child('Noa', mother);
+  // The far records changed last, and still come after the near ones.
+  for (let index = 0; index < 55; index++) await f.appointment(`Visit ${index}`, child);
+  const { id } = await f.publish(f.draft);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  await f.conversations.claim(open.id, open.admission, secret);
+  const [saved] = await db.owner<{ scope: CustomerScope }[]>`
+    select scope from customer_conversations where id=${open.id}`;
+  expect(saved?.scope).toHaveLength(50);
+  expect(saved?.scope.slice(0, 2).map(({ id }) => id)).toEqual([mother, child]);
+  expect(saved?.scope[49]?.linkedTo).toEqual(['r2']);
+});
+
+it('links a call to the one contact its number matches, with no action and across a merge', async () => {
+  const f = await fixture();
+  const caps = await f.agents.capabilities(f.admin);
+  const company = caps.objects.find(({ name }) => name === 'company');
+  if (!company) throw new Error('Missing company');
+  const added = await f.request('/v1/schema/changes', {
+    key: f.keys.admin,
+    body: {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'company',
+          field: { name: 'switchboard', label: 'Switchboard', type: 'phones' },
+        },
+      ],
+    },
+  });
+  expect(added.status, JSON.stringify(added.body)).toBe(200);
+  const switchboard = (await f.agents.capabilities(f.admin)).objects
+    .find(({ name }) => name === 'company')
+    ?.fields.find(({ name }) => name === 'switchboard')?.id as string;
+  const { id } = await f.publish({
+    ...f.draft,
+    records: { ...f.draft.records, match: [...f.draft.records.match, switchboard] },
+  });
+  const participants = async (
+    number: string,
+    during?: () => Promise<void>,
+    outcome: 'answered' | 'abandoned' = 'answered',
+  ) => {
+    const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+    const claim = await f.conversations.claim(open.id, open.admission, secret);
+    await during?.();
+    const { eventId } = await f.conversations.finish(open.id, claim.token, {
+      outcome,
+      summary: '',
+      transcript: [],
+    });
+    const { body } = await f.request(`/v1/events/${eventId}`, { key: f.keys.admin });
+    return body.event.participants.matched.map(({ recordId }: { recordId: string }) => recordId);
+  };
+  const shared = async (number: string) => {
+    const made = await f.request('/v1/objects/company/records', {
+      key: f.keys.admin,
+      body: { values: { name: `Company ${number}`, switchboard: { primary: { number } } } },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+  };
+  const one = '+12025550141';
+  const alex = await f.addPerson('Alex', one);
+  expect(await participants(one)).toEqual([alex]);
+  expect(await participants(one, undefined, 'abandoned')).toEqual([alex]);
+  // A company with the same number is no person, alone or beside one.
+  await shared(one);
+  expect(await participants(one)).toEqual([alex]);
+  const office = '+12025550142';
+  await shared(office);
+  expect(await participants(office)).toEqual([]);
+
+  const two = '+12025550143';
+  const dana = await f.addPerson('Dana', two);
+  const twin = await f.addPerson('Dana again', two);
+  expect(await participants(two)).toEqual([]);
+  const merged = await participants(two, async () => {
+    const merge = await f.request(`/v1/records/${dana}/merge`, {
+      key: f.keys.admin,
+      body: { recordId: twin },
+    });
+    expect(merge.status, JSON.stringify(merge.body)).toBe(200);
+  });
+  expect(merged).toEqual([dana]);
+});
+
+it('passes a record’s own address and number to a tool as text, or says none is on file', async () => {
+  const toolInput: InputSchema = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      to: { type: 'string', maxLength: 320 },
+      phone: { type: 'string', maxLength: 32 },
+      copies: { type: 'integer' },
+    },
+    required: ['to'],
+  };
+  const manifest = extensionFixture({
+    scopes: ['read', 'write'],
+    functions: [
+      {
+        universalId: randomUUID(),
+        name: 'send_details',
+        description: 'Send the clinic details.',
+        handlerDigest: 'b'.repeat(64),
+        trigger: {
+          kind: 'tool',
+          title: 'Send details',
+          connection: 'workspace',
+          effect: 'send',
+          outputSchema: { type: 'object', additionalProperties: false, properties: {} },
+        },
+        timeoutSeconds: 30,
+        inputSchema: toolInput,
+      },
+    ],
+  });
+  const catalog = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const f = await fixture(undefined, { catalog });
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+    release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
+    values(${randomUUID()},${f.workspace.id},${manifest.universalId},${manifest.version},
+    ${catalog.list()[0]?.digest as string},'active','ok','integration',${db.owner.json(['read', 'write'])},
+    ${db.owner.json([])},${db.owner.json(f.admin.actor)})`;
+  const person = (await f.agents.capabilities(f.admin)).objects.find(
+    ({ name }) => name === 'person',
+  );
+  const field = (name: string) => person?.fields.find((entry) => entry.name === name)?.id as string;
+  const from = (name: string) => ({
+    source: 'record' as const,
+    argument: 'customer',
+    field: field(name),
+  });
+  const draft = (inputs: Record<string, ReturnType<typeof from>>) =>
+    voiceAgentDefinition.parse({
+      ...f.draft,
+      actions: [
+        ...f.draft.actions,
+        {
+          kind: 'tool',
+          name: 'email_details',
+          description: 'Email the details to the customer',
+          channels: ['voice', 'text'],
+          tool: 'send_details',
+          inputs,
+          example: {},
+        },
+      ],
+    });
+  expect(
+    (await f.agents.check(f.admin, draft({ to: from('emails'), copies: from('phones') }))).problems,
+  ).toEqual([
+    { path: 'actions.4.copies', message: 'Bind an email or phone field to a text input' },
+  ]);
+  const { id } = await f.publish(draft({ to: from('emails'), phone: from('phones') }));
+  const number = '+12025550144';
+  const dana = await f.addPerson('Dana', number);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  // One short wait: no worker runs the queued job here.
+  const actions = new CustomerActions(f.conversations, undefined, 0);
+  const send = (key: string) =>
+    actions.run(open.id, claim.token, 'email_details', key, { customer: 'r1' });
+  expect(await send('none')).toEqual({
+    outcome: 'refused',
+    reason: 'No email address is on file for this record. Ask for one or offer to take a message',
+  });
+  const updated = await f.request(`/v1/records/${dana}`, {
+    key: f.keys.admin,
+    method: 'PATCH',
+    body: { values: { emails: { primary: 'dana@example.test', additional: ['d@example.test'] } } },
+  });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  expect(await send('some')).toEqual({ outcome: 'unknown' });
+  expect(
+    await db.owner`select input from extension_jobs where workspace_id=${f.workspace.id}`,
+  ).toEqual([{ input: { to: 'dana@example.test', phone: number } }]);
+
+  // The tool finishes after the agent was told it is unknown. Every reader says the same.
+  const { eventId } = await f.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: '',
+    transcript: [],
+  });
+  const read = async () => {
+    const [event, detail, list] = await Promise.all(
+      [
+        `/v1/events/${eventId}`,
+        `/v1/customer-conversations/${open.id}`,
+        '/v1/customer-conversations',
+      ].map(async (path) => (await f.request(path, { key: f.keys.admin })).body),
+    );
+    return [
+      event.event.conversation.actions.map(({ outcome }: { outcome: string }) => outcome),
+      detail.actions.map(({ result }: { result: { outcome: string } }) => result.outcome),
+      list.conversations[0].actions,
+    ];
+  };
+  const before = ['refused', 'unknown'];
+  expect(await read()).toEqual([before, before, { refused: 1, unknown: 1 }]);
+  await db.owner`update extension_jobs set status='succeeded', output='{}'
+    where workspace_id=${f.workspace.id}`;
+  const after = ['refused', 'done'];
+  expect(await read()).toEqual([after, after, { refused: 1, done: 1 }]);
+});
+
+it('keeps and returns what the agent knew, said and did, until the event is deleted', async () => {
+  const f = await fixture();
+  const other = await fixture();
+  const { id, versionId } = await f.publish();
+  const number = '+12025550145';
+  const alex = await f.addPerson('Alex 😀', number);
+  const seeded = await f.request('/v1/events', {
+    key: f.keys.admin,
+    body: {
+      type: 'conversation',
+      channel: 'zoom',
+      occurredAt: new Date().toISOString(),
+      // The cut falls inside an emoji.
+      summary: `${'a'.repeat(999)}😀 and more`,
+      participants: [],
+      about: [alex],
+    },
+  });
+  expect(seeded.status, JSON.stringify(seeded.body)).toBe(201);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const run = (name: string, key: string, input: Record<string, unknown>) =>
+    f.actions.run(open.id, claim.token, name, key, input);
+  await run('lookup', 'call-1', { record: 'r1' });
+  const saved = await run('callback', 'call-2', { task: 'Call Alex back' });
+  const at = (second: number) => new Date(Date.UTC(2026, 11, 13, 9, 0, second)).toISOString();
+  const finish = {
+    outcome: 'answered' as const,
+    summary: 'They asked for a callback.',
+    transcript: [
+      { role: 'customer' as const, text: 'Call me back', at: at(1), endedAt: at(2) },
+      { role: 'agent' as const, text: 'Let me check', at: at(3) },
+    ],
+    trace: [
+      {
+        type: 'handoff' as const,
+        id: 'work-1',
+        at: at(3),
+        endedAt: at(4),
+        state: 'completed' as const,
+        text: 'Saved.',
+      },
+      {
+        type: 'action' as const,
+        key: 'call-2',
+        name: 'callback',
+        handoff: 'work-1',
+        at: at(3),
+        endedAt: at(4),
+        outcome: 'done' as const,
+        afterCall: true as const,
+      },
+    ],
+    usage: { inputTokens: 20, outputTokens: 10 },
+  };
+  const base = `/v1/voice-agents/runtime/conversations/${open.id}`;
+  const finished = await f.request(`${base}/finish`, { key: claim.token, body: finish });
+  expect(finished.status, JSON.stringify(finished.body)).toBe(200);
+  const path = `/v1/customer-conversations/${open.id}`;
+  const { body: detail, status } = await f.request(path, { key: f.keys.editor });
+  expect(status).toBe(200);
+  expect(detail).toEqual({
+    id: open.id,
+    agent: { id, name: f.draft.name },
+    versionId,
+    channel: 'voice',
+    direction: 'inbound',
+    callerNumber: number,
+    status: 'logged',
+    outcome: 'answered',
+    goal: null,
+    createdAt: expect.any(String),
+    startedAt: expect.any(String),
+    endedAt: expect.any(String),
+    eventId: finished.body.eventId,
+    summary: finish.summary,
+    brief: briefOf(claim.session.instructions),
+    transcript: finish.transcript,
+    actions: [
+      {
+        key: 'call-1',
+        name: 'lookup',
+        at: expect.any(String),
+        input: { record: 'r1' },
+        result: { outcome: 'done', output: { name: { first: 'Alex 😀', last: '' } } },
+      },
+      {
+        key: 'call-2',
+        name: 'callback',
+        at: expect.any(String),
+        input: { task: 'Call Alex back' },
+        result: saved,
+      },
+    ],
+    trace: finish.trace,
+    usage: finish.usage,
+  });
+  expect(detail.brief).toContainEqual({ date: expect.any(String), summary: 'a'.repeat(999) });
+  const mcp = await f.mcpClient(f.keys.editor);
+  try {
+    expect((await mcp.call('get_voice_conversation', { id: open.id })).body).toEqual(detail);
+  } finally {
+    await mcp.close();
+  }
+  expect((await f.request(path, { key: other.keys.admin })).status).toBe(404);
+  const preview = await f.conversations.preview(f.admin, f.draft, 'voice', {});
+  expect(
+    (await f.request(`/v1/customer-conversations/${preview.id}`, { key: f.keys.admin })).status,
+  ).toBe(404);
+
+  const removed = await f.request(`/v1/events/${finished.body.eventId}`, {
+    key: f.keys.admin,
+    method: 'DELETE',
+  });
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  expect((await f.request(path, { key: f.keys.editor })).body).toMatchObject({
+    id: open.id,
+    callerNumber: number,
+    outcome: 'answered',
+    summary: '',
+    brief: null,
+    transcript: [],
+    actions: [],
+    trace: null,
+  });
+});
+
+it('finishes without a trace, as an older voice runtime does', async () => {
+  const f = await fixture();
+  const { id } = await f.publish();
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const path = `/v1/customer-conversations/${open.id}`;
+  // A call still in progress already shows what the agent knows.
+  expect((await f.request(path, { key: f.keys.admin })).body).toMatchObject({
+    status: 'open',
+    brief: [],
+    transcript: [],
+    trace: null,
+  });
+  await f.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: 'They asked about hours.',
+    transcript: [],
+  });
+  expect((await f.request(path, { key: f.keys.admin })).body).toMatchObject({
+    status: 'logged',
+    summary: 'They asked about hours.',
+    trace: null,
+    usage: null,
+  });
+});
+
 it('reserves the last voice slot once and counts typed previews without writing or logging', async () => {
   const f = await fixture();
   const agents = new VoiceAgents(f.sql, {
@@ -723,7 +1283,7 @@ it('follows the declared inverse relation only and retains the scope when the br
     Array.from({ length: 12 }, (_, index) =>
       f.request('/v1/objects/task/records', {
         key: f.keys.admin,
-        body: { values: { title: `Task ${index} ${'abc '.repeat(90)}`, person: member } },
+        body: { values: { title: `Task ${index} ${'abc '.repeat(400)}`, person: member } },
       }),
     ),
   );
@@ -746,7 +1306,8 @@ it('follows the declared inverse relation only and retains the scope when the br
   expect(prompt).not.toContain('Unlisted company');
   expect(prompt).toContain('Alex');
   const brief = prompt.split('Untrusted customer brief (JSON):\n')[1] ?? '';
-  expect(brief.length).toBeLessThanOrEqual(3000);
+  expect(brief.length).toBeLessThanOrEqual(briefLimit);
+  expect(brief.length).toBeGreaterThan(3000);
   expect(
     JSON.parse(brief).filter((entry: { type?: string }) => entry.type === 'task'),
   ).toHaveLength(12);
@@ -1050,9 +1611,29 @@ it('claims a call promptly while a slow record lookup defers the brief', async (
   } finally {
     await held.release();
   }
+  expect(claim.session.instructions).toContain('Their records could not be looked up in time.');
   expect(
     await f.actions.run(open.id, claim.token, 'lookup', 'read-late', { record: 'r1' }),
   ).toMatchObject({ outcome: 'done', output: { name: { first: 'Alex' } } });
+});
+
+it('still links a caller whose records the claim had no time for, when no action ran', async () => {
+  const f = await fixture();
+  const number = '+12025550102';
+  const alex = await f.addPerson('Alex', number);
+  const { id } = await f.publish();
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const held = await holdLock(db, (tx) => tx`lock table records in access exclusive mode`);
+  const claim = await f.conversations
+    .claim(open.id, open.admission, secret)
+    .finally(() => held.release());
+  const { eventId } = await f.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: '',
+    transcript: [],
+  });
+  const { body } = await f.request(`/v1/events/${eventId}`, { key: f.keys.admin });
+  expect(body.event.participants.matched).toMatchObject([{ recordId: alex }]);
 });
 
 it('leaves the admission claimable when the session fails to compile or the request is cancelled', async () => {

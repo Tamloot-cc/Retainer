@@ -81,6 +81,18 @@ export async function discardCallAudio(tx: Tx, id: string) {
   if (recording) await discardRow(tx, recording);
 }
 
+/**
+ * A call that ended in a mailbox keeps nothing it heard: no audio, and no action
+ * input or output, where the agent may have written it. Its brief goes as well.
+ */
+export async function forgetMailbox(tx: Tx, id: string) {
+  await discardCallAudio(tx, id);
+  await tx`update customer_action_calls set input='{}',
+    result=case when result is not null then jsonb_build_object('outcome',result->'outcome') end
+    where conversation_id=${id}`;
+  await tx`update customer_conversations set brief=null where id=${id}`;
+}
+
 /** Retainer's own reason for hanging up says more than Twilio's status. */
 const hangupOutcome = { machine: 'voicemail', stopped: 'canceled' } as const;
 
@@ -101,7 +113,7 @@ export async function endOutboundCall(tx: Tx, row: ConversationRow, reported: Cu
     return;
   }
   const outcome = row.hangup_reason ? hangupOutcome[row.hangup_reason] : reported;
-  if (outcome === 'voicemail') await discardCallAudio(tx, row.id);
+  if (outcome === 'voicemail') await forgetMailbox(tx, row.id);
   const finish = {
     outcome,
     summary: unansweredSummary(outcome, row.goal ?? ''),

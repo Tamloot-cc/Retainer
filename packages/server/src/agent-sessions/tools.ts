@@ -64,6 +64,7 @@ export const CHAT_BUILD_TOOLS = [
   'get_dashboard',
   'get_voice_agent_capabilities',
   'get_voice_agent',
+  'get_voice_conversation',
   'check_voice_agent',
 ] as const;
 

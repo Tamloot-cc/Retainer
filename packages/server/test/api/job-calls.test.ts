@@ -457,11 +457,33 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   const person = await world.person('Dana', dana);
   const j = await job(world, person);
   await place(world, j.lease, person);
-  const { done, claim } = await answer(world);
+  const { done, claim } = await answer(world, {
+    trace: [
+      {
+        type: 'handoff',
+        id: 'work-1',
+        at: '2026-12-13T09:00:00.000Z',
+        state: 'completed',
+        text: 'Dana is away until Sunday.',
+      },
+      {
+        type: 'action',
+        key: 'heard',
+        name: 'take_message',
+        at: '2026-12-13T09:00:00.000Z',
+        outcome: 'done',
+      },
+    ],
+  });
+  expect(claim.session.instructions).toContain(`You called the customer at ${dana}.`);
   expect((await world.hook('detection', { CallSid: callSid, AnsweredBy: 'human' })).status).toBe(
     204,
   );
   expect(world.dialer.end).not.toHaveBeenCalled();
+  // The agent wrote down what the mailbox said before anyone knew it was one.
+  await db.owner`insert into customer_action_calls(workspace_id,conversation_id,key,name,input,effect,result)
+    select workspace_id,id,'heard','take_message','{"message":"Dana is away until Sunday"}','create',
+      '{"outcome":"done","output":{"echo":"away until Sunday"}}' from customer_conversations where direction='outbound'`;
   // Part of the greeting was already uploaded.
   const { id: call } = await world.row();
   await db.owner`insert into recordings(id,workspace_id,owner,actor,client_recording_id,source,media_type,storage_id,started_at)
@@ -483,8 +505,23 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   expect(
     await new CustomerActions(world.conversations).run(stream.id, claim.token, 'end', 'late', {}),
   ).toEqual({ outcome: 'refused', reason: 'The call is ending' });
+  expect((await world.row()).brief).not.toEqual(null);
   // What the runtime makes of the greeting it heard does not matter.
   await done();
+  const { brief, finish } = await world.row();
+  expect(brief).toBeNull();
+  expect(finish).toMatchObject({ outcome: 'voicemail', transcript: [] });
+  expect(finish.trace).toEqual([
+    expect.objectContaining({ type: 'handoff', id: 'work-1', state: 'completed', text: '' }),
+    expect.objectContaining({ type: 'action', key: 'heard', outcome: 'done' }),
+  ]);
+  expect(await db.owner`select input,result from customer_action_calls`).toEqual([
+    { input: {}, result: { outcome: 'done' } },
+  ]);
+  const stored = await db.owner`select to_jsonb(c)::text as row from customer_conversations c
+    union all select to_jsonb(a)::text from customer_action_calls a
+    union all select to_jsonb(r)::text from records r`;
+  expect(stored.filter(({ row }) => row.includes('away'))).toEqual([]);
   const [sent] = await deliveries(j.jobId);
   expect(sent?.payload).toMatchObject({ outcome: 'voicemail' });
   expect(sent?.payload.summary).toContain('A mailbox answered.');

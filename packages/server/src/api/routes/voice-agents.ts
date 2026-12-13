@@ -23,6 +23,7 @@ import {
   conversationVersion,
   customerActor,
 } from '../../voice-agents/conversation.js';
+import { readCustomerConversation } from '../../voice-agents/detail.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
 
 const runtime = '/v1/voice-agents/runtime/conversations/:id';
@@ -177,6 +178,9 @@ export function voiceAgentRoutes(
     if (!query.success) throw new AppError(400, 'invalid_request', 'Invalid conversation query');
     return c.json(await agents.conversations(c.get('caller'), query.data));
   });
+  app.get('/customer-conversations/:id', requireScope('read'), async (c) =>
+    c.json(await readCustomerConversation(agents.sql, c.get('caller'), idParam(c))),
+  );
   app.post('/voice-agents/:id/pause', requireScope('admin'), async (c) => {
     const { paused } = await readBody(c, z.strictObject({ paused: z.boolean() }), 1024);
     return c.json(await agents.pause(c.get('caller'), idParam(c), paused));

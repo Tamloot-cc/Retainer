@@ -5177,6 +5177,8 @@ export const customerConversations = pgTable(
     deadline: timestamptz('deadline').notNull(),
     model: jsonb('model').notNull(),
     scope: jsonb('scope'),
+    /** What the agent was told about the customer at its latest claim (voice agents spec §7). */
+    brief: jsonb('brief'),
     textHistory: jsonb('text_history').notNull().default([]),
     turns: integer('turns').notNull().default(0),
     slots: jsonb('slots').notNull().default({}),
