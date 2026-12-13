@@ -488,6 +488,8 @@ export function FieldProperty({
               size="iconSmall"
               aria-label={`Edit ${field.label}`}
               title="Edit"
+              tooltipSide="right"
+              tooltipSideOffset={32}
               onClick={() => setEditing(true)}
             >
               <Pencil size={13} />

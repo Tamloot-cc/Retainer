@@ -55,6 +55,7 @@ export function Button({
   className,
   tooltip,
   tooltipSide,
+  tooltipSideOffset,
   shortcut,
   title,
   ...props
@@ -67,6 +68,7 @@ export function Button({
   /** Optional help. Icon sizes use the accessible label by default. */
   tooltip?: string;
   tooltipSide?: 'top' | 'bottom' | 'right';
+  tooltipSideOffset?: number;
   /** Pass null when a control temporarily has no shortcut. */
   shortcut?: string | null;
 }) {
@@ -86,7 +88,12 @@ export function Button({
     />
   );
   return hint || shortcut !== undefined ? (
-    <ActionTooltip label={hint} shortcut={shortcut} side={tooltipSide}>
+    <ActionTooltip
+      label={hint}
+      shortcut={shortcut}
+      side={tooltipSide}
+      sideOffset={tooltipSideOffset}
+    >
       {control}
     </ActionTooltip>
   ) : (

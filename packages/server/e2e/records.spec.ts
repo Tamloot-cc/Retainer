@@ -109,6 +109,10 @@ test('edits schema-driven scalar and composite fields through the real API', asy
     await expect(page.getByRole('listbox')).toHaveCount(0);
   }
   await editWithShortcut('Score', '42.5');
+  // Keep the mouse hint visible while clicking the edit control in the next row.
+  await page.getByText('Score', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Edit Score', exact: true }).hover();
+  await expect(page.locator('[data-action-tooltip][data-hoverable]')).toHaveText('Edit');
   await pick('Active', 'Yes');
   await editWithShortcut('Renewal date', '2026-12-01');
   await editWithShortcut('Meeting at', '2026-12-01T14:30');
