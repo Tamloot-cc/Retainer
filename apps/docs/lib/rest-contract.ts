@@ -632,6 +632,8 @@ endpoint({
   parameters: [
     ...pageParams(50, 200),
     query('link', 'Filter by how the event is attached.', attachment),
+    query('channel', 'Only events from this source.'),
+    query('include', 'Use channels on the first unfiltered page to list all available sources.'),
   ],
   response: { schema: ref('AttachedEventPage') },
 });

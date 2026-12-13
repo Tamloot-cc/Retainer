@@ -595,7 +595,7 @@ export function Tabs({
     <div
       ref={bar}
       className={cn(
-        'flex border-b border-border',
+        'flex items-center border-b border-border',
         sticky && 'sticky top-[var(--sticky-top,3rem)] z-20 bg-background',
       )}
     >
@@ -604,7 +604,7 @@ export function Tabs({
         aria-label="Sections"
         className={cn(
           'flex min-w-0 flex-1 gap-1',
-          wrap ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]',
+          wrap ? 'flex-wrap' : 'overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
         )}
       >
         {items.map((i) => (
@@ -614,7 +614,7 @@ export function Tabs({
             aria-current={value === i.value ? 'page' : undefined}
             onClick={() => onChange(i.value)}
             className={cn(
-              '-mb-px flex items-center gap-2 border-b-2 px-2.5 py-2 text-sm font-medium',
+              'flex items-center gap-2 border-b-2 px-2.5 py-2 text-sm font-medium pointer-coarse:min-h-11 focus-visible:-outline-offset-2',
               wrapLabels
                 ? 'sm:shrink-0 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-1 max-sm:py-1 max-sm:text-center max-sm:text-xs pointer-coarse:min-h-11'
                 : 'shrink-0',

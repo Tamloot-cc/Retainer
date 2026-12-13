@@ -33,6 +33,7 @@ test('deletes an event and refreshes the affected memory', async ({ page, retain
     page.getByText(/1 assertions retracted, 1 records recomputed, 1 facts hidden/),
   ).toBeVisible();
   await page.goto(`${r.url}/app/r/${record.id}`);
+  await page.getByRole('button', { name: 'Facts', exact: true }).click();
   await expect(page.getByText('No facts yet')).toBeVisible();
 });
 
@@ -262,7 +263,7 @@ test('an event page has comments, claims and history, and no memory of its own',
   await expect(page.getByText('No comments yet')).toBeVisible();
 
   await sections.getByRole('button', { name: /^Claims/ }).click();
-  await expect(sections.getByRole('button', { name: /^Claims/ })).toContainText('2');
+  await expect(sections.getByRole('button', { name: /^Claims/ })).toHaveText('Claims');
   const values = page.getByRole('list', { name: 'Values citing this event' });
   await expect(values).toContainText('Name set to');
   await expect(values).toContainText('Acme Holdings');
@@ -292,11 +293,9 @@ test('an event page has comments, claims and history, and no memory of its own',
   await expect(page.getByRole('list', { name: 'Facts' })).toContainText('Recorded with consent');
   await page.goto(`${r.url}/app/r/${acme.id}`);
   await expect(sections.getByRole('button')).toHaveText([
-    /^Comments/,
-    /^Facts/,
-    'Events',
-    'Calendar',
-    'History',
+    'Timeline',
+    'Comments',
+    'Facts',
     'Linked',
   ]);
 });

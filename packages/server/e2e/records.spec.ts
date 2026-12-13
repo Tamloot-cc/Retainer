@@ -427,11 +427,9 @@ test('shows Linked even on an entity with no relations', async ({ page, retainer
   await page.goto(`${r.url}/app/r/${site.id}?tab=linked`);
   const sections = page.getByRole('navigation', { name: 'Sections' });
   await expect(sections.getByRole('button')).toHaveText([
+    'Timeline',
     'Comments',
     'Facts',
-    'Events',
-    'Calendar',
-    'History',
     'Linked',
   ]);
   await expect(page.getByText('No linked records')).toBeVisible();
@@ -473,13 +471,13 @@ test('the record sheet keeps long text inside it, and its tabs still as they cha
       overflow: await scroller.evaluate((el) => el.scrollWidth - el.clientWidth),
     });
     // Scrolled down a long tab, every other tab starts right under the row.
-    await nav.getByRole('button', { name: 'Events' }).click();
+    await nav.getByRole('button', { name: 'Timeline' }).click();
     await expect(sheet.getByRole('list', { name: 'Events' })).toBeVisible();
     await scroller.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const stuck = (await place()).top;
-    for (const tab of [/^Comments/, /^Facts/, 'History', /^Linked/, 'Events']) {
+    for (const tab of [/^Comments/, /^Facts/, /^Linked/, 'Timeline']) {
       await nav.getByRole('button', { name: tab }).click();
       await page.waitForLoadState('networkidle');
       const now = await place();
@@ -522,7 +520,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
     `"id": "${dana.id}"`,
   );
   // Event rows show how they are attached and their raw identity.
-  await page.getByRole('main').getByRole('button', { name: 'Events', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Timeline', exact: true }).click();
   await expect(page.getByText('via {"kind":"participant"}')).toBeVisible();
   await expect(page.getByText('externalId "zoom-42"')).toBeVisible();
   // An event names its own write path.
@@ -543,7 +541,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
   await expect(page.getByText('upsert_record')).toHaveCount(0);
 });
 
-test('Linked groups pages by object and agrees with context and the tab count', async ({
+test('Linked groups pages by object and keeps a stable tab label', async ({
   page,
   retainer: r,
 }) => {
@@ -578,7 +576,7 @@ test('Linked groups pages by object and agrees with context and the tab count', 
   await expect(tasks.getByText('Done', { exact: true })).toBeVisible();
   await expect(tasks.getByText('Via Company on the linked record', { exact: true })).toHaveCount(2);
   await expect(tasks.getByText('company', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Linked/ })).toContainText('3');
+  await expect(page.getByRole('button', { name: /^Linked/ })).toHaveText('Linked');
   await expect(page.getByRole('list', { name: 'People' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Load more' }).click();
   await expect(
@@ -588,10 +586,55 @@ test('Linked groups pages by object and agrees with context and the tab count', 
 
   // An address saved when History was called Timeline still opens it.
   await page.goto(`${r.url}/app/r/${acme.id}?tab=timeline`);
-  const sections = page.getByRole('navigation', { name: 'Sections' });
-  await expect(sections.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
   await expect(page.getByText('Name set to')).toBeVisible();
+});
+
+test('record timeline filters sources and keeps section navigation stationary', async ({
+  page,
+  retainer: r,
+}) => {
+  const { record } = await r.request('/objects/person/records', {
+    values: { name: 'Dana Levi', jobTitle: 'Designer' },
+  });
+  for (const [channel, title, summary] of [
+    [
+      'gmail',
+      'Consultation follow-up',
+      'Sent Dana a summary of the visit and two possible dates for the next appointment.',
+    ],
+    ['zoom', 'Initial consultation', 'נקבעה פגישת המשך ליום שלישי בשעה 14:00.'],
+  ] as const) {
+    await r.request('/events', {
+      type: 'conversation',
+      channel,
+      occurredAt: '2026-10-11T10:00:00Z',
+      title,
+      summary,
+      about: [record.id],
+    });
+  }
+  await signIn(page, r.url, r.keys.user);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`${r.url}/app/r/${record.id}`);
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    const events = page.getByRole('list', { name: 'Events' });
+    await expect(events.getByRole('listitem')).toHaveCount(2);
+    if (width === 390) await page.getByRole('button', { name: /Jump to activity/ }).click();
+    await expect(sections).toBeInViewport();
+    await page.screenshot({ path: `/tmp/rs-${width}.png` });
+    await page.getByRole('combobox', { name: 'Filter by source' }).selectOption('gmail');
+    await expect(events.getByRole('listitem')).toHaveCount(1);
+    await expect(events).toContainText('Consultation follow-up');
+    expect(await sections.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    const top = (await sections.boundingBox())?.y;
+    await sections.getByRole('button', { name: 'Comments' }).click();
+    await expect(page.getByText('No comments yet')).toBeVisible();
+    await page.screenshot({ path: `/tmp/rs-c${width}.png` });
+    expect((await sections.boundingBox())?.y).toBe(top);
+  }
 });

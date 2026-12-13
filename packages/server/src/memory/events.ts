@@ -832,14 +832,18 @@ export async function attachedEventPage(
   limit: number,
   cursor?: string,
   link?: EventAttachment,
+  channel?: string,
+  includeChannels = false,
 ): Promise<{
+  channels?: string[];
   items: AttachedEvent[];
   nextCursor: string | null;
   references: Record<string, RecordReference>;
 }> {
   const history = eventHistory(tx, schema, workspaceId, recordId, {
     link,
-    where: (time, id) => after(tx, time, id, cursor, true),
+    where: (time, id) =>
+      tx`(${after(tx, time, id, cursor, true)}) and ${channel ? tx`e.channel = ${channel}` : tx`true`}`,
     limit: limit + 1,
   });
   const rows = await tx<
@@ -857,6 +861,18 @@ export async function attachedEventPage(
     const row = result.items[i];
     return row && record.event ? [{ ...record, event: record.event, via: viaOf(schema, row) }] : [];
   });
+  // Offer sources from older pages too. The common single-page read needs no extra query.
+  let channels: string[] | undefined;
+  if (includeChannels && !cursor && !channel && !link) {
+    channels = result.nextCursor
+      ? (
+          await tx<{ channel: string }[]>`
+          select distinct e.channel from ${eventHistory(tx, schema, workspaceId, recordId)} h
+          join event_records e on e.record_id=h.event_id where e.channel is not null
+          order by e.channel`
+        ).map((row) => row.channel)
+      : [...new Set(items.flatMap(({ event }) => (event.channel ? [event.channel] : [])))].sort();
+  }
   // Labels for every record the page names, in one read, so a client never
   // fetches one per participant.
   const named = items.flatMap(({ event, via }) => [
@@ -868,6 +884,7 @@ export async function attachedEventPage(
   return {
     items,
     nextCursor: result.nextCursor,
+    channels,
     references: await references(tx, schema, [...new Set(named)]),
   };
 }

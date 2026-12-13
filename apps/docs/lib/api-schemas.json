@@ -10799,6 +10799,12 @@
             ]
           }
         },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "nextCursor": {
           "type": ["string", "null"]
         },

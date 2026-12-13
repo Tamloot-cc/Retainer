@@ -513,7 +513,16 @@ describe('GET /v1/records/:id/events', () => {
       about: [dana, company],
       fields: { account: company },
     });
-    const about = await logEvent({ occurredAt: '2026-10-03T10:00:00Z', about: [dana] });
+    const about = await logEvent({
+      channel: 'gmail',
+      occurredAt: '2026-10-03T10:00:00Z',
+      about: [dana],
+    });
+    expect((await page(dana, '?limit=1&include=channels')).body.channels).toEqual([
+      'gmail',
+      'test',
+    ]);
+    expect((await page(dana, '?channel=gmail&limit=1')).body.items).toMatchObject([{ id: about }]);
     const field = await logEvent({
       occurredAt: '2026-10-02T10:00:00Z',
       fields: { account: company },

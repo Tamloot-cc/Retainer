@@ -1049,6 +1049,7 @@ const responses = {
   AttachedEventPage: response<AttachedEventPage>()(
     z.object({
       items: z.array(record.extend({ event: eventDetails, via })),
+      channels: z.array(text).optional(),
       nextCursor: text.nullable(),
       references,
     }),

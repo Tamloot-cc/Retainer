@@ -6,9 +6,24 @@ import { Button } from './index.js';
 // Entries: the one list style under a record's tabs. Rows divided by a line,
 // never a panel per row, so a record's memory reads as one column.
 
-export function EntryList({ label, children }: { label: string; children: ReactNode }) {
+export function EntryList({
+  label,
+  children,
+  timeline,
+}: {
+  label: string;
+  children: ReactNode;
+  timeline?: boolean;
+}) {
   return (
-    <ul aria-label={label} className="flex list-none flex-col divide-y divide-border">
+    <ul
+      aria-label={label}
+      className={cn(
+        'flex list-none flex-col divide-y divide-border',
+        timeline &&
+          '[&>li:not(:last-child)]:before:absolute [&>li:not(:last-child)]:before:top-10 [&>li:not(:last-child)]:before:-bottom-3 [&>li:not(:last-child)]:before:left-3.5 [&>li:not(:last-child)]:before:w-px [&>li:not(:last-child)]:before:bg-border',
+      )}
+    >
       {children}
     </ul>
   );
@@ -89,6 +104,7 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
     <div className="flex min-w-0 flex-col items-start gap-0.5">
       <p
         ref={text}
+        dir="auto"
         className={cn(
           'm-0 w-full whitespace-pre-line [overflow-wrap:anywhere]',
           !open && clamp === 3 && 'line-clamp-3',
@@ -174,9 +190,9 @@ export function EntryComposer({
   action: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3">
+    <div className="mt-2 flex flex-col gap-1 rounded-xl border border-input bg-background p-2 focus-within:border-ring [&_textarea]:min-h-11 [&_textarea]:border-0 [&_textarea]:p-1.5 [&_textarea:focus]:ring-0 [&_textarea]:[field-sizing:content] [&_textarea]:max-h-64">
       {input}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-end gap-2 pointer-coarse:[&_button]:min-h-11">
         {hint}
         {action}
       </div>

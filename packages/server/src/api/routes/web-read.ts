@@ -87,6 +87,8 @@ export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false
           limitParam(c, 50, 200),
           c.req.query('cursor'),
           link as (typeof EVENT_ATTACHMENTS)[number] | undefined,
+          c.req.query('channel'),
+          c.req.query('include') === 'channels',
         ),
       );
     }),

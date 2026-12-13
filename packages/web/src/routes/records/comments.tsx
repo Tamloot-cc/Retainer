@@ -10,7 +10,6 @@ import {
   Button,
   Code,
   Dialog,
-  Empty,
   Entry,
   EntryComposer,
   EntryList,
@@ -97,15 +96,7 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
         </LoadMore>
       ) : null}
       {comments.data && !items.length ? (
-        <Empty
-          quiet
-          title="No comments yet"
-          description={
-            writable
-              ? 'Tell the team something about this record. Comments are for people; agents read them but never cite them.'
-              : 'Nobody on the team has written anything here.'
-          }
-        />
+        <div className="pt-3 text-sm text-muted-foreground">No comments yet</div>
       ) : null}
       {items.length ? (
         <EntryList label="Comments">
@@ -148,7 +139,9 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       icon={UserRound}
       title={
         <>
-          <EntryName>{authorName(comment.author)}</EntryName>
+          <EntryName>
+            <bdi>{authorName(comment.author)}</bdi>
+          </EntryName>
           {comment.editedAt ? <Muted small>edited</Muted> : null}
         </>
       }
@@ -295,6 +288,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
       <Textarea
         prose
         aria-label="Edit comment"
+        dir="auto"
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
@@ -341,7 +335,9 @@ function CommentBox({ recordId }: { recordId: string }) {
           <Textarea
             prose
             aria-label="Add a comment"
-            placeholder="Add a comment…"
+            dir="auto"
+            rows={1}
+            placeholder="Leave a note for your team…"
             value={body}
             onChange={(e) => write(e.target.value)}
             onKeyDown={onKeyDown}
@@ -374,7 +370,7 @@ function CommentBox({ recordId }: { recordId: string }) {
   );
 }
 
-/** The list, and the record, whose tab shows the count. */
+/** Refresh the conversation and record metadata. */
 function refreshComments(
   client: ReturnType<typeof useQueryClient>,
   workspaceId: string,

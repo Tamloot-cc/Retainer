@@ -234,6 +234,7 @@ test('late comment success preserves newer edits, selection and the remounted dr
     await box.press('ControlOrMeta+Enter');
     await saved.promise;
     await box.fill('Second update — still typing');
+    await page.getByRole('button', { name: 'Timeline', exact: true }).click();
     await page.getByRole('button', { name: 'History', exact: true }).click();
     await expect(box).toHaveCount(0);
     await page.getByRole('button', { name: /^Comments/ }).click();

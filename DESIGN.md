@@ -127,3 +127,21 @@
   for user-written text. Mirror directional controls with navigation.
 - Isolate names, times, dates, addresses and identifiers from surrounding
   text so they keep their order when displayed or copied.
+
+## Record pages
+
+- Lead with what happened and what comes next. Keep the record’s current
+  values within reach. On narrow screens, give people a shortcut past long
+  lists of fields.
+- Use tabs for distinct tasks. Put alternate views of the same activity
+  together. Keep team discussion distinct from customer communication,
+  scheduled appointments and the audit trail.
+- Keep the same opening view as records gain data. Only show counts across
+  a set of tabs when each count is available, comparable and useful.
+- Switch sections in place. Keep the tab row still, give it no vertical
+  scroll of its own and keep direct links to specific views working.
+- Show the source, time and a readable summary for each interaction.
+  Offer filters that distinguish the actual entries. Apply them across
+  all pages and give people a visible way to clear them.
+- When someone can start a conversation, lead with the composer. Keep
+  empty-state copy short and put secondary guidance behind help.

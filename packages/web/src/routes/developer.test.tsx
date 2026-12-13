@@ -112,7 +112,11 @@ describe('a record in developer view', () => {
 
   function show(on: boolean | ViewLevel, tab?: string) {
     const level: ViewLevel = on === true ? 'developer' : on === false ? 'off' : on;
-    vi.spyOn(api, 'facts').mockResolvedValue({ facts: [], nextCursor: null } as never);
+    vi.spyOn(api, 'recordEvents').mockResolvedValue({
+      items: [],
+      references: {},
+      nextCursor: null,
+    });
     render(
       <QueryClientProvider client={new QueryClient()}>
         <WorkspaceContext.Provider
@@ -139,7 +143,9 @@ describe('a record in developer view', () => {
     expect(screen.queryByRole('button', { name: 'JSON' })).toBeNull();
     expect(screen.queryByText('domain')).toBeNull();
     // A JSON tab in the address falls back to the first tab.
-    expect(screen.getByRole('button', { name: 'Facts' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Timeline' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
   });
 
   it('shows the class, ID, write path, API names and the record as JSON when on', async () => {

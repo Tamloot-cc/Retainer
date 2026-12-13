@@ -71,14 +71,11 @@ afterEach(() => {
 describe('which tabs a record has', () => {
   const entity = { isEvent: false, developer: false };
 
-  it('gives an entity its memory, comments first', () => {
-    expect(labels(memoryTabs(entity))).toEqual([
-      'Comments',
-      'Facts',
-      'Events',
-      'History',
-      'Linked',
-    ]);
+  it('keeps entity navigation stable regardless of counts', () => {
+    const tabs = memoryTabs({ ...entity, counts: { comments: 2, facts: 0, linked: 3, claims: 0 } });
+    expect(labels(tabs)).toEqual(['Timeline', 'Comments', 'Facts', 'Linked']);
+    expect(tabs.every((t) => !('count' in t))).toBe(true);
+    expect(defaultMemoryTab(false)).toBe('events');
   });
 
   it('gives an event comments, claims and history, and none of what an entity has (5.1)', () => {
@@ -104,44 +101,14 @@ describe('which tabs a record has', () => {
   it('keeps Facts on an event only when facts are stored on it, so none become unreachable', () => {
     const event = { ...entity, isEvent: true };
     const counts = { comments: 0, facts: 2, linked: 0, claims: 0 };
-    expect(memoryTabs({ ...event, counts }).map((t) => [t.label, t.count])).toEqual([
-      ['Comments', undefined],
-      ['Claims', undefined],
-      ['History', undefined],
-      ['Facts', 2],
+    expect(labels(memoryTabs({ ...event, counts }))).toEqual([
+      'Comments',
+      'Claims',
+      'History',
+      'Facts',
     ]);
     expect(labels(memoryTabs({ ...event, counts: { ...counts, facts: 0 } }))).not.toContain(
       'Facts',
-    );
-    expect(defaultMemoryTab(true, counts)).toBe('comments');
-  });
-
-  it('counts only what there is, and never fans out to count activity', () => {
-    const tabs = memoryTabs({
-      ...entity,
-      counts: { comments: 2, facts: 0, linked: 3, claims: 9 },
-    });
-    expect(tabs.map((t) => [t.label, t.count])).toEqual([
-      ['Comments', 2],
-      ['Facts', undefined],
-      ['Events', undefined],
-      ['History', undefined],
-      ['Linked', 3],
-    ]);
-    expect(
-      memoryTabs({
-        ...entity,
-        isEvent: true,
-        counts: { comments: 0, facts: 0, linked: 1, claims: 4 },
-      }).map((t) => t.count),
-    ).toEqual([undefined, 4, undefined]);
-  });
-
-  it('opens where people wrote something, then on what agents remember', () => {
-    expect(defaultMemoryTab(false)).toBe('facts');
-    expect(defaultMemoryTab(false, { comments: 0, facts: 2, linked: 0, claims: 0 })).toBe('facts');
-    expect(defaultMemoryTab(false, { comments: 1, facts: 2, linked: 0, claims: 0 })).toBe(
-      'comments',
     );
     expect(defaultMemoryTab(true)).toBe('comments');
   });
@@ -213,8 +180,31 @@ describe('MemoryTabs', () => {
     );
   });
 
+  it('filters the whole timeline by source and lets people clear it', async () => {
+    const query = vi.spyOn(api, 'recordEvents').mockResolvedValue({
+      items: [],
+      channels: ['gmail', 'voice_agent'],
+      references: {},
+      nextCursor: null,
+    });
+    show(record({}));
+    const filter = await screen.findByRole('combobox', { name: 'Filter by source' });
+    await userEvent.selectOptions(filter, 'gmail');
+    expect(query).toHaveBeenLastCalledWith(
+      'r1',
+      expect.objectContaining({ channel: 'gmail', cursor: undefined }),
+    );
+    await userEvent.selectOptions(filter, '');
+    expect((filter as HTMLSelectElement).value).toBe('');
+  });
+
   it('asks for the new tab and clears the last tab’s filters', async () => {
     vi.spyOn(api, 'facts').mockResolvedValue({ facts: [], nextCursor: null } as never);
+    vi.spyOn(api, 'recordEvents').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      references: {},
+    });
     const set = show(record({ object: 'deal' }));
     expect(screen.getByRole('button', { name: 'Linked' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'History' }));
@@ -240,7 +230,7 @@ describe('MemoryTabs', () => {
       .spyOn(api, 'facts')
       .mockResolvedValueOnce({ facts: [fact('f1', 'one')], nextCursor: 'c2' } as never)
       .mockResolvedValueOnce({ facts: [fact('f2', 'two')], nextCursor: null } as never);
-    show(record({}));
+    show(record({}), 'facts');
     expect(await screen.findByText('one')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('two')).toBeTruthy();

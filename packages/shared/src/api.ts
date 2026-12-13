@@ -638,6 +638,8 @@ export type AttachedEvent = PresentedRecord & { event: EventDetails; via: Via };
  * its events name (participants, candidates, `about`, rollup sources).
  */
 export type AttachedEventPage = Page<AttachedEvent> & {
+  /** All available sources on the first unfiltered page. */
+  channels?: string[];
   references: Record<string, RecordReference>;
 };
 /** `POST /v1/events` input (6.2). */

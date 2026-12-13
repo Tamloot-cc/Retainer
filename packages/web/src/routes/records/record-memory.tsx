@@ -10,7 +10,16 @@ import type {
 import { isCollectionRelation } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { CalendarClock, Lightbulb, Link2, PencilLine, Undo2 } from 'lucide-react';
+import {
+  CalendarClock,
+  Lightbulb,
+  Link2,
+  Mail,
+  MessageCircle,
+  PencilLine,
+  Phone,
+  Undo2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
@@ -91,17 +100,15 @@ export function useMemoryNav(): MemoryNav {
     fact: search.fact,
     set: (change) =>
       void setSearch(change, {
+        resetScroll: false,
         state: (previous) => ({ ...previous, recordMemoryFirst: first }),
       }),
   };
 }
 
-/** A count on a tab only when there is something to count. */
-const counted = (count: number | undefined) => (count ? { count } : {});
-
 /** What each tab holds, in plain words, for its info button. */
 const TAB_HINTS = {
-  comments: 'Notes your team wrote about this record.',
+  comments: 'Team notes. Agents can read comments but never cite them.',
   facts: 'What is known about this record, in plain words. Each fact shows where it came from.',
   calendar: 'Scheduled meetings linked to this record.',
   events: 'Meetings, calls, emails and other events linked to this record.',
@@ -115,25 +122,25 @@ const TAB_HINTS = {
 };
 
 /** One tab of a record's memory. Its value must have a hint, so a new tab can't skip one. */
-type MemoryTab = { value: keyof typeof TAB_HINTS; label: string; count?: number };
+type MemoryTab = { value: keyof typeof TAB_HINTS; label: string };
 
 /**
  * The tabs of a record's memory. An event's are what is written on it, what
  * cites it and how its fields changed; an event has no activity of its own (5.1).
  * `remember` can still store a fact on an event, so an event that has some keeps
  * a Facts tab: memory stays reachable, and the usual event doesn't show the tab.
- * The events tab keeps `events` in the address, where people read it as Events.
+ * The Timeline tab keeps existing links to events, calendar and history working.
  */
 export function memoryTabs({
   isEvent,
   counts,
   developer,
   agent = false,
-  calendar = false,
+
   calendarEntry = false,
 }: {
   isEvent: boolean;
-  calendar?: boolean;
+
   calendarEntry?: boolean;
   counts?: RecordCounts;
   developer: boolean;
@@ -143,35 +150,34 @@ export function memoryTabs({
   const comments = {
     value: 'comments' as const,
     label: 'Comments',
-    ...counted(counts?.comments),
   };
   const tabs: MemoryTab[] = isEvent
     ? [
         comments,
-        { value: 'claims', label: 'Claims', ...counted(counts?.claims) },
+        { value: 'claims', label: 'Claims' },
         { value: 'history', label: 'History' },
-        ...(counts?.facts
-          ? [{ value: 'facts' as const, label: 'Facts', count: counts.facts }]
-          : []),
+        ...(counts?.facts ? [{ value: 'facts' as const, label: 'Facts' }] : []),
       ]
     : calendarEntry
       ? [comments, { value: 'history', label: 'History' }]
       : [
+          { value: 'events', label: 'Timeline' },
           comments,
-          { value: 'facts', label: 'Facts', ...counted(counts?.facts) },
-          { value: 'events', label: 'Events' },
-          ...(calendar ? [{ value: 'calendar' as const, label: 'Calendar' }] : []),
-          { value: 'history', label: 'History' },
-          { value: 'linked', label: 'Linked', ...counted(counts?.linked) },
+          { value: 'facts', label: 'Facts' },
+          { value: 'linked', label: 'Linked' },
         ];
   const all: MemoryTab[] = developer ? [...tabs, { value: 'json', label: 'JSON' }] : tabs;
   if (agent && !isEvent) all.push({ value: 'context', label: 'Agent context' });
   return all.map((t) => ({ ...t, hint: TAB_HINTS[t.value] }));
 }
 
-/** Where a record opens: what people wrote if there is any, else what agents remember. */
-export const defaultMemoryTab = (isEvent: boolean, counts?: RecordCounts) =>
-  isEvent || counts?.comments ? 'comments' : 'facts';
+export const defaultMemoryTab = (standalone: boolean) => (standalone ? 'comments' : 'events');
+
+const views = [
+  ['events', 'Events'],
+  ['calendar', 'Calendar'],
+  ['history', 'History'],
+] as const;
 
 /** The tabbed bottom of a record or event: its comments and memory. */
 export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: MemoryNav }) {
@@ -184,28 +190,69 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
     counts: record.counts,
     developer,
     agent,
-    calendar: !isEvent && !record.calendar,
     calendarEntry: !!record.calendar,
   });
-  // Chosen once: removing the last comment doesn't move anyone off the tab.
-  const [opening] = useState(() => defaultMemoryTab(isEvent || !!record.calendar, record.counts));
-  const tab = tabs.some((t) => t.value === nav.tab) ? (nav.tab as string) : opening;
+  const entity = !isEvent && !record.calendar;
+  const inTimeline = entity && views.some(([key]) => key === nav.tab);
+  const tab =
+    nav.tab && (inTimeline || tabs.some((t) => t.value === nav.tab))
+      ? nav.tab
+      : defaultMemoryTab(!entity);
+  const section = entity && views.some(([key]) => key === tab) ? 'events' : tab;
+  const select = (next: string) => nav.set({ tab: next, fields: undefined, fact: undefined });
+  const [channel, setChannel] = useState('');
+  const [sources, setSources] = useState<string[]>([]);
   const anchor = useTabAnchor(tab);
   const object = objectByName(schema, record.object);
   const rid = record.id;
   return (
-    <div>
+    <div className="[overflow-anchor:none]">
       <Tabs
+        wrapLabels={!developer && !agent}
         ref={anchor.nav}
         sticky
-        value={tab}
+        value={section}
         items={tabs}
-        onChange={(next) => nav.set({ tab: next, fields: undefined, fact: undefined })}
+        onChange={select}
       />
       <TabPanel ref={anchor.panel}>
+        {section === 'events' ? (
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <fieldset className="inline-flex rounded-lg bg-muted p-1" aria-label="Timeline view">
+              {views.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-current={tab === key ? 'page' : undefined}
+                  onClick={() => select(key)}
+                  className="rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
+                >
+                  {label}
+                </button>
+              ))}
+            </fieldset>
+            {tab === 'events' && (sources.length > 1 || channel) ? (
+              <select
+                aria-label="Filter by source"
+                className="ml-auto max-w-full truncate rounded-md border border-input bg-background px-2 py-1.5 text-xs pointer-coarse:min-h-11"
+                value={channel}
+                onChange={(e) => setChannel(e.target.value)}
+              >
+                <option value="">All sources</option>
+                {sources.map((source) => (
+                  <option key={source} value={source}>
+                    {sourceLabel(source)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        ) : null}
         {tab === 'comments' ? <CommentsPanel recordId={rid} /> : null}
         {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
-        {tab === 'events' ? <ActivityPanel record={record} /> : null}
+        {tab === 'events' ? (
+          <ActivityPanel record={record} channel={channel} setSources={setSources} />
+        ) : null}
         {tab === 'calendar' ? <RecordCalendar recordId={rid} /> : null}
         {tab === 'history' ? (
           <RecordHistory
@@ -415,15 +462,42 @@ export function FactsPanel({
   );
 }
 
-function ActivityPanel({ record }: { record: PresentedRecord }) {
+const sourceNames = new Map([
+  ['gmail', 'Gmail'],
+  ['zoom', 'Zoom'],
+  ['voice_agent', 'Voice agent'],
+  ['whatsapp', 'WhatsApp'],
+  ['linkedin', 'LinkedIn'],
+]);
+const sourceLabel = (channel: string) => sourceNames.get(channel) ?? channel;
+
+function ActivityPanel({
+  record,
+  channel,
+  setSources,
+}: {
+  record: PresentedRecord;
+  channel: string;
+  setSources: (values: string[]) => void;
+}) {
   const { session, schema } = useWorkspace(),
     developer = useDeveloper();
   const events = useInfiniteQuery({
-    queryKey: [session.workspace.id, 'recordEvents', record.id],
-    queryFn: ({ signal, pageParam }) => api.recordEvents(record.id, { cursor: pageParam, signal }),
+    queryKey: [session.workspace.id, 'recordEvents', record.id, channel],
+    queryFn: ({ signal, pageParam }) =>
+      api.recordEvents(record.id, {
+        include: channel || pageParam ? undefined : 'channels',
+        channel: channel || undefined,
+        cursor: pageParam,
+        signal,
+      }),
     ...byCursor,
   });
   const items = events.data?.pages.flatMap((p) => p.items) ?? [];
+  const available = events.data?.pages[0]?.channels;
+  useEffect(() => {
+    if (available && !channel) setSources(available);
+  }, [available, channel, setSources]);
   // Every record the events name, so no link fetches its own label.
   const references = Object.assign({}, ...(events.data?.pages.map((p) => p.references) ?? []));
   const object = objectByName(schema, record.object);
@@ -441,21 +515,41 @@ function ActivityPanel({ record }: { record: PresentedRecord }) {
       {events.data && !items.length ? (
         <Empty
           quiet
-          title="No activity yet"
-          description="Conversations and other events this record took part in or is linked to appear here."
+          title={channel ? 'No matching events' : 'No activity yet'}
+          description={
+            channel
+              ? 'Choose All sources to see the full timeline.'
+              : 'Calls, messages and meetings linked to this record appear here.'
+          }
         />
       ) : null}
       {items.length ? (
-        <EntryList label="Events">
+        <EntryList label="Events" timeline>
           {items.map((e) => (
             <Entry
               key={e.id}
-              icon={CalendarClock}
+              icon={
+                e.event.conversation?.channel === 'text'
+                  ? MessageCircle
+                  : e.event.channel === 'voice_agent'
+                    ? Phone
+                    : ['gmail', 'email'].includes(e.event.channel ?? '')
+                      ? Mail
+                      : CalendarClock
+              }
               title={
                 <>
-                  <Badge>{objectLabel(schema, e.object)}</Badge>
+                  <Badge>
+                    {e.event.channel ? sourceLabel(e.event.channel) : objectLabel(schema, e.object)}
+                  </Badge>
+                  {e.event.conversation ? (
+                    <Muted small>
+                      {e.event.conversation.direction}{' '}
+                      {e.event.conversation.channel === 'voice' ? 'call' : 'chat'}
+                    </Muted>
+                  ) : null}
                   <EventLink id={e.id} title>
-                    {eventTitle(e.event)}
+                    <bdi>{eventTitle(e.event)}</bdi>
                   </EventLink>
                 </>
               }

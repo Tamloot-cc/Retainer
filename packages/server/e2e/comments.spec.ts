@@ -32,10 +32,15 @@ test('comments on a company: posted once despite a lost response, edited, delete
   const comments = page.getByRole('list', { name: 'Comments' });
   await expect(comments.getByRole('listitem')).toHaveCount(1);
   await expect(comments).toContainText('Their procurement moves slowly.');
-  await expect(page.getByRole('button', { name: /^Comments/ })).toContainText('1');
+  await expect(page.getByRole('button', { name: /^Comments/ })).toHaveText('Comments');
 
-  // A record with comments opens on them, and an edit says so.
+  // The timeline stays the default after a comment.
   await page.goto(`${r.url}/app/r/${acme.id}`);
+  await expect(page.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.getByRole('button', { name: 'Comments', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Comments/ })).toHaveAttribute(
     'aria-current',
     'page',
@@ -107,7 +112,7 @@ test('comments on a conversation, from its page and its sheet', async ({ page, r
   await sheet.getByRole('textbox', { name: 'Add a comment' }).fill('Second thought.');
   await sheet.getByRole('button', { name: 'Post comment' }).click();
   await expect(sheet.getByRole('list', { name: 'Comments' }).getByRole('listitem')).toHaveCount(2);
-  await expect(sheet.getByRole('button', { name: /^Comments/ })).toContainText('2');
+  await expect(sheet.getByRole('button', { name: /^Comments/ })).toHaveText('Comments');
 });
 
 test('only people comment: an agent reads and is refused; others can only do what they may', async ({
