@@ -3,6 +3,7 @@ import type { AutomationFilter, AutomationItem } from '@retainer/shared';
 const english = {
   title: 'Automations',
   create: 'New automation',
+  createShort: 'New',
   filter: 'Filter automations',
   search: 'Search automations',
   filters: { all: 'All', attention: 'Needs attention', active: 'Active', completed: 'Completed' },
@@ -74,6 +75,7 @@ const english = {
 const hebrew: typeof english = {
   title: 'אוטומציות',
   create: 'אוטומציה חדשה',
+  createShort: 'יצירה',
   filter: 'סינון אוטומציות',
   search: 'חיפוש אוטומציות',
   filters: { all: 'הכול', attention: 'דורש טיפול', active: 'פעילות', completed: 'הסתיימו' },

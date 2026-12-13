@@ -7,11 +7,18 @@ import { automationCopy } from '../automations/copy.js';
 import type { AutomationsSearch } from '../automations/search.js';
 
 export function NewAutomation({ origin }: { origin: AutomationsSearch }) {
+  const copy = automationCopy();
   return (
     <Button variant="primary" asChild touch>
-      <Link to="/chat" search={{ new: 'automation' }} state={{ automationsSearch: origin }}>
+      <Link
+        to="/chat"
+        search={{ new: 'automation' }}
+        state={{ automationsSearch: origin }}
+        aria-label={copy.create}
+      >
         <MessageSquarePlus size={15} aria-hidden />
-        {automationCopy().create}
+        <span className="min-[375px]:hidden">{copy.createShort}</span>
+        <span className="hidden min-[375px]:inline">{copy.create}</span>
       </Link>
     </Button>
   );

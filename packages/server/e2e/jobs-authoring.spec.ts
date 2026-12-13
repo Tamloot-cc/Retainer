@@ -198,6 +198,13 @@ test('Automations keeps filters across details and recovers from a failed read o
     await page.evaluate("sessionStorage.removeItem('automation-test-language')");
     await page.reload();
     await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const heading = page.getByRole('heading', { name: 'Automations' });
+    expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const tabs = page.getByRole('navigation', { name: 'Filter automations' });
+    const firstTab = await tabs.getByRole('link', { name: 'All', exact: true }).boundingBox();
+    const lastTab = await tabs.getByRole('link', { name: 'Completed', exact: true }).boundingBox();
+    expect(firstTab?.y).toBe(lastTab?.y);
     await captureState(page, 'automations-workspace');
     const search = page.getByRole('searchbox', { name: 'Search automations' });
     await search.fill('handoff');

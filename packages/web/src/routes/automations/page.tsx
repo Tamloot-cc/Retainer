@@ -86,7 +86,7 @@ export function AutomationsPage() {
     >
       <Stack>
         <div className="grid gap-3 lg:flex lg:items-center lg:justify-between">
-          <nav aria-label={copy.filter} className="flex flex-wrap items-center gap-1">
+          <nav aria-label={copy.filter} className="flex flex-wrap items-center gap-0.5 sm:gap-1">
             {filters.map((value) => (
               <Link
                 key={value}
@@ -97,7 +97,7 @@ export function AutomationsPage() {
                 }}
                 resetScroll={false}
                 aria-current={filter === value ? 'page' : undefined}
-                className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-1.5 text-sm font-medium hover:bg-hover sm:px-3 ${filter === value ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-1 text-[13px] font-medium hover:bg-hover sm:px-3 sm:text-sm ${filter === value ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
               >
                 {copy.filters[value]}
               </Link>
