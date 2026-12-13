@@ -143,9 +143,15 @@
 - Line up the header, section titles and content along the same column edges.
   Align field values with each other. Reserve room for actions so showing
   them on hover or focus never moves the text.
-- Use tabs for distinct tasks. Put alternate views of the same activity
-  together. Keep team discussion distinct from customer communication,
-  scheduled appointments and the audit trail.
+- Use tabs for distinct tasks. Use a segmented control for mutually exclusive
+  views. When people need to read several kinds of activity together, give
+  them one chronological timeline with filters they can combine.
+- Label team comments and customer conversations clearly. Show a Job’s
+  call once, link it to its Job when permitted, and show distinct outcomes
+  separately. Keep retries and technical logs in Job details.
+- Group consecutive comments or field changes when they crowd out other
+  activity. Make groups expandable and show individual results when
+  filtering or searching. Link the next appointment to the full schedule.
 - Keep the same opening view as records gain data. Only show counts across
   a set of tabs when each count is available, comparable and useful.
 - Switch sections in place. Keep the tab row still, give it no vertical

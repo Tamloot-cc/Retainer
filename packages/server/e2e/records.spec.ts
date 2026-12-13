@@ -197,7 +197,9 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   await input.fill('Chief Technology Officer');
   await input.press('Enter');
   await expect(input).not.toBeVisible();
-  await expect(sheet.getByText('Chief Technology Officer', { exact: true })).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Chief Technology Officer', exact: true }),
+  ).toBeVisible();
   await expect(grid.getByText('Chief Technology Officer', { exact: true })).toBeVisible();
   expect((await r.request(`/records/${dana.id}`)).fields.jobTitle).toBe('Chief Technology Officer');
 
@@ -207,7 +209,9 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   await page.keyboard.press('Escape');
   await expect(input).not.toBeVisible();
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByText('Chief Technology Officer', { exact: true })).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Chief Technology Officer', exact: true }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).not.toBeVisible();
   await expect(danaLink).toBeFocused();
@@ -250,7 +254,7 @@ test('creates a record from the list with a schema-driven form', async ({ page, 
   await form.getByRole('button', { name: 'Create person', exact: true }).click();
   // The new record opens in the sheet over the list, which already shows it.
   const sheet = page.getByRole('dialog', { name: 'Noa Peretz' });
-  await expect(sheet.getByText('Head of Sales', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Head of Sales', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Noa Peretz' })).toBeVisible();
   const id = new URL(page.url()).searchParams.get('record');
   expect(await r.request(`/records/${id}`)).toMatchObject({
@@ -472,7 +476,7 @@ test('the record sheet keeps long text inside it, and its tabs still as they cha
     });
     // Scrolled down a long tab, every other tab starts right under the row.
     await nav.getByRole('button', { name: 'Timeline' }).click();
-    await expect(sheet.getByRole('list', { name: 'Events' })).toBeVisible();
+    await expect(sheet.getByRole('list', { name: /^Activity for/ }).first()).toBeVisible();
     await scroller.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
@@ -586,7 +590,8 @@ test('Linked groups pages by object and keeps a stable tab label', async ({
 
   // An address saved when History was called Timeline still opens it.
   await page.goto(`${r.url}/app/r/${acme.id}?tab=timeline`);
-  await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: /Activity type Record changes/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -622,19 +627,26 @@ test('record timeline filters sources and keeps section navigation stationary', 
     await page.setViewportSize({ width, height: 820 });
     await page.goto(`${r.url}/app/r/${record.id}`);
     const sections = page.getByRole('navigation', { name: 'Sections' });
-    const events = page.getByRole('list', { name: 'Events' });
+    const events = page.getByRole('region', { name: 'Record activity' });
+    const types = page.getByRole('button', { name: /Activity type/ });
+    await types.click();
+    await page.getByRole('option', { name: 'Communications' }).click();
+    await page.getByRole('option', { name: 'Team comments' }).click();
+    await page.keyboard.press('Escape');
+    await expect(types).toContainText('2 types');
     await expect(events.getByRole('listitem')).toHaveCount(2);
     await expect(events).toBeInViewport();
     await expect(sections).toBeInViewport();
-    const filter = page.getByRole('combobox', { name: 'Filter by source' });
+    const filter = page.getByRole('button', { name: /Filter by source/ });
     const inset = await filter.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const icon = el.nextElementSibling?.getBoundingClientRect();
+      const icon = el.querySelector('svg')?.getBoundingClientRect();
       if (!icon) throw new Error('Missing source chevron');
       return box.right - icon.right;
     });
     expect(inset).toBeGreaterThanOrEqual(8);
-    await filter.selectOption('gmail');
+    await filter.click();
+    await page.getByRole('option', { name: 'Gmail' }).click();
     await expect(events.getByRole('listitem')).toHaveCount(1);
     await expect(events).toContainText('Consultation follow-up');
     const fields = page.getByRole('heading', { name: 'Fields', exact: true });
@@ -643,12 +655,19 @@ test('record timeline filters sources and keeps section navigation stationary', 
       await expect(fields).toBeInViewport();
       await expect(events).toBeHidden();
       await page.getByRole('button', { name: 'Activity', exact: true }).click();
-      await expect(filter).toHaveValue('gmail');
+      await expect(filter).toContainText('Gmail');
       await expect(events).toBeInViewport();
     } else {
       await expect(fields).toBeInViewport();
       expect((await fields.boundingBox())?.y).toBe((await sections.boundingBox())?.y);
     }
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(types).toContainText('All activity');
+    await page.getByRole('button', { name: 'Search timeline' }).click();
+    await page.getByRole('searchbox', { name: 'Search timeline' }).fill('נקבעה');
+    await expect(events.getByRole('listitem')).toHaveCount(1);
+    await expect(events).toContainText('Initial consultation');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(await sections.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     const top = (await sections.boundingBox())?.y;
     await sections.getByRole('button', { name: 'Comments' }).click();

@@ -180,36 +180,59 @@ describe('MemoryTabs', () => {
     );
   });
 
-  it('filters the whole timeline by source and lets people clear it', async () => {
-    const query = vi.spyOn(api, 'recordEvents').mockResolvedValue({
+  it('collapses a burst of team notes in the timeline and opens it without losing the next item', async () => {
+    const note = (id: string, at: string) => ({
+      kind: 'comment' as const,
+      id,
+      at,
+      author: { type: 'user' as const, id: 'dana' },
+      body: `Team note ${id}`,
+    });
+    vi.spyOn(api, 'recordActivity').mockResolvedValue({
+      items: [
+        note('A', '2026-12-13T12:02:00Z'),
+        note('B', '2026-12-13T12:00:00Z'),
+        note('C', '2026-12-13T11:00:00Z'),
+      ],
+      nextCursor: null,
+      references: {},
+    });
+    show(record({}));
+    const group = await screen.findByText('2 team comments');
+    expect(screen.queryByText('Team note B')).toBeNull();
+    expect(screen.getByText('Team note C')).toBeTruthy();
+    await userEvent.click(group);
+    expect(await screen.findByText('Team note B')).toBeTruthy();
+    await userEvent.click(group);
+    expect(screen.getByText('Team note C')).toBeTruthy();
+  });
+
+  it('offers every activity source, including voice agents', async () => {
+    vi.spyOn(api, 'recordActivity').mockResolvedValue({
       items: [],
       channels: ['gmail', 'voice_agent'],
       references: {},
       nextCursor: null,
     });
-    show(record({}));
-    const filter = await screen.findByRole('combobox', { name: 'Filter by source' });
-    await userEvent.selectOptions(filter, 'gmail');
-    expect(query).toHaveBeenLastCalledWith(
-      'r1',
-      expect.objectContaining({ channel: 'gmail', cursor: undefined }),
-    );
-    await userEvent.selectOptions(filter, '');
-    expect((filter as HTMLSelectElement).value).toBe('');
+    const set = show(record({}));
+    await userEvent.click(await screen.findByRole('button', { name: /Filter by source/ }));
+    expect(screen.getByRole('option', { name: 'All sources' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('option', { name: 'Voice agent' }));
+    expect(set).toHaveBeenCalledWith({ channel: 'voice_agent' });
   });
 
   it('asks for the new tab and clears the last tab’s filters', async () => {
     vi.spyOn(api, 'facts').mockResolvedValue({ facts: [], nextCursor: null } as never);
-    vi.spyOn(api, 'recordEvents').mockResolvedValue({
+    vi.spyOn(api, 'recordActivity').mockResolvedValue({
       items: [],
       nextCursor: null,
       references: {},
     });
     const set = show(record({ object: 'deal' }));
     expect(screen.getByRole('button', { name: 'Linked' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'History' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Facts' }));
     expect(set).toHaveBeenCalledWith({
-      tab: 'history',
+      tab: 'facts',
       fields: undefined,
       fact: undefined,
     });

@@ -112,7 +112,7 @@ describe('a record in developer view', () => {
 
   function show(on: boolean | ViewLevel, tab?: string) {
     const level: ViewLevel = on === true ? 'developer' : on === false ? 'off' : on;
-    vi.spyOn(api, 'recordEvents').mockResolvedValue({
+    vi.spyOn(api, 'recordActivity').mockResolvedValue({
       items: [],
       references: {},
       nextCursor: null,

@@ -292,9 +292,12 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
     try {
       await api.editComment(comment.id, { body });
       // The count is the same, so the record need not be read again.
-      await client.invalidateQueries({
-        queryKey: [session.workspace.id, 'comments', comment.record],
-      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'comments', comment.record] }),
+        client.invalidateQueries({
+          queryKey: [session.workspace.id, 'timeline', comment.record, 'activity'],
+        }),
+      ]);
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -419,6 +422,7 @@ function refreshComments(
 ) {
   return Promise.all([
     client.invalidateQueries({ queryKey: [workspaceId, 'comments', recordId] }),
+    client.invalidateQueries({ queryKey: [workspaceId, 'timeline', recordId, 'activity'] }),
     client.invalidateQueries({ queryKey: [workspaceId, 'record'] }),
   ]);
 }

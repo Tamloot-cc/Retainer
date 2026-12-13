@@ -37,6 +37,7 @@ import {
   jobPrepareInput,
   jobPreviewEvidenceSchema,
   jobRecordFilter,
+  jobState,
   jobTriggerInput,
   type LinkedRecordPage,
   type LogEventResult,
@@ -55,6 +56,7 @@ import {
   type ProfileContextPack,
   RECALL_REGIONS,
   RECORDING_SOURCES,
+  type RecordActivityPage,
   type RecorderIdentityView,
   type RecorderPeopleView,
   type RecordingConfig,
@@ -494,23 +496,26 @@ const eventItem = z.object({
   summary: text.nullable(),
   via,
 });
+const activityJob = z.object({ id, name: text });
+const activityEntry = calendarEntry.extend({ kind: z.literal('entry'), at: timestamp });
+const activityChange = z.object({
+  kind: z.literal('field_change'),
+  id,
+  at: timestamp,
+  field: text,
+  value: z.unknown(),
+  status: z.enum(['active', 'superseded']),
+  current: z.boolean(),
+  actor: actorSchema,
+  confidence: z.number(),
+  source: sourceReference.nullable(),
+  relationReferences: references.optional(),
+});
 const timelineItem = response<TimelineItem>()(
   z.discriminatedUnion('kind', [
-    calendarEntry.extend({ kind: z.literal('entry'), at: timestamp }),
+    activityEntry,
     eventItem.omit({ occurredAt: true }).extend({ kind: z.literal('event'), at: timestamp }),
-    z.object({
-      kind: z.literal('field_change'),
-      id,
-      at: timestamp,
-      field: text,
-      value: z.unknown(),
-      status: z.enum(['active', 'superseded']),
-      current: z.boolean(),
-      actor: actorSchema,
-      confidence: z.number(),
-      source: sourceReference.nullable(),
-      relationReferences: references.optional(),
-    }),
+    activityChange,
     z.object({
       kind: z.literal('fact'),
       id,
@@ -1044,6 +1049,43 @@ const responses = {
       values: z.array(aggregateValue),
       tooManyGroups: z.literal(true).optional(),
       groups: z.array(aggregateGroup).optional(),
+    }),
+  ),
+  RecordActivityPage: response<RecordActivityPage>()(
+    z.object({
+      items: z.array(
+        z.discriminatedUnion('kind', [
+          z.object({
+            id,
+            object: text,
+            kind: z.literal('event'),
+            at: timestamp,
+            event: eventDetails,
+            via,
+            job: activityJob.optional(),
+          }),
+          activityEntry,
+          activityChange,
+          z.object({
+            kind: z.literal('job'),
+            id,
+            at: timestamp,
+            job: activityJob,
+            summary: text,
+            state: jobState,
+          }),
+          z.object({
+            kind: z.literal('comment'),
+            id,
+            at: timestamp,
+            author: actorSchema,
+            body: text,
+          }),
+        ]),
+      ),
+      channels: z.array(text).optional(),
+      nextCursor: text.nullable(),
+      references,
     }),
   ),
   AttachedEventPage: response<AttachedEventPage>()(

@@ -92,7 +92,7 @@ function decodeCursor(raw: string, binding: string): Position {
 }
 
 /** Resolves names to the record's active fields; an unknown name is a 400 listing them. */
-function resolveFields(object: CompiledObject, names: string[] | undefined): string[] {
+export function resolveFields(object: CompiledObject, names: string[] | undefined): string[] {
   const fields = object.activeFields.filter((f) => !f.settings.isInverse);
   if (!names) return fields.map((f) => f.id as string);
   return names.map((name) => {

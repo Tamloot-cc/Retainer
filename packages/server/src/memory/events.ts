@@ -873,6 +873,19 @@ export async function attachedEventPage(
         ).map((row) => row.channel)
       : [...new Set(items.flatMap(({ event }) => (event.channel ? [event.channel] : [])))].sort();
   }
+  return {
+    items,
+    nextCursor: result.nextCursor,
+    ...(channels ? { channels } : {}),
+    references: await eventReferences(tx, schema, items),
+  };
+}
+
+export function eventReferences(
+  tx: Tx,
+  schema: CompiledSchema,
+  items: Pick<AttachedEvent, 'via' | 'event'>[],
+) {
   // Labels for every record the page names, in one read, so a client never
   // fetches one per participant.
   const named = items.flatMap(({ event, via }) => [
@@ -881,10 +894,5 @@ export async function attachedEventPage(
     ...event.about,
     ...(via.kind === 'rollup' ? [via.record] : []),
   ]);
-  return {
-    items,
-    nextCursor: result.nextCursor,
-    channels,
-    references: await references(tx, schema, [...new Set(named)]),
-  };
+  return references(tx, schema, [...new Set(named)]);
 }

@@ -392,7 +392,7 @@ export function RecordJobs({ recordId }: { recordId: string }) {
   return (
     <Section
       title="Jobs"
-      hint="Jobs working on this record. Its emails are under Events, and what they learned is in its fields and Facts."
+      hint="Jobs working on this record. Open a Job for the full run history. Calls and outcomes appear in the timeline."
     >
       <EntryList label="Jobs on this record">
         {rows.map((job) => (

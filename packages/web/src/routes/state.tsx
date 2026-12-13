@@ -16,6 +16,8 @@ import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read
 import { Button, Notice, Stack } from '../ui/index.js';
 export type ViewSearch = {
   tab?: string;
+  /** Record activity kinds, comma-separated. */
+  activity?: string;
   /** Home feed search. */
   q?: string;
   /** Extension page, after an OAuth return: what the Connections tab says about it. */

@@ -10,18 +10,7 @@ import type {
 import { isCollectionRelation } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import {
-  CalendarClock,
-  ChevronDown,
-  Lightbulb,
-  Link2,
-  Mail,
-  MessageCircle,
-  PencilLine,
-  Phone,
-  Undo2,
-  Video,
-} from 'lucide-react';
+import { ArrowLeft, Lightbulb, Link2, PencilLine, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
@@ -38,7 +27,6 @@ import {
   EntryQuote,
   EntryText,
   EntryTime,
-  EventLink,
   JsonBlock,
   LoadMore,
   Muted,
@@ -51,19 +39,11 @@ import {
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper } from '../developer.js';
-import { REASONS, ViaLabel } from '../events/event-details.js';
-import {
-  byCursor,
-  eventTitle,
-  objectByName,
-  objectLabel,
-  QueryError,
-  recordTitle,
-  useView,
-} from '../state.js';
+
+import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
-import { CandidateRecord } from './record-actions.js';
+import { RecordActivity } from './record-activity.js';
 import { RecordHistory } from './record-history.js';
 
 /**
@@ -78,7 +58,13 @@ export const pointsAt = (field: FieldView, id: string) =>
  * Where the memory tabs keep their tab and filters: the URL on a page, local
  * state in the sheet.
  */
-export type MemoryState = { tab?: string; fields?: string; fact?: string };
+export type MemoryState = {
+  tab?: string;
+  fields?: string;
+  fact?: string;
+  activity?: string;
+  channel?: string;
+};
 export type MemoryNav = MemoryState & { first?: boolean; set: (change: MemoryState) => void };
 
 /** The memory tabs' state in the address, for a page. */
@@ -98,6 +84,8 @@ export function useMemoryNav(): MemoryNav {
     first,
     fields: search.fields,
     fact: search.fact,
+    activity: search.activity,
+    channel: search.channel,
     set: (change) =>
       void setSearch(change, {
         resetScroll: false,
@@ -111,7 +99,8 @@ const TAB_HINTS = {
   comments: 'Team notes. Agents can read comments but never cite them.',
   facts: 'What is known about this record, in plain words. Each fact shows where it came from.',
   calendar: 'Scheduled meetings linked to this record.',
-  events: 'Meetings, calls, emails and other events linked to this record.',
+  events:
+    'Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source.',
   linked: 'Records connected to this one through a relation field in either direction.',
   claims:
     'What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked.',
@@ -173,12 +162,6 @@ export function memoryTabs({
 
 export const defaultMemoryTab = (standalone: boolean) => (standalone ? 'comments' : 'events');
 
-const views = [
-  ['events', 'Events'],
-  ['calendar', 'Calendar'],
-  ['history', 'History'],
-] as const;
-
 /** The tabbed bottom of a record or event: its comments and memory. */
 export function MemoryTabs({
   record,
@@ -201,15 +184,13 @@ export function MemoryTabs({
     calendarEntry: !!record.calendar,
   });
   const entity = !isEvent && !record.calendar;
-  const inTimeline = entity && views.some(([key]) => key === nav.tab);
+  const inTimeline = entity && (nav.tab === 'calendar' || nav.tab === 'history');
   const tab =
     nav.tab && (inTimeline || tabs.some((t) => t.value === nav.tab))
       ? nav.tab
       : defaultMemoryTab(!entity);
-  const section = entity && views.some(([key]) => key === tab) ? 'events' : tab;
+  const section = inTimeline ? 'events' : tab;
   const select = (next: string) => nav.set({ tab: next, fields: undefined, fact: undefined });
-  const [channel, setChannel] = useState('');
-  const [sources, setSources] = useState<string[]>([]);
 
   const object = objectByName(schema, record.object);
   const rid = record.id;
@@ -223,49 +204,13 @@ export function MemoryTabs({
     >
       <Tabs wrapLabels={!developer && !agent} value={section} items={tabs} onChange={select} />
 
-      {section === 'events' ? (
-        <div className="flex shrink-0 items-center gap-2 py-2.5 @max-[21rem]:flex-wrap">
-          <fieldset
-            className="inline-flex shrink-0 rounded-lg bg-muted p-0.5"
-            aria-label="Timeline view"
-          >
-            {views.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-current={tab === key ? 'page' : undefined}
-                onClick={() => select(key)}
-                className="rounded-md px-2 @sm:px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
-              >
-                {label}
-              </button>
-            ))}
-          </fieldset>
-          {tab === 'events' && (sources.length > 1 || channel) ? (
-            <span className="relative ms-auto min-w-0 max-w-full basis-[8.75rem] @max-[21rem]:basis-full">
-              <select
-                aria-label="Filter by source"
-                className="block w-full min-w-0 max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
-                value={channel}
-                onChange={(e) => setChannel(e.target.value)}
-              >
-                <option value="">All sources</option>
-                {sources.map((source) => (
-                  <option key={source} value={source}>
-                    {sourceLabel(source)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={14}
-                aria-hidden
-                className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
-              />
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {tab === 'comments' ? (
+      {section === 'events' && tab !== 'calendar' ? (
+        <RecordActivity
+          record={record}
+          nav={nav}
+          headerSchedule={fill && !!record.upcoming?.length}
+        />
+      ) : tab === 'comments' ? (
         <CommentsPanel recordId={rid} />
       ) : (
         <section
@@ -276,10 +221,17 @@ export function MemoryTabs({
           className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden [&>section:first-child]:pt-3 [&>div:first-child>section:first-child]:pt-3 [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
         >
           {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
-          {tab === 'events' ? (
-            <ActivityPanel record={record} channel={channel} setSources={setSources} />
+          {tab === 'calendar' ? (
+            <>
+              <div className="flex items-center gap-2 pt-2">
+                <Button size="small" touch variant="ghost" onClick={() => select('events')}>
+                  <ArrowLeft size={14} />
+                  Back to timeline
+                </Button>
+              </div>
+              <RecordCalendar recordId={rid} />
+            </>
           ) : null}
-          {tab === 'calendar' ? <RecordCalendar recordId={rid} /> : null}
           {tab === 'history' ? (
             <RecordHistory
               recordId={rid}
@@ -485,150 +437,6 @@ export function FactsPanel({
           {words.retract}
         </Button>
       </Dialog>
-    </>
-  );
-}
-
-const sourceNames = new Map([
-  ['gmail', 'Gmail'],
-  ['zoom', 'Zoom'],
-  ['voice_agent', 'Voice agent'],
-  ['whatsapp', 'WhatsApp'],
-  ['linkedin', 'LinkedIn'],
-]);
-const sourceLabel = (channel: string) => sourceNames.get(channel) ?? channel;
-
-function ActivityPanel({
-  record,
-  channel,
-  setSources,
-}: {
-  record: PresentedRecord;
-  channel: string;
-  setSources: (values: string[]) => void;
-}) {
-  const { session, schema } = useWorkspace(),
-    developer = useDeveloper();
-  const events = useInfiniteQuery({
-    queryKey: [session.workspace.id, 'recordEvents', record.id, channel],
-    queryFn: ({ signal, pageParam }) =>
-      api.recordEvents(record.id, {
-        include: channel || pageParam ? undefined : 'channels',
-        channel: channel || undefined,
-        cursor: pageParam,
-        signal,
-      }),
-    ...byCursor,
-  });
-  const items = events.data?.pages.flatMap((p) => p.items) ?? [];
-  const available = events.data?.pages[0]?.channels;
-  useEffect(() => {
-    if (available && !channel) setSources(available);
-  }, [available, channel, setSources]);
-  // Every record the events name, so no link fetches its own label.
-  const references = Object.assign({}, ...(events.data?.pages.map((p) => p.references) ?? []));
-  const object = objectByName(schema, record.object);
-  return (
-    <>
-      {events.error ? (
-        <QueryError
-          error={events.error}
-          title="Couldn’t load linked events"
-          retry={() => void events.refetch()}
-          retrying={events.isFetching}
-        />
-      ) : null}
-      {events.isPending ? <EntryLoading label="Loading activity…" /> : null}
-      {events.data && !items.length ? (
-        <Empty
-          quiet
-          title={channel ? 'No matching events' : 'No activity yet'}
-          description={
-            channel
-              ? 'Choose All sources to see the full timeline.'
-              : 'Calls, messages and meetings linked to this record appear here.'
-          }
-        />
-      ) : null}
-      {items.length ? (
-        <EntryList label="Events" timeline>
-          {items.map((e) => {
-            const event = e.event;
-            const source = event.channel?.toLowerCase();
-            const Icon =
-              event.conversation?.channel === 'text' || source === 'whatsapp' || source === 'sms'
-                ? MessageCircle
-                : source === 'voice_agent' || source === 'phone'
-                  ? Phone
-                  : source === 'gmail' || source === 'email'
-                    ? Mail
-                    : source === 'zoom' || source === 'meet'
-                      ? Video
-                      : CalendarClock;
-            const others = event.participants.matched.filter((p) => p.recordId !== record.id);
-            return (
-              <li key={e.id} className="relative flex gap-3 py-3">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                  <Icon size={14} aria-hidden />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-                  <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
-                      <bdi className="font-medium">
-                        {event.channel ? sourceLabel(event.channel) : objectLabel(schema, e.object)}
-                      </bdi>
-                      {event.conversation ? (
-                        <span>
-                          {event.conversation.direction}{' '}
-                          {event.conversation.channel === 'voice' ? 'call' : 'chat'}
-                        </span>
-                      ) : null}
-                      {e.via.kind === 'participant' ? (
-                        <span className="before:me-2 before:content-['·']">Participant</span>
-                      ) : (
-                        <ViaLabel
-                          via={e.via}
-                          eventObject={objectByName(schema, e.object)}
-                          recordObject={object}
-                          references={references}
-                        />
-                      )}
-                    </div>
-                    <EntryTime at={event.occurredAt} />
-                  </div>
-                  <div className="font-medium">
-                    <EventLink id={e.id} title>
-                      <bdi>{eventTitle(event)}</bdi>
-                    </EventLink>
-                  </div>
-                  {event.summary ? <EntryText clamp={3}>{event.summary}</EntryText> : null}
-                  {others.length || event.participants.unmatched.length ? (
-                    <Row>
-                      {others.map((p) => (
-                        <CandidateRecord key={p.id} id={p.recordId} references={references} />
-                      ))}
-                      {event.participants.unmatched.map((p) => (
-                        <Badge key={p.id}>
-                          {p.handle || 'Unknown'} · {REASONS[p.reason] ?? p.reason}
-                        </Badge>
-                      ))}
-                    </Row>
-                  ) : null}
-                  {developer ? (
-                    <Stack gap="small">
-                      <Code>via {JSON.stringify(e.via)}</Code>
-                      <Code>externalId {JSON.stringify(event.externalId)}</Code>
-                    </Stack>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </EntryList>
-      ) : null}
-      {events.hasNextPage ? (
-        <LoadMore loading={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()} />
-      ) : null}
     </>
   );
 }

@@ -642,6 +642,29 @@ export type AttachedEventPage = Page<AttachedEvent> & {
   channels?: string[];
   references: Record<string, RecordReference>;
 };
+/** Record page activity is a view for people. Comments and job reports stay outside evidence. */
+export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'job', 'field_change', 'comment'] as const;
+export type RecordActivityKind = (typeof RECORD_ACTIVITY_KINDS)[number];
+export type ActivityJob = { id: string; name: string };
+export type RecordActivityItem =
+  | (Pick<AttachedEvent, 'id' | 'object' | 'event' | 'via'> & {
+      kind: 'event';
+      at: string;
+      job?: ActivityJob;
+    })
+  | Extract<TimelineItem, { kind: 'field_change' | 'entry' }>
+  | { kind: 'comment'; id: string; at: string; body: string; author: Actor }
+  | {
+      kind: 'job';
+      id: string;
+      at: string;
+      job: ActivityJob;
+      state: import('./jobs-api.js').JobState;
+      summary: string;
+    };
+export type RecordActivityPage = Page<RecordActivityItem> &
+  Pick<AttachedEventPage, 'channels' | 'references'>;
+
 /** `POST /v1/events` input (6.2). */
 export type LogEventInput = {
   /** The event type's API name, e.g. "conversation". */

@@ -57,7 +57,15 @@ export function RecordPage() {
       }
       description={
         r.upcoming?.[0] ? (
-          <span className="inline-flex items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex text-start items-center gap-2 rounded-sm hover:underline focus-visible:outline-ring"
+            onClick={() => {
+              setDetailsId(undefined);
+              nav.set({ tab: 'calendar', fact: undefined, fields: undefined });
+            }}
+            title="Open schedule"
+          >
             <CalendarClock
               size={16}
               aria-hidden
@@ -66,7 +74,7 @@ export function RecordPage() {
             <span>
               Next: <bdi>{r.upcoming[0].title}</bdi>, <bdi>{calendarDate(r.upcoming[0])}</bdi>
             </span>
-          </span>
+          </button>
         ) : (
           `Last updated ${new Date(r.updatedAt).toLocaleString()}`
         )

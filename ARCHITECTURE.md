@@ -533,9 +533,11 @@ up to 10,000 characters, `author`, `created_at`, `updated_at`, `edited_at`,
 `deleted_at`, `deleted_by`), with row-level security like every workspace
 table. It is not an event and not an assertion, so:
 
-- **Never evidence.** Nothing can cite one. It is outside the Activity feed,
-  the events query, timelines, context packs and fact sources. A fact in a
-  comment becomes memory only when something writes it through
+- **Never evidence.** Nothing can cite one. The record page can display a
+  comment as team discussion in its mixed activity feed. The workspace
+  Activity feed, events query, evidence timeline, context packs and fact
+  sources exclude comments. A fact in a comment becomes memory only when
+  something writes it through
   `upsert_record`, `log_event` or `remember`, and the guides tell agents so.
 - **Only people write.** The actor must be `user`, whatever the key's scopes;
   anyone else gets 403 with a message naming what to use instead. Agents and
@@ -1572,6 +1574,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET /v1/records/:id/delete-impact`               | Records a delete would cascade to, at any depth, counted by object                                                                      |
 | `POST /v1/records/delete-impact`                  | The same for several records deleted together, overlaps counted once                                                                    |
 | `GET /v1/records/:id/assertions`                  | Paginated per-field assertion history                                                                                                   |
+| `GET /v1/records/:id/activity`                    | Record page feed of communications, past calendar entries, field changes, team comments and caller-visible Job outcomes. The evidence timeline stays separate. |
 | `GET /v1/records/:id/events`                      | Paginated events attached to a record, newest first, each with `via`; `link` narrows to participant, about or field (1.3)               |
 | `GET /v1/assertions/:id`                          | One assertion, including status and review details                                                                                      |
 | `GET /v1/events/:id/claims`                       | Paginated assertions and facts citing an event                                                                                          |

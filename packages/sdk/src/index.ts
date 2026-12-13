@@ -114,6 +114,8 @@ import type {
   ProfileAlias,
   ProfileContextPack,
   QueryInput,
+  RecordActivityKind,
+  RecordActivityPage,
   RecordPage,
   RetractEventResult,
   ReviewCollection,
@@ -919,6 +921,23 @@ export class RetainerClient {
     return this.get<AttachedEventPage>(
       `/v1/records/${encodeURIComponent(id)}/events`,
       params,
+      signal,
+    );
+  }
+  /** People-facing activity on a record, including visible job outcomes and team comments. */
+  recordActivity(
+    id: string,
+    options: PageOptions & {
+      types?: RecordActivityKind[];
+      channel?: string;
+      fields?: string[];
+      q?: string;
+    } = {},
+  ) {
+    const { signal, types, fields, ...params } = options;
+    return this.get<RecordActivityPage>(
+      `/v1/records/${encodeURIComponent(id)}/activity`,
+      { ...params, types: types?.join(','), fields: fields?.join(',') },
       signal,
     );
   }

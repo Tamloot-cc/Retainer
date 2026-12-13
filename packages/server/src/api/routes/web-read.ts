@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { AppError, notFound } from '../../errors.js';
-import { idParam, limitParam, recordParam } from '../../http/request.js';
+import { idParam, limitParam, recordParam, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import { attachedEventPage } from '../../memory/events.js';
 import { jobQuestionsPage } from '../../reads/jobs.js';
@@ -11,6 +11,7 @@ import { assertionById, assertions, enrichedRecord } from '../../reads/records.j
 import { currentFactsPage, factsPage, reviewPage } from '../../reads/review.js';
 import { findLiveRecord, getRecord } from '../../records/read.js';
 import { withRead } from '../../records/service.js';
+import { activityInput, recordActivity } from '../../retrieval/activity.js';
 
 export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false) {
   app.get('/review', requireScope('read'), (c) =>
@@ -67,6 +68,20 @@ export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false
       );
     }),
   );
+  app.get('/records/:id/activity', requireScope('read'), async (c) => {
+    const query = c.req.query();
+    const parsed = activityInput.safeParse({
+      ...query,
+      limit: limitParam(c, 50, 200),
+      types: query.types?.split(','),
+      fields: query.fields?.split(','),
+    });
+    if (!parsed.success) throw zodError(parsed.error);
+    const caller = c.get('caller');
+    return withRead(sql, caller, async (tx, schema) =>
+      c.json(await recordActivity(tx, schema, caller, idParam(c), parsed.data, jobsAvailable)),
+    );
+  });
   app.get('/records/:id/events', requireScope('read'), (c) =>
     withRead(sql, c.get('caller'), async (tx, schema) => {
       const record = await findLiveRecord(tx, c.get('caller').workspaceId, schema, idParam(c));

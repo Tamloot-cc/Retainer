@@ -259,10 +259,12 @@ describe('RecordView events tab', () => {
   } as unknown as PresentedRecord;
 
   it('names participants and rollup sources from the page’s references, one request in all', async () => {
-    const events = vi.spyOn(api, 'recordEvents').mockResolvedValue({
+    const events = vi.spyOn(api, 'recordActivity').mockResolvedValue({
       items: [
         {
           id: 'e1',
+          kind: 'event',
+          at: '2026-10-20T10:00:00.000Z',
           object: 'conversation',
           event: {
             occurredAt: '2026-10-20T10:00:00.000Z',

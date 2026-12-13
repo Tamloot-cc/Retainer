@@ -26,7 +26,7 @@ test('deletes an event and refreshes the affected memory', async ({ page, retain
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${record.id}?tab=events`);
   await expect(page.getByText('Participant', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Renewal call' }).click();
+  await page.getByRole('link', { name: 'Renewal call', exact: true }).click();
   await page.getByRole('button', { name: 'Delete event', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete event', exact: true }).click();
   await expect(
