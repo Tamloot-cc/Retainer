@@ -44,3 +44,11 @@ UPDATE "ai_usage" SET "kind" = 'voice_agent' WHERE "kind" = 'customer_agent';
 UPDATE "feature_build_drafts" SET "feature" = 'voice_agent' WHERE "feature" = 'customer_agent';
 --> statement-breakpoint
 UPDATE "feature_activity" SET "feature" = 'voice_agent' WHERE "feature" = 'customer_agent';
+--> statement-breakpoint
+-- A schema change keeps the review it was proposed with, and Schema history
+-- reads the agents it lists.
+UPDATE "schema_changes" SET "workspace_bindings_review" = jsonb_set(
+    "workspace_bindings_review" #- '{diff,affectedCustomerAgents}',
+    '{diff,affectedVoiceAgents}',
+    "workspace_bindings_review" #> '{diff,affectedCustomerAgents}')
+  WHERE "workspace_bindings_review" #> '{diff,affectedCustomerAgents}' IS NOT NULL;

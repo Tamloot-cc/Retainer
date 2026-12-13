@@ -71,6 +71,17 @@ it('moves customer agents, their links and their stored names to voice agents', 
       await tx`insert into feature_activity (workspace_id, feature, event, event_key)
         values (${ws}, 'customer_agent', 'kept', 'k')`;
     });
+    const review = (agents: object) =>
+      JSON.stringify({ from: null, existingTargets: [], diff: { from: null, to: {}, ...agents } });
+    const affected = [{ id: agent, name: 'Front desk' }];
+    for (const stored of [
+      review({ affectedCustomerAgents: affected }),
+      review({ affectedCustomerAgents: [] }),
+      null,
+    ])
+      await sql`insert into schema_changes (workspace_id, status, request, workspace_bindings_review,
+          operations, is_destructive, requested_by)
+        values (${ws}, 'applied', '[]', ${stored}::jsonb, '[]', false, ${actor}::jsonb)`;
 
     await retryingDeadlocks(() => runMigrations(url));
 
@@ -102,6 +113,14 @@ it('moves customer agents, their links and their stored names to voice agents', 
     ]);
     for (const table of ['feature_build_drafts', 'feature_activity'])
       expect(await sql`select feature from ${sql(table)}`).toEqual([{ feature: 'voice_agent' }]);
+
+    expect(
+      await sql`select workspace_bindings_review as review from schema_changes order by id`,
+    ).toEqual([
+      { review: JSON.parse(review({ affectedVoiceAgents: affected })) },
+      { review: JSON.parse(review({ affectedVoiceAgents: [] })) },
+      { review: null },
+    ]);
 
     // The rules are back: links, the usage kind, and an event's fixed channel.
     await expect(sql`update customer_conversations set agent_id = ${randomUUID()}`).rejects.toThrow(
