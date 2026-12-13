@@ -103,6 +103,8 @@ export const customerTranscript = z
       role: z.enum(['customer', 'agent']),
       text: z.string().max(8000),
       at: z.iso.datetime(),
+      /** When the line ended, on a call. The gap to the next line is how long the reply took. */
+      endedAt: z.iso.datetime().optional(),
     }),
   )
   .max(250);
@@ -118,10 +120,44 @@ export const customerOutcome = z.enum([
   ...CUSTOMER_UNANSWERED,
 ]);
 export type CustomerOutcome = z.infer<typeof customerOutcome>;
+/**
+ * What a call's runtime did beyond the words (spec §10.1): each time the voice
+ * model handed work to its backend model, and each action. An action's input
+ * and result are kept with the action itself, under the same key.
+ */
+export const customerTrace = z
+  .array(
+    z.discriminatedUnion('type', [
+      z.strictObject({
+        type: z.literal('handoff'),
+        id: z.string().min(1).max(250),
+        at: z.iso.datetime(),
+        endedAt: z.iso.datetime().optional(),
+        /** `open`: the call ended before the backend answered. */
+        state: z.enum(['completed', 'failed', 'open']),
+        /** What the backend model told the voice model. */
+        text: z.string().max(4000).default(''),
+      }),
+      z.strictObject({
+        type: z.literal('action'),
+        key: z.string().min(1).max(250),
+        name: z.string().min(1).max(64),
+        /** The hand-off that asked for it. */
+        handoff: z.string().min(1).max(250).optional(),
+        at: z.iso.datetime(),
+        endedAt: z.iso.datetime().optional(),
+        outcome: z.enum(['done', 'pending_review', 'refused', 'unknown']),
+        /** Saved once the call was over, because the agent promised it and did not save it. */
+        afterCall: z.literal(true).optional(),
+      }),
+    ]),
+  )
+  .max(300);
 export const customerFinish = z.strictObject({
   outcome: customerOutcome,
   summary: z.string().max(1000).default(''),
   transcript: customerTranscript.default([]),
+  trace: customerTrace.optional(),
   usage: z
     .strictObject({
       inputTokens: z.number().int().min(0).max(1_000_000_000),
@@ -145,6 +181,7 @@ export type CustomerLineJob =
 
 export type CustomerLineReply = z.infer<typeof customerLineReply>;
 export type CustomerTranscript = z.infer<typeof customerTranscript>;
+export type CustomerTrace = z.infer<typeof customerTrace>;
 export type CustomerFinish = z.infer<typeof customerFinish>;
 export type CustomerModel = { provider: string; model: string; voice?: string };
 export type CustomerTool = {
@@ -168,6 +205,8 @@ export type CustomerTool = {
   end?: true;
   /** Ends a call the agent placed, in silence, because a mailbox or recording answered. */
   voicemail?: true;
+  /** Saves a message for the team: the hand-over action, or another that creates the same object. */
+  message?: true;
 };
 export type CustomerSession = {
   instructions: string;
@@ -192,3 +231,37 @@ export type CustomerActionResult = {
 };
 
 export const customerHandlePattern = handle.source;
+
+/** One conversation and what the agent did in it, as `GET /v1/customer-conversations/:id` returns it. */
+export type CustomerConversationDetail = {
+  id: string;
+  agent: { id: string; name: string } | null;
+  versionId: string | null;
+  channel: CustomerChannel;
+  direction: 'inbound' | 'outbound';
+  /** The customer's number, whoever called. */
+  callerNumber: string | null;
+  status: string;
+  outcome: CustomerOutcome | null;
+  /** Why the agent called. */
+  goal: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  eventId: string | null;
+  summary: string;
+  /** What the agent knew when the conversation started, or before its latest message. Null when it was not kept. */
+  brief: unknown[] | null;
+  transcript: CustomerTranscript;
+  /** Every action the server was asked for, oldest first. A null result never came back. */
+  actions: Array<{
+    key: string;
+    name: string;
+    at: string;
+    input: Record<string, unknown>;
+    result: CustomerActionResult | null;
+  }>;
+  /** Null when the runtime sent none: a message conversation, or an older call. */
+  trace: CustomerTrace | null;
+  usage: CustomerFinish['usage'] | null;
+};

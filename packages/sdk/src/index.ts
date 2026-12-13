@@ -851,6 +851,14 @@ export class RetainerClient {
       `/v1/voice-agents/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}`,
     );
   }
+  /** One conversation with what the agent knew, said and did. */
+  customerConversation(id: string, signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').CustomerConversationDetail>(
+      `/v1/customer-conversations/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
   customerConversations(
     input: { agentId?: string; cursor?: string; limit?: number } = {},
     signal?: AbortSignal,
