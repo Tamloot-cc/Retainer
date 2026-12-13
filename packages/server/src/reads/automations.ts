@@ -131,13 +131,13 @@ export async function listAutomations(
         select 'job'::text as kind,j.id,j.name,j.description,j.label,j.state,
           jsonb_strip_nulls(jsonb_build_object('kind','once','at',case when j.state in ('waiting','needs_you') then j.timer_at end)) as start,
           j.attention || array_remove(array[
-            case when ${filter !== 'completed'} and proposal.review_at is not null then 'voice_review' end
+            case when proposal.review_at is not null then 'voice_review' end
           ],null) as attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
           j.state in ('running','waiting') as active,
           greatest(j.changed_at,proposal.review_at) as changed_at,j.ended_at,j.voice_id,false as record_match
         from visible_jobs j
-        left join voice_proposals proposal on proposal.agent_id::text=j.voice_id
+        left join voice_proposals proposal on proposal.agent_id::text=j.voice_id and j.ended_at is null
         where ${
           filter === 'completed'
             ? tx`j.ended_at is not null`
@@ -211,7 +211,7 @@ export async function listAutomations(
         left join voice_proposals proposals on proposals.agent_id=v.id
         where v.workspace_id=${caller.workspaceId} and
           (lines.incoming or not exists (
-            select 1 from job_rows j where j.voice_id=v.id::text
+            select 1 from job_rows j where j.voice_id=v.id::text and j.ended_at is null
             union all
             select 1 from plan_rows p where p.voice_id=v.id::text and p.state<>'archived'
           ))

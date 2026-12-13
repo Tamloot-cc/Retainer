@@ -206,13 +206,17 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   // Publication review follows an outbound voice into the rows that use it.
   await db.owner`insert into voice_agent_proposals(workspace_id,agent_id,definition,proposed_by)
     values (${ws},${voice},'{}',${db.owner.json(actor)}),(${ws},${spare},'{}',${db.owner.json(actor)})`;
+  const livePlan = await plan('Make a call now', 'one_off', editor.userId, 'active');
+  const live = await job(livePlan, editor.userId, 'waiting');
   await db.owner`update jobs set authority=authority || jsonb_build_object('calls',jsonb_build_object('agentId',${spare}::text))
-    where id=${once}`;
-  const adminAttention = (await client(owner).listAutomations({ filter: 'attention' })).items;
+    where id=any(${[once, live]}::uuid[])`;
+  const asAdmin = client(owner);
+  const adminAttention = (await asAdmin.listAutomations({ filter: 'attention' })).items;
   expect(adminAttention.find(({ ref }) => ref.id === shared.id)?.attention).toContain(
     'voice_review',
   );
-  expect(adminAttention.find(({ ref }) => ref.id === once)?.attention).toContain('voice_review');
+  expect(adminAttention.find(({ ref }) => ref.id === live)?.attention).toContain('voice_review');
+  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(once);
   expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(voice);
   expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(spare);
   expect(
@@ -220,6 +224,14 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
       ({ attention }) => attention,
     ),
   ).not.toContain('voice_review');
+  await db.owner`update jobs set state='done',ended_at=now() where id=${live}`;
+  const afterFinish = (await asAdmin.listAutomations({ filter: 'attention' })).items;
+  expect(afterFinish.find(({ ref }) => ref.id === spare)).toMatchObject({
+    ref: { kind: 'voice_agent', id: spare },
+    attention: ['voice_review'],
+  });
+  expect(afterFinish.map(({ ref }) => ref.id)).not.toContain(live);
+  expect(afterFinish.map(({ ref }) => ref.id)).not.toContain(once);
 
   const mcp = inProcessMcp(sql, { jobs });
   const caller: Caller = {
