@@ -68,7 +68,7 @@ import type { MemoryNav } from './record-memory.js';
 const sourceNames = new Map([
   ['gmail', 'Gmail'],
   ['zoom', 'Zoom'],
-  ['voice_agent', 'Voice call'],
+  ['voice_agent', 'Calling automation'],
   ['whatsapp', 'WhatsApp'],
   ['linkedin', 'LinkedIn'],
 ]);
