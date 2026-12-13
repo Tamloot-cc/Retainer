@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { InputSchema } from '@retainer/extension';
 import { checkJobPlan } from '@retainer/runner/job';
 import {
   type CustomerFinish,
@@ -40,7 +41,8 @@ import {
 } from '../../src/voice-agents/service.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
+import { extensionFixture } from '../helpers/extensions.js';
 
 const db = useTestDatabase({ perTestPools: true });
 // The clinic's number and the deployment's minutes are shared by the whole database.
@@ -528,6 +530,115 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   const bodies = await db.owner`select 1 from event_bodies`;
   expect(bodies).toEqual([]);
 });
+
+it.each(['the call ends', 'the tool answers'] as const)(
+  'keeps nothing a slow tool returned to a mailbox when %s first',
+  async (first) => {
+    const text = (name: string): InputSchema => ({
+      type: 'object',
+      additionalProperties: false,
+      properties: { [name]: { type: 'string', maxLength: 200 } },
+      required: [name],
+    });
+    const manifest = extensionFixture({
+      scopes: ['read', 'write'],
+      functions: [
+        {
+          universalId: randomUUID(),
+          name: 'take_note',
+          description: 'Note what the person said.',
+          handlerDigest: 'b'.repeat(64),
+          trigger: {
+            kind: 'tool',
+            title: 'Take a note',
+            connection: 'workspace',
+            effect: 'write',
+            outputSchema: text('noted'),
+          },
+          timeoutSeconds: 30,
+          inputSchema: text('said'),
+        },
+      ],
+    });
+    const catalog = new ExtensionCatalog([
+      { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+    ]);
+    const world = await clinicWorkspace({ catalog: catalog.runtime });
+    await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+      release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
+      values(${randomUUID()},${world.workspaceId},${manifest.universalId},${manifest.version},
+      ${required(catalog.list()[0]).digest},'active','ok','integration',${db.owner.json(['read', 'write'])},
+      ${db.owner.json([])},${db.owner.json(world.owner.actor)})`;
+    world.agentId = await world.publish(
+      voiceAgentDefinition.parse({
+        ...world.definition,
+        actions: [
+          ...world.definition.actions,
+          {
+            kind: 'tool',
+            name: 'note',
+            description: 'Note what the person said',
+            channels: ['voice'],
+            tool: 'take_note',
+            inputs: { said: { source: 'caller', argument: 'said', type: 'string' } },
+            outputs: ['noted'],
+            example: { noted: 'Example' },
+          },
+        ],
+      }),
+    );
+    const callSid = sid();
+    world.dialer.place.mockResolvedValue({ callSid });
+    const person = await world.person('Dana', dana);
+    const j = await job(world, person);
+    await place(world, j.lease, person);
+    const { done, claim, id } = await answer(world);
+    const heard = 'Dana is away until Sunday';
+    // Admitted just before Twilio says that a mailbox answered.
+    const acting = new CustomerActions(world.conversations).run(id, claim.token, 'note', 'heard', {
+      said: heard,
+    });
+    const tools = () =>
+      db.owner`select 1 from extension_jobs where workspace_id=${world.workspaceId}`;
+    await vi.waitFor(async () => expect(await tools()).toHaveLength(1));
+    await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
+    const toolAnswers = () => db.owner`update extension_jobs set status='succeeded',
+      output=${db.owner.json({ noted: heard })} where workspace_id=${world.workspaceId}`;
+
+    let ending: ReturnType<typeof done>;
+    if (first === 'the call ends') {
+      // The end has cleared the action and waits to log its event. The tool's result lines up behind it.
+      const events = await holdLock(db, (tx) => tx`lock table event_records in exclusive mode`);
+      ending = done();
+      await lockWaiters(db, 1);
+      await toolAnswers();
+      await lockWaiters(db, 2);
+      await events.release();
+    } else {
+      // The tool's result is first in line for the action, and the end is behind it.
+      const action = await holdLock(
+        db,
+        (tx) => tx`select 1 from customer_action_calls where conversation_id=${id} for update`,
+      );
+      await lockWaiters(db, 1);
+      await toolAnswers();
+      ending = done();
+      await lockWaiters(db, 2);
+      await action.release();
+    }
+    const [result, ended] = await Promise.all([acting, ending]);
+    expect(ended.outcome).toBe('voicemail');
+    // What the runtime was told shows which of the two was first.
+    expect(result).toEqual(
+      first === 'the call ends'
+        ? { outcome: 'done' }
+        : { outcome: 'done', output: { noted: heard } },
+    );
+    expect(await db.owner`select input,result from customer_action_calls`).toEqual([
+      { input: {}, result: { outcome: 'done' } },
+    ]);
+  },
+);
 
 it('never dials again after a lost answer, and settles the action from the first callback', async () => {
   const world = await clinicWorkspace();

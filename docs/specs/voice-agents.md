@@ -910,7 +910,8 @@ it went that way, for a person or an agent who looks into it:
 - **It goes with the transcript.** A call that ends as `voicemail`, whether
   the runtime or Twilio heard the mailbox, keeps nothing that was heard: no
   transcript, no brief, no text in the trace's hand-offs, and only the
-  outcome of each action. The times stay. Deleting the event hides the goal, the
+  outcome of each action, even when a slow tool answers after the call. The
+  times stay. Deleting the event hides the goal, the
   summary, the brief, the transcript, the actions and the trace from this
   route too. Deleting the workspace deletes the conversation.
 
