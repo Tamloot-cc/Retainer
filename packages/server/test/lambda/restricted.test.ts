@@ -77,6 +77,7 @@ it('serves account, REST and MCP reads on read-only pools and blocks mutations b
   const created = await writeApi(newRecord, context);
   expect(created.statusCode, bodyOf(created)).toBe(201);
   const { id } = JSON.parse(bodyOf(created));
+  const activityPath = `/v1/records/${id}/activity`;
 
   await expect(reader`update records set data = data`).rejects.toMatchObject({ code: '25006' });
   expect(
@@ -106,6 +107,11 @@ it('serves account, REST and MCP reads on read-only pools and blocks mutations b
       expect(bodyOf(response)).toContain(id);
       expect(bodyOf(response)).not.toContain('"isError":true');
     }
+    const activity = await api(httpEvent('GET', activityPath, { headers }), context);
+    expect(activity.statusCode, bodyOf(activity)).toBe(200);
+    expect(JSON.parse(bodyOf(activity))).toMatchObject({
+      items: [{ kind: 'field_change', field: 'name', value: { first: 'Reader', last: 'Fixture' } }],
+    });
   });
   const wrongWorkspace = await api(
     httpEvent('GET', `/v1/records/${id}`, {
@@ -122,6 +128,7 @@ it('serves account, REST and MCP reads on read-only pools and blocks mutations b
   const before = await counts();
   for (const event of [
     newRecord,
+    post(activityPath, {}),
     rpc('upsert_record', { object: 'person' }),
     post(
       '/mcp',
