@@ -33,7 +33,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Four jobs run side by side; the slowest sets CI's time.
   check:
     name: Lint, typecheck
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
@@ -151,6 +150,23 @@ jobs:
           name: web-browser-traces
           path: packages/server/test-results
           retention-days: 7
+
+  jobs-compose:
+    name: Jobs (Docker Compose)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    timeout-minutes: 20
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/build-extension-artifacts.mjs --development
+      - run: pnpm test:jobs:compose --build
 
   # Push and pull-request CI skip these (about 5 minutes); run them locally
   # with `pnpm test:docker` before pushing a change to docker/, the extension

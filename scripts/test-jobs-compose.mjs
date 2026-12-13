@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { GMAIL } from '../packages/runner/dist/gmail-contract.js';
 import { RetainerClient } from '../packages/sdk/dist/index.js';
+import { jobDraftReference } from '../packages/shared/dist/index.js';
 import { gmailFixtureAuth, startJobsGmail } from './fixtures/jobs-gmail.mjs';
 import { startJobsModel } from './fixtures/jobs-model.mjs';
 import { verifyJobsPhase3 } from './fixtures/jobs-phase3.mjs';
@@ -141,7 +142,7 @@ const model = await startJobsModel(async (input) => {
     );
   };
   if (prompt.includes('JOBS_FIXTURE_AUTHOR_DANA')) {
-    if (successfulTool('prepare_job')) return textBlock('Please review the Start card for Dana.');
+    if (successfulTool('prepare_job')) return textBlock('Please review the draft for Dana.');
     assert.ok(danaDraft && tools.some(({ name }) => name === 'prepare_job'));
     return toolBlock('prepare_job', danaDraft);
   }
@@ -611,31 +612,33 @@ try {
     const chat = await sendChat(
       'JOBS_FIXTURE_AUTHOR_DANA. Follow up with Dana until she confirms.',
     );
-    const draft = await until('the chat Start card', async () => {
+    const draft = await until('the draft reference from chat', async () => {
       const { messages } = await client.agentChat(chat.id);
-      return (
-        messages.flatMap(({ parts }) => parts).find(({ output }) => output?.kind === 'job_start')
-          ?.output ?? null
-      );
+      const result = messages
+        .flatMap(({ parts }) => parts)
+        .find(({ type, output }) => type === 'tool-prepare_job' && output !== undefined);
+      return result ? jobDraftReference.parse(result.output) : null;
     });
     oneOffPlanId = draft.planId;
     assert.deepEqual((await client.jobs({ planId: draft.planId })).items, []);
-    const draftVersion = await until('the checked Dana plan', async () => {
-      const { versions } = await client.jobPlan(draft.planId);
-      const version = versions.find(({ id }) => id === draft.start.expectedVersionId);
-      assert.notEqual(version?.validation.status, 'invalid', JSON.stringify(version?.validation));
-      return version?.validation.status === 'valid' ? version : null;
+    const review = await until('the checked Dana draft', async () => {
+      const current = await client.jobDraftReview(draft.draftId);
+      assert.notEqual(current.validation.status, 'invalid', JSON.stringify(current.validation));
+      return current.validation.status === 'valid' ? current : null;
     });
-    assert.equal(draftVersion.goal, danaDraft.version.goal);
-    const prepared = await client.prepareJob(draft.planId, draft.start);
+    assert.equal(review.version.id, draft.versionId);
+    assert.equal(review.version.goal, danaDraft.version.goal);
+    assert.ok(review.canStart && review.start);
+    const { input, requestId } = review.start;
+    const prepared = await client.prepareJob(draft.planId, input);
     assert.equal(prepared.focus.id, dana.id);
     assert.deepEqual(
       prepared.accounts.map(({ provider }) => provider),
       ['gmail'],
     );
-    const start = { ...draft.start, approvalProof: prepared.approvalProof };
-    const receipt = await client.startJob(draft.planId, start, draft.requestId);
-    assert.deepEqual(await client.startJob(draft.planId, start, draft.requestId), receipt);
+    const start = { ...input, approvalProof: prepared.approvalProof };
+    const receipt = await client.startJob(draft.planId, start, requestId);
+    assert.deepEqual(await client.startJob(draft.planId, start, requestId), receipt);
 
     const waiting = await until('Dana’s invitation and a parked job', async () => {
       const job = await client.job(receipt.jobId);
@@ -669,7 +672,7 @@ try {
       2,
     );
     console.log(
-      'Jobs Phase 2 passed: chat prepared the Start card, one send parked the job, and Dana’s imported reply finished it.',
+      'Jobs Phase 2 passed: chat staged the draft review, one send parked the job, and Dana’s imported reply finished it.',
     );
   }
   await until('both fixed-step model calls in usage and traces', async () => {

@@ -2410,8 +2410,10 @@ model inside it, so every layer except 5 is deterministic.
 Browser tests use Playwright against the built app and real Postgres, with a
 fresh database cloned from a migrated template per test. Run `pnpm build`
 then `pnpm test:web`; CI runs these beside the other layers, in parallel.
-The Docker tests (extension sandbox; extensions, routines and file storage in
-Compose) run locally with `pnpm test:docker` and in a release, not on every push.
+CI runs the Jobs worker and runner acceptance flows with Docker Compose
+(`pnpm test:jobs:compose`). The other Docker tests (extension sandbox and
+Compose tests for extensions, routines and file storage) run locally with
+`pnpm test:docker` and during releases.
 
 ### Rules
 
