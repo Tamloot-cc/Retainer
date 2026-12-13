@@ -187,6 +187,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/voice-agents/:id/lines`                   | `admin`          | Add a public web link                                                |
 | `DELETE /v1/voice-agents/:id/lines/:lineId`         | `admin`          | Remove a public web link                                             |
 | `GET /v1/customer-conversations`                    | `read`           | Customer conversations, newest first; `?agentId=`, cursor           |
+| `GET /v1/customer-conversations/:id`                | `read`           | One conversation: what the agent knew, said and did                  |
 
 "user" means the key's actor must be a `user`; agents get 403 even with the
 scope. Request and response shapes are exported as TypeScript types from
@@ -205,7 +206,9 @@ Voice agents ([voice agents spec](specs/voice-agents.md)) are
 built as drafts (see [Prepared builds](#prepared-builds)) and published by
 an admin. Phone numbers are assigned by the server operator. Trying a draft
 by typing or by voice takes the browser session. A conversation is logged
-as one event with its transcript once it ends.
+as one event with its transcript once it ends. Reading one by ID also returns
+the brief the agent was given, its actions with their inputs and results, and
+a call's trace. Deleting the event hides that content here too.
 
 `POST /v1/search` takes `{ "query": "Dana", "limit": 10 }` and returns
 separately ranked `records`, `facts` and `events`. `limit` applies to each category
