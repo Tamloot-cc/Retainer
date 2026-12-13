@@ -321,3 +321,164 @@ test('a failed publish leaves the exact saved proposal available for retry', asy
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
   expect(attempts).toEqual([expect.any(String), attempts[0]]);
 });
+
+test('shows what the agent knew, said and did in a call', async ({ page, retainer: r }) => {
+  const [type] = await r.owner<
+    { universal_id: string }[]
+  >`select universal_id from object_types where name_singular='conversation'`;
+  const draft = await r.request(
+    '/builds',
+    {
+      feature: 'voice_agent',
+      definition: {
+        name: 'מרפאת השרון',
+        language: 'Hebrew',
+        instructions: 'קובעים תורים לייעוץ ראשון.',
+        event: type?.universal_id,
+        voice: { greeting: 'שלום, מרפאת השרון.' },
+      },
+    },
+    r.keys.user,
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}${draft.previewPath}`);
+  await page.getByRole('button', { name: 'Publish agent' }).click();
+  await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
+  const [agent] = await r.owner<{ id: string; workspace_id: string }[]>`
+    select id, workspace_id from voice_agents where name = 'מרפאת השרון'`;
+  if (!agent) throw new Error('Published agent not found');
+
+  const start = Date.now() - 10 * 60_000;
+  const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
+  const finish = {
+    outcome: 'answered',
+    summary: 'דנה ביקשה לקבוע תור.',
+    transcript: [
+      { role: 'agent', text: 'שלום, מרפאת השרון.', at: at(0), endedAt: at(2) },
+      { role: 'customer', text: 'אני רוצה לקבוע תור.', at: at(3), endedAt: at(5) },
+      { role: 'agent', text: 'רגע, אני בודקת.', at: at(5.5), endedAt: at(7) },
+      { role: 'customer', text: 'טוב, תודה.', at: at(8), endedAt: at(9) },
+      { role: 'agent', text: 'קבעתי לך ליום ראשון בעשר.', at: at(15.2), endedAt: at(18) },
+    ],
+    trace: [
+      {
+        type: 'handoff',
+        id: 'h1',
+        at: at(5.6),
+        endedAt: at(7.6),
+        state: 'completed',
+        text: 'לשאול מה השם.',
+      },
+      {
+        type: 'handoff',
+        id: 'h2',
+        at: at(9.5),
+        endedAt: at(14),
+        state: 'completed',
+        text: 'התור נשמר.',
+      },
+      {
+        type: 'action',
+        key: 'one',
+        name: 'book_visit',
+        handoff: 'h2',
+        at: at(10),
+        endedAt: at(13),
+        outcome: 'done',
+      },
+      {
+        type: 'action',
+        key: 'two',
+        name: 'leave_message',
+        at: at(61),
+        endedAt: at(62),
+        outcome: 'done',
+        afterCall: true,
+      },
+    ],
+  };
+  const brief = [
+    { record: 'r1', type: 'person', created: false },
+    { record: 'r1', fields: { name: { first: 'דנה', last: 'לוי' } } },
+    { date: 'Thursday 2026-12-10 09:30', summary: 'דנה ביקשה לדחות את התור.' },
+  ];
+  // One call ended with an event. The other failed before it got one.
+  const event = await r.request('/events', {
+    type: 'conversation',
+    channel: 'phone',
+    occurredAt: at(0),
+    title: 'מרפאת השרון',
+    summary: finish.summary,
+  });
+  for (const [status, outcome, eventId] of [
+    ['logged', 'answered', event.id],
+    ['log_failed', 'failed', null],
+  ] as const) {
+    const [conversation] = await r.owner<{ id: string }[]>`insert into customer_conversations
+      (workspace_id, agent_id, version_id, channel, caller_number, status, outcome, brief, event_id,
+       admission_expires_at, deadline, created_at, started_at, ended_at, model, finish)
+      select ${agent.workspace_id}, ${agent.id}, active_version_id, 'voice', '+972501234567',
+        ${status}, ${outcome}, ${r.owner.json(brief)}, ${eventId}, now(), now(), ${at(-1)}, ${at(0)},
+        ${at(60)}, '{}', ${r.owner.json({ ...finish, outcome })}
+      from voice_agents where id = ${agent.id} returning id`;
+    for (const [key, name, input, result] of [
+      [
+        'one',
+        'book_visit',
+        { patient_name: 'דנה לוי' },
+        { outcome: 'done', output: { slot: 's1' } },
+      ],
+      ['two', 'leave_message', { message: 'להתקשר לדנה מחר' }, { outcome: 'done' }],
+    ] as const)
+      await r.owner`insert into customer_action_calls
+        (workspace_id, conversation_id, key, name, input, effect, result)
+        values (${agent.workspace_id}, ${conversation?.id ?? null}, ${key}, ${name},
+          ${r.owner.json(input)}, 'write', ${r.owner.json(result)})`;
+  }
+
+  // The event page shows the full text itself, so the timeline keeps each line to one row.
+  await r.owner`insert into event_bodies (workspace_id, event_id, occurred_at, body, search)
+    values (${agent.workspace_id}, ${event.id}, ${at(0)},
+      ${finish.transcript.map(({ role, text }) => `${role}: ${text}`).join('\n')}, '')`;
+
+  const read: string[] = [];
+  page.on('request', (request) => {
+    if (/\/customer-conversations\/[^/?]+$/.test(request.url())) read.push(request.url());
+  });
+  const steps = page.getByRole('list', { name: 'What happened, in order' });
+  const open = page.getByRole('button', { name: 'What the agent did' });
+  const shots = process.env.RETAINER_SCREENSHOT_DIR;
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`${r.url}/app/voice-agents/${agent.id}`);
+  await expect(page.getByRole('link', { name: 'Open conversation' })).toBeVisible();
+  // Only the call without an event opens here. The other one opens its event.
+  await expect(open).toHaveCount(1);
+  expect(read).toHaveLength(0);
+  await open.click();
+  await expect(steps.getByText('Handed off, no action ran')).toBeVisible();
+  await expect(steps.getByText('6.2 s wait for a reply')).toBeVisible();
+  await expect(page.getByText(finish.summary)).toBeVisible();
+  expect(read).toHaveLength(1);
+
+  if (shots) await page.screenshot({ path: `${shots}/voice-trace-list.png`, fullPage: true });
+
+  await page.getByRole('link', { name: 'Open conversation' }).click();
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await expect(steps.getByText('Handed off to the backend')).toBeVisible();
+  await page.getByRole('button', { name: 'What it knew at the start' }).click();
+  await expect(page.getByText('דנה לוי')).toBeVisible();
+  await expect(page.getByText('דנה ביקשה לדחות את התור.')).toBeVisible();
+  await steps.getByRole('button', { name: /^Book visit/ }).click();
+  await expect(steps.getByText('Patient name')).toBeVisible();
+  await steps.getByRole('button', { name: /^Leave message.*After the call/ }).click();
+  await expect(steps.getByText(/did not save it, so it was saved/)).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/voice-trace-event.png`, fullPage: true });
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await expect(steps).toBeVisible();
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  if (shots) await page.screenshot({ path: `${shots}/voice-trace-phone.png`, fullPage: true });
+});

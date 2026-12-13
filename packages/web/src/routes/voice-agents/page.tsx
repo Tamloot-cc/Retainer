@@ -23,6 +23,7 @@ import { DraftCard } from '../agent/draft-card.js';
 import { BuildProblems } from '../builds/preview.js';
 import { useRoutineChat } from '../routines/agent-chat.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
+import { ConversationTrace } from './conversation-trace.js';
 import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
@@ -465,10 +466,13 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
           {unknown} action {unknown === 1 ? 'outcome' : 'outcomes'} to check
         </Badge>
       )}
-      {conversation.event_id && (
+      {conversation.event_id ? (
         <Link className="underline" to="/e/$id" params={{ id: conversation.event_id }}>
           Open conversation
         </Link>
+      ) : (
+        // Its event would show this. Without one, the row is the only place to look.
+        <ConversationTrace id={conversation.id} />
       )}
     </li>
   );
