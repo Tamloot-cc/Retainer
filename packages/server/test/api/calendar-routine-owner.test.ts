@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { customerAgentDefinition, GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID, voiceAgentDefinition } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
 import { expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
-import { CustomerActions } from '../../src/customer-agents/actions.js';
-import { CustomerConversations } from '../../src/customer-agents/conversation.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -13,6 +10,9 @@ import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { queueRun } from '../../src/routines/runs.js';
 import { Routines } from '../../src/routines/service.js';
+import { CustomerActions } from '../../src/voice-agents/actions.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import {
   createOrganization,
@@ -237,16 +237,16 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     approvedBy: { id: approver.userId },
   });
 
-  const customerAgents = new CustomerAgents(sql, {
+  const voiceAgents = new VoiceAgents(sql, {
     catalog: catalog.runtime,
     accounts: false,
     voice: { secret: RUNTIME_SECRET, origin: ORIGIN, model: { provider: 'fake', model: 'fake' } },
   });
-  const eventType = (await customerAgents.capabilities(admin)).objects.find(
+  const eventType = (await voiceAgents.capabilities(admin)).objects.find(
     ({ name }) => name === 'conversation',
   );
   if (!eventType) throw new Error('Missing starter conversation event');
-  const customerDefinition = customerAgentDefinition.parse({
+  const customerDefinition = voiceAgentDefinition.parse({
     name: 'Calendar help',
     language: 'English',
     instructions: 'Offer open times.',
@@ -279,12 +279,12 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     ],
   });
   await expect(
-    inWorkspace(sql, workspace.id, (tx) => customerAgents.propose(tx, admin, customerDefinition)),
+    inWorkspace(sql, workspace.id, (tx) => voiceAgents.propose(tx, admin, customerDefinition)),
   ).rejects.toMatchObject({ status: 403 });
   const customerProposal = await inWorkspace(sql, workspace.id, (tx) =>
-    customerAgents.propose(tx, creator, customerDefinition),
+    voiceAgents.propose(tx, creator, customerDefinition),
   );
-  const { versionId } = await customerAgents.publish(
+  const { versionId } = await voiceAgents.publish(
     admin,
     customerProposal.id,
     customerProposal.updatedAt,
@@ -294,7 +294,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   if (!book) throw new Error('Missing Calendar booking tool');
   await expect(
     inWorkspace(sql, workspace.id, (tx) =>
-      customerAgents.propose(
+      voiceAgents.propose(
         tx,
         admin,
         { ...customerDefinition, actions: [{ ...book, name: 'availability' }] },
@@ -304,7 +304,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   ).rejects.toMatchObject({ status: 403 });
   await expect(
     inWorkspace(sql, workspace.id, (tx) =>
-      customerAgents.propose(
+      voiceAgents.propose(
         tx,
         admin,
         { ...customerDefinition, instructions: 'Ask when the caller is available.' },
@@ -312,7 +312,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
       ),
     ),
   ).resolves.toMatchObject({ id: customerProposal.id });
-  const customerConversations = new CustomerConversations(customerAgents);
+  const customerConversations = new CustomerConversations(voiceAgents);
   const customerActions = new CustomerActions(customerConversations, undefined, 25);
   const admitted = await customerConversations.admitPublished(
     workspace.id,
@@ -389,12 +389,12 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   expect(
     await customerActions.run(admitted.id, call.token, 'book', 'disconnected', {}),
   ).toMatchObject({ outcome: 'refused' });
-  expect((await customerAgents.read(admin, customerProposal.id)).agent.pause_reason).toBe(
+  expect((await voiceAgents.read(admin, customerProposal.id)).agent.pause_reason).toBe(
     'account_owner_unavailable',
   );
   await expect(
     customerConversations.admitPublished(workspace.id, customerProposal.id, 'voice'),
-  ).rejects.toMatchObject({ code: 'customer_agent_paused' });
+  ).rejects.toMatchObject({ code: 'voice_agent_paused' });
 
   const keys = await generateKeyPair('EdDSA');
   const executor = new RoutineExecutor({

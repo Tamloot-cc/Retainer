@@ -1,16 +1,16 @@
 import { twilioCallSid } from '@retainer/shared';
 import { z } from 'zod';
-import { verifyTurnstile } from '../customer-agents/links.js';
+import { verifyTurnstile } from '../voice-agents/links.js';
 import {
   type CustomerDialer,
   type CustomerMessageSender,
   CustomerSendRefused,
-} from '../customer-agents/service.js';
-import { twilioDialer, twilioWhatsAppSender } from '../customer-agents/twilio.js';
+} from '../voice-agents/service.js';
+import { twilioDialer, twilioWhatsAppSender } from '../voice-agents/twilio.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**
- * Customer agents' calls out of the hosted VPC (spec §9). The API and the
+ * Voice agents' calls out of the hosted VPC (spec §9). The API and the
  * consolidator run without a route out, so they send WhatsApp replies, place
  * calls and check Turnstile tokens through this IAM-invoked function. Only it
  * makes the request; the event cannot choose the provider's host, account or secret.

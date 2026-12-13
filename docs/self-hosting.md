@@ -110,7 +110,7 @@ docker compose -f docker/compose.yml -f docker/compose.agent.yml up -d
 
 Save the three values in `.env` beside the Compose files. The agent’s `retainer_mastra` database role reaches only the `mastra` chat schema. It uses the API with the person’s permissions to read and write workspace data. The server proxies chat streams so the app keeps one origin. The agent uses your Anthropic key for model calls, web search, and fetch.
 
-## Customer agent phone lines
+## Voice agent phone lines
 
 Add `docker/compose.voice.yml` alongside `docker/compose.yml` and
 `docker/compose.agent.yml`. Set the API's public HTTPS origin in
@@ -130,10 +130,10 @@ On the public voice origin, proxy `/browser` and `/twilio` to the voice
 container. Preserve the WebSocket upgrade and forward `X-Twilio-Signature`
 on `/twilio`. The incoming call webhook goes to the API origin.
 
-Once a workspace admin publishes a customer agent, use Twilio Console to
+Once a workspace admin publishes a voice agent, use Twilio Console to
 select a voice-capable number in your account and set **A call comes in**
 to **Webhook**, **HTTP POST**, and
-`https://retainer.example/customer-agents/hooks/twilio/call`. Substitute
+`https://retainer.example/voice-agents/hooks/twilio/call`. Substitute
 your API's exact public origin. Copy that number's `PN…` SID and its E.164
 phone number. Then register the assignment:
 
@@ -155,8 +155,8 @@ approved job asks it to. The settings above are enough: Retainer gives Twilio
 the stream and the callback addresses with each call. Proxy these paths on the
 API origin too, with `X-Twilio-Signature`:
 
-- `/customer-agents/hooks/twilio/status`
-- `/customer-agents/hooks/twilio/detection`
+- `/voice-agents/hooks/twilio/status`
+- `/voice-agents/hooks/twilio/detection`
 
 In Twilio Console, under **Voice > Settings > Geo permissions**, allow only the
 countries you call. The number must be allowed to place calls.
@@ -170,7 +170,7 @@ Outbound calls use the same daily minutes and always leave room for people
 calling in. Retainer enforces no calling hours. The law on automated calls
 where you call is yours to check.
 
-### WhatsApp on a customer agent's number
+### WhatsApp on a voice agent's number
 
 The same number can take WhatsApp messages and WhatsApp calls. Messages
 need the agent overlay (`docker/compose.agent.yml`): the agent container
@@ -180,10 +180,10 @@ writes each answer, and the API sends it through Twilio.
    ([Twilio's guide](https://www.twilio.com/docs/whatsapp/self-sign-up)).
    Meta reviews its display name, and you verify the number with a code.
 2. On the sender, set the incoming message webhook to **HTTP POST**
-   `https://retainer.example/customer-agents/hooks/twilio/message`.
+   `https://retainer.example/voice-agents/hooks/twilio/message`.
 3. For WhatsApp calls, which need a Meta-verified business, point the
    sender's voice configuration at a TwiML app whose request URL is
-   `https://retainer.example/customer-agents/hooks/twilio/call`
+   `https://retainer.example/voice-agents/hooks/twilio/call`
    ([WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling)).
 4. Tell Retainer the number now takes WhatsApp:
 

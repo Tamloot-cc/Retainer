@@ -1,7 +1,5 @@
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { accountsMode, accountsOrigin, type Config, customerApiConfig } from '../config.js';
-import { outboundCalls } from '../customer-agents/calls.js';
-import { CustomerAgents, type CustomerDialer } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -12,6 +10,8 @@ import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { reserveModelAction } from '../jobs/model-actions.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
 import { jobRules } from '../jobs/rules.js';
+import { outboundCalls } from '../voice-agents/calls.js';
+import { type CustomerDialer, VoiceAgents } from '../voice-agents/service.js';
 
 export function jobRuntimeFrom(
   config: Config,
@@ -25,7 +25,7 @@ export function jobRuntimeFrom(
   const agent = !!agentTaskDriver(config);
   const calls = outboundCalls(
     sql,
-    new CustomerAgents(sql, {
+    new VoiceAgents(sql, {
       ...customerApiConfig(config),
       catalog,
       accounts: !!config.RETAINER_AUTH_SECRET,

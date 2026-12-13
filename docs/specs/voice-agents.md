@@ -1,8 +1,9 @@
-# Customer agents: spec
+# Voice agents: spec
 
 Status: **browser previews, inbound phone lines, WhatsApp messages and
-calls, public web links and the Conversations list**. This replaces the voice agents spec from 2026-12-03.
-The agent is one definition designed to serve several channels.
+calls, public web links and the Conversations list**. Called customer agents
+until 2026-12-13. A voice agent is one definition that answers on several
+channels: phone, browser and WhatsApp calls, and WhatsApp messages.
 
 It builds on spikes in Tamloot's private repository, `gpt-live-phone`
 (Node) and `pipecat-booking` (Pipecat, Python). Both answered real phone
@@ -13,17 +14,17 @@ same knowledge and tools. §17 lists what each one proved.
 If accepted, these documents change:
 
 - `ARCHITECTURE.md`:
-  - 1.3, memory: the customer agent tables and the event a conversation
+  - 1.3, memory: the voice agent tables and the event a conversation
     becomes (here §5 and §10).
   - 4, runtime: a `voice` container beside `agent`, and a customer driver
     in the agent runtime (here §6 and §13).
   - 4.1, caller context: a customer's number scopes one conversation to
     the records that hold it and the records linked to them (§7).
-  - 4.3 and 10, with the rule in `CLAUDE.md`: the customer agent's runtimes
+  - 4.3 and 10, with the rule in `CLAUDE.md`: the voice agent's runtimes
     join extensions, routines, recording and the workspace agent as places
     a model may be called (here §6).
   - 6.1, REST: the new routes (here §11).
-  - 8, layers: `customer-agents` in Admin, `customer-agent-runtime` in
+  - 8, layers: `voice-agents` in Admin, `voice-agent-runtime` in
     Foundation, and `packages/voice` (here §6). The operator CLI gains the
     number commands (here §9).
 - `docs/specs/feature-builds.md` and `chat-builds.md`: a fourth kind to
@@ -35,19 +36,19 @@ If accepted, these documents change:
   §5.4).
 - `docs/specs/extensions-tools.md` §4: a customer conversation is one more
   caller of a tool (here §8.4).
-- `docs/specs/extensions-google-calendar.md` §8.2: a customer agent using
+- `docs/specs/extensions-google-calendar.md` §8.2: a voice agent using
   member tools binds their account owner, as a routine does (here §8.6).
 - `docs/specs/recording.md`: a `call` source. Its event takes its identity
   from the conversation, it has no person as owner, and its speakers come
   from the two audio channels (here §10).
 - `docs/specs/routines.md` §9.2: "when a call is missed, create a lead"
   stops being `no_source` (here §10).
-- `FRONTEND.md`: a Customer agents page and a Conversations list (here
+- `FRONTEND.md`: a Voice agents page and a Conversations list (here
   §4.3, §10).
 
 ## 1. The idea on one page
 
-A workspace tells the chat what it wants its customer agent to do. For
+A workspace tells the chat what it wants its voice agent to do. For
 example, “Answer questions about our services” needs business knowledge.
 “When a customer calls, read back the status of their request and collect a
 callback time” also needs the customer's records and a scoped write. The
@@ -101,7 +102,7 @@ From the product owner, 2026-12-03:
 
 - Retainer gets customer-facing agents. A workspace sets one up easily,
   publishes it, and its customers reach it.
-- **Customer agents only.** An agent built here always faces customers.
+- **Voice agents only.** An agent built here always faces customers.
   Agents for the workspace's own members stay the workspace agent
   ([agent.md](agent.md)).
 - **One agent answers on several channels:** voice and WhatsApp messages,
@@ -127,7 +128,7 @@ Proposed here:
 
 - **A core feature with its own runtimes**, the shape of the workspace
   agent ([agent.md](agent.md)).
-- A customer agent is versioned and published by an admin, like a routine
+- A voice agent is versioned and published by an admin, like a routine
   (§4.2), and built in the chat, like views, dashboards and routines
   (§4.3).
 - The record scope is the records that hold the number, plus the records
@@ -154,7 +155,7 @@ Considered and not chosen:
   ([extensions-tools.md](extensions-tools.md) §4). It cannot hold a live
   call. Recording was kept out of extensions for the same reason.
 - **A standalone app, like Booking.** Booking owns its own truth:
-  reservations and capacity. A customer agent owns none. The conversation
+  reservations and capacity. A voice agent owns none. The conversation
   is an event, the customer is a record and the actions are Retainer's. It
   would also need another extension's tools (Google Calendar), which
   standalone apps cannot call. And other features plug into it: routines
@@ -181,7 +182,7 @@ Considered and not chosen:
 
 | Term               | Meaning                                                                       |
 | ------------------ | ----------------------------------------------------------------------------- |
-| Customer agent     | A named agent that answers customers for a workspace                          |
+| Voice agent        | A named agent that answers customers for a workspace                          |
 | Version            | One published definition of an agent. A conversation runs on one version      |
 | Channel            | How a customer reaches the agent: a phone call, a browser call, WhatsApp      |
 | Line               | Where customers reach an agent: a number or a web link (§9)                   |
@@ -195,7 +196,7 @@ Considered and not chosen:
 | Conversation token | A runtime's credential for Retainer, bound to one conversation (§11)          |
 | Account owner      | The consenting member for an action using a member account (§8.6)             |
 
-## 4. The customer agent
+## 4. The voice agent
 
 ### 4.1 What a version holds
 
@@ -265,17 +266,17 @@ The rules are the routine's ([routines.md](routines.md) §5.3):
 
 ### 4.3 Building one in the chat
 
-A customer agent is the fourth kind built in the chat
+A voice agent is the fourth kind built in the chat
 ([chat-builds.md](chat-builds.md) §3), under the shared
 [feature-build contract](feature-builds.md#3-the-agent-contract):
 
-| Step       | Customer agents                                                                 |
+| Step       | Voice agents                                                                 |
 | ---------- | ------------------------------------------------------------------------------- |
-| Guide      | `get_guide("customer_agents")`, with the action catalogue                       |
-| Draft      | A `retainer-customer-agent` fence: the settings of §4.1 as JSON                 |
-| Check      | `check_customer_agent`: records, links, bindings, effects, account owner, sizes |
+| Guide      | `get_guide("voice_agents")`, with the action catalogue                          |
+| Draft      | A `retainer-voice-agent` fence: the settings of §4.1 as JSON                    |
+| Check      | `check_voice_agent`: records, links, bindings, effects, account owner, sizes    |
 | Preview    | **Talk to it** and **Chat with it** (§4.4)                                      |
-| Keep       | **Propose**; an admin publishes on the Customer agents page and attaches a line |
+| Keep       | **Propose**; an admin publishes on the Voice agents page and attaches a line    |
 | Kept as    | A proposal. No line answers until it is published                               |
 | Edit later | **Edit with the agent**: a new proposal, the published version answers on       |
 
@@ -288,7 +289,7 @@ A conversation's event has **Edit with the agent** too. It opens the chat
 with that conversation's text, so a person can say "it should have offered
 a callback here" and get a new proposal.
 
-The Customer agents page lists agents with their lines, their state and
+The Voice agents page lists agents with their lines, their state and
 recent conversations, and has a **New** button into the chat
 ([chat-builds.md](chat-builds.md) §5.2).
 
@@ -447,10 +448,10 @@ again follows the rules of §5.4.
 
 | Table                     | Holds                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
-| `customer_agents`         | The agent, its state and its active version                               |
-| `customer_agent_versions` | Each published definition (§4.1), immutable                               |
+| `voice_agents`            | The agent, its state and its active version                               |
+| `voice_agent_versions`    | Each published definition (§4.1), immutable                               |
 | `customer_numbers`        | A number, the workspace the operator assigned it to, what it carries (§9) |
-| `customer_agent_lines`    | A number or a web link, and the agent attached to it                      |
+| `voice_agent_lines`       | A number or a web link, and the agent attached to it                      |
 | `customer_conversations`  | One conversation: line, channel, version, sender, scope, status, outcome  |
 | `customer_messages`       | Text only: each inbound message and its reply, with the status of §5.4    |
 | `customer_action_calls`   | Each action call: its key, its input, its outcome (§8.3)                  |
@@ -655,7 +656,7 @@ polled, and may run for 120 seconds
 
 ### 8.5 Who the agent writes as
 
-A customer agent writes as an agent that names it, as a routine does
+A voice agent writes as an agent that names it, as a routine does
 ([routines.md](routines.md) §6.4). Each write records the version and the
 conversation. Write rule 3 is unchanged: where a person set a value, the
 agent's value waits for review, and the action returns `pending_review`.
@@ -701,7 +702,7 @@ An agent is published on one or more lines. A line belongs to one agent.
 
 **The operator sets up each number by hand.** In the Twilio Console, the
 operator acquires or selects a number, verifies it belongs to their account
-and sets its incoming call webhook to `POST /customer-agents/hooks/twilio/call`
+and sets its incoming call webhook to `POST /voice-agents/hooks/twilio/call`
 at the Retainer API's public HTTPS origin. Then the operator assigns it to
 the workspace's published agent.
 
@@ -746,7 +747,7 @@ Every conversation that was answered or missed becomes one event. Previews
 log none (§4.4).
 
 - **Type and identity.** The event type the version names.
-  `channel: "customer_agent"`, `externalId`: the conversation's ID,
+  `channel: "voice_agent"`, `externalId`: the conversation's ID,
   `medium`: `call` or `message` where the type has that field, and
   `occurredAt`: when the call was answered or the first message arrived.
 - **Participants and `about`.** The customer's number is stored as a
@@ -807,7 +808,7 @@ on recording calls differ by country, so this is looked at again before
 numbers outside Israel are offered.
 
 **Deleting** follows recordings: deleting the event erases the audio
-([recording.md](recording.md) §11). The Conversations list on the Customer
+([recording.md](recording.md) §11). The Conversations list on the Voice
 agents page shows each conversation's time, channel, customer, length and
 outcome, marks the ones with an `uncertain` message or an `unknown`
 action, and opens its event.
@@ -838,19 +839,19 @@ action, and opens its event.
 
 | Route                                                              | Does                                          |
 | ------------------------------------------------------------------ | --------------------------------------------- |
-| `GET /v1/customer-agents` and `/:id`                               | List and read agents, versions and lines      |
-| `POST /v1/customer-agents/:id/publish`                             | Publish a proposal (admin)                    |
-| `POST /v1/customer-agents/:id/pause`                               | Pause or resume (admin)                       |
-| `POST /v1/customer-agents/:id/lines`                               | Add a web link (planned)                      |
-| `POST /v1/customer-agents/:id/test`                                | A test token for a draft                      |
+| `GET /v1/voice-agents` and `/:id`                                  | List and read agents, versions and lines      |
+| `POST /v1/voice-agents/:id/publish`                                | Publish a proposal (admin)                    |
+| `POST /v1/voice-agents/:id/pause`                                  | Pause or resume (admin)                       |
+| `POST /v1/voice-agents/:id/lines`                                  | Add a web link (planned)                      |
+| `POST /v1/voice-agents/:id/test`                                   | A test token for a draft                      |
 | `GET /v1/customer-conversations`                                   | List conversations                            |
-| `POST /customer-agents/hooks/twilio/call`                          | Twilio's signed webhook for an inbound call   |
-| `POST /customer-agents/hooks/:provider/message`                    | The provider's webhook for a message          |
-| `POST /customer-agents/lines/:slug/start`                          | Start a web call: challenge in, admission out |
-| `POST /v1/customer-agents/runtime/conversations/:id/claim`         | Runtime: token and session out                |
-| `POST /v1/customer-agents/runtime/conversations/:id/actions/:name` | Runtime: run one action                       |
-| `POST /v1/customer-agents/runtime/conversations/:id/reply`         | Text runtime: store the reply to one message  |
-| `POST /v1/customer-agents/runtime/conversations/:id/finish`        | Runtime: outcome, summary, usage, transcript  |
+| `POST /voice-agents/hooks/twilio/call`                             | Twilio's signed webhook for an inbound call   |
+| `POST /voice-agents/hooks/:provider/message`                       | The provider's webhook for a message          |
+| `POST /voice-agents/lines/:slug/start`                             | Start a web call: challenge in, admission out |
+| `POST /v1/voice-agents/runtime/conversations/:id/claim`            | Runtime: token and session out                |
+| `POST /v1/voice-agents/runtime/conversations/:id/actions/:name`    | Runtime: run one action                       |
+| `POST /v1/voice-agents/runtime/conversations/:id/reply`            | Text runtime: store the reply to one message  |
+| `POST /v1/voice-agents/runtime/conversations/:id/finish`           | Runtime: outcome, summary, usage, transcript  |
 
 Drafts and proposals use the build routes
 ([feature-builds.md](feature-builds.md)). The runtime routes are closed by
@@ -887,7 +888,7 @@ They start low and are raised from real use.
 - **The deployment-wide limit** stops every workspace together. It is the
   operator's guard against many workspaces each staying under their own.
 - **Usage.** Each conversation records its seconds or its replies and the
-  model's usage, as `ai_usage` rows of kind `customer_agent`.
+  model's usage, as `ai_usage` rows of kind `voice_agent`.
 - A version may set a shorter call or silence. Self-hosted operators set
   the rest with environment variables.
 
@@ -901,7 +902,7 @@ They start low and are raised from real use.
 | `RETAINER_TWILIO_ACCOUNT_SID`   | The operator's Twilio account, with `RETAINER_TWILIO_AUTH_TOKEN`             |
 | The agent runtime's settings    | Text and the typed preview need the agent runtime ([agent.md](agent.md) §13) |
 
-- **What works with what.** The Customer agents page says what is missing.
+- **What works with what.** The Voice agents page says what is missing.
 
 | Configured                    | Works                                               |
 | ----------------------------- | --------------------------------------------------- |
@@ -931,7 +932,7 @@ They start low and are raised from real use.
 
 - **Conversations the agent starts.** A conversation has a `direction` from
   the start. Calls placed by a job, with the result waking that job, are
-  proposed in [customer-agents-outbound.md](customer-agents-outbound.md).
+  proposed in [voice-agents-outbound.md](voice-agents-outbound.md).
   Outbound WhatsApp needs approved templates and comes after.
 - **Proving identity in a conversation:** a code by SMS, or a detail only
   the customer knows, before an action marked as sensitive.
@@ -960,7 +961,7 @@ Two pull requests:
 1. **The agent, tried in the browser.** Tables, the build kind and its
    check, publishing, the session, the scope and the brief, the action
    catalogue, limits, the event, the voice runtime and the text driver,
-   the runtime routes, the recording source, the Customer agents page, the
+   the runtime routes, the recording source, the Voice agents page, the
    test call and the typed preview. No telephony.
 2. **Lines.** Inbound phone calls ship first with operator-managed
    assignment, Twilio's call webhook and missed call events. WhatsApp
@@ -1074,9 +1075,9 @@ The implementation and hosted launch review should also cover:
 
 ## As built
 
-- The build identifier is `customer_agent`. Definitions use universal
-  schema IDs from `get_customer_agent_capabilities`. The shared build card
-  previews the checked definition. A `retainer-customer-agent` fence can
+- The build identifier is `voice_agent`. Definitions use universal
+  schema IDs from `get_voice_agent_capabilities`. The shared build card
+  previews the checked definition. A `retainer-voice-agent` fence can
   prepare that same preview. A kept draft gets a proposal row and
   publication inserts the immutable version. Phone lines use the number
   and line tables. The inbox table is reserved for messaging.
@@ -1165,9 +1166,9 @@ The implementation and hosted launch review should also cover:
   `X-Twilio-Signature`. Twilio's stream URL uses the public voice origin,
   and the incoming call webhook uses `RETAINER_PUBLIC_ORIGIN`. Workspace
   assignment and each number's Twilio Console configuration are operator
-  steps. See [Self-hosting](../self-hosting.md#customer-agent-phone-lines).
+  steps. See [Self-hosting](../self-hosting.md#voice-agent-phone-lines).
 
-- WhatsApp messages arrive at `POST /customer-agents/hooks/twilio/message`
+- WhatsApp messages arrive at `POST /voice-agents/hooks/twilio/message`
   only for a number the operator marked with
   `retainer-ops number whatsapp <+E.164> --on`. The webhook checks the
   signature, files the message once per `MessageSid` and answers Twilio

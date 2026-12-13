@@ -4,6 +4,24 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## Unreleased
+
+### Breaking changes
+
+- **Customer agents are now voice agents.** The REST routes move from
+  `/v1/customer-agents` to `/v1/voice-agents`. The MCP tools, the MCP guide,
+  the `feature` value in `prepare_build` and the SDK types and methods change
+  the same way, for example `get_voice_agent` and `voiceAgents()`. Their
+  conversations are logged on the `voice_agent` channel. Upgrading renames
+  the stored data.
+
+Upgrade the voice and agent containers together with the server: they call
+the renamed routes. If the server answers calls or WhatsApp, then point each
+Twilio number, WhatsApp sender and TwiML app at
+`/voice-agents/hooks/twilio/…`. Conversations fail until both are done. Update
+saved views, Jobs and integrations that filter events on the `customer_agent`
+channel.
+
 ## 2.0.0
 
 ### Breaking changes

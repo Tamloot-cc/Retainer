@@ -1,8 +1,8 @@
-import type { CustomerLines } from '../customer-agents/lines.js';
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
+import type { CustomerLines } from '../voice-agents/lines.js';
 import { consolidateWorkspace } from './consolidate.js';
-import { sweepCustomerAgents } from './customer-agents.js';
+import { sweepVoiceAgents } from './voice-agents.js';
 
 /**
  * Background workers: the scheduled consolidator (4.2). Retainer never
@@ -23,7 +23,7 @@ export type WorkerOptions = {
   tickMs?: number;
   /** Where progress and failures go; the server log by default. */
   log?: Pick<typeof serverLog, 'info' | 'error'>;
-  /** WhatsApp message maintenance for customer agents, when configured. */
+  /** WhatsApp message maintenance for voice agents, when configured. */
   lines?: CustomerLines | undefined;
 };
 
@@ -53,7 +53,7 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
-  await sweepCustomerAgents(sql, options.stopped, options.lines).catch((error: unknown) => {
+  await sweepVoiceAgents(sql, options.stopped, options.lines).catch((error: unknown) => {
     log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
   });
   const interval = `${options.intervalMinutes} minutes`;

@@ -87,14 +87,14 @@ export function chatContext(input: {
     ...(input.client === 'web'
       ? [
           input.builds
-            ? `- This chat can render prepared dashboards, views and customer agents${routineDrafts ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${legacyManual ? ' For a request to run an existing approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${legacyManual && routineDrafts ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
+            ? `- This chat can render prepared dashboards, views and voice agents${routineDrafts ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${legacyManual ? ' For a request to run an existing approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${legacyManual && routineDrafts ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
             : routineDrafts
               ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
               : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
       : (input.client === 'cli' || input.client === 'whatsapp') && input.builds
         ? [
-            `- Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
+            `- Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
           ]
         : []),
     ...(input.client === 'whatsapp'

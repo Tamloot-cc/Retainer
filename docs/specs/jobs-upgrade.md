@@ -1025,7 +1025,7 @@ a move to the active version.
 | U12 | Flag a quiet account                     | Not covered | Partly      | A sweep on a "last contacted" field. A filter cannot ask "no event in 60 days" by itself                                                               |
 | U13 | Ask for a review                         | Covered     | Covered     | A field entering a value, then one or two runs                                                                                                         |
 | U14 | Win back lapsed customers                | Not covered | Covered     | A sweep with a date filter, and `reenter` to space the attempts                                                                                        |
-| U15 | Answer or triage a request               | Not covered | Partly      | An event start answers a known person by email. A stranger has no record. Chat channels are left to customer agents                                    |
+| U15 | Answer or triage a request               | Not covered | Partly      | An event start answers a known person by email. A stranger has no record. Chat channels are left to voice agents                                       |
 | U16 | Remind staff about an unanswered message | Not covered | Partly      | As U12: it needs a field to filter on                                                                                                                  |
 | U17 | Candidate outreach                       | Partly      | Partly      | As U3                                                                                                                                                  |
 | U18 | Schedule an interview                    | Partly      | Covered     | One job per candidate, with replies, the calendar and reminders                                                                                        |
@@ -1042,7 +1042,7 @@ a move to the active version.
 | U29 | A reminder task from a date a person set | Not covered | Covered     | A date field and a sweep (§6.1, way A)                                                                                                                 |
 | U30 | Brief before a meeting                   | Not covered | Covered     | A sweep on calendar entries that start today, one job per entry, which sends the brief to the member                                                   |
 | U31 | One announcement to a segment            | Partly      | Partly      | A bulk Start of 50, or a sweep run once by hand. No unsubscribe link and no send statistics                                                            |
-| U32 | SMS, WhatsApp or phone steps             | Not covered | Not covered | A job's tools send email and book calendar entries. Other channels belong to customer agents                                                           |
+| U32 | SMS, WhatsApp or phone steps             | Not covered | Not covered | A job's tools send email and book calendar entries. Other channels belong to voice agents                                                              |
 | U33 | A drawn nurture program with A/B tests   | Not covered | Not covered | Marketing automation. An agent decides the steps, and nothing compares variants                                                                        |
 | U34 | A webhook starts the work                | Partly      | Partly      | An extension turns the webhook into a record, and a trigger matches the record, as today                                                               |
 | U35 | A person approves each message           | Covered     | Covered     | `ask` with the draft, one at a time (§13)                                                                                                              |
@@ -1061,7 +1061,7 @@ Partly and 2 Not covered.
 | Quiet hours and send windows as a rule                      | The run picks its time, and a sweep runs at its cron time. A rule can come later          |
 | A daily send cap per mailbox, warm-up, bounce handling      | Deliverability tooling for cold outreach at volume. Not needed for follow-up              |
 | A workspace-wide suppression list and unsubscribe links     | A Do not contact field and `stopWhen` cover the first version                             |
-| Sending by SMS, WhatsApp or phone from a job                | Customer agents own those channels                                                        |
+| Sending by SMS, WhatsApp or phone from a job                | Voice agents own those channels                                                           |
 | A batch approval of many drafted messages                   | `ask` works one at a time (§13)                                                           |
 | A webhook or an API call as a trigger                       | As in `jobs.md` §15                                                                       |
 | A finer grant for the context read, per object or field     | Privacy work, deferred with the rest of it                                                |

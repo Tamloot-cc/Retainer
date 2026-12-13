@@ -184,7 +184,7 @@ const configSchema = z
         .optional(),
     ),
     RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
-    /** Cloudflare Turnstile keys for customer agents' public web links. */
+    /** Cloudflare Turnstile keys for voice agents' public web links. */
     /**
      * Reverse proxies in front of a self-hosted server that append to
      * X-Forwarded-For. With N, the client address is the Nth entry from the
@@ -235,7 +235,7 @@ const configSchema = z
         )
         .optional(),
     ),
-    /** Hosted Twilio and Turnstile egress for customer agents (lambda/customer-egress.ts). */
+    /** Hosted Twilio and Turnstile egress for voice agents (lambda/customer-egress.ts). */
     RETAINER_CUSTOMER_EGRESS_FUNCTION: z.preprocess(
       emptyToUndefined,
       z

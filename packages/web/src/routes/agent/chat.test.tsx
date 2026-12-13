@@ -871,7 +871,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],
     ['routine', {}, /an admin approves it before anything runs/, 'Routine'],
-    ['customer_agent', {}, /Try the draft in a test call/, 'Customer agent'],
+    ['voice_agent', {}, /Try the draft in a test call/, 'Voice agent'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');

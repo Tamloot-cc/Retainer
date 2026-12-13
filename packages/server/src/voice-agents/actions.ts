@@ -520,7 +520,7 @@ export class CustomerActions {
   }
 
   private async pause({ tx, row }: ActionContext, reason: string) {
-    await tx`update customer_agents set pause_reason = ${reason}, updated_at = now()
+    await tx`update voice_agents set pause_reason = ${reason}, updated_at = now()
       where id = ${row.agent_id} and active_version_id = ${row.version_id} and pause_reason is null`;
   }
 

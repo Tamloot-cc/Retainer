@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
-  customerAgentDefinition,
   type JobCapabilities,
   type JobDraftReference,
   type JobStartReceipt,
+  voiceAgentDefinition,
 } from '@retainer/shared';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
@@ -47,12 +47,12 @@ test('a plan that calls people says who calls and from where, and a job shows ho
     return (await response.json()) as T;
   };
   const actor = sql.json({ type: 'operator', id: 'fixture' });
-  const [agent] = await sql<{ id: string }[]>`insert into customer_agents(workspace_id,name)
+  const [agent] = await sql<{ id: string }[]>`insert into voice_agents(workspace_id,name)
     values(${workspaceId},'Clinic follow-up') returning id`;
   const agentId = agent?.id ?? '';
   const [event] = await sql<{ id: string }[]>`select universal_id as id from object_types
     where workspace_id=${workspaceId} and name_singular='conversation'`;
-  const definition = customerAgentDefinition.parse({
+  const definition = voiceAgentDefinition.parse({
     name: 'Clinic follow-up',
     language: 'English',
     instructions: 'Book the first visit.',
@@ -62,10 +62,10 @@ test('a plan that calls people says who calls and from where, and a job shows ho
       outboundGreeting: 'Hello, this is Smile Clinic.',
     },
   });
-  const [published] = await sql<{ id: string }[]>`insert into customer_agent_versions
+  const [published] = await sql<{ id: string }[]>`insert into voice_agent_versions
     (workspace_id,agent_id,definition,published_by) values(${workspaceId},${agentId},
       ${sql.json(definition)},${actor}) returning id`;
-  await sql`update customer_agents set active_version_id=${published?.id ?? ''} where id=${agentId}`;
+  await sql`update voice_agents set active_version_id=${published?.id ?? ''} where id=${agentId}`;
   const [number] = await sql<{ id: string }[]>`insert into customer_numbers
     (workspace_id,number,provider,provider_id,assigned_by)
     values(${workspaceId},'+12025550137','twilio',${`PN${'c'.repeat(32)}`},${actor}) returning id`;
@@ -128,7 +128,7 @@ test('a plan that calls people says who calls and from where, and a job shows ho
         { id: string }[]
       >`insert into job_delivery_receipts(workspace_id,plan_id,
           source_kind,source_scope,source_id,request_hash,disposition,result_job_id)
-        values(${workspaceId},${draft.planId},'customer_call','customer_agent',${randomUUID()},'fixture','delivered',${jobId})
+        values(${workspaceId},${draft.planId},'customer_call','voice_agent',${randomUUID()},'fixture','delivered',${jobId})
         returning id`;
       await sql`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,received_at,run_id,handled_at)
         values(${workspaceId},${draft.planId},${jobId},${receipt?.id ?? ''},100,'call','{}',${at},${run?.id ?? ''},${at})`;
@@ -156,7 +156,7 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   await expect(page.getByText(/A phone call ended/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/job-page.png`, fullPage: true });
 
-  await page.goto(`${accounts.url}/app/w/clinic-calls/customer-agents/${agentId}`);
+  await page.goto(`${accounts.url}/app/w/clinic-calls/voice-agents/${agentId}`);
   await expect(page.getByText('Call to')).toHaveCount(2);
   await expect(page.getByText('no answer', { exact: true })).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/conversations.png`, fullPage: true });

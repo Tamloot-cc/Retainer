@@ -713,7 +713,7 @@ export const GUIDES = {
       'Each effect takes an intent {scope, step, item} as its first argument. For example, retainer.tools.call(intent, operation, toolInputs) uses the operation and inputSchema returned by get_job_capabilities. Check result.status before reading result.result: it is "done", "failed" or "unknown". Only "done" means the effect happened. Declare each step and allowed operation in intentSteps. Use batch scope for per-delivery work and job scope plus a logical item for effects that must happen once across batches. Treat an unknown send as unresolved.',
       'Include a records.get grant for an event type to read its events with retainer.events.content, and for a record type to read its context and timeline.',
       'To check whether a time is free, set calendar: true in grantCeiling (get_job_capabilities says calendar is available). The code then has retainer.calendar.get({from, to, members?, calendars?, busyOnly?}), the same read and inputs as the get_calendar tool, and a job\'s agent gets a get_calendar tool. With no members it reads the calendar of the member the job acts for; it may name any member or calendar of the workspace, as that member could. Private meetings show as busy time only. A time is free only when every requested schedule has availability coverage "complete" and no busy interval overlaps it: "unknown" coverage (a calendar that is missing, still syncing, stale or outside its covered window) means ask or wait, never book. A plan without calendar: true has no such call.',
-      'To phone a person, set calls: {agentId, numberId} in grantCeiling, from get_job_capabilities.calls: a published customer agent with an outbound greeting speaks, from that number (it may be a number another agent answers). The code then has retainer.calls.place({scope: "job", step, item}, {object, id, goal, number?}), whose step declares operation calls.place, and a job\'s agent gets a place_call tool when a slot names such a step. The plan needs records.get on the object it calls. The goal (2,000 characters at most) tells the calling agent what to achieve and everything it needs to know, such as the times to offer. number is needed only when the record has several. A call counts as a send for maxSends.',
+      'To phone a person, set calls: {agentId, numberId} in grantCeiling, from get_job_capabilities.calls: a published voice agent with an outbound greeting speaks, from that number (it may be a number another agent answers). The code then has retainer.calls.place({scope: "job", step, item}, {object, id, goal, number?}), whose step declares operation calls.place, and a job\'s agent gets a place_call tool when a slot names such a step. The plan needs records.get on the object it calls. The goal (2,000 characters at most) tells the calling agent what to achieve and everything it needs to know, such as the times to offer. number is needed only when the record has several. A call counts as a send for maxSends.',
       'result.status "done" for a call means it was placed, not answered: end the run waiting, with a later look as a fallback. The result wakes the job as a delivery of kind "call" with {conversationId, actionId, direction, outcome, summary, eventId}; read what was said with retainer.events.content on eventId. outcome is answered, abandoned (picked up, said nothing), no_answer, busy, voicemail, canceled or failed. direction "inbound" with actionId null means the person called back, so finish the matter there instead of calling again. Use a new item for each attempt, such as "reminder-2", and stop after two or three.',
       'Nothing stops a plan from calling at night. Before each call, check the hour in run.timeZone and wait until a reasonable one if it is early, late or a rest day there. A "failed" result with errorCode calls_busy (calls are full, so people calling in still get through) means wait about ten minutes and place the same intent again. call_too_soon means the person is on a call or did not answer in the last hour: wait an hour. For call_no_number or call_number_ambiguous, ask a person.',
       'Use retainer.model(intent, request) for a typed result after the fixed code decides a model is needed. Use retainer.agent(intent, request) for an approved, bounded agent turn when the job needs judgment. Await it inside main. The agent and fixed code use the same job limits and tools.',
@@ -802,12 +802,12 @@ export const GUIDES = {
       'The person signs in to Start a one-off. Shared approval requires a browser admin, account consent requires the named member, and enabling a proposed trigger is a separate browser decision after approval.',
     ].join('\n'),
   },
-  customer_agents: {
-    title: 'Build customer agents',
-    promptIntro: 'Help me draft a customer agent for this workspace.',
+  voice_agents: {
+    title: 'Build voice agents',
+    promptIntro: 'Help me draft a voice agent for this workspace.',
     description: 'Draft a customer-facing agent that answers by voice and text.',
     text: [
-      'Use get_customer_agent_capabilities for stable object and field IDs and installed tools. Inspect their meaning with describe_schema, and use get_context for shared workspace memory. Quote only approved business knowledge to customers.',
+      'Use get_voice_agent_capabilities for stable object and field IDs and installed tools. Inspect their meaning with describe_schema, and use get_context for shared workspace memory. Quote only approved business knowledge to customers.',
       'Draft name, language, instructions, knowledge, event (event type ID), voice (greeting, optional outboundGreeting, style and voice), text (style), records and actions.',
       'For a new agent, capabilities.defaults offers the workspace conversation as event and the contact phone as a possible records.match field. Set both explicitly. Use an empty records.match and records.links to expose no existing customer records. Preserve the current version’s explicit destinations and scope when editing unless the workspace requests a change.',
       'records.match lists phone field IDs. records.links lists relation field IDs to follow one hop. records.brief lists field IDs the agent may read aloud.',
@@ -820,9 +820,9 @@ export const GUIDES = {
       'tool names an installed tool and binds its inputs and lists outputs. Supply a schema-valid example result for preview and an accountOwner for a member tool. end is voice only.',
       'Use handOver to name a create action that captures a message and callback details. A person-set value remains until reviewed, so use create for a request the team must see.',
       'Only listed actions can run. A number suggests identity. Ask which record the customer means if several match. Tell the workspace early when it requests something the catalogue cannot support.',
-      'Call check_customer_agent with {draft}, then prepare_build with feature customer_agent. An edit includes target with id and expectedVersionId. A reviewer can try the draft by voice and text, then propose it. A workspace admin publishes it.',
+      'Call check_voice_agent with {draft}, then prepare_build with feature voice_agent. An edit includes target with id and expectedVersionId. A reviewer can try the draft by voice and text, then propose it. A workspace admin publishes it.',
       'Set voice.outboundGreeting only for an agent that should also place calls. Jobs decide whom it calls and give it a goal for each call (get_guide("jobs")). Write the greeting for someone who did not expect the call: the business and the reason, in one sentence. Prefer a separate agent for calling when its instructions differ from answering. Its actions then also need the voice channel. The name voicemail is reserved.',
-      'For a client without prepare_build, present the checked JSON in a retainer-customer-agent fence.',
+      'For a client without prepare_build, present the checked JSON in a retainer-voice-agent fence.',
     ].join('\n'),
   },
   dashboards: {
@@ -853,10 +853,7 @@ const BUILD_WORKFLOW = [
 
 export function guideText(name: keyof typeof GUIDES, manualWorkMovedToJobs = false) {
   const text = name === 'routines' && manualWorkMovedToJobs ? ROUTINES(true) : GUIDES[name].text;
-  return name === 'dashboards' ||
-    name === 'views' ||
-    name === 'routines' ||
-    name === 'customer_agents'
+  return name === 'dashboards' || name === 'views' || name === 'routines' || name === 'voice_agents'
     ? `${BUILD_WORKFLOW}\n\n${text}`
     : text;
 }

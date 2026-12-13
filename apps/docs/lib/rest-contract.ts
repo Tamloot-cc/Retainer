@@ -1113,7 +1113,7 @@ endpoint({
   summary: 'Turn recording on or off',
   access: 'admin',
   description:
-    'Sets whether members may record, audio retention, AI notes, guest creation, and optional notes overrides for custom customer-agent event types. The workspace schema supplies the default destinations.',
+    'Sets whether members may record, audio retention, AI notes, guest creation, and optional notes overrides for custom voice-agent event types. The workspace schema supplies the default destinations.',
   request: { example: { enabled: true, keepAudioDays: 90 } },
   response: { schema: ref('RecordingSettings') },
 });

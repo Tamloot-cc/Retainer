@@ -2,25 +2,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { checkJobPlan } from '@retainer/runner/job';
 import {
   type CustomerFinish,
-  customerAgentDefinition,
   JOB_CALL_OPERATION,
   JOB_SDK_VERSION,
   type JobEffectRequest,
   type JobPlanRules,
+  voiceAgentDefinition,
 } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import type { Caller } from '../../src/caller.js';
-import { CustomerActions } from '../../src/customer-agents/actions.js';
-import { outboundCalls } from '../../src/customer-agents/calls.js';
-import { CustomerConversations } from '../../src/customer-agents/conversation.js';
-import {
-  type CustomerAgentOptions,
-  CustomerAgents,
-  type CustomerDialer,
-  CustomerSendRefused,
-} from '../../src/customer-agents/service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -38,7 +29,16 @@ import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
 import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
-import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { CustomerActions } from '../../src/voice-agents/actions.js';
+import { outboundCalls } from '../../src/voice-agents/calls.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import {
+  type CustomerDialer,
+  CustomerSendRefused,
+  type VoiceAgentOptions,
+  VoiceAgents,
+} from '../../src/voice-agents/service.js';
+import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -66,7 +66,7 @@ function required<T>(value: T | null | undefined): T {
 }
 
 /** A clinic with one published agent that may call people, its number, and a dialer that records. */
-async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
+async function clinicWorkspace(options: Partial<VoiceAgentOptions> = {}) {
   const workspaceId = randomUUID();
   const organizationId = randomUUID();
   const userId = randomUUID();
@@ -104,7 +104,7 @@ async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
     end: vi.fn<CustomerDialer['end']>(async () => undefined),
   };
   const customer = { voice, twilio, dialer, ...options };
-  const agents = new CustomerAgents(sql, {
+  const agents = new VoiceAgents(sql, {
     accounts: false,
     catalog: new ExtensionCatalog().runtime,
     ...customer,
@@ -113,7 +113,7 @@ async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
   const object = (name: string) => required(objects.find((entry) => entry.name === name));
   const field = (name: string, key: string) =>
     required(object(name).fields.find((entry) => entry.name === key)).id;
-  const definition = customerAgentDefinition.parse({
+  const definition = voiceAgentDefinition.parse({
     name: 'Clinic follow-up',
     instructions: 'Book the visit.',
     language: 'English',
@@ -160,7 +160,7 @@ async function clinicWorkspace(options: Partial<CustomerAgentOptions> = {}) {
     ).id;
   const app = startTestApp(db, {
     publicOrigin: origin,
-    customerAgents: { ...customer, speechAvailable: false },
+    voiceAgents: { ...customer, speechAvailable: false },
   });
   const conversations = new CustomerConversations(agents);
   const calls = required(outboundCalls(sql, agents, origin, jobRules));
@@ -514,7 +514,7 @@ it('leaves a call nothing ever confirmed Unknown, but still tells the job', asyn
   const j = await job(world, person);
   await place(world, j.lease, person);
   await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
-  await Promise.all([sweepCustomerAgents(world.sql), sweepCustomerAgents(world.sql)]);
+  await Promise.all([sweepVoiceAgents(world.sql), sweepVoiceAgents(world.sql)]);
   expect(await place(world, j.lease, person)).toMatchObject({ status: 'unknown' });
   const sent = await deliveries(j.jobId);
   expect(sent).toHaveLength(1);
@@ -590,11 +590,11 @@ it('refuses an agent that cannot call, a removed number and a record with no sin
   expect(await place(world, j.lease, two, { number: '+12025550199' })).toMatchObject({
     errorCode: 'call_no_number',
   });
-  await db.owner`update customer_agents set pause_reason='manual'`;
+  await db.owner`update voice_agents set pause_reason='manual'`;
   expect(await place(world, j.lease, two, { number: '+12025550112' })).toMatchObject({
     errorCode: 'call_agent_unavailable',
   });
-  await db.owner`update customer_agents set pause_reason=null`;
+  await db.owner`update voice_agents set pause_reason=null`;
   await db.owner`update customer_numbers set unassigned_at=now()`;
   expect(await place(world, j.lease, two, { number: '+12025550112' })).toMatchObject({
     errorCode: 'call_number_unavailable',
@@ -672,7 +672,7 @@ it('wakes the live job when the person calls back, and leaves a finished one alo
   await place(world, j.lease, person);
   await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
   await wait(world, j.lease);
-  const [line] = await db.owner`select id from customer_agent_lines`;
+  const [line] = await db.owner`select id from voice_agent_lines`;
   const inbound = async (from: string) => {
     const open = await world.conversations.admitPublished(
       world.workspaceId,
@@ -778,7 +778,7 @@ it('dials again only when a person authorizes another attempt at an Unknown call
   const j = await job(world, person);
   const lost = await place(world, j.lease, person);
   await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
-  await sweepCustomerAgents(world.sql);
+  await sweepVoiceAgents(world.sql);
   await wait(world, j.lease);
   const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
   const replacement = await world.jobs.authorizeActionRetry(
@@ -841,7 +841,7 @@ it('lets the job’s agent call through a slot, and refuses the tool without the
           deliver(task);
         },
         async deliverCustomer() {
-          throw new Error('unexpected customer agent');
+          throw new Error('unexpected voice agent');
         },
       },
     })({ lease: j.lease, effectsUntil: claim.effects_until }, stop.signal);
@@ -984,7 +984,7 @@ it('gives a call back to the job whose call rang, not to a newer one Twilio refu
   await db.owner`update customer_conversations set ended_at=ended_at-interval '61 minutes'`;
   world.dialer.place.mockRejectedValueOnce(new CustomerSendRefused('no', false, 21215));
   await place(world, refused.lease, person);
-  const [line] = await db.owner`select id from customer_agent_lines`;
+  const [line] = await db.owner`select id from voice_agent_lines`;
   const open = await world.conversations.admitPublished(
     world.workspaceId,
     world.agentId,
@@ -1009,7 +1009,7 @@ it('gives the charge of an authorized retry back when the lost call turns out to
   const j = await job(world, person);
   const lost = await place(world, j.lease, person);
   await db.owner`update customer_conversations set admission_expires_at=now()-interval '1 second'`;
-  await sweepCustomerAgents(world.sql);
+  await sweepVoiceAgents(world.sql);
   await wait(world, j.lease);
   const [action] = await db.owner`select request_hash from job_actions where id=${lost.actionId}`;
   const replacement = await world.jobs.authorizeActionRetry(
@@ -1120,7 +1120,7 @@ it('frees the line of a call canceled before it was dialed, and reports nothing'
   // The same when the process dies before it dials: the sweep frees it in silence.
   await db.owner`update customer_conversations set status='ringing',ended_at=null,outcome=null,
     admission_expires_at=now()-interval '1 second' where job_action_id=${replacement.id}`;
-  await sweepCustomerAgents(world.sql);
+  await sweepVoiceAgents(world.sql);
   expect(await replaced()).toEqual([{ status: 'ended', event_id: null }]);
   expect(world.dialer.place).toHaveBeenCalledTimes(1);
   const sent = await deliveries(j.jobId);

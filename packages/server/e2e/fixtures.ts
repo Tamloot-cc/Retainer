@@ -340,7 +340,7 @@ export const test = base.extend<
     routineFixture: boolean;
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
-    customerAgentFixture: boolean;
+    voiceAgentFixture: boolean;
     workspaceTemplate: 'starter' | 'sales';
     retainer: {
       url: string;
@@ -407,7 +407,7 @@ export const test = base.extend<
 >({
   routineFixture: [false, { option: true }],
   agentFixture: [false, { option: true }],
-  customerAgentFixture: [false, { option: true }],
+  voiceAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
   extensionFixture: [false, { option: true, scope: 'worker' }],
   standaloneFixture: [false, { option: true, scope: 'worker' }],
@@ -436,7 +436,7 @@ export const test = base.extend<
       extensionFixture,
       routineFixture,
       agentFixture,
-      customerAgentFixture,
+      voiceAgentFixture,
       fakeAnthropic,
       workspaceTemplate,
       standaloneFixture,
@@ -618,7 +618,7 @@ export const test = base.extend<
         runtimeSecret: AGENT_RUNTIME_SECRET,
         mastraUrl: dbUrl.toString(),
         pollIntervalMs: 500,
-        ...(customerAgentFixture && {
+        ...(voiceAgentFixture && {
           customerModel: async () => ({
             text: 'We are open on weekdays.',
             calls: [],
@@ -633,7 +633,7 @@ export const test = base.extend<
       agentUrl = `http://127.0.0.1:${agentAddress.port}`;
     }
     const voiceSecret = 'fake-voice-runtime-secret-for-browser-tests';
-    const voice = customerAgentFixture
+    const voice = voiceAgentFixture
       ? createBrowserVoiceServer({
           origins: new Set([url]),
           api: new CustomerRuntimeApi(url, voiceSecret),
@@ -664,7 +664,7 @@ export const test = base.extend<
       sql,
       ...(voiceOrigin && {
         publicOrigin: url,
-        customerAgents: {
+        voiceAgents: {
           voice: {
             origin: voiceOrigin,
             secret: voiceSecret,

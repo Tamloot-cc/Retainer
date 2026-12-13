@@ -52,7 +52,7 @@ It replaces these as one feature, step by step:
   plan's code makes. The chat stays as it is.
 - The agent-first routines proposal in #342.
 
-[customer-agents.md](customer-agents.md) is not changed by this version (§15).
+[voice-agents.md](voice-agents.md) is not changed by this version (§15).
 
 Existing routine and enrollment records stay available. Jobs are introduced
 alongside them, with legacy execution retained for standing and in-progress
@@ -113,7 +113,7 @@ Decided with the product owner on 2026-12-08:
 - **A merged record keeps its job, and a deleted record stops it** (§8).
 - **Built beside routines.** Keep legacy execution until its remaining work
   settles and its callers have verified replacements (§16).
-- **Deferred:** customer agents, and privacy and hidden instructions. They
+- **Deferred:** voice agents, and privacy and hidden instructions. They
   must not shape this version.
 
 Decided on 2026-12-09:
@@ -773,7 +773,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 
 - **A call is a send, not a read:** `retainer.calls.place`, granted by `calls`
   in the plan. Its result arrives as a delivery
-  ([customer-agents-outbound.md](customer-agents-outbound.md)).
+  ([voice-agents-outbound.md](voice-agents-outbound.md)).
 - **The context pack fits a token budget:** 2,000 by default, 16,000 at
   most. It shows linked records and events of other types, as it does for
   any agent in the workspace. Records private to a person stay out.
@@ -1072,7 +1072,7 @@ Taken from Retainer's own specs:
 - **The workspace agent:** one turn in the agent runtime, authority from the
   caller.
 - **#342:** the action log written before each send, with its outcome.
-- **Customer agents:** the API compiling what a runtime needs into one
+- **Voice agents:** the API compiling what a runtime needs into one
   answer, and a token bound to one piece of work.
 
 ## 14. Open questions
@@ -1088,12 +1088,12 @@ The other questions were answered on 2026-12-09 (§2).
 
 ## 15. Later
 
-- **Customer agents,** by text and by voice. A conversation fits as a job
+- **Voice agents,** on calls and in WhatsApp messages. A conversation fits as a job
   and a message as a delivery. Its authority differs, since nobody trusted
   stands behind a customer's message.
-- **Phone calls a job places,** through a customer agent, with the result as
+- **Phone calls a job places,** through a voice agent, with the result as
   a delivery. Proposed in
-  [customer-agents-outbound.md](customer-agents-outbound.md).
+  [voice-agents-outbound.md](voice-agents-outbound.md).
 - **Privacy and hidden instructions.**
 - **Authoring from MCP and the CLI,** and a review that every surface
   shares. The chat builds drafts, shows their validation before Start and
@@ -1191,7 +1191,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 | Plan name        | The goal was the plan's only text        | Each version also has a name (at most 60 characters) and a description (§4.1) |
 
 Not built: saving a one-off as a shared plan, authoring from MCP and the CLI
-(one-off drafts need the web chat), webhook triggers, customer agents, the
+(one-off drafts need the web chat), webhook triggers, voice agents, the
 streak display, and the upgrade's screens. The legacy routine runner is also
 still running (§16).
 

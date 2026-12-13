@@ -12,7 +12,7 @@ import { log } from '../log.js';
  */
 export type AgentTaskDriver = {
   deliver(task: { sessionId: string; jobToken: string }): Promise<void>;
-  /** One customer message or close job (customer agents spec §5.4). */
+  /** One customer message or close job (voice agents spec §5.4). */
   deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
 };
 

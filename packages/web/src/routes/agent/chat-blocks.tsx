@@ -17,7 +17,7 @@ type ChatBlockProps = {
 const blocks = new Map<string, ComponentType<ChatBlockProps>>([
   ['retainer-view', lazy(() => import('../views/chat-block.js'))],
   ['openui-lang', lazy(() => import('../dashboards/chat-block.js'))],
-  ['retainer-customer-agent', lazy(() => import('../customer-agents/chat-block.js'))],
+  ['retainer-voice-agent', lazy(() => import('../voice-agents/chat-block.js'))],
   ['retainer-routine', lazy(() => import('../routines/chat-block.js'))],
 ]);
 
@@ -137,7 +137,7 @@ export function ChatAnswer({
   if (
     preparedBuilds &&
     !segments.some(
-      (segment) => segment.type === 'block' && segment.language === 'retainer-customer-agent',
+      (segment) => segment.type === 'block' && segment.language === 'retainer-voice-agent',
     )
   )
     return (

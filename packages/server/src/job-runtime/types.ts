@@ -58,7 +58,7 @@ export const ceilingSchema = z.strictObject({
   model: z.boolean(),
   /** Calendar availability, as the acting member could read it. Absent in versions that never granted it. */
   calendar: z.literal(true).optional(),
-  /** Phone people: the customer agent that speaks and the number it calls from. */
+  /** Phone people: the voice agent that speaks and the number it calls from. */
   calls: z.strictObject({ agentId: z.uuid(), numberId: z.uuid() }).optional(),
   tools: z.array(toolSchema).max(20),
   triggerMember: z

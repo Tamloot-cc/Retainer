@@ -1,22 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  type CustomerAgentDefinition,
   type CustomerChannel,
   type CustomerFinish,
   sameActor,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
 import type { Caller } from '../caller.js';
-import {
-  customerUnauthorized,
-  mintAdmission,
-  mintConversation,
-  phoneAdmission,
-  readAdmission,
-  readConversation,
-  verifyCustomerSecret,
-} from '../customer-agent-runtime/credentials.js';
-import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
   inWorkspace,
@@ -31,6 +21,16 @@ import { lockPerson } from '../memory/profiles.js';
 import { memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
+import {
+  customerUnauthorized,
+  mintAdmission,
+  mintConversation,
+  phoneAdmission,
+  readAdmission,
+  readConversation,
+  verifyCustomerSecret,
+} from '../voice-agent-runtime/credentials.js';
+import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import { requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { discardCallAudio, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
@@ -48,10 +48,10 @@ import {
 } from './row.js';
 import { customerNumber, prepareBrief, previousTurns, resolveScope } from './scope.js';
 import {
-  type CustomerAgents,
   loadAgent,
   loadCustomerVersion,
   requireCustomerWrite,
+  type VoiceAgents,
 } from './service.js';
 import { compileCustomerSession } from './session.js';
 import { workspaceZone } from './times.js';
@@ -67,13 +67,13 @@ export {
 } from './row.js';
 
 export class CustomerConversations {
-  constructor(readonly agents: CustomerAgents) {}
+  constructor(readonly agents: VoiceAgents) {}
 
   private async admit(
     tx: Tx,
     workspace: string,
     channel: CustomerChannel,
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     inputs: {
       agent?: string;
       version?: string;
@@ -119,7 +119,7 @@ export class CustomerConversations {
 
   preview(
     caller: Caller,
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     channel: CustomerChannel,
     input: {
       number?: string;
@@ -166,7 +166,7 @@ export class CustomerConversations {
   private async continuePreview(
     tx: Tx,
     caller: Caller,
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     id: string,
     number: string | null,
   ) {
@@ -220,7 +220,7 @@ export class CustomerConversations {
       const agent = await loadAgent(tx, agentId, true);
       if (lineId) {
         // Detaching serializes with admission on the line row.
-        const [line] = await tx`select id from customer_agent_lines where id = ${lineId}
+        const [line] = await tx`select id from voice_agent_lines where id = ${lineId}
           and agent_id = ${agentId} and detached_at is null for share`;
         if (!line) return { paused: true } as const;
       }
@@ -228,7 +228,7 @@ export class CustomerConversations {
       const version = await loadCustomerVersion(tx, agent.active_version_id);
       const invalid = await this.agents.invalidVersion(tx, workspace, version);
       if (invalid) {
-        await tx`update customer_agents set pause_reason = ${invalid}, updated_at = now() where id = ${agentId}`;
+        await tx`update voice_agents set pause_reason = ${invalid}, updated_at = now() where id = ${agentId}`;
         return { paused: true } as const;
       }
       return this.admit(tx, workspace, channel, version.definition, {
@@ -239,11 +239,7 @@ export class CustomerConversations {
       });
     });
     if ('paused' in result)
-      throw new AppError(
-        409,
-        'customer_agent_paused',
-        'The customer agent is paused or unpublished',
-      );
+      throw new AppError(409, 'voice_agent_paused', 'The voice agent is paused or unpublished');
     return result;
   }
 
@@ -274,7 +270,7 @@ export class CustomerConversations {
           select c.*, n.number as dialed,
             (n.unassigned_at is not null or l.detached_at is not null) as retired
           from customer_conversations c
-          join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
+          join voice_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
           join customer_numbers n on n.workspace_id = l.workspace_id and n.id = l.number_id
           where c.provider_call_sid = ${call.callSid}`;
         if (prior) {
@@ -294,7 +290,7 @@ export class CustomerConversations {
 
         const [line] = await tx<{ id: string; agent_id: string }[]>`
           select l.id, l.agent_id from customer_numbers n
-          join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+          join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
           where n.number = ${call.to} and n.provider = 'twilio' and n.unassigned_at is null
             and l.detached_at is null and (n.whatsapp or ${!call.whatsapp})`;
         if (!line) return null;
@@ -305,7 +301,7 @@ export class CustomerConversations {
         const invalid =
           agent.pause_reason ?? (await this.agents.invalidVersion(tx, workspace, version));
         if (invalid && !agent.pause_reason) {
-          await tx`update customer_agents set pause_reason = ${invalid}, updated_at = now()
+          await tx`update voice_agents set pause_reason = ${invalid}, updated_at = now()
             where id = ${agent.id}`;
         }
         if (!invalid && runtime?.origin.startsWith('https://')) {

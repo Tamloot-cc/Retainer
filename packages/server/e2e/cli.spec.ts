@@ -142,7 +142,7 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
               to: expect.objectContaining({
                 conversation: { object: 'conversation', notes: 'meetingNotes' },
               }),
-              affectedCustomerAgents: [],
+              affectedVoiceAgents: [],
             },
           }),
         ]),

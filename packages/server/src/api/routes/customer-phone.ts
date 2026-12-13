@@ -2,21 +2,21 @@ import { twilioCallSid } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import twilio from 'twilio';
 import { z } from 'zod';
-import type { CustomerConversations } from '../../customer-agents/conversation.js';
-import type { CustomerLines } from '../../customer-agents/lines.js';
+import { AppError } from '../../errors.js';
+import { readCapped } from '../../http/request.js';
+import type { AppEnv } from '../../http/response.js';
+import type { CustomerConversations } from '../../voice-agents/conversation.js';
+import type { CustomerLines } from '../../voice-agents/lines.js';
 import {
   CALL_STATUSES,
   callDetectionPath,
   callStatusPath,
   type OutboundCalls,
-} from '../../customer-agents/outbound.js';
-import { streamTwiml } from '../../customer-agents/twilio.js';
-import { AppError } from '../../errors.js';
-import { readCapped } from '../../http/request.js';
-import type { AppEnv } from '../../http/response.js';
+} from '../../voice-agents/outbound.js';
+import { streamTwiml } from '../../voice-agents/twilio.js';
 
-const callPath = '/customer-agents/hooks/twilio/call';
-const messagePath = '/customer-agents/hooks/twilio/message';
+const callPath = '/voice-agents/hooks/twilio/call';
+const messagePath = '/voice-agents/hooks/twilio/message';
 /** A phone number, or a WhatsApp address (`whatsapp:+…`) for WhatsApp calls and messages. */
 const address = z.string().regex(/^(?:whatsapp:)?\+[1-9][0-9]{7,14}$/);
 const whatsappAddress = z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/);

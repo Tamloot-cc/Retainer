@@ -264,17 +264,17 @@ Retainer stores what the agent chose to record, not the conversation itself.
 A summary or quote is stored like any other value, so an agent should not put
 in it what the workspace should not keep.
 
-#### Customer agent conversations
+#### Voice agent conversations
 
-`customer_agents` points to an active immutable definition in
-`customer_agent_versions`. A kept build creates a row in
-`customer_agent_proposals` for an admin to publish.
+`voice_agents` points to an active immutable definition in
+`voice_agent_versions`. A kept build creates a row in
+`voice_agent_proposals` for an admin to publish.
 `customer_conversations` pins the version and stores the channel, scope,
 limits and result. `customer_action_calls` stores each action's idempotency
 key and its outcome against that conversation. Published conversations use
-the `customer_agent` event channel and the conversation ID as the external
+the `voice_agent` event channel and the conversation ID as the external
 identity. Previews log no event and simulate writes and extension tools.
-`customer_numbers` and `customer_agent_lines` bind an operator's Twilio
+`customer_numbers` and `voice_agent_lines` bind an operator's Twilio
 number to a published agent. Assignment is serialized with admission.
 Each inbound call binds the line and provider Call SID to one conversation,
 including calls the API could not admit and logged as missed.
@@ -282,8 +282,8 @@ A job can also have an agent call someone. That is a `job_actions` row of kind
 `call` and a conversation with `direction` `outbound`, stored together and
 dialed once, after they commit. The conversation is locked before the job.
 When the call ends, its event and a `call` delivery to the job commit together.
-See [Outbound calls](docs/specs/customer-agents-outbound.md).
-See [Customer agents](docs/specs/customer-agents.md).
+See [Outbound calls](docs/specs/voice-agents-outbound.md).
+See [Voice agents](docs/specs/voice-agents.md).
 
 #### Events
 
@@ -1075,7 +1075,7 @@ previews.
 
 ### 4.1 How memory gets written
 
-For a customer agent, a verified ingress supplies the caller's number.
+For a voice agent, a verified ingress supplies the caller's number.
 Retainer matches the version's phone fields and follows its declared entity
 relations one hop. A conversation keeps up to 50 scoped records and passes
 only the configured fields and bounded recent context to the runtime. Action
@@ -1257,7 +1257,7 @@ logs the event without a transcript.
 
 ---
 
-Customer agents call their models from the external voice and agent
+Voice agents call their models from the external voice and agent
 runtimes. Core assembles instructions and tools from stored definitions and
 data and enforces actions through the normal write rules.
 
@@ -1645,9 +1645,9 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
-| `POST /customer-agents/hooks/twilio/call` | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
-| `POST /customer-agents/hooks/twilio/status`, `/detection` | Twilio's signed reports on a call a job placed: how it ended, and whether a mailbox answered |
-| `/v1/customer-agents/*` | List, read, publish, pause and preview customer agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
+| `POST /voice-agents/hooks/twilio/call`            | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
+| `POST /voice-agents/hooks/twilio/status`, `/detection` | Twilio's signed reports on a call a job placed: how it ended, and whether a mailbox answered |
+| `/v1/voice-agents/*`                              | List, read, publish, pause and preview voice agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
 Web sign-in and sign-out use `POST` and `DELETE /auth/session`, outside
@@ -2100,7 +2100,7 @@ manages organizations and members (`org create`, `org list`, `member add`,
 deleted workspaces (`workspace restore`, `workspace purge`). `model usage`
 reports daily model calls and `extension connections` reports member
 connection health. Operators also use `number assign`, `number list` and
-`number unassign` for customer agent phone lines. Assignment requires
+`number unassign` for voice agent phone lines. Assignment requires
 confirmation of the workspace UUID and an existing published agent. The
 operator sets the provider's incoming call webhook in Twilio Console.
 There is no instance-wide admin HTTP API.
@@ -2307,10 +2307,10 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `routines`, `agent-sessions`, `customer-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs and routines, agent sessions and feature builds |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `routines`, `agent-sessions`, `voice-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs and routines, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `routine-runtime`, `agent-runtime`, `customer-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
+| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `routine-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the
@@ -2358,7 +2358,7 @@ per-record conflicts.
 
 ## 10. Scope
 
-Customer agents can be prepared in chat, tried by voice or text, and
+Voice agents can be prepared in chat, tried by voice or text, and
 published by an admin. Inbound phone calls use manually assigned Twilio
 numbers. WhatsApp and public browser lines follow.
 

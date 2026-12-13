@@ -8,7 +8,7 @@ Review also collects schema proposals, possible duplicates, unresolved event par
 
 ## Confirm what an agent prepared
 
-Agents prepare dashboards, views, routines, customer agents, routine runs, merges, and deletes for browser confirmation. The review link shows the change and affected records. Work waits for your confirmation. Admins approve routines on **Routines** and publish customer agents from their pages.
+Agents prepare dashboards, views, routines, voice agents, routine runs, merges, and deletes for browser confirmation. The review link shows the change and affected records. Work waits for your confirmation. Admins approve routines on **Routines** and publish voice agents from their pages.
 
 ## Manage people and agents
 

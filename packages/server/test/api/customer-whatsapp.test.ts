@@ -1,16 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { runCustomerLine } from '@retainer/agent/runtime';
-import {
-  CustomerRuntimeApi,
-  type CustomerSession,
-  customerAgentDefinition,
-} from '@retainer/shared';
+import { CustomerRuntimeApi, type CustomerSession, voiceAgentDefinition } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { forwardedClient } from '../../src/config.js';
-import { CustomerLines, CustomerSendRefused } from '../../src/customer-agents/lines.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
@@ -19,7 +13,9 @@ import {
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
-import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { CustomerLines, CustomerSendRefused } from '../../src/voice-agents/lines.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
+import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { bookingActions } from '../helpers/customer-booking.js';
 import { createTestDatabase, type TestDatabase, useTestDatabase } from '../helpers/db.js';
@@ -38,8 +34,8 @@ const voice = {
   origin: 'https://voice.example.test',
   model: { provider: 'fake', model: 'voice' },
 };
-const messagePath = '/customer-agents/hooks/twilio/message';
-const callPath = '/customer-agents/hooks/twilio/call';
+const messagePath = '/voice-agents/hooks/twilio/message';
+const callPath = '/voice-agents/hooks/twilio/call';
 const line = '+12025550137';
 const customer = '+12025550123';
 
@@ -85,7 +81,7 @@ async function fixture(
   );
   const t = startTestApp(db, {
     publicOrigin: apiOrigin,
-    customerAgents: {
+    voiceAgents: {
       voice,
       text,
       twilio,
@@ -100,7 +96,7 @@ async function fixture(
     { admin: { actor: adminActor, scopes: ['admin'] } },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
-  const agents = new CustomerAgents(t.sql, {
+  const agents = new VoiceAgents(t.sql, {
     accounts: false,
     catalog: new ExtensionCatalog().runtime,
     voice,
@@ -112,7 +108,7 @@ async function fixture(
   const conversation = caps.objects.find(({ name }) => name === 'conversation');
   if (!person || !conversation) throw new Error('Test objects are absent');
   const field = (name: string) => person.fields.find((f) => f.name === name)?.id as string;
-  const definition = customerAgentDefinition.parse({
+  const definition = voiceAgentDefinition.parse({
     name: 'Front desk',
     instructions: 'Answer questions.',
     language: 'English',
@@ -163,7 +159,7 @@ async function fixture(
     return ran;
   };
   const lines = new CustomerLines(t.sql, { text }, { driver, send });
-  const sweep = () => sweepCustomerAgents(t.sql, undefined, lines);
+  const sweep = () => sweepVoiceAgents(t.sql, undefined, lines);
   return { ...t, workspace, admin, agents, agentId, jobs, sent, send, driver, drain, sweep };
 }
 
@@ -634,10 +630,10 @@ it('without the runtime, ends only conversations quiet past the reply window', a
   await message(f, 'Recent');
   f.jobs.length = 0;
   const unconfigured = new CustomerLines(f.sql, {}, {});
-  await sweepCustomerAgents(f.sql, undefined, unconfigured);
+  await sweepVoiceAgents(f.sql, undefined, unconfigured);
   expect((await conversations())[0]?.status).toBe('ringing');
   await db.owner`update customer_messages set received_at = now() - interval '25 hours'`;
-  await sweepCustomerAgents(f.sql, undefined, unconfigured);
+  await sweepVoiceAgents(f.sql, undefined, unconfigured);
   expect(await conversations()).toEqual([
     { id: expect.any(String), status: 'logged', outcome: 'failed', event_id: expect.any(String) },
   ]);

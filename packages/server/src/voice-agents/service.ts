@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
+import type { Actor, CustomerModel, VoiceAgentDefinition } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -41,7 +41,7 @@ export type CustomerLineDriver = {
 
 /** The text runtime's model for previews and messages. */
 /**
- * Runs one typed preview turn on the agent runtime (customer agents spec §8)
+ * Runs one typed preview turn on the agent runtime (voice agents spec §8)
  * and returns its result, or why it could not.
  */
 export type CustomerPreviewRunner = (job: {
@@ -92,7 +92,7 @@ export type CustomerDialer = {
 
 export type VersionRow = {
   id: string;
-  definition: CustomerAgentDefinition;
+  definition: VoiceAgentDefinition;
   contracts: CustomerAuthority;
   published_by: Actor;
 };
@@ -100,11 +100,11 @@ type ProposalRow = {
   id: string;
   proposed_by: Actor;
   proposed_by_staff: boolean;
-  definition: CustomerAgentDefinition;
+  definition: VoiceAgentDefinition;
   base_version_id: string | null;
   published_version_id: string | null;
 };
-export type CustomerAgentOptions = {
+export type VoiceAgentOptions = {
   catalog: RuntimeCatalog;
   accounts: boolean;
   twilio?: { accountSid: string; authToken: string };
@@ -143,32 +143,32 @@ export function requireCustomerWrite(caller: Caller) {
     caller.agent?.task ||
     !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
   )
-    throw forbidden('Customer agents require workspace write access');
+    throw forbidden('Voice agents require workspace write access');
 }
 
 function requireAdmin(caller: Caller) {
   if (!canApproveDestructive(caller.actor, caller.scopes) || caller.agent)
-    throw forbidden('A workspace admin must publish or pause a customer agent');
+    throw forbidden('A workspace admin must publish or pause a voice agent');
 }
 
 export async function loadAgent(tx: Tx, id: string, lock = false) {
   const [agent] = await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
-    from customer_agents where id = ${id} ${lock ? tx`for no key update` : tx``}`;
-  if (!agent) throw notFound('customer agent', { id });
+    from voice_agents where id = ${id} ${lock ? tx`for no key update` : tx``}`;
+  if (!agent) throw notFound('voice agent', { id });
   return agent;
 }
 
 export async function loadCustomerVersion(tx: Tx, id: string) {
   const [version] = await tx<VersionRow[]>`select id, definition, contracts, published_by
-    from customer_agent_versions where id = ${id}`;
-  if (!version) throw notFound('customer agent version', { id });
+    from voice_agent_versions where id = ${id}`;
+  if (!version) throw notFound('voice agent version', { id });
   return version;
 }
 
-export class CustomerAgents {
+export class VoiceAgents {
   constructor(
     readonly sql: Sql,
-    readonly options: CustomerAgentOptions,
+    readonly options: VoiceAgentOptions,
   ) {}
 
   capabilities(caller: Caller) {
@@ -204,13 +204,13 @@ export class CustomerAgents {
     });
   }
 
-  check(caller: Caller, definition: CustomerAgentDefinition) {
+  check(caller: Caller, definition: VoiceAgentDefinition) {
     return inWorkspace(this.sql, caller.workspaceId, (tx) =>
       this.checkInTransaction(tx, caller.workspaceId, definition),
     );
   }
 
-  async checkInTransaction(tx: Tx, workspaceId: string, definition: CustomerAgentDefinition) {
+  async checkInTransaction(tx: Tx, workspaceId: string, definition: VoiceAgentDefinition) {
     return checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog);
   }
 
@@ -222,7 +222,7 @@ export class CustomerAgents {
   async propose(
     tx: Tx,
     caller: Caller,
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     target?: { id: string; expectedVersionId: string | null },
   ) {
     requireCustomerWrite(caller);
@@ -246,20 +246,20 @@ export class CustomerAgents {
     const [created] = agent
       ? [agent]
       : await tx<{ id: string }[]>`
-      insert into customer_agents(workspace_id, name) values (${caller.workspaceId}, ${definition.name}) returning id`;
-    if (!created) throw new Error('Customer agent insertion returned no id');
-    const [proposal] = await tx<{ id: string }[]>`insert into customer_agent_proposals
+      insert into voice_agents(workspace_id, name) values (${caller.workspaceId}, ${definition.name}) returning id`;
+    if (!created) throw new Error('Voice agent insertion returned no id');
+    const [proposal] = await tx<{ id: string }[]>`insert into voice_agent_proposals
       (workspace_id,agent_id,base_version_id,definition,proposed_by,proposed_by_staff) values
       (${caller.workspaceId},${created.id},${agent?.active_version_id ?? null},
        ${tx.json(jsonValue(definition))},${tx.json(caller.actor)},${!!caller.staff}) returning id`;
-    if (!proposal) throw new Error('Customer agent proposal insertion returned no id');
+    if (!proposal) throw new Error('Voice agent proposal insertion returned no id');
     return { id: created.id, updatedAt: proposal.id };
   }
 
   list(caller: Caller) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => ({
       agents: await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
-        from customer_agents order by name, id`,
+        from voice_agents order by name, id`,
       availability: { voice: !!this.options.voice, text: !!this.options.text },
     }));
   }
@@ -268,14 +268,14 @@ export class CustomerAgents {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const agent = await loadAgent(tx, id);
       const versions = await tx<VersionRow[]>`select id,definition,contracts,published_by,created_at
-        from customer_agent_versions where agent_id = ${id} order by created_at desc,id desc`;
+        from voice_agent_versions where agent_id = ${id} order by created_at desc,id desc`;
       const proposals = await tx<
         ProposalRow[]
       >`select id,definition,proposed_by,base_version_id,published_version_id
-        from customer_agent_proposals where agent_id = ${id} and published_version_id is null
+        from voice_agent_proposals where agent_id = ${id} and published_version_id is null
         order by created_at desc,id desc`;
       const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
-          from customer_agent_lines l join customer_numbers n
+          from voice_agent_lines l join customer_numbers n
           on n.workspace_id = l.workspace_id and n.id = l.number_id
           where l.agent_id = ${id} and l.detached_at is null and n.unassigned_at is null
           order by n.number`;
@@ -284,7 +284,7 @@ export class CustomerAgents {
         phoneNumbers: numbers.map(({ number }) => number),
         whatsappNumbers: numbers.filter(({ whatsapp }) => whatsapp).map(({ number }) => number),
         webLinks: await tx<{ id: string; slug: string; created_at: Date }[]>`
-          select id, slug, created_at from customer_agent_lines
+          select id, slug, created_at from voice_agent_lines
           where agent_id = ${id} and slug is not null and detached_at is null
           order by created_at, id`,
         webLinksAvailable: !!this.options.turnstile && !!this.options.voice,
@@ -331,14 +331,14 @@ export class CustomerAgents {
       const agent = await loadAgent(tx, id, true);
       const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id
-        from customer_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
-      if (!proposal) throw notFound('customer agent proposal');
+        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
+      if (!proposal) throw notFound('voice agent proposal');
       if (proposal.published_version_id) return { versionId: proposal.published_version_id };
       if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
         throw new AppError(
           422,
           'workspace_setup_required',
-          'Complete workspace schema setup before publishing a customer agent.',
+          'Complete workspace schema setup before publishing a voice agent.',
         );
       if (proposal.base_version_id !== agent.active_version_id)
         throw new AppError(409, 'build_target_changed', 'Propose again against the active version');
@@ -353,13 +353,13 @@ export class CustomerAgents {
         previous,
       );
       const [version] = await tx<{ id: string }[]>`
-        insert into customer_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
+        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
         values (${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
          ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)}) returning id`;
-      if (!version) throw new Error('Customer agent version insertion returned no id');
-      await tx`update customer_agents set active_version_id = ${version.id},
+      if (!version) throw new Error('Voice agent version insertion returned no id');
+      await tx`update voice_agents set active_version_id = ${version.id},
         name = ${proposal.definition.name}, pause_reason = null, updated_at = now() where id = ${id}`;
-      await tx`update customer_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
+      await tx`update voice_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
       return { versionId: version.id };
     });
   }
@@ -375,9 +375,9 @@ export class CustomerAgents {
     return this.decision(caller, async (tx) => {
       const agent = await loadAgent(tx, id, true);
       if (!agent.active_version_id)
-        throw new AppError(409, 'customer_agent_unpublished', 'Publish the agent first');
+        throw new AppError(409, 'voice_agent_unpublished', 'Publish the agent first');
       const [line] = await tx<{ id: string; slug: string; created_at: Date }[]>`
-        insert into customer_agent_lines (workspace_id, agent_id, slug, created_by)
+        insert into voice_agent_lines (workspace_id, agent_id, slug, created_by)
         values (${caller.workspaceId}, ${id}, ${linkSlug()}, ${tx.json(caller.actor)})
         returning id, slug, created_at`;
       if (!line) throw new Error('Web link insertion returned no row');
@@ -388,7 +388,7 @@ export class CustomerAgents {
   /** Detaching ends later starts; a call already started finishes. */
   removeWebLink(caller: Caller, id: string, lineId: string) {
     return this.decision(caller, async (tx) => {
-      const [line] = await tx<{ id: string }[]>`update customer_agent_lines set detached_at = now(),
+      const [line] = await tx<{ id: string }[]>`update voice_agent_lines set detached_at = now(),
           detached_by = ${tx.json(caller.actor)}
         where id = ${lineId} and agent_id = ${id} and slug is not null and detached_at is null
         returning id`;
@@ -428,8 +428,8 @@ export class CustomerAgents {
           case when l.number_id is not null then 'number' when l.slug is not null then 'web' end as line,
           c.direction, c.caller_number, c.status, c.outcome, c.created_at, c.started_at, c.ended_at, c.event_id
         from customer_conversations c
-        left join customer_agents a on a.workspace_id = c.workspace_id and a.id = c.agent_id
-        left join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
+        left join voice_agents a on a.workspace_id = c.workspace_id and a.id = c.agent_id
+        left join voice_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
         where c.preview_by is null
           ${input.agentId ? tx`and c.agent_id = ${input.agentId}` : tx``}
           and ${after(tx, tx`c.created_at`, tx`c.id`, input.cursor, true)}
@@ -477,7 +477,7 @@ export class CustomerAgents {
       const agent = await loadAgent(tx, id, true);
       if (!paused && agent.pause_reason && agent.pause_reason !== 'admin')
         throw new AppError(409, 'republish_required', 'Publish a new version to resume this agent');
-      await tx`update customer_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
+      await tx`update voice_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
         updated_at = now() where id = ${id}`;
       return { paused };
     });
@@ -486,7 +486,7 @@ export class CustomerAgents {
   private async authority(
     tx: Tx,
     workspaceId: string,
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     consent: Actor | null,
     previous: VersionRow | null,
   ): Promise<CustomerAuthority> {

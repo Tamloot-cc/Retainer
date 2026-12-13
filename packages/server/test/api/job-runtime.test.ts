@@ -2023,7 +2023,7 @@ it('gives the job agent the same installed-tool intent and durable result as the
         deliver(task);
       },
       async deliverCustomer() {
-        throw new Error('unexpected customer agent');
+        throw new Error('unexpected voice agent');
       },
     },
   })(modelRun(run), stop.signal);

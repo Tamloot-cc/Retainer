@@ -61,7 +61,7 @@ export class CustomerLinks {
 
   private async line(tx: Tx, slug: string) {
     const [line] = await tx<{ id: string; agent_id: string }[]>`select id, agent_id
-      from customer_agent_lines where slug = ${slug} and detached_at is null`;
+      from voice_agent_lines where slug = ${slug} and detached_at is null`;
     if (!line) throw unavailable();
     const agent = await loadAgent(tx, line.agent_id);
     if (!agent.active_version_id || agent.pause_reason) throw unavailable();

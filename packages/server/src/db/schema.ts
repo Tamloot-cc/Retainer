@@ -3194,12 +3194,12 @@ export const aiUsage = pgTable(
     index('ai_usage_created_idx').on(t.createdAt),
     check(
       'ai_usage_kind',
-      sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent', 'notes', 'job')`,
+      sql`${t.kind} in ('model', 'agent', 'routine', 'voice_agent', 'notes', 'job')`,
     ),
     check(
       'ai_usage_caller',
       sql`(${t.kind} = 'notes')
-        or (${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null)
+        or (${t.kind} = 'voice_agent' and ${t.customerConversationId} is not null)
         or (${t.kind} = 'routine' and ${t.routineRunId} is not null)
         or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null)
         or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null
@@ -5005,8 +5005,8 @@ export const recordingNotesDays = pgTable(
   ],
 ).enableRLS();
 
-export const customerAgents = pgTable(
-  'customer_agents',
+export const voiceAgents = pgTable(
+  'voice_agents',
   {
     id: id(),
     workspaceId: workspaceId(),
@@ -5017,23 +5017,23 @@ export const customerAgents = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    unique('customer_agents_ws_id_uq').on(t.workspaceId, t.id),
-    index('customer_agents_version_idx').on(t.workspaceId, t.id, t.activeVersionId),
+    unique('voice_agents_ws_id_uq').on(t.workspaceId, t.id),
+    index('voice_agents_version_idx').on(t.workspaceId, t.id, t.activeVersionId),
     foreignKey({
-      name: 'customer_agents_active_version_fk',
+      name: 'voice_agents_active_version_fk',
       columns: [t.workspaceId, t.id, t.activeVersionId],
       foreignColumns: [
-        customerAgentVersions.workspaceId,
-        customerAgentVersions.agentId,
-        customerAgentVersions.id,
+        voiceAgentVersions.workspaceId,
+        voiceAgentVersions.agentId,
+        voiceAgentVersions.id,
       ],
     }),
-    tenantPolicy('customer_agents_workspace', t.workspaceId),
+    tenantPolicy('voice_agents_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const customerAgentVersions = pgTable(
-  'customer_agent_versions',
+export const voiceAgentVersions = pgTable(
+  'voice_agent_versions',
   {
     id: id(),
     workspaceId: workspaceId(),
@@ -5044,18 +5044,18 @@ export const customerAgentVersions = pgTable(
     createdAt: createdAt(),
   },
   (t): PgTableExtraConfigValue[] => [
-    unique('customer_agent_versions_ws_agent_id_uq').on(t.workspaceId, t.agentId, t.id),
+    unique('voice_agent_versions_ws_agent_id_uq').on(t.workspaceId, t.agentId, t.id),
     tenantFk(
-      'customer_agent_versions_agent_fk',
+      'voice_agent_versions_agent_fk',
       [t.workspaceId, t.agentId],
-      [customerAgents.workspaceId, customerAgents.id],
+      [voiceAgents.workspaceId, voiceAgents.id],
     ),
-    tenantPolicy('customer_agent_versions_workspace', t.workspaceId),
+    tenantPolicy('voice_agent_versions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const customerAgentProposals = pgTable(
-  'customer_agent_proposals',
+export const voiceAgentProposals = pgTable(
+  'voice_agent_proposals',
   {
     id: id(),
     workspaceId: workspaceId(),
@@ -5069,12 +5069,12 @@ export const customerAgentProposals = pgTable(
   },
   (t) => [
     tenantFk(
-      'customer_agent_proposals_agent_fk',
+      'voice_agent_proposals_agent_fk',
       [t.workspaceId, t.agentId],
-      [customerAgents.workspaceId, customerAgents.id],
+      [voiceAgents.workspaceId, voiceAgents.id],
     ),
-    index('customer_agent_proposals_agent_idx').on(t.workspaceId, t.agentId, t.createdAt),
-    tenantPolicy('customer_agent_proposals_workspace', t.workspaceId),
+    index('voice_agent_proposals_agent_idx').on(t.workspaceId, t.agentId, t.createdAt),
+    tenantPolicy('voice_agent_proposals_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -5105,8 +5105,8 @@ export const customerNumbers = pgTable(
   ],
 ).enableRLS();
 
-export const customerAgentLines = pgTable(
-  'customer_agent_lines',
+export const voiceAgentLines = pgTable(
+  'voice_agent_lines',
   {
     id: id(),
     workspaceId: workspaceId(),
@@ -5119,25 +5119,23 @@ export const customerAgentLines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    unique('customer_agent_lines_ws_id_uq').on(t.workspaceId, t.id),
-    unique('customer_agent_lines_slug_uq').on(t.slug),
-    uniqueIndex('customer_agent_lines_number_uq')
-      .on(t.numberId)
-      .where(sql`${t.detachedAt} is null`),
-    index('customer_agent_lines_agent_idx').on(t.workspaceId, t.agentId),
-    index('customer_agent_lines_number_idx').on(t.workspaceId, t.numberId),
-    check('customer_agent_lines_address', sql`num_nonnulls(${t.numberId}, ${t.slug}) = 1`),
+    unique('voice_agent_lines_ws_id_uq').on(t.workspaceId, t.id),
+    unique('voice_agent_lines_slug_uq').on(t.slug),
+    uniqueIndex('voice_agent_lines_number_uq').on(t.numberId).where(sql`${t.detachedAt} is null`),
+    index('voice_agent_lines_agent_idx').on(t.workspaceId, t.agentId),
+    index('voice_agent_lines_number_idx').on(t.workspaceId, t.numberId),
+    check('voice_agent_lines_address', sql`num_nonnulls(${t.numberId}, ${t.slug}) = 1`),
     tenantFk(
-      'customer_agent_lines_agent_fk',
+      'voice_agent_lines_agent_fk',
       [t.workspaceId, t.agentId],
-      [customerAgents.workspaceId, customerAgents.id],
+      [voiceAgents.workspaceId, voiceAgents.id],
     ),
     tenantFk(
-      'customer_agent_lines_number_fk',
+      'voice_agent_lines_number_fk',
       [t.workspaceId, t.numberId],
       [customerNumbers.workspaceId, customerNumbers.id],
     ),
-    tenantPolicy('customer_agent_lines_workspace', t.workspaceId),
+    tenantPolicy('voice_agent_lines_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -5194,15 +5192,15 @@ export const customerConversations = pgTable(
     tenantFk(
       'customer_conversations_agent_fk',
       [t.workspaceId, t.agentId],
-      [customerAgents.workspaceId, customerAgents.id],
+      [voiceAgents.workspaceId, voiceAgents.id],
     ),
     foreignKey({
       name: 'customer_conversations_version_fk',
       columns: [t.workspaceId, t.agentId, t.versionId],
       foreignColumns: [
-        customerAgentVersions.workspaceId,
-        customerAgentVersions.agentId,
-        customerAgentVersions.id,
+        voiceAgentVersions.workspaceId,
+        voiceAgentVersions.agentId,
+        voiceAgentVersions.id,
       ],
     }),
     uniqueIndex('customer_conversations_event_uq')
@@ -5211,7 +5209,7 @@ export const customerConversations = pgTable(
     foreignKey({
       name: 'customer_conversations_line_fk',
       columns: [t.workspaceId, t.lineId],
-      foreignColumns: [customerAgentLines.workspaceId, customerAgentLines.id],
+      foreignColumns: [voiceAgentLines.workspaceId, voiceAgentLines.id],
     }),
     uniqueIndex('customer_conversations_call_sid_uq')
       .on(t.providerCallSid)

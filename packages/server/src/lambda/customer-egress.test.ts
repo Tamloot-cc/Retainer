@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { CustomerSendRefused } from '../customer-agents/service.js';
+import { CustomerSendRefused } from '../voice-agents/service.js';
 import { createCustomerEgressHandler, hostedCustomerEgress } from './customer-egress.js';
 
 afterEach(() => vi.unstubAllEnvs());

@@ -1,10 +1,10 @@
-import { customerAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { BuildPreview, BuildProblems } from '../builds/preview.js';
 
-export default function CustomerAgentChatBlock({
+export default function VoiceAgentChatBlock({
   code,
   complete,
   streaming,
@@ -15,17 +15,17 @@ export default function CustomerAgentChatBlock({
 }) {
   const { session } = useWorkspace();
   const prepare = useMutation({
-    mutationFn: (definition: ReturnType<typeof customerAgentDefinition.parse>) =>
-      api.prepareBuild({ feature: 'customer_agent', definition }),
+    mutationFn: (definition: ReturnType<typeof voiceAgentDefinition.parse>) =>
+      api.prepareBuild({ feature: 'voice_agent', definition }),
   });
-  if (!complete || streaming) return <Notice>Drafting a customer agent…</Notice>;
+  if (!complete || streaming) return <Notice>Drafting a voice agent…</Notice>;
   let json: unknown;
   try {
     json = JSON.parse(code);
   } catch {
-    return <Notice error>The customer agent draft is not valid JSON.</Notice>;
+    return <Notice error>The voice agent draft is not valid JSON.</Notice>;
   }
-  const parsed = customerAgentDefinition.safeParse(json);
+  const parsed = voiceAgentDefinition.safeParse(json);
   if (!parsed.success)
     return (
       <BuildProblems
@@ -37,11 +37,7 @@ export default function CustomerAgentChatBlock({
     );
   if (prepare.data?.ok)
     return (
-      <BuildPreview
-        draftId={prepare.data.draftId}
-        feature="customer_agent"
-        title={parsed.data.name}
-      />
+      <BuildPreview draftId={prepare.data.draftId} feature="voice_agent" title={parsed.data.name} />
     );
   return (
     <div className="space-y-2">

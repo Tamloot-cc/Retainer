@@ -7,7 +7,7 @@ import { refreshVisiblePage, signIn } from './helpers.js';
 
 test.use({
   agentFixture: true,
-  customerAgentFixture: true,
+  voiceAgentFixture: true,
   permissions: ['microphone'],
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
 });
@@ -21,7 +21,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   const draft = await retainer.request(
     '/builds',
     {
-      feature: 'customer_agent',
+      feature: 'voice_agent',
       definition: {
         name: 'Help desk',
         language: 'English',
@@ -55,7 +55,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Propose', exact: true }).click();
-  await page.getByRole('link', { name: 'Open customer agent' }).click();
+  await page.getByRole('link', { name: 'Open voice agent' }).click();
   await expect(page.getByText('What a caller or sender can access')).toBeVisible();
   await expect(
     page.getByText(/dates and summaries of recent conversations with this agent/i),
@@ -67,7 +67,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   ).toBeVisible();
 
   const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`
-    select id, workspace_id from customer_agents where name = 'Help desk'`;
+    select id, workspace_id from voice_agents where name = 'Help desk'`;
   if (!agent) throw new Error('Published agent not found');
   const number = '+12025550137';
   await assignCustomerNumber(retainer.owner, {
@@ -82,7 +82,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   // WhatsApp, web links and the Conversations list (seeded, synthetic data).
   await setCustomerNumberWhatsApp(retainer.owner, number, true);
   const [line] = await retainer.owner<{ id: string }[]>`
-    select l.id from customer_agent_lines l join customer_numbers n on n.id = l.number_id
+    select l.id from voice_agent_lines l join customer_numbers n on n.id = l.number_id
     where n.number = ${number}`;
   const [conversation] = await retainer.owner<{ id: string }[]>`insert into customer_conversations
     (workspace_id, agent_id, version_id, line_id, channel, caller_number, status, outcome,
@@ -90,7 +90,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
     select ${agent.workspace_id}, ${agent.id}, active_version_id, ${line?.id ?? null}, 'text',
       '+12025550123', 'ended', 'answered', now(), now(), now() - interval '70 minutes',
       now() - interval '5 minutes', '{}', '{"outcome":"answered","summary":"","transcript":[]}'
-    from customer_agents where id = ${agent.id} returning id`;
+    from voice_agents where id = ${agent.id} returning id`;
   for (const [index, status] of ['sent', 'sent', 'uncertain'].entries())
     await retainer.owner`insert into customer_messages
       (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
@@ -108,7 +108,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(page.getByText(/uncertain/i).first()).toBeVisible();
   await expect(page.getByText('1 action outcome to check')).toBeVisible();
   const shots = process.env.RETAINER_SCREENSHOT_DIR;
-  if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
+  if (shots) await page.screenshot({ path: `${shots}/voice-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
   const conversations = '**/v1/customer-conversations?*';
@@ -122,17 +122,17 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(page.getByText('Couldn’t refresh conversations')).toHaveCount(0);
   await expect(conversationRow).toBeVisible();
 
-  await page.goto(`${retainer.url}/app/customer-agents`);
+  await page.goto(`${retainer.url}/app/voice-agents`);
   const agentCard = page.getByRole('link', { name: /Help desk/ });
   await expect(agentCard).toBeVisible();
-  const agentList = '**/v1/customer-agents';
+  const agentList = '**/v1/voice-agents';
   await page.route(agentList, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh customer agents')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh voice agents')).toBeVisible();
   await expect(agentCard).toBeVisible();
   await page.unroute(agentList);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Couldn’t refresh customer agents')).toHaveCount(0);
+  await expect(page.getByText('Couldn’t refresh voice agents')).toHaveCount(0);
   await expect(agentCard).toBeVisible();
   await page.context().addCookies([{ name: 'test-session', value: 'fixture', url: retainer.url }]);
   await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
@@ -146,7 +146,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
     }),
   );
   const attempts = { GET: 0, POST: 0 };
-  await page.route(/\/customer-agents\/lines\/[^/]+(?:\/start)?$/, async (route) => {
+  await page.route(/\/voice-agents\/lines\/[^/]+(?:\/start)?$/, async (route) => {
     const request = route.request();
     expect((await request.allHeaders()).cookie).toBeUndefined();
     const method = request.method() === 'POST' ? 'POST' : 'GET';

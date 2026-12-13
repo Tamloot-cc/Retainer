@@ -736,9 +736,9 @@ function Sidebar({
                 />
               ) : null}
               <NavLink
-                to="/customer-agents"
+                to="/voice-agents"
                 icon={headphonesAnimation}
-                label="Customer agents"
+                label="Voice agents"
                 onNavigate={navigate}
               />
               <NavLink
@@ -1215,7 +1215,7 @@ function NavLink({
     | '/extensions'
     | '/routines'
     | '/jobs'
-    | '/customer-agents'
+    | '/voice-agents'
     | '/chat'
     | '/dashboards'
     | '/settings';

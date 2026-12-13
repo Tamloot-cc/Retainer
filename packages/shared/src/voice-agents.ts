@@ -64,7 +64,7 @@ export const customerAction = z.discriminatedUnion('kind', [
   }),
   baseAction.extend({ kind: z.literal('end'), channels: z.tuple([z.literal('voice')]) }),
 ]);
-export const customerAgentDefinition = z.strictObject({
+export const voiceAgentDefinition = z.strictObject({
   name: z.string().trim().min(1).max(100),
   language: z.string().trim().min(1).max(100),
   instructions: z.string().trim().min(1).max(8000),
@@ -92,7 +92,7 @@ export const customerAgentDefinition = z.strictObject({
   text: z.strictObject({ style: z.string().max(1000).default('') }).default({ style: '' }),
 });
 
-export type CustomerAgentDefinition = z.infer<typeof customerAgentDefinition>;
+export type VoiceAgentDefinition = z.infer<typeof voiceAgentDefinition>;
 export type CustomerAction = z.infer<typeof customerAction>;
 export type CustomerBinding = z.infer<typeof customerBinding>;
 export type CustomerChannel = z.infer<typeof customerChannel>;

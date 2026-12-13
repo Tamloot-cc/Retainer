@@ -1,4 +1,4 @@
-import type { Actor, CustomerAgentDefinition, RecordingSpeaker } from '@retainer/shared';
+import type { Actor, RecordingSpeaker, VoiceAgentDefinition } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { type CustomerEventRow, logCustomerEvent } from '../memory/customer-event.js';
@@ -9,7 +9,7 @@ import type { RecordingRow } from './types.js';
 
 type CallEvent = CustomerEventRow & {
   event_id: string | null;
-  definition: CustomerAgentDefinition;
+  definition: VoiceAgentDefinition;
 };
 
 export async function logCallRecording(
@@ -23,7 +23,7 @@ export async function logCallRecording(
   return inWorkspace(sql, workspace, async (tx) => {
     await lockSchemaShared(tx, workspace);
     const [call] = await tx<CallEvent[]>`select c.*,v.definition from customer_conversations c
-      join customer_agent_versions v on v.id=c.version_id and v.workspace_id=c.workspace_id
+      join voice_agent_versions v on v.id=c.version_id and v.workspace_id=c.workspace_id
       where c.id=${id} for no key update of c`;
     if (!call?.finish) return 'moved' as const;
     const [row] = await tx<

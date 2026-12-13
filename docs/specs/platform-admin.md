@@ -53,7 +53,7 @@ Each tab continues to read and write only its own workspace.
 
 | In staff context | Rule |
 | --- | --- |
-| Shared workspace data and configuration | Use workspace-admin authority for shared records, facts, schema, workspace-level extension settings, customer agents, and routines. Apply domain-specific checks, including human approval. Attribute human writes to the staff user from the credential. |
+| Shared workspace data and configuration | Use workspace-admin authority for shared records, facts, schema, workspace-level extension settings, voice agents, and routines. Apply domain-specific checks, including human approval. Attribute human writes to the staff user from the credential. |
 | Routine runs and enrollments | Staff may start test runs, approved manual runs and enrollments that need only workspace resources. Validate the declared connections before starting. Refuse a start requiring a personal connection with the applicable connection error, such as `tool_not_connected`. A Calendar tool requiring an account owner's consent retains its owner checks. |
 | Private data and connections | Staff may use their own staff authoring chats. They cannot open customer chats or personal memory, create a member profile, connect a personal service, consent for a member, or borrow a member-bound connection. These rules also apply inside staff-started agent work. |
 | Organization and account administration | Billing, memberships, invitations, credential issuance, and organization or workspace deletion require their existing account-management authority. Only the operator can grant platform access. |
@@ -69,7 +69,7 @@ checks for several purposes. Where a check guards a shared workspace action,
 accept a current staff grant inside that operation's transaction. Where it
 guards a private resource, preserve the member check. Apply this distinction
 to shared record and fact writes, schema decisions, record and routine action
-confirmations, build preparation and keep, customer-agent configuration, and
+confirmations, build preparation and keep, voice-agent configuration, and
 workspace-level extension changes. Assigning admin scopes at request entry is
 insufficient. Keep each data transaction in the target workspace under its
 existing database isolation.

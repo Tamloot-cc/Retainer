@@ -52,12 +52,12 @@ export const CHAT_SKILLS: Record<SkillKind, ChatSkill> = {
     instruction: 'Help me prepare a job for review using the jobs guide.',
     icon: Workflow,
   },
-  customer_agent: {
-    command: '/customer-agent',
-    label: 'Customer agent',
+  voice_agent: {
+    command: '/voice-agent',
+    label: 'Voice agent',
     description: 'Build an agent that talks to customers',
-    placeholder: 'Describe a customer agent…',
-    instruction: 'Help me build a customer agent using the customer agents guide.',
+    placeholder: 'Describe a voice agent…',
+    instruction: 'Help me build a voice agent using the voice agents guide.',
     icon: AudioLines,
   },
   run_routine: {

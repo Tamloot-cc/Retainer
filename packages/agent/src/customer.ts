@@ -186,7 +186,7 @@ export async function runCustomerReply({
 export class WrongCustomerChannel extends Error {}
 
 /**
- * One typed preview turn (customer agents spec §8): claim the turn the API
+ * One typed preview turn (voice agents spec §8): claim the turn the API
  * admitted, answer it, and record the exchange. The self-hosted container
  * runs it for `POST /customers/:id/run`; hosted, the function's native
  * `customer-preview` event does, since the API cannot reach the function URL.
@@ -232,7 +232,7 @@ const SUMMARY_PROMPT =
   'Summarize this conversation between a customer and the business in at most two sentences, for the business’s records. State what the customer wanted and what was done or promised. Write in English. Reply with the summary only.';
 
 /**
- * One WhatsApp job (customer agents spec §5.4): answer the message the API
+ * One WhatsApp job (voice agents spec §5.4): answer the message the API
  * handed out, or write the closing summary. The reply goes back through the
  * API, which sends it; the runtime never holds the provider's credentials.
  */

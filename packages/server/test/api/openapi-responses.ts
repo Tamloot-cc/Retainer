@@ -663,7 +663,7 @@ const schemaChange = response<StoredSchemaChange>()(
       .object({
         from: workspaceBindingsInputSchema.nullable(),
         to: workspaceBindingsInputSchema,
-        affectedCustomerAgents: z.array(z.object({ id, name: text })),
+        affectedVoiceAgents: z.array(z.object({ id, name: text })),
       })
       .optional(),
     issues: z

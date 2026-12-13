@@ -12,7 +12,7 @@ It amends:
 
 - `jobs.md` §5 (a call's result is a delivery), §9 (`retainer.calls`) and
   §10 (a call is a send), and `jobs-contract.md` §4 to §6.
-- `customer-agents.md` §4.1 (a version says whether it may place calls),
+- `voice-agents.md` §4.1 (a version says whether it may place calls),
   §5.1 (one more fixed rule), §5.2 and §5.3 (an outbound call's path), §7
   (the scope comes from a record), §10 (more outcomes, the participant) and
   §12 (room kept for inbound calls).
@@ -22,7 +22,7 @@ It amends:
 ## 1. The idea on one page
 
 A job decides that a call is the right next step. It names the person and
-says what the call is for, and a published customer agent makes the call.
+says what the call is for, and a published voice agent makes the call.
 The job's run ends. When the call is over, its result wakes the job, which
 reads what happened and decides what comes next.
 
@@ -30,14 +30,14 @@ reads what happened and decides what comes next.
  job run ── place call ──▶ conversation ──▶ Twilio dials ──▶ person
     │ wait                                                     │
     ▼                                                          ▼
- job sleeps                              customer agent talks, books, updates
+ job sleeps                              voice agent talks, books, updates
     ▲                                                          │
     └──── the result: outcome, summary, event ◀────────────────┘
 ```
 
 Each side does what it is good at:
 
-| The job                                                 | The customer agent on the call                       |
+| The job                                                 | The voice agent on the call                       |
 | ------------------------------------------------------- | ---------------------------------------------------- |
 | Decides whom to call, when and why                      | Holds the conversation                               |
 | Reads the record's history and writes the call's goal   | Gets that goal, a short brief and its own knowledge  |
@@ -45,14 +45,14 @@ Each side does what it is good at:
 | Runs for minutes, over weeks                            | Runs for one call                                    |
 
 **Booking happens on the call,** with the actions the agent's version
-already has (`customer-agents.md` §8). The person hears "you are booked for
+already has (`voice-agents.md` §8). The person hears "you are booked for
 Tuesday at ten" before they hang up. The job does not book again afterwards.
 
 Beside email:
 
 |                     | Email from a job                         | Call from a job                                  |
 | ------------------- | ---------------------------------------- | ------------------------------------------------ |
-| Who writes or speaks | The job                                 | A published customer agent, with the job's goal  |
+| Who writes or speaks | The job                                 | A published voice agent, with the job's goal     |
 | Done means          | The provider accepted it                 | Twilio accepted the call                         |
 | What wakes the job  | A reply, if one comes                    | The result, always                               |
 | Who may be reached  | An address or a record                   | A record with a phone number                     |
@@ -180,7 +180,7 @@ and normally waits. The guide teaches the pattern: on `calls_busy`, look
 again in ten minutes or so.
 
 **Room for inbound calls.** A workspace has three calls at once and 120 call
-minutes a day (`customer-agents.md` §12), shared by both directions. A
+minutes a day (`voice-agents.md` §12), shared by both directions. A
 reminder sweep starting forty jobs at 09:00 would take every place, and a
 patient calling in would hear that the line is busy. So outbound calls leave
 one place and the last 30 minutes of the day's budget to inbound calls.
@@ -343,8 +343,8 @@ Conversations list shows the direction.
 
 | Route                                          | Does                               |
 | ---------------------------------------------- | ---------------------------------- |
-| `POST /customer-agents/hooks/twilio/status`    | Twilio's signed status callback    |
-| `POST /customer-agents/hooks/twilio/detection` | Twilio's signed detection callback |
+| `POST /voice-agents/hooks/twilio/status`       | Twilio's signed status callback    |
+| `POST /voice-agents/hooks/twilio/detection`    | Twilio's signed detection callback |
 
 There is no public route that starts a call. Only a job does.
 

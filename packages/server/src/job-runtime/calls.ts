@@ -27,7 +27,7 @@ export async function jobCallsLabel(
 ) {
   if (!grant.calls) return undefined;
   const [row] = await tx<{ name: string | null; number: string | null }[]>`select
-    (select name from customer_agents where workspace_id=${workspaceId} and id=${grant.calls.agentId}) as name,
+    (select name from voice_agents where workspace_id=${workspaceId} and id=${grant.calls.agentId}) as name,
     (select number from customer_numbers where workspace_id=${workspaceId} and id=${grant.calls.numberId}) as number`;
   return `Call people as ${row?.name ?? 'a removed agent'}, from ${row?.number ?? 'a removed number'}`;
 }
@@ -82,7 +82,7 @@ export async function deliverJobCall(
     : await tx<{ id: string; plan_id: string }[]>`select j.id,j.plan_id
         from customer_conversations c
         join jobs j on j.workspace_id=c.workspace_id and j.id=c.job_id
-        join customer_agent_lines l on l.workspace_id=c.workspace_id and l.id=${call.line_id}
+        join voice_agent_lines l on l.workspace_id=c.workspace_id and l.id=${call.line_id}
           and l.number_id=c.from_number_id
         where c.workspace_id=${call.workspace_id} and c.direction='outbound'
           and c.caller_number=${call.caller_number} and c.id<>${call.id}
@@ -98,7 +98,7 @@ export async function deliverJobCall(
     (await routeJobDelivery(tx, call.workspace_id, {
       planId: job.plan_id,
       sourceKind: 'customer_call',
-      sourceScope: 'customer_agent',
+      sourceScope: 'voice_agent',
       sourceId: call.id,
       kind: 'call',
       payload: {

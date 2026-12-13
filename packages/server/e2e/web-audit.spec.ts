@@ -725,7 +725,7 @@ test.describe('chat drafts and first-run actions', () => {
 });
 
 test.describe('customer preview reply drafts', () => {
-  test.use({ agentFixture: true, customerAgentFixture: true });
+  test.use({ agentFixture: true, voiceAgentFixture: true });
 
   test('keeps newer text and selection after reply, failure and remount', async ({
     page,
@@ -736,7 +736,7 @@ test.describe('customer preview reply drafts', () => {
     const draft = await r.request(
       '/builds',
       {
-        feature: 'customer_agent',
+        feature: 'voice_agent',
         definition: {
           name: 'Help desk',
           language: 'English',
@@ -753,7 +753,7 @@ test.describe('customer preview reply drafts', () => {
     const release = signal();
     const received = signal();
     let attempts = 0;
-    await page.route('**/v1/customer-agents/*/test', async (route) => {
+    await page.route('**/v1/voice-agents/*/test', async (route) => {
       attempts++;
       if (attempts === 2) return route.abort();
       const response = await route.fetch();

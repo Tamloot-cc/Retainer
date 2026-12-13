@@ -481,7 +481,7 @@ async function agentTools(calendar: boolean) {
         deliver(task);
       },
       async deliverCustomer() {
-        throw new Error('unexpected customer agent');
+        throw new Error('unexpected voice agent');
       },
     },
   })(run(job.run), stop.signal);

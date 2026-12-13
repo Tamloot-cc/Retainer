@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Actor,
-  customerAgentDefinition,
   sameActor,
+  voiceAgentDefinition,
   WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
 import type { Caller } from '../caller.js';
-import { requireDefinition } from '../customer-agents/definition.js';
-import { type CustomerAgents, requireCustomerWrite } from '../customer-agents/service.js';
 import {
   checkDashboard,
   checkDashboardForBuild,
@@ -42,6 +40,8 @@ import {
   updateViewInTransaction,
   viewBuildSettings,
 } from '../views/service.js';
+import { requireDefinition } from '../voice-agents/definition.js';
+import { requireCustomerWrite, type VoiceAgents } from '../voice-agents/service.js';
 
 const revision = z.strictObject({
   id: z.uuid(),
@@ -73,9 +73,9 @@ const routineBuild = z.strictObject({
   ...draftLink,
 });
 
-const customerAgentBuild = z.strictObject({
-  feature: z.literal('customer_agent'),
-  definition: customerAgentDefinition,
+const voiceAgentBuild = z.strictObject({
+  feature: z.literal('voice_agent'),
+  definition: voiceAgentDefinition,
   target: routineTarget.optional(),
   ...draftLink,
 });
@@ -83,13 +83,13 @@ const customerAgentBuild = z.strictObject({
 export const prepareBuildWithoutRoutineSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
-  customerAgentBuild,
+  voiceAgentBuild,
 ]);
 export const prepareBuildSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
   routineBuild,
-  customerAgentBuild,
+  voiceAgentBuild,
 ]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
@@ -98,7 +98,7 @@ type Definition =
   | z.infer<typeof dashboardDefinition>
   | StoredViewBuild
   | z.infer<typeof routineDefinition>
-  | z.infer<typeof customerAgentDefinition>;
+  | z.infer<typeof voiceAgentDefinition>;
 type Feature = Prepare['feature'];
 
 export const buildAction = z.enum(['pin', 'save_view', 'update', 'save_as_new', 'propose']);
@@ -301,13 +301,13 @@ export class FeatureBuilds {
     private accounts: boolean,
     private publicOrigin?: string,
     private routines?: Routines,
-    private customerAgents?: CustomerAgents,
+    private voiceAgents?: VoiceAgents,
   ) {}
 
   private customerService() {
-    if (!this.customerAgents)
-      throw new AppError(503, 'customer_agents_unavailable', 'Customer agents are unavailable');
-    return this.customerAgents;
+    if (!this.voiceAgents)
+      throw new AppError(503, 'voice_agents_unavailable', 'Voice agents are unavailable');
+    return this.voiceAgents;
   }
 
   private routineService() {
@@ -322,7 +322,7 @@ export class FeatureBuilds {
     id: string,
     delegated: boolean,
   ): Promise<TargetDetails> {
-    if (feature === 'customer_agent') return this.customerService().target(tx, id);
+    if (feature === 'voice_agent') return this.customerService().target(tx, id);
     if (feature === 'routine') return this.routineService().buildTarget(tx, id);
     if (feature === 'dashboard') {
       const dashboard = await readDashboardInTransaction(tx, caller, id, delegated);
@@ -432,7 +432,7 @@ export class FeatureBuilds {
             program: storedDashboardProgram(tx, input.definition.program, schema),
           };
           summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
-        } else if (input.feature === 'customer_agent') {
+        } else if (input.feature === 'voice_agent') {
           // A CLI login holds only `read`. Storing a draft changes nothing until a person
           // keeps it, so its person's current role decides and no elevation is needed.
           const role =
@@ -590,7 +590,7 @@ export class FeatureBuilds {
           (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
       const actions: Action[] = [];
       if (canWrite(caller) && !draft.expired) {
-        if (draft.feature === 'routine' || draft.feature === 'customer_agent') {
+        if (draft.feature === 'routine' || draft.feature === 'voice_agent') {
           if (!target?.stale) actions.push('propose');
         } else if (target) {
           if (!target.stale && editable) actions.push('update');
@@ -610,7 +610,7 @@ export class FeatureBuilds {
         );
         return {
           ...previewBase,
-          customerAgent: draft.definition,
+          voiceAgent: draft.definition,
           disclosure: checked.disclosure,
           warnings: checked.warnings,
           problems: checked.problems,
@@ -700,7 +700,7 @@ export class FeatureBuilds {
       else if (this.accounts) await lockPerson(tx, caller);
       const draft = await visibleDraft(tx, id, scope, caller);
       if (draft.expired || draft.receipt || !draft.definition || !('voice' in draft.definition))
-        throw notFound('customer agent draft');
+        throw notFound('voice agent draft');
       return draft.definition;
     });
   }
@@ -731,7 +731,7 @@ export class FeatureBuilds {
           ? draft.target
           : null;
       const allowed =
-        draft.feature === 'routine' || draft.feature === 'customer_agent'
+        draft.feature === 'routine' || draft.feature === 'voice_agent'
           ? action === 'propose'
           : draft.target
             ? action === 'save_as_new' || !!target

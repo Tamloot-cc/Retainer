@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
-import type { CustomerOutcome } from './customer-agents.js';
 import type { JobPreviewEvidence } from './job-runtime.js';
+import type { CustomerOutcome } from './voice-agents.js';
 
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
@@ -60,7 +60,7 @@ export const jobGrantCeiling = z.strictObject({
     .strictObject({ agentId: z.uuid(), numberId: z.uuid() })
     .optional()
     .describe(
-      'Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.',
+      'Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published voice agent that speaks, and the workspace number it calls from. Leave it out otherwise.',
     ),
   tools: z
     .array(

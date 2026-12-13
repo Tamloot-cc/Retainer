@@ -704,7 +704,7 @@ describe('scheduling (4.2)', () => {
   it('consolidates due workspaces when customer conversation discovery fails', async () => {
     const ws = await newWorkspace();
     const errors: string[] = [];
-    await db.owner`revoke execute on function retainer_customer_agents_due(integer) from retainer_app`;
+    await db.owner`revoke execute on function retainer_voice_agents_due(integer) from retainer_app`;
     try {
       await consolidateDue({
         sql: app,
@@ -712,7 +712,7 @@ describe('scheduling (4.2)', () => {
         log: { info: () => {}, error: (line) => errors.push(String(line)) },
       });
     } finally {
-      await db.owner`grant execute on function retainer_customer_agents_due(integer) to retainer_app`;
+      await db.owner`grant execute on function retainer_voice_agents_due(integer) to retainer_app`;
     }
     const [run] =
       await db.owner`select workspace_id from consolidator_runs where workspace_id = ${ws}`;

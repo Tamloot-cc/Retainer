@@ -1,9 +1,9 @@
 import type { CustomerAction } from '@retainer/shared';
-import type { CustomerAgents } from '../../src/customer-agents/service.js';
+import type { VoiceAgents } from '../../src/voice-agents/service.js';
 
 export function bookingActions({
   objects,
-}: Awaited<ReturnType<CustomerAgents['capabilities']>>): [
+}: Awaited<ReturnType<VoiceAgents['capabilities']>>): [
   Extract<CustomerAction, { kind: 'create' }>,
   Extract<CustomerAction, { kind: 'create' }>,
 ] {

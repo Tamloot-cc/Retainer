@@ -425,14 +425,14 @@ export class Jobs {
     const calls = version.grantCeiling.calls;
     if (calls) {
       const [found] = await tx<{ agent: boolean; number: boolean }[]>`select
-        exists(select 1 from customer_agents a join customer_agent_versions v
+        exists(select 1 from voice_agents a join voice_agent_versions v
           on v.workspace_id=a.workspace_id and v.id=a.active_version_id
           where a.workspace_id=${caller.workspaceId} and a.id=${calls.agentId}
             and v.definition->'voice' ? 'outboundGreeting') as agent,
         exists(select 1 from customer_numbers where workspace_id=${caller.workspaceId}
           and id=${calls.numberId} and provider='twilio' and unassigned_at is null) as number`;
       if (!found?.agent)
-        throw fieldError('calls needs a published customer agent with an outbound greeting');
+        throw fieldError('calls needs a published voice agent with an outbound greeting');
       if (!found.number) throw fieldError('calls needs a phone number of this workspace');
     }
     const stop = version.rules?.stopWhen;

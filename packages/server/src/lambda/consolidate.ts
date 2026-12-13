@@ -1,8 +1,8 @@
 import { type Config, loadConfig } from '../config.js';
 import { createRuntimeSql, type Sql } from '../db/client.js';
 import { setLogLevel } from '../log.js';
-import { customerWorkerLines } from '../worker/customer-agents.js';
 import { type ConsolidatePass, consolidateDue } from '../worker/index.js';
+import { customerWorkerLines } from '../worker/voice-agents.js';
 import { hostedCustomerEgress } from './customer-egress.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';

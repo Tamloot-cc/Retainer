@@ -1,11 +1,11 @@
 import {
   type CustomerAction,
-  type CustomerAgentDefinition,
   type CustomerBinding,
   type CustomerTool,
   customerHandlePattern,
   customerPhone,
   type ToolContract,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -174,7 +174,7 @@ function checkValues(
 export async function checkDefinition(
   tx: Tx,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   catalog: RuntimeCatalog,
 ) {
   const problems: DefinitionProblem[] = [];
@@ -296,7 +296,7 @@ export async function checkDefinition(
   return { problems, warnings, contracts, disclosure: disclosure(schema, definition) };
 }
 
-function disclosure(schema: CompiledSchema, definition: CustomerAgentDefinition) {
+function disclosure(schema: CompiledSchema, definition: VoiceAgentDefinition) {
   const fieldLabel = (id: string) => {
     const info = activeField(schema, id);
     return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
@@ -348,7 +348,7 @@ function disclosure(schema: CompiledSchema, definition: CustomerAgentDefinition)
 
 export function requireDefinition(checked: Awaited<ReturnType<typeof checkDefinition>>) {
   if (checked.problems.length)
-    throw new AppError(422, 'invalid_customer_agent', 'The customer agent has blocking problems', {
+    throw new AppError(422, 'invalid_voice_agent', 'The voice agent has blocking problems', {
       problems: checked.problems,
     });
   return checked;

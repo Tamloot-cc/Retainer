@@ -124,7 +124,7 @@ missing one returns `forbidden` with the scope it needs.
 | Files           | Upload a file through a signed URL, read a file's details, get a short-lived download link                       | `read`, `write`                            |
 | Change feed     | Record changes in commit order, for agents that keep a copy in sync                                              | `read`                                     |
 | Extensions      | Installed extensions, their connections and runs; preview a mapping for an admin                                 | `read`, `schema:write` to preview          |
-| Builds          | Read saved views, dashboards and customer agents; check and prepare a draft for a person to review               | `read`                                     |
+| Builds          | Read saved views, dashboards and voice agents; check and prepare a draft for a person to review                  | `read`                                     |
 | Record actions  | Preview a merge, delete or bulk delete for a person to confirm in the browser                                    | `read`                                     |
 | Routines        | Check, dry-run and propose a routine; prepare a run or enrollment for a person to confirm; only with routines    | `read`, `write` to propose                 |
 

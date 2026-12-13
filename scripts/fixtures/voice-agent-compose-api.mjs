@@ -1,12 +1,12 @@
-import { customerAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition } from '@retainer/shared';
 import { createApiKey } from './dist/auth/keys.js';
 import { loadConfig, ownerDatabaseUrl } from './dist/config.js';
-import { CustomerConversations } from './dist/customer-agents/conversation.js';
-import { CustomerAgents } from './dist/customer-agents/service.js';
 import { createRuntimeSql, createSql } from './dist/db/client.js';
 import { inWorkspace } from './dist/db/tx.js';
 import { ExtensionCatalog } from './dist/extensions/catalog.js';
 import { assignCustomerNumber } from './dist/operator/customer-numbers.js';
+import { CustomerConversations } from './dist/voice-agents/conversation.js';
+import { VoiceAgents } from './dist/voice-agents/service.js';
 import { createWorkspace } from './dist/workspaces/workspaces.js';
 
 const config = loadConfig();
@@ -14,7 +14,7 @@ const owner = createSql(ownerDatabaseUrl(config));
 const sql = createRuntimeSql(config);
 try {
   const workspace = await createWorkspace(owner, {
-    name: 'Compose customer agents',
+    name: 'Compose voice agents',
     template: 'starter',
   });
   const actor = { type: 'user', id: 'compose-owner' };
@@ -25,7 +25,7 @@ try {
     scopes: ['admin'],
   });
   const caller = { workspaceId: workspace.id, actor, scopes: ['admin'] };
-  const agents = new CustomerAgents(sql, {
+  const agents = new VoiceAgents(sql, {
     accounts: false,
     catalog: new ExtensionCatalog().runtime,
     voice: {
@@ -41,7 +41,7 @@ try {
   const event = (await agents.capabilities(caller)).objects.find(
     ({ name }) => name === 'conversation',
   );
-  const definition = customerAgentDefinition.parse({
+  const definition = voiceAgentDefinition.parse({
     name: 'Help desk',
     language: 'English',
     instructions: 'Answer opening hours.',

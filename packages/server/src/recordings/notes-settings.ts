@@ -117,7 +117,7 @@ export async function recordingNotesTypeIds(
   bindings: WorkspaceBindingsInput | null,
 ) {
   const agents = await tx<{ type: string }[]>`select distinct v.definition->>'event' as type
-    from customer_agents a join customer_agent_versions v
+    from voice_agents a join voice_agent_versions v
       on v.id=a.active_version_id and v.workspace_id=a.workspace_id
     where v.definition->'voice'->>'record' is distinct from 'false'`;
   const ids = new Set<string>();
@@ -195,7 +195,7 @@ export async function applyRecordingNotesSettings(
       !notesFields(schema.objectsById.get(type), readOnly).some((f) => f.id === field)
     )
       throw error(
-        'Choose a writable, optional, non-unique text field on a published customer agent’s event type.',
+        'Choose a writable, optional, non-unique text field on a published voice agent’s event type.',
       );
     fields[type] = field;
   }

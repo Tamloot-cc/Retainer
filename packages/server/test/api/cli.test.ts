@@ -3,9 +3,9 @@ import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { deliverMail } from '../../src/worker/mail.js';
 import {
   createOrganization,
@@ -21,13 +21,13 @@ import { connect, fetchClientMetadata, token } from '../helpers/oauth.js';
 
 const db = useTestDatabase();
 let app: AccountsTestApp;
-let customerAgents: CustomerAgents;
+let voiceAgents: VoiceAgents;
 beforeAll(async () => {
   const { tokens } = await testRunTokens();
   const sql = db.connect({ role: 'retainer_app' });
   const catalog = new ExtensionCatalog().runtime;
   const jobs = new Jobs(sql, { catalog, approvalSecret: 'cli-tests' });
-  customerAgents = new CustomerAgents(sql, { accounts: true, catalog });
+  voiceAgents = new VoiceAgents(sql, { accounts: true, catalog });
   app = startAccountsApp(db, {
     jobs: createJobsApi(sql, jobs, { catalog, model: false, agent: false }),
     runTokens: tokens,
@@ -148,8 +148,8 @@ it('lets CLI logins prepare and poll builds and requires the owner’s browser t
   });
 });
 
-const customerAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
-  const { objects } = await customerAgents.capabilities({
+const voiceAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
+  const { objects } = await voiceAgents.capabilities({
     workspaceId: t.workspace.id,
     actor: { type: 'user', id: t.person.userId },
     scopes: ['read'],
@@ -161,7 +161,7 @@ const customerAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
   };
   const phones = object('person').fields.find(({ name }) => name === 'phones');
   return {
-    feature: 'customer_agent',
+    feature: 'voice_agent',
     definition: {
       name: 'Front desk',
       instructions: 'Ask what the customer needs.',
@@ -176,13 +176,13 @@ const customerAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
 };
 
 it.each(['owner', 'editor'] as const)(
-  'lets an unelevated CLI login of an %s prepare a customer agent that only the browser can keep',
+  'lets an unelevated CLI login of an %s prepare a voice agent that only the browser can keep',
   async (role) => {
     const t = await fixture(role);
-    const res = await t.request('/v1/builds', 'POST', await customerAgentBuild(t));
+    const res = await t.request('/v1/builds', 'POST', await voiceAgentBuild(t));
     const prepared = (await res.json()) as { draftId: string };
     expect(res.status, JSON.stringify(prepared)).toBe(200);
-    expect(prepared).toMatchObject({ ok: true, feature: 'customer_agent' });
+    expect(prepared).toMatchObject({ ok: true, feature: 'voice_agent' });
     const review = `/v1/builds/${prepared.draftId}`;
     expect(await (await t.request(`${review}/status`)).json()).toEqual({ status: 'pending' });
 
@@ -201,7 +201,7 @@ it.each(['owner', 'editor'] as const)(
     const keep = { action: 'propose' };
     expect((await t.request(`${review}/keep`, 'POST', keep)).status).toBe(403);
     expect(
-      await db.owner`select id from customer_agents
+      await db.owner`select id from voice_agents
       where workspace_id = ${t.workspace.id}`,
     ).toHaveLength(0);
 
@@ -213,23 +213,23 @@ it.each(['owner', 'editor'] as const)(
       status: 'kept',
       receipt: { draftId: prepared.draftId, action: 'propose', savedId },
     });
-    const publish = await t.request(`/v1/customer-agents/${savedId}/publish`, 'POST', {
+    const publish = await t.request(`/v1/voice-agents/${savedId}/publish`, 'POST', {
       proposalId: revision,
     });
     expect(publish.status).toBe(403);
     expect(
-      await db.owner`select id from customer_agents
+      await db.owner`select id from voice_agents
       where id = ${savedId} and active_version_id is null`,
     ).toHaveLength(1);
   },
 );
 
-it('refuses a customer agent prepared through the CLI login of a viewer', async () => {
+it('refuses a voice agent prepared through the CLI login of a viewer', async () => {
   const t = await fixture('viewer');
-  const res = await t.request('/v1/builds', 'POST', await customerAgentBuild(t));
+  const res = await t.request('/v1/builds', 'POST', await voiceAgentBuild(t));
   expect(res.status).toBe(403);
   expect(await res.json()).toMatchObject({
-    error: { code: 'forbidden', message: 'Customer agents require workspace write access' },
+    error: { code: 'forbidden', message: 'Voice agents require workspace write access' },
   });
   expect(
     await db.owner`select id from feature_build_drafts
@@ -237,9 +237,9 @@ it('refuses a customer agent prepared through the CLI login of a viewer', async 
   ).toHaveLength(0);
 });
 
-it('refuses a customer agent when its editor becomes a viewer before the revision is stored', async () => {
+it('refuses a voice agent when its editor becomes a viewer before the revision is stored', async () => {
   const t = await fixture('editor');
-  const build = await customerAgentBuild(t);
+  const build = await voiceAgentBuild(t);
   const first = await t.request('/v1/builds', 'POST', build);
   const { draftId } = (await first.json()) as { draftId: string };
   const held = await holdLock(
