@@ -627,7 +627,15 @@ test('record timeline filters sources and keeps section navigation stationary', 
     if (width === 390) await page.getByRole('button', { name: /Jump to activity/ }).click();
     await expect(sections).toBeInViewport();
     await page.screenshot({ path: `/tmp/rs-${width}.png` });
-    await page.getByRole('combobox', { name: 'Filter by source' }).selectOption('gmail');
+    const filter = page.getByRole('combobox', { name: 'Filter by source' });
+    const inset = await filter.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const icon = el.nextElementSibling?.getBoundingClientRect();
+      if (!icon) throw new Error('Missing source chevron');
+      return box.right - icon.right;
+    });
+    expect(inset).toBeGreaterThanOrEqual(8);
+    await filter.selectOption('gmail');
     await expect(events.getByRole('listitem')).toHaveCount(1);
     await expect(events).toContainText('Consultation follow-up');
     expect(await sections.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);

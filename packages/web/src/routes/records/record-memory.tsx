@@ -12,6 +12,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import {
   CalendarClock,
+  ChevronDown,
   Lightbulb,
   Link2,
   Mail,
@@ -232,19 +233,26 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
               ))}
             </fieldset>
             {tab === 'events' && (sources.length > 1 || channel) ? (
-              <select
-                aria-label="Filter by source"
-                className="ml-auto max-w-full truncate rounded-md border border-input bg-background px-2 py-1.5 text-xs pointer-coarse:min-h-11"
-                value={channel}
-                onChange={(e) => setChannel(e.target.value)}
-              >
-                <option value="">All sources</option>
-                {sources.map((source) => (
-                  <option key={source} value={source}>
-                    {sourceLabel(source)}
-                  </option>
-                ))}
-              </select>
+              <span className="relative ms-auto min-w-0 max-w-full">
+                <select
+                  aria-label="Filter by source"
+                  className="block max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
+                  value={channel}
+                  onChange={(e) => setChannel(e.target.value)}
+                >
+                  <option value="">All sources</option>
+                  {sources.map((source) => (
+                    <option key={source} value={source}>
+                      {sourceLabel(source)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={14}
+                  aria-hidden
+                  className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
+                />
+              </span>
             ) : null}
           </div>
         ) : null}
