@@ -72,3 +72,35 @@ it('filters before paging the mixed record feed without putting comments in evid
   await app.request(`/v1/comments/${comment.id}`, { key, method: 'DELETE' });
   expect((await read('types=comment')).items).toEqual([]);
 });
+
+it('searches for option and visible relation labels and the values of composite fields', async () => {
+  const app = startTestApp(db);
+  const { keys } = await app.setupWorkspace(
+    { name: 'Search activity', template: 'starter' },
+    { me: { actor: { type: 'user', id: 'maya', name: 'Maya' }, scopes: ['admin'] } },
+  );
+  const key = keys.me;
+  const create = async (object: string, values: Record<string, unknown>) => {
+    const result = await app.request(`/v1/objects/${object}/records`, { key, body: { values } });
+    expect(result.status, JSON.stringify(result.body)).toBe(201);
+    return result.body.id;
+  };
+  const company = await create('company', { name: 'Globex' });
+  const person = await create('person', { name: 'Dana', company, emails: 'example@example.test' });
+  const task = await create('task', { title: 'Follow up', status: 'in_progress' });
+  const search = async (id: string, q: string) => {
+    const result = await app.request(
+      `/v1/records/${id}/activity?types=field_change&q=${encodeURIComponent(q)}`,
+      { key },
+    );
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    return result.body.items;
+  };
+  expect(await search(task, 'In progress')).toMatchObject([{ field: 'status' }]);
+  expect(await search(person, 'Globex')).toMatchObject([{ field: 'company' }]);
+  expect(await search(person, 'example@example.test')).toMatchObject([{ field: 'emails' }]);
+  expect(await search(person, 'primary')).toEqual([]);
+  const deleted = await app.request(`/v1/records/${company}`, { key, method: 'DELETE' });
+  expect(deleted.status).toBeLessThan(300);
+  expect(await search(person, 'Globex')).toEqual([]);
+});

@@ -143,6 +143,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/records/delete-impact`                    | `read`           | The same for `{ "ids": [...] }` (at most 200) deleted together       |
 | `DELETE /v1/records/:id`                            | `write`          | Soft-delete a record; for events, also retract what cites them       |
 | `GET /v1/records/:id/assertions`                    | `read`           | Per-field history; `?field=`                                         |
+| `GET /v1/records/:id/activity`                      | `read`           | Combined record activity, newest first. Filter by `types`, `channel`, `fields` or `q` and page with `cursor`. Team comments and Job outcomes stay outside the evidence timeline. |
 | `GET /v1/records/:id/events`                        | `read`           | Event history with rollups and `via`. Filter by `link` or `channel`. Use `include=channels` on the first unfiltered page for all sources.   |
 | `GET` · `POST /v1/records/:id/facts`                | `read` · `write` | List facts, or `remember` one                                        |
 | `DELETE /v1/facts/:id`                              | `write`          | Retract a fact                                                       |

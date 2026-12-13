@@ -109,7 +109,7 @@ export async function startExtensionRun(
   }
 }
 
-export function RecordButton({
+function RecordButton({
   button,
   recordId,
   report,

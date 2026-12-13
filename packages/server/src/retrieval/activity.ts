@@ -16,6 +16,7 @@ import { eventDetails } from '../memory/event-links.js';
 import { eventHistory, eventReferences, viaOf } from '../memory/events.js';
 import { jobRows } from '../reads/jobs.js';
 import { findLiveRecord } from '../records/read.js';
+import { referenceRows } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { presentValues, resolveFields } from './timeline.js';
 
@@ -43,6 +44,25 @@ type Row = { id: string; at: Date; stamp: string } & (
   | { kind: 'comment'; meta: { body: string; author: Actor } }
   | { kind: 'job'; meta: { job: ActivityJob; summary: string; state: JobState } }
 );
+
+/** Match schema labels and values without indexing the keys of composite values. */
+function assertionSearchText(tx: Tx, schema: CompiledSchema) {
+  const values = tx`jsonb_array_elements_text(case when jsonb_typeof(a.value)='array'
+    then a.value else jsonb_build_array(a.value) end)`;
+  const targets = referenceRows(tx, schema, tx`array(select value::uuid from ${values})`);
+  return tx`concat_ws(' ',f.label,a.actor->>'name',case f.type
+    when 'relation' then (select string_agg(label,' ') from (${targets}) target)
+    when 'select' then coalesce((select option->>'label'
+      from jsonb_array_elements(f.settings->'options') option where option->>'value'=a.value#>>'{}'),
+      a.value#>>'{}')
+    when 'multi_select' then (select string_agg(coalesce(option->>'label',v.value),' ')
+      from ${values} v left join jsonb_array_elements(f.settings->'options') option on option->>'value'=v.value)
+    when 'money' then concat_ws(' ',a.value->>'currency',
+      trim_scale((a.value->>'amountMicros')::numeric/1000000)::text)
+    else (select string_agg(value#>>'{}',' ') from jsonb_path_query(a.value,
+      'strict $.** ? (@.type() == "string" || @.type() == "number" || @.type() == "boolean")') value)
+    end)`;
+}
 
 /**
  * The record page includes private job outcomes and internal comments. Keep this
@@ -109,7 +129,7 @@ export async function recordActivity(
       from field_assertions a join fields f on f.id=a.field_id
       where a.workspace_id=${ws} and a.record_id=${rid} and a.field_id=any(${fields}::uuid[])
       and a.status in ('active','superseded') and ${older(tx`a.observed_at`, tx`a.id`)}
-      and ${matches(tx`concat_ws(' ',f.label,a.value::text,a.actor->>'name')`)}`);
+      and ${matches(assertionSearchText(tx, schema))}`);
   }
   if (!channel && kinds.has('comment')) {
     branches.push(tx`select 'comment' as kind,c.id,c.created_at as at,
@@ -124,7 +144,8 @@ export async function recordActivity(
     branches.push(tx`select 'job' as kind,u.id,u.finished_at as at,
       jsonb_build_object('job',${jobRef},'summary',${summary},'state',coalesce(u.settlement_result->>'state',j.state)) as meta
       from (${jobRows(tx, caller)}) j join job_runs u on u.workspace_id=${ws} and u.job_id=j.id
-      where j.focus_record_id=${rid} and u.state='settled' and u.finished_at is not null
+      join records focus on focus.workspace_id=${ws} and focus.id=j.focus_record_id
+      where coalesce(focus.merged_into_id,focus.id)=${rid} and u.state='settled' and u.finished_at is not null
       and ${older(tx`u.finished_at`, tx`u.id`)} and ${matches(tx`concat_ws(' ',j.name,${summary})`)}
       and (u.reported_ending->>'kind' in ('finish','ask') or
         (u.changed and not exists (select 1 from job_actions a join customer_conversations c
