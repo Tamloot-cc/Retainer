@@ -91,7 +91,7 @@ async function fixture(
     },
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
-  const { workspace } = await t.setupWorkspace(
+  const { workspace, keys } = await t.setupWorkspace(
     { name: `WhatsApp ${randomUUID()}`, ...(options.booking && { template: 'clinic' }) },
     { admin: { actor: adminActor, scopes: ['admin'] } },
   );
@@ -160,7 +160,20 @@ async function fixture(
   };
   const lines = new CustomerLines(t.sql, { text }, { driver, send });
   const sweep = () => sweepVoiceAgents(t.sql, undefined, lines);
-  return { ...t, workspace, admin, agents, agentId, jobs, sent, send, driver, drain, sweep };
+  return {
+    ...t,
+    workspace,
+    admin,
+    adminKey: keys.admin,
+    agents,
+    agentId,
+    jobs,
+    sent,
+    send,
+    driver,
+    drain,
+    sweep,
+  };
 }
 
 function signed(path: string, params: Record<string, string>, sign = true) {
@@ -276,9 +289,24 @@ it('answers in order, sends through the provider and logs one event after an hou
     select body from event_bodies where event_id = ${closed?.event_id as string}`;
   expect(event?.body).toContain('customer: First question');
   expect(event?.body).toContain('agent: Thanks, noted.');
-  const [finish] = await db.owner<{ summary: string }[]>`
-    select finish->>'summary' as summary from customer_conversations`;
-  expect(finish?.summary).toBe('Summary sentence.');
+  const { body } = await f.request(`/v1/customer-conversations/${closed?.id}`, { key: f.adminKey });
+  expect(body).toMatchObject({
+    channel: 'text',
+    callerNumber: customer,
+    summary: 'Summary sentence.',
+    brief: [],
+    trace: null,
+    // Two replies of two model steps each, and the summary.
+    usage: { inputTokens: 50, outputTokens: 25 },
+  });
+  expect(
+    body.transcript.map(({ role, text }: { role: string; text: string }) => [role, text]),
+  ).toEqual([
+    ['customer', 'First question'],
+    ['agent', 'Thanks, noted.'],
+    ['customer', 'Second question'],
+    ['agent', 'Thanks, noted.'],
+  ]);
 
   // A later message opens a new conversation that remembers the previous one.
   await message(f, 'Back again');
@@ -315,6 +343,13 @@ it('offers the created patient handle on the next WhatsApp message and links the
   expect(await f.drain()).toBe(1);
   expect(f.sent).toHaveLength(2);
   const [open] = await conversations();
+  // The second message's brief, which has the new patient, replaced the first's.
+  const read = async () =>
+    (await f.request(`/v1/customer-conversations/${open?.id}`, { key: f.adminKey })).body;
+  const before = await read();
+  expect(before.status).toBe('waiting');
+  expect(before.transcript).toHaveLength(4);
+  expect(before.brief).toContainEqual(expect.objectContaining({ type: 'person', created: true }));
   const calls =
     await db.owner`select name, input, result, touched_records from customer_action_calls
     where conversation_id = ${open?.id as string} order by created_at`;
@@ -331,6 +366,7 @@ it('offers the created patient handle on the next WhatsApp message and links the
   expect(await f.drain()).toBe(1);
   const [closed] = await conversations();
   expect(closed).toMatchObject({ id: open?.id, status: 'logged', event_id: expect.any(String) });
+  expect((await read()).brief).toEqual(before.brief);
   expect(
     await db.owner`select record_id, handle from event_links where
     event_id = ${closed?.event_id as string} and link = 'participant'`,

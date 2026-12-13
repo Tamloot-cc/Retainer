@@ -88,6 +88,14 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
           pattern: customerPhone.source,
           description: 'International phone number with +, country code and digits only.',
         }),
+        ...(binding.type === 'date' && {
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+          description: 'Date as YYYY-MM-DD, such as 2026-12-13.',
+        }),
+        ...(binding.type === 'datetime' && {
+          description:
+            'ISO 8601 date and time with Z or a UTC offset, such as 2026-12-13T09:30:00+02:00.',
+        }),
       };
     }
   }
@@ -273,6 +281,13 @@ export async function checkDefinition(
           at(key, 'The fixed value does not match this input');
         }
       }
+      // The tool gets the record's primary address or number, as text.
+      if (
+        binding.source === 'record' &&
+        ['emails', 'phones'].includes(bindingKind(binding, schema) ?? '') &&
+        expected.type !== 'string'
+      )
+        at(key, 'Bind an email or phone field to a text input');
       if (binding.source === 'caller' && binding.type === 'full_name')
         at(key, 'Use full_name to write a full_name record field');
     }
@@ -301,12 +316,25 @@ function disclosure(schema: CompiledSchema, definition: VoiceAgentDefinition) {
     const info = activeField(schema, id);
     return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
   };
+  const matched = definition.records.match.flatMap((id) => activeField(schema, id)?.object ?? []);
+  // Links between records of a matched type, such as a parent's children, are followed once more.
+  const family = definition.records.links.some((id) => {
+    const info = activeField(schema, id);
+    return (
+      info &&
+      matched.includes(info.object) &&
+      relationTargets(schema, info.field).some((target) => matched.includes(target))
+    );
+  });
   const history = [
-    ...(definition.records.match.length
+    ...(matched.length
       ? [
-          definition.records.links.length
-            ? 'Dates and summaries of recent events on matching and linked records'
-            : 'Dates and summaries of recent events on matching records',
+          `Dates and summaries of recent events on matching${definition.records.links.length ? ' and linked' : ''} records`,
+        ]
+      : []),
+    ...(family
+      ? [
+          'The same for people linked to a matching record, such as their children, and the records linked to them',
         ]
       : []),
     'Dates and summaries of recent conversations with this agent from the same number',

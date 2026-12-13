@@ -1,0 +1,1 @@
+ALTER TABLE "customer_conversations" ADD COLUMN "brief" jsonb;

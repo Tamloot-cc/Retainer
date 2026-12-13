@@ -9,6 +9,7 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Read events and memory | `query_records` with object `event`, `get_event_content`, `get_timeline`, `list_facts` |
 | Read the calendar | `get_calendar` |
 | Inspect saved features | `list_views`, `get_view`, `list_dashboards`, `get_dashboard`, `get_voice_agent` |
+| Find out why a voice agent's conversation went as it did | `get_voice_conversation` |
 | Prepare a dashboard, view, voice agent, or routine | `check_view`, `check_dashboard`, `get_voice_agent_capabilities`, `check_voice_agent`, `prepare_build`, `get_build_status` |
 | Write and check a routine | `get_routine_capabilities`, `validate_routine`, `preview_routine`, `get_routine_preview`, `propose_routine` |
 | Inspect routine activity | `list_routines`, `get_routine`, `get_routine_run`, `get_routine_job`, `list_enrollments`, `get_enrollment` |

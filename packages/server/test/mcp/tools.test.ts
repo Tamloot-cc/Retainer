@@ -63,6 +63,7 @@ const TOOLS = [
   'get_context',
   'get_voice_agent',
   'get_voice_agent_capabilities',
+  'get_voice_conversation',
   'get_dashboard',
   'get_event_content',
   'get_extension',

@@ -15,13 +15,16 @@ export type ScopedRecord = {
   id: string;
   object: string;
   matched: boolean;
+  /** Handles of the records this one was reached from, such as the child whose appointment it is. */
+  linkedTo?: string[];
   created?: true;
   createdContact?: true;
   example?: Record<string, unknown>;
 };
 export type CustomerScope = ScopedRecord[];
 export const scopeLimit = 50;
-export const briefLimit = 3000;
+export const briefLimit = 12_000;
+const summaryLimit = 1000;
 
 export function customerNumber(raw: string | undefined | null) {
   const number = normalizePhone(raw ?? '');
@@ -48,41 +51,82 @@ export async function resolveScope(
       join records r on r.workspace_id = i.workspace_id and r.id = i.record_id
       where i.workspace_id = ${workspace} and i.kind = 'phone' and i.value = ${number}
         and i.field_id = any(${phoneFields}::uuid[]) and r.deleted_at is null`,
+    true,
   );
 }
 
-/** Root records and the records they link to through the version's declared links. */
+/**
+ * Root records and the records they link to through the version's declared
+ * links. With `family`, linked records of a matched record's own type are
+ * followed one step more: a parent calls, and their children's appointments
+ * are in scope.
+ */
 async function linkedScope(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   roots: ReturnType<Tx>,
+  family: boolean,
 ): Promise<CustomerScope> {
   const edges = definition.records.links.flatMap((id) => relationEdge(schema, id) ?? []);
   const forward = edges.filter((edge) => !edge.inverse).map((edge) => edge.id);
   const inverse = edges.filter((edge) => edge.inverse).map((edge) => edge.id);
-  const rows = await tx<{ id: string; object_type_id: string; matched: boolean }[]>`
-    with matched as materialized (${roots}), scoped as (
-      select id from matched
-      union
-      select l.target_record_id from record_links l join matched m on m.id = l.source_record_id
-        where l.workspace_id = ${workspace} and l.field_id = any(${forward}::uuid[])
-      union
-      select l.source_record_id from record_links l join matched m on m.id = l.target_record_id
-        where l.workspace_id = ${workspace} and l.field_id = any(${inverse}::uuid[])
+  const linksOf = (from: Fragment) => tx`
+    select l.source_record_id as owner, l.target_record_id as id
+      from ${from} f join record_links l on l.source_record_id = f.id
+      where l.workspace_id = ${workspace} and l.field_id = any(${forward}::uuid[])
+    union
+    select l.target_record_id, l.source_record_id
+      from ${from} f join record_links l on l.target_record_id = f.id
+      where l.workspace_id = ${workspace} and l.field_id = any(${inverse}::uuid[])`;
+  const live = tx`r.workspace_id = ${workspace} and r.deleted_at is null
+    and r.object_type_id = any(${schema.entityTypeIds}::uuid[])`;
+  const nearest = tx`order by step, matched desc, updated_at desc, id limit ${scopeLimit}`;
+  const rows = await tx<
+    { id: string; object_type_id: string; matched: boolean; owners: string[] | null }[]
+  >`
+    with roots as materialized (${roots}),
+    first_links as materialized (${linksOf(tx`roots`)}),
+    near as materialized (
+      select r.id, r.object_type_id, r.updated_at, coalesce(m.matched, false) as matched,
+        case when m.id is null then 1 else 0 end as step
+      from (select id from roots union select id from first_links) s
+      join records r on r.id = s.id left join roots m on m.id = s.id
+      where ${live} ${nearest}
+    ),
+    family as materialized (
+      select id from near where ${family} and step = 1
+        and object_type_id in (select object_type_id from near where matched)
+    ),
+    family_links as materialized (${linksOf(tx`family`)}),
+    scoped as materialized (
+      select * from near
+      union all
+      select r.id, r.object_type_id, r.updated_at, false, 2
+      from (select id from family_links except select id from near) s
+      join records r on r.id = s.id where ${live}
+      ${nearest}
     )
-    select r.id, r.object_type_id, coalesce(m.matched, false) as matched
-    from scoped s join records r on r.id = s.id left join matched m on m.id = s.id
-    where r.workspace_id = ${workspace} and r.deleted_at is null
-      and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
-    order by r.updated_at desc, r.id limit ${scopeLimit}`;
-  return rows.map((row, index) => ({
-    handle: `r${index + 1}`,
-    id: row.id,
-    object: row.object_type_id,
-    matched: row.matched,
-  }));
+    select s.id, s.object_type_id, s.matched, (
+      select array_agg(l.owner order by l.owner)
+      from (select * from first_links union select * from family_links) l
+      join scoped o on o.id = l.owner
+      -- A child's link back to the parent who called says nothing about the parent.
+      where l.id = s.id and l.owner <> s.id and (o.matched or not s.matched)
+    ) as owners
+    from scoped s ${nearest}`;
+  const handles = new Map(rows.map(({ id }, index) => [id, `r${index + 1}`]));
+  return rows.map(({ id, object_type_id, matched, owners }) => {
+    const linkedTo = owners?.flatMap((owner) => handles.get(owner) ?? []);
+    return {
+      handle: handles.get(id) as string,
+      id,
+      object: object_type_id,
+      matched,
+      ...(linkedTo?.length && { linkedTo }),
+    };
+  });
 }
 
 /** The numbers of one record in the phone fields a version matches. */
@@ -121,6 +165,7 @@ export async function scopeOfCall(
     tx`select id, id = ${called} as matched from records
       where workspace_id = ${workspace} and id = any(${focus ? [called, focus] : [called]}::uuid[])
         and deleted_at is null and private_to_user is null`,
+    false,
   );
 }
 
@@ -137,9 +182,12 @@ export function boundedBrief(entries: unknown[]) {
   return `[${result.join(',')}]`;
 }
 
+/** Leaves no half of a surrogate pair on the cut: the stored brief is jsonb, which refuses one. */
+const cut = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+
 const boundedValue = (value: unknown) =>
   typeof value === 'string'
-    ? value.slice(0, 300)
+    ? cut(value, 300)
     : JSON.stringify(value ?? null).length <= 500
       ? value
       : undefined;
@@ -179,13 +227,14 @@ export async function prepareBrief(
       : [],
   ]);
   const data = new Map(records.map((row) => [row.id, row.data]));
-  const entries = scope.flatMap(({ id, handle, object, created, example }) => {
+  const entries = scope.flatMap(({ id, handle, object, linkedTo, created, example }) => {
     const values = example ?? data.get(id);
     if (!values) return [];
     return [
       {
         record: handle,
         type: schema.objectsById.get(object)?.name,
+        linkedTo,
         created,
         ...(example && { example: true }),
         fields: Object.fromEntries(
@@ -211,13 +260,14 @@ export async function prepareBrief(
     const summary = schema.objectsById.get(row.object_type_id)?.core?.summary;
     const value = summary && row.data[summary.key];
     return typeof value === 'string'
-      ? [{ date: localTime(row.occurred_at, timeZone), summary: value.slice(0, 300) }]
+      ? [{ date: localTime(row.occurred_at, timeZone), summary: cut(value, summaryLimit) }]
       : [];
   });
   // Handles take precedence over field values and history when the brief is full.
-  const handles = entries.map(({ record, type, created, example }) => ({
+  const handles = entries.map(({ record, type, linkedTo, created, example }) => ({
     record,
     type: type?.slice(0, 40),
+    linkedTo,
     created,
     example,
   }));
