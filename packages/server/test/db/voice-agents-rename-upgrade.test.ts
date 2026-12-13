@@ -115,35 +115,43 @@ it('moves customer agents, their links and their stored names to voice agents', 
       sql`update event_records set channel = 'phone' where record_id = ${event}`,
     ).rejects.toThrow(/immutable/);
 
-    // The application role still reaches its tables and functions, in its own
-    // workspace only.
-    const tables = [
-      'voice_agents',
-      'voice_agent_versions',
-      'voice_agent_proposals',
-      'voice_agent_lines',
-    ];
-    const detach = (workspace: string) =>
+    // The application role still reaches its functions, and its tables in its
+    // own workspace only. The last step takes the web link down, so the owning
+    // workspace goes second.
+    const asAppRole = (workspace: string) =>
       sql.begin(async (tx) => {
+        const ids = (rows: readonly postgres.Row[]) => rows.map((row) => row.id);
         await tx`set local role retainer_app`;
         expect(await tx`select retainer_customer_link_workspace('front-desk') as ws`).toEqual([
           { ws },
         ]);
         await tx`select * from retainer_voice_agents_due(10)`;
         await tx`select set_config('app.workspace_id', ${workspace}, true)`;
-        const visible = [];
-        for (const table of tables)
-          visible.push((await tx`select id from ${tx(table)}`).map((row) => row.id));
-        const detached = await tx`update voice_agent_lines set detached_at = now() returning id`;
-        return { visible, detached: detached.map((row) => row.id) };
+        return {
+          agents: ids(await tx`select id from voice_agents`),
+          versions: ids(await tx`select id from voice_agent_versions`),
+          proposals: ids(await tx`select id from voice_agent_proposals`),
+          lines: ids(await tx`select id from voice_agent_lines`),
+          detached: ids(await tx`update voice_agent_lines set detached_at = now() returning id`),
+        };
       });
-    expect(await detach(randomUUID())).toEqual({ visible: [[], [], [], []], detached: [] });
-    expect(await detach(ws)).toEqual({
-      visible: [[agent], [version], [proposal], [line]],
+    expect(await asAppRole(randomUUID())).toEqual({
+      agents: [],
+      versions: [],
+      proposals: [],
+      lines: [],
+      detached: [],
+    });
+    expect(await asAppRole(ws)).toEqual({
+      agents: [agent],
+      versions: [version],
+      proposals: [proposal],
+      lines: [line],
       detached: [line],
     });
 
-    // Nothing in the schema keeps the old name.
+    // Nothing in the schema keeps the old name, apart from Postgres's own names
+    // for NOT NULL constraints ('n'), which nothing refers to.
     expect(
       await sql`
         select relname as name from pg_class where relname like '%customer_agent%'
