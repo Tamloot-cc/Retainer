@@ -996,10 +996,6 @@ are deleted or rebuilt.
 | The guide's example reads a task and keeps a count in notes          | The pattern of §12                                           |
 | `JOB_SDK_VERSION` 1                                                  | 2                                                            |
 
-Legacy routines are not touched. Their cutover continues as
-[jobs-legacy-cutover.md](jobs-legacy-cutover.md) says, and the sweep gives a
-standing routine that loops over records a Jobs form to move to.
-
 After the build, `jobs.md` §4, §5, §9, §10, §15 and §17 and
 `jobs-contract.md` §1, §2 and §6 are brought in line, and the TLA+ model in
 `docs/tla/jobs` gains the two new transitions at claim: a stop by rule, and

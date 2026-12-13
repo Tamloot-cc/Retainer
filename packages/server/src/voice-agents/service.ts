@@ -11,9 +11,9 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
-import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -140,7 +140,6 @@ export function requireCustomerWrite(caller: Caller) {
   if (
     caller.run ||
     caller.installation ||
-    caller.routine ||
     caller.agent?.task ||
     !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
   )

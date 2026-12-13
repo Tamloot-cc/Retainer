@@ -83,24 +83,6 @@ export async function claimIdempotencyKey(
   return { kind: 'replay', result: existing.result };
 }
 
-/** Whether the claimant's key for this operation holds a stored result, expired or not. */
-export async function hasIdempotentResult(
-  tx: Tx,
-  claimant: Claimant,
-  operation: string,
-  key: string,
-): Promise<boolean> {
-  const [row] = await tx<{ stored: boolean }[]>`
-    select exists (
-      select 1 from idempotency_keys
-      where workspace_id = ${claimant.workspaceId}
-        and operation = ${claimOperation(claimant, operation)}
-        and person_scope = ${claimant.person?.id ?? NO_PERSON_SCOPE} and key = ${key}
-        and result is not null
-    ) as stored`;
-  return row?.stored === true;
-}
-
 function claimOperation({ run, staff }: Claimant, operation: string) {
   if (staff) return `${operation}:staff:${staff.grantId}`;
   return run ? `${operation}:extension:${run.installationId}:${run.generation}` : operation;

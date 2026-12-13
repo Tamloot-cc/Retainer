@@ -318,7 +318,7 @@ button:not(:disabled) {
   --category-fg: var(--category-olive-fg);
   --category-bg: var(--category-olive-bg);
 }
-/* Not in CATEGORY_COLORS: routine triggers name them; calendars (CALENDAR_COLORS) also use them. */
+/* Not in CATEGORY_COLORS: only calendars (CALENDAR_COLORS) use them. */
 [data-color="blue"] {
   --category-fg: var(--category-blue-fg);
   --category-bg: var(--category-blue-bg);

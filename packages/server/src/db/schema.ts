@@ -96,7 +96,7 @@ export type WorkspaceSettings = {
   aiConsent?: { enabled: boolean; at: string; by: Actor };
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold?: number;
-  /** An IANA time zone; routine schedules are read in it (routines spec §7). UTC when unset. */
+  /** An IANA time zone; job schedules are read in it. UTC when unset. */
   timeZone?: string;
 };
 
@@ -2000,8 +2000,6 @@ export const extensionJobs = pgTable(
      * run succeeds (extensions-tools spec 3). Null for every other job.
      */
     output: jsonb('output'),
-    /** The routine run that called this tool; polls must come from the same run (spec 4). */
-    callerRunId: uuid('caller_run_id'),
     /** The member who started this tool from a button; polls must come from them (spec 4). */
     callerUserId: text('caller_user_id'),
     /**
@@ -2057,7 +2055,7 @@ export const extensionJobs = pgTable(
       ),
     check(
       'extension_jobs_tool_caller',
-      sql`${t.triggerKind} = 'tool' or (${t.output} is null and ${t.callerRunId} is null and ${t.callerUserId} is null)`,
+      sql`${t.triggerKind} = 'tool' or (${t.output} is null and ${t.callerUserId} is null)`,
     ),
     check(
       'extension_jobs_connection_generation',
@@ -2925,7 +2923,7 @@ export const recordChanges = pgTable(
     /** Server-derived trigger hops; null means `cause.length` (see extension_jobs). */
     causeDepth: integer('cause_depth'),
     mergedIntoId: uuid('merged_into_id'),
-    /** On every change a merge made: the record it merged away. A merge is not a routine trigger. */
+    /** On every change a merge made: the record it merged away. */
     mergedFromId: uuid('merged_from_id'),
     createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),
   },
@@ -3162,9 +3160,6 @@ export const aiUsage = pgTable(
     /** Extension invocation ID, or Jobs instance ID when kind is 'job'. */
     jobId: uuid('job_id'),
     attempt: integer('attempt').notNull(),
-    /** Routine calls (routines spec §6.3): the routine and the run that made it. */
-    routineId: uuid('routine_id'),
-    routineRunId: uuid('routine_run_id'),
     /**
      * Workspace agent steps (agent spec §10.3): the session, its turn and the
      * step the runtime reported, and the person a chat works for. A repeated
@@ -3192,27 +3187,22 @@ export const aiUsage = pgTable(
   (t) => [
     index('ai_usage_installation_idx').on(t.workspaceId, t.installationId, t.createdAt),
     index('ai_usage_created_idx').on(t.createdAt),
-    check(
-      'ai_usage_kind',
-      sql`${t.kind} in ('model', 'agent', 'routine', 'voice_agent', 'notes', 'job')`,
-    ),
+    check('ai_usage_kind', sql`${t.kind} in ('model', 'agent', 'voice_agent', 'notes', 'job')`),
     check(
       'ai_usage_caller',
       sql`(${t.kind} = 'notes')
         or (${t.kind} = 'voice_agent' and ${t.customerConversationId} is not null)
-        or (${t.kind} = 'routine' and ${t.routineRunId} is not null)
         or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null)
         or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null
           and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)
         or (${t.kind} = 'job' and ${t.jobId} is not null
           and num_nonnulls(${t.installationId}, ${t.registrationId}, ${t.releaseDigest}, ${t.functionId},
-            ${t.routineId}, ${t.routineRunId}, ${t.agentSessionId}, ${t.agentTurnId}, ${t.agentStepId},
+            ${t.agentSessionId}, ${t.agentTurnId}, ${t.agentStepId},
             ${t.userId}, ${t.customerConversationId}, ${t.recordingId}) = 0)`,
     ),
     uniqueIndex('ai_usage_agent_step_uq')
       .on(t.agentSessionId, t.agentStepId)
       .where(sql`${t.kind} = 'agent'`),
-    index('ai_usage_routine_idx').on(t.workspaceId, t.routineId, t.createdAt),
     index('ai_usage_conversation_idx')
       .on(t.workspaceId, t.customerConversationId)
       .where(sql`${t.customerConversationId} is not null`),
@@ -3240,7 +3230,6 @@ export const modelCalls = pgTable(
     /** When ownerKind is 'job', this identifies the job run. */
     ownerId: uuid('owner_id').notNull(),
     attempt: integer('attempt').notNull(),
-    routineId: uuid('routine_id'),
     releaseDigest: text('release_digest'),
     functionId: uuid('function_id'),
     provider: text('provider').notNull(),
@@ -3260,8 +3249,8 @@ export const modelCalls = pgTable(
     index('model_calls_owner_idx').on(t.workspaceId, t.ownerKind, t.ownerId, t.startedAt),
     check(
       'model_calls_owner_kind',
-      sql`${t.ownerKind} in ('routine', 'extension', 'notes')
-        or (${t.ownerKind} = 'job' and num_nonnulls(${t.routineId}, ${t.releaseDigest}, ${t.functionId}) = 0)`,
+      sql`${t.ownerKind} in ('extension', 'notes')
+        or (${t.ownerKind} = 'job' and num_nonnulls(${t.releaseDigest}, ${t.functionId}) = 0)`,
     ),
     check(
       'model_calls_outcome',
@@ -3316,12 +3305,6 @@ export const modelCallPayloads = pgTable(
   ],
 ).enableRLS();
 
-// ---------------------------------------------------------------------------
-// Routines (docs/specs/routines.md §6.6). Not records: they are not in views
-// or the change feed. Run history copies no CRM content outside
-// `routine_run_results`, whose results expire (§6.6).
-// ---------------------------------------------------------------------------
-
 const tenantPolicy = (name: string, column: AnyPgColumn) =>
   pgPolicy(name, {
     for: 'all',
@@ -3358,242 +3341,6 @@ export const featureActivity = pgTable(
   ],
 ).enableRLS();
 
-/** A routine's manifest and code, stored once by hash; versions and dry runs point at it. */
-export const routineSources = pgTable(
-  'routine_sources',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    hash: text('hash').notNull(),
-    authoringScope: text('authoring_scope'),
-    /** Canonical: objects by universal ID, fields by key. */
-    manifest: jsonb('manifest').notNull(),
-    code: text('code').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('routine_sources_ws_id_uq').on(t.workspaceId, t.id),
-    unique('routine_sources_hash_uq').on(t.workspaceId, t.hash),
-    check('routine_sources_hash', sql`${t.hash} ~ '^[a-f0-9]{64}$'`),
-    check('routine_sources_code_size', sql`octet_length(${t.code}) <= 65536`),
-    tenantPolicy('routine_sources_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const routines = pgTable(
-  'routines',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    name: text('name').notNull(),
-    /** The person's plain-language text: the lasting record of intent (§5.3). */
-    description: text('description').notNull(),
-    stateChangedBy: jsonb('state_changed_by').$type<Actor>(),
-    status: text('status').notNull().default('draft'),
-    /** Why it paused, as a code: `paused`, `check_failed`, `tool_changed`, `failing`, `runs_held`, `schedule_over_limit`, `schedule_too_large`. */
-    pausedReason: text('paused_reason'),
-    pausedAt: timestamptz('paused_at'),
-    activeVersionId: uuid('active_version_id'),
-    /** The change feed position this routine has matched up to (§6.1). */
-    feedPosition: bigint('feed_position', { mode: 'number' }),
-    /** The next schedule occurrence, for `schedule` triggers. */
-    nextFireAt: timestamptz('next_fire_at'),
-    /** Failed runs in a row; repeated failures pause the routine. */
-    failures: integer('failures').notNull().default(0),
-    createdBy: jsonb('created_by').$type<Actor>().notNull(),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique('routines_ws_id_uq').on(t.workspaceId, t.id),
-    index('routines_status_idx').on(t.workspaceId, t.status),
-    index('routines_schedule_idx')
-      .on(t.nextFireAt)
-      .where(sql`${t.status} = 'active' and ${t.nextFireAt} is not null`),
-    check(
-      'routines_status',
-      sql`${t.status} in ('draft', 'active', 'paused', 'needs_attention', 'archived')`,
-    ),
-    check('routines_name_length', sql`char_length(${t.name}) between 1 and 200`),
-    check('routines_description_length', sql`char_length(${t.description}) between 1 and 10000`),
-    tenantPolicy('routines_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/**
- * A proposal and, once an admin approves it, a version (§5.3). Approval
- * creates a new version each time; editing proposes a new one.
- */
-export const routineVersions = pgTable(
-  'routine_versions',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    routineId: uuid('routine_id').notNull(),
-    sourceId: uuid('source_id').notNull(),
-    /** Counts the routine's versions, from 1. */
-    number: integer('number').notNull(),
-    state: text('state').notNull().default('proposed'),
-    /** The name and intent reviewed with this version. Older versions may lack both. */
-    name: text('name'),
-    description: text('description'),
-    /** The builder's one-sentence summary; Retainer does not vouch for it. */
-    summary: text('summary').notNull(),
-    /** The builder's verdict and gaps (§5.2). */
-    report: jsonb('report').notNull(),
-    /** The builder's flow chart of the code (routines-in-chat spec §4.3); Retainer checks only its shape. */
-    flow: jsonb('flow'),
-    /** Only `agent` in the first version (§6.4). */
-    rank: text('rank').notNull().default('agent'),
-    /** The SDK types it was last checked against (§5.3). */
-    typesFingerprint: text('types_fingerprint').notNull(),
-    /** Each listed tool's contract when it was checked: a change pauses the routine. */
-    toolContracts: jsonb('tool_contracts').notNull().default({}),
-    builtBy: jsonb('built_by').$type<Actor>().notNull(),
-    rejectedBy: jsonb('rejected_by').$type<Actor>(),
-    approvedBy: jsonb('approved_by').$type<Actor>(),
-    /** Consent from the member whose Google Calendar the version sends from. */
-    accountOwner: jsonb('account_owner').$type<{
-      id: string;
-      name: string;
-      sourceAccountId: string;
-    }>(),
-    /** Identifies the approver even after their admin access ends. */
-    approverUserId: text('approver_user_id'),
-    approvedAt: timestamptz('approved_at'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('routine_versions_ws_id_uq').on(t.workspaceId, t.id),
-    unique('routine_versions_number_uq').on(t.routineId, t.number),
-    tenantFk(
-      'routine_versions_routine_fk',
-      [t.workspaceId, t.routineId],
-      [routines.workspaceId, routines.id],
-    ),
-    tenantFk(
-      'routine_versions_source_fk',
-      [t.workspaceId, t.sourceId],
-      [routineSources.workspaceId, routineSources.id],
-    ),
-    index('routine_versions_source_idx').on(t.workspaceId, t.sourceId),
-    check(
-      'routine_versions_state',
-      sql`${t.state} in ('proposed', 'approved', 'superseded', 'rejected')`,
-    ),
-    check('routine_versions_rank', sql`${t.rank} = 'agent'`),
-    tenantPolicy('routine_versions_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const routineEnrollments = pgTable(
-  'routine_enrollments',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    routineId: uuid('routine_id').notNull(),
-    recordId: uuid('record_id').notNull(),
-    status: text('status').notNull().default('active'),
-    input: jsonb('input').notNull(),
-    state: jsonb('state'),
-    limits: jsonb('limits').notNull(),
-    toolCounts: jsonb('tool_counts').notNull().default({}),
-    wakeAt: timestamptz('wake_at'),
-    wake: jsonb('wake'),
-    feedPosition: bigint('feed_position', { mode: 'number' }).notNull(),
-    expiresAt: timestamptz('expires_at').notNull(),
-    runCount: integer('run_count').notNull().default(0),
-    misses: integer('misses').notNull().default(0),
-    startedBy: jsonb('started_by').$type<Actor>().notNull(),
-    starterUserId: text('starter_user_id'),
-    /** The approved version required for the first reviewed start. */
-    reviewedStartVersionId: uuid('reviewed_start_version_id'),
-    outcome: text('outcome'),
-    code: text('code'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('routine_enrollments_ws_id_uq').on(t.workspaceId, t.id),
-    tenantFk(
-      'routine_enrollments_routine_fk',
-      [t.workspaceId, t.routineId],
-      [routines.workspaceId, routines.id],
-    ),
-    uniqueIndex('routine_enrollments_live_uq')
-      .on(t.routineId, t.recordId)
-      .where(sql`${t.status} in ('active','asking','stuck')`),
-    index('routine_enrollments_routine_idx').on(t.workspaceId, t.routineId),
-    index('routine_enrollments_record_idx').on(t.workspaceId, t.recordId),
-    index('routine_enrollments_wake_idx')
-      .on(t.wakeAt)
-      .where(sql`${t.status} in ('active','asking') and ${t.wakeAt} is not null`),
-    index('routine_enrollments_expiry_idx')
-      .on(t.expiresAt)
-      .where(sql`${t.status} in ('active','asking','stuck')`),
-    check(
-      'routine_enrollments_status',
-      sql`${t.status} in ('active','asking','stuck','finished','stopped','expired')`,
-    ),
-    check('routine_enrollments_wake_pair', sql`(${t.wake} is null) = (${t.wakeAt} is null)`),
-    tenantPolicy('routine_enrollments_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const routineEnrollmentLog = pgTable(
-  'routine_enrollment_log',
-  {
-    workspaceId: workspaceId(),
-    enrollmentId: uuid('enrollment_id').notNull(),
-    // Kept after the run's own retention period ends.
-    runId: uuid('run_id').primaryKey(),
-    at: timestamptz('at').notNull(),
-    reason: text('reason').notNull(),
-    note: text('note'),
-    ended: text('ended').notNull(),
-    wakeAt: timestamptz('wake_at'),
-  },
-  (t) => [
-    tenantFk(
-      'routine_enrollment_log_enrollment_fk',
-      [t.workspaceId, t.enrollmentId],
-      [routineEnrollments.workspaceId, routineEnrollments.id],
-    ),
-    index('routine_enrollment_log_workspace_idx').on(t.workspaceId),
-    index('routine_enrollment_log_enrollment_idx').on(t.enrollmentId, t.at),
-    tenantPolicy('routine_enrollment_log_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const agentRequests = pgTable(
-  'agent_requests',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    enrollmentId: uuid('enrollment_id'),
-    recordId: uuid('record_id').notNull(),
-    recipient: jsonb('recipient').$type<Actor>().notNull(),
-    question: text('question').notNull(),
-    options: jsonb('options').$type<string[]>(),
-    answer: jsonb('answer'),
-    answeredBy: jsonb('answered_by').$type<Actor>(),
-    closedAt: timestamptz('closed_at'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    tenantFk(
-      'agent_requests_enrollment_fk',
-      [t.workspaceId, t.enrollmentId],
-      [routineEnrollments.workspaceId, routineEnrollments.id],
-    ),
-    index('agent_requests_enrollment_idx').on(t.workspaceId, t.enrollmentId),
-    uniqueIndex('agent_requests_one_open_uq').on(t.enrollmentId).where(sql`${t.closedAt} is null`),
-    index('agent_requests_open_idx')
-      .on(t.workspaceId, t.createdAt)
-      .where(sql`${t.closedAt} is null`),
-    tenantPolicy('agent_requests_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
 /**
  * An agent's request to delete records, waiting for a person's decision in the
  * review inbox. A request whose records are all gone leaves the inbox by itself.
@@ -3622,213 +3369,9 @@ export const deletionRequests = pgTable(
   ],
 ).enableRLS();
 
-/**
- * One execution of a routine's code, and the sandbox jobs around it: a type
- * check, a dry run, a test run or the built-in builder (§5.1, §6.2). This is
- * also the runs' queue: a lease, a fence and attempts, as extension jobs have.
- */
-export const routineRuns = pgTable(
-  'routine_runs',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    routineId: uuid('routine_id'),
-    /** The version a run is pinned to; null for checks, dry runs and builds before a proposal. */
-    versionId: uuid('version_id'),
-    sourceId: uuid('source_id'),
-    mode: text('mode').notNull(),
-    /** `record`, `schedule`, `manual`, `test` or `preview`. */
-    triggerKind: text('trigger_kind').notNull(),
-    recordId: uuid('record_id'),
-    enrollmentId: uuid('enrollment_id'),
-    enrollmentWake: jsonb('enrollment_wake'),
-    enrollmentWakeAt: timestamptz('enrollment_wake_at'),
-    enrollmentNote: text('enrollment_note'),
-    enrollmentEnded: text('enrollment_ended'),
-    enrollmentSettled: boolean('enrollment_settled').notNull().default(false),
-    enrollmentStart: boolean('enrollment_start').notNull().default(false),
-    /** A reviewed target must never follow a merge to another record. */
-    exactRecord: boolean('exact_record').notNull().default(false),
-    /** Groups the dry runs of one preview. */
-    previewId: uuid('preview_id'),
-    /** Build input (the description), never record content. */
-    input: jsonb('input'),
-    /** A check's problems or a build's proposal ID: no record content. */
-    output: jsonb('output'),
-    status: text('status').notNull().default('queued'),
-    code: text('code'),
-    leaseOwner: text('lease_owner'),
-    fence: bigint('fence', { mode: 'number' }).notNull().default(0),
-    leaseUntil: timestamptz('lease_until'),
-    attempt: integer('attempt').notNull().default(0),
-    availableAt: timestamptz('available_at').notNull().defaultNow(),
-    /** When the run counts as happening (`run.at`). */
-    runAt: timestamptz('run_at').notNull().defaultNow(),
-    /** Set when it starts: 24 hours later, or earlier from the manifest's expiry field. */
-    expiresAt: timestamptz('expires_at'),
-    startedAt: timestamptz('started_at'),
-    finishedAt: timestamptz('finished_at'),
-    /** The change the run reacts to, for coalescing and history. */
-    changePosition: bigint('change_position', { mode: 'number' }),
-    cause: jsonb('cause').$type<string[]>().notNull().default([]),
-    causeDepth: integer('cause_depth').notNull().default(0),
-    /** Who started a manual run, test, dry run or build. */
-    initiatedBy: jsonb('initiated_by').$type<Actor>(),
-    /** The person behind it, re-checked before each effect of a test and for member tools. */
-    initiatorUserId: text('initiator_user_id'),
-    /** Model calls this run reserved (§6.3). */
-    modelCalls: integer('model_calls').notNull().default(0),
-    /** Reads this attempt made, by operation, against the per-operation cap (§4.6). */
-    readCalls: jsonb('read_calls').$type<Record<string, number>>().notNull().default({}),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique('routine_runs_ws_id_uq').on(t.workspaceId, t.id),
-    tenantFk(
-      'routine_runs_routine_fk',
-      [t.workspaceId, t.routineId],
-      [routines.workspaceId, routines.id],
-    ),
-    tenantFk(
-      'routine_runs_version_fk',
-      [t.workspaceId, t.versionId],
-      [routineVersions.workspaceId, routineVersions.id],
-    ),
-    tenantFk(
-      'routine_runs_source_fk',
-      [t.workspaceId, t.sourceId],
-      [routineSources.workspaceId, routineSources.id],
-    ),
-    tenantFk(
-      'routine_runs_enrollment_fk',
-      [t.workspaceId, t.enrollmentId],
-      [routineEnrollments.workspaceId, routineEnrollments.id],
-    ),
-    uniqueIndex('routine_runs_enrollment_unfinished_uq')
-      .on(t.enrollmentId)
-      .where(sql`${t.enrollmentId} is not null and ${t.status} in ('queued','running','waiting')`),
-    index('routine_runs_enrollment_idx').on(t.workspaceId, t.enrollmentId),
-    index('routine_runs_routine_idx').on(t.workspaceId, t.routineId, t.createdAt),
-    index('routine_runs_due_idx')
-      .on(t.availableAt)
-      .where(sql`${t.status} in ('queued', 'running')`),
-    index('routine_runs_record_idx')
-      .on(t.routineId, t.recordId)
-      .where(sql`${t.status} in ('queued', 'held', 'running', 'waiting')`),
-    index('routine_runs_preview_idx').on(t.workspaceId, t.previewId),
-    index('routine_runs_version_idx').on(t.workspaceId, t.versionId),
-    index('routine_runs_source_idx').on(t.workspaceId, t.sourceId),
-    index('routine_runs_retention_idx').on(t.finishedAt).where(sql`${t.finishedAt} is not null`),
-    // One run at a time per routine and record (§6.2); a run waiting on an
-    // agent task holds its place (agent spec §9.2).
-    uniqueIndex('routine_runs_one_running_uq')
-      .on(t.routineId, t.recordId)
-      .where(
-        sql`${t.status} in ('running', 'waiting') and ${t.mode} = 'run' and ${t.recordId} is not null`,
-      ),
-    index('routine_runs_waiting_idx').on(t.expiresAt).where(sql`${t.status} = 'waiting'`),
-    check('routine_runs_mode', sql`${t.mode} in ('run', 'test', 'dry', 'check')`),
-    check(
-      'routine_runs_status',
-      sql`${t.status} in ('queued', 'held', 'running', 'waiting', 'succeeded', 'failed', 'skipped', 'expired', 'stopped', 'diverged', 'budget_exhausted', 'discarded')`,
-    ),
-    check(
-      'routine_runs_trigger_kind',
-      sql`${t.triggerKind} in ('record', 'schedule', 'manual', 'test', 'preview', 'check', 'enrollment')`,
-    ),
-    check(
-      'routine_runs_pinned',
-      sql`${t.mode} not in ('run', 'test') or (${t.routineId} is not null and ${t.sourceId} is not null)`,
-    ),
-    tenantPolicy('routine_runs_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/**
- * Each effect of a run, by position (§6.2): a retry gets the recorded result
- * instead of repeating the effect. `result` may hold copied content; it is
- * cleared 7 days after the run ends (§6.6).
- */
-export const routineRunResults = pgTable(
-  'routine_run_results',
-  {
-    workspaceId: workspaceId(),
-    runId: uuid('run_id').notNull(),
-    position: integer('position').notNull(),
-    operation: text('operation').notNull(),
-    argsHash: text('args_hash').notNull(),
-    /** `started`, `done`, `failed` or `reported` (a dry or test run's call). */
-    state: text('state').notNull(),
-    result: jsonb('result'),
-    /** A failed effect's error code, or what a tool call reported. */
-    code: text('code'),
-    /** A retry found this position with different arguments (§6.2). */
-    differs: boolean('differs').notNull().default(false),
-    /** The tool job a `tool` effect started. */
-    toolJobId: uuid('tool_job_id'),
-    /** A `tool` effect's tool and its declared effect, `read`, `write` or `send` (#151). */
-    toolName: text('tool_name'),
-    toolEffect: text('tool_effect'),
-    /** The agent task an `ai.agent` effect started (agent spec §9.2). */
-    agentTaskId: uuid('agent_task_id'),
-    /** An answered `ai.agent` effect the resumed run reached (agent spec §9.2). */
-    delivered: boolean('delivered').notNull().default(false),
-    /** The record a write wrote. */
-    recordId: uuid('record_id'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.runId, t.position] }),
-    tenantFk(
-      'routine_run_results_run_fk',
-      [t.workspaceId, t.runId],
-      [routineRuns.workspaceId, routineRuns.id],
-    ),
-    index('routine_run_results_workspace_idx').on(t.workspaceId),
-    check(
-      'routine_run_results_state',
-      sql`${t.state} in ('started', 'done', 'failed', 'reported')`,
-    ),
-    tenantPolicy('routine_run_results_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/**
- * What a routine already did, so it does not do it again (§4.2, §6.1): a
- * `once` mark per record for `oncePerRecord` routines, and each schedule
- * tick it fired.
- */
-export const routineFirings = pgTable(
-  'routine_firings',
-  {
-    workspaceId: workspaceId(),
-    routineId: uuid('routine_id').notNull(),
-    kind: text('kind').notNull(),
-    /** The record; the nil UUID for a schedule tick with no record. */
-    recordId: uuid('record_id').notNull(),
-    /** A schedule tick's time; the epoch for `once` marks. */
-    dueAt: timestamptz('due_at').notNull(),
-    runId: uuid('run_id'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.routineId, t.kind, t.recordId, t.dueAt] }),
-    tenantFk(
-      'routine_firings_routine_fk',
-      [t.workspaceId, t.routineId],
-      [routines.workspaceId, routines.id],
-    ),
-    index('routine_firings_record_idx').on(t.workspaceId, t.recordId),
-    check('routine_firings_kind', sql`${t.kind} in ('once', 'schedule')`),
-    tenantPolicy('routine_firings_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/** Routine model calls reserved per workspace and UTC day (§6.3). */
-export const routineModelDays = pgTable(
-  'routine_model_days',
+/** Job model calls reserved per workspace and UTC day. */
+export const jobModelDays = pgTable(
+  'job_model_days',
   {
     workspaceId: workspaceId(),
     day: date('day').notNull(),
@@ -3836,8 +3379,8 @@ export const routineModelDays = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.day] }),
-    check('routine_model_days_count', sql`${t.count} >= 0`),
-    tenantPolicy('routine_model_days_workspace', t.workspaceId),
+    check('job_model_days_count', sql`${t.count} >= 0`),
+    tenantPolicy('job_model_days_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -4047,10 +3590,6 @@ export const agentTasks = pgTable(
     /** Idempotency key scoped to the workspace and derived from the parent. */
     taskKey: text('task_key').notNull(),
     callerKind: text('caller_kind').notNull(),
-    /** A routine caller: the run that waits, its routine and the effect's position. */
-    routineRunId: uuid('routine_run_id'),
-    routineId: uuid('routine_id'),
-    position: integer('position'),
     /** An extension caller: the invocation's job, and its installation. */
     extensionJobId: uuid('extension_job_id'),
     installationId: uuid('installation_id'),
@@ -4102,21 +3641,18 @@ export const agentTasks = pgTable(
     }).onDelete('cascade'),
     unique('agent_tasks_job_dispatch_uq').on(t.workspaceId, t.jobRunId, t.jobActionId, t.jobFence),
     index('agent_tasks_due_idx').on(t.availableAt).where(sql`${t.state} in ('queued', 'running')`),
-    index('agent_tasks_run_idx').on(t.workspaceId, t.routineRunId),
     index('agent_tasks_job_idx').on(t.workspaceId, t.extensionJobId),
-    check('agent_tasks_caller_kind', sql`${t.callerKind} in ('routine', 'extension', 'job')`),
+    check('agent_tasks_caller_kind', sql`${t.callerKind} in ('extension', 'job')`),
     check(
       'agent_tasks_caller',
       sql`(
         ${t.jobActionId} is null and ${t.jobRunId} is null
         and ${t.jobFence} is null and ${t.jobDispatchNonce} is null
-        and ((${t.callerKind} = 'routine' and ${t.routineRunId} is not null and ${t.position} is not null)
-          or (${t.callerKind} = 'extension' and ${t.extensionJobId} is not null and ${t.installationId} is not null))
+          and ((${t.callerKind} = 'extension' and ${t.extensionJobId} is not null and ${t.installationId} is not null))
       ) or (
         ${t.callerKind} = 'job' and ${t.mode} = 'run'
         and ${t.jobActionId} is not null and ${t.jobRunId} is not null
         and ${t.jobFence} is not null and ${t.jobFence} > 0 and ${t.jobDispatchNonce} is not null
-        and ${t.routineRunId} is null and ${t.routineId} is null and ${t.position} is null
         and ${t.extensionJobId} is null and ${t.installationId} is null
       )`,
     ),
@@ -4163,24 +3699,6 @@ export const featureBuildDrafts = pgTable(
     index('feature_build_drafts_chat_idx').on(t.workspaceId, t.chatId),
     index('feature_build_drafts_expiry_idx').on(t.expiresAt).where(sql`${t.chatId} is null`),
     tenantPolicy('feature_build_drafts_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const routineActions = pgTable(
-  'routine_actions',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    reviewScope: text('review_scope').notNull(),
-    preview: jsonb('preview').notNull(),
-    expiresAt: timestamptz('expires_at').notNull(),
-    receipt: jsonb('receipt'),
-    receiptExpiresAt: timestamptz('receipt_expires_at'),
-  },
-  (t) => [
-    index('routine_actions_expiry_idx').on(sql`coalesce(${t.receiptExpiresAt}, ${t.expiresAt})`),
-    index('routine_actions_workspace_idx').on(t.workspaceId),
-    tenantPolicy('routine_actions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -5500,7 +5018,7 @@ export const agentWhatsAppReceipts = pgTable('agent_whatsapp_receipts', {
   createdAt: createdAt(),
 });
 
-// Jobs are a separate lifecycle from routine runs and extension queue items.
+// Jobs are a separate lifecycle from extension queue items.
 const jobLiveStates = sql`('running','waiting','needs_you','stuck')`;
 
 export const jobPlans = pgTable(

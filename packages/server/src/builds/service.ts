@@ -26,7 +26,6 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
-import { proposeInputSchema, type Routines } from '../routines/service.js';
 import { getSchema } from '../schema/compiled.js';
 import {
   createViewBuildSchema,
@@ -48,10 +47,7 @@ const revision = z.strictObject({
   expectedUpdatedAt: z.iso.datetime(),
 });
 const dashboardDefinition = createDashboardSchema.pick({ name: true, program: true });
-const routineDefinition = proposeInputSchema
-  .omit({ manifest: true, code: true, routineId: true })
-  .extend({ sourceId: z.uuid(), previewId: z.uuid().nullable().optional() });
-const routineTarget = z.strictObject({ id: z.uuid(), expectedVersionId: z.uuid().nullable() });
+const voiceAgentTarget = z.strictObject({ id: z.uuid(), expectedVersionId: z.uuid().nullable() });
 const draftLink = { revisesDraftId: z.uuid().optional() };
 
 const dashboardBuild = z.strictObject({
@@ -66,38 +62,25 @@ const viewBuild = z.strictObject({
   target: revision.optional(),
   ...draftLink,
 });
-const routineBuild = z.strictObject({
-  feature: z.literal('routine'),
-  definition: routineDefinition,
-  target: routineTarget.optional(),
-  ...draftLink,
-});
 
 const voiceAgentBuild = z.strictObject({
   feature: z.literal('voice_agent'),
   definition: voiceAgentDefinition,
-  target: routineTarget.optional(),
+  target: voiceAgentTarget.optional(),
   ...draftLink,
 });
 
-export const prepareBuildWithoutRoutineSchema = z.discriminatedUnion('feature', [
-  dashboardBuild,
-  viewBuild,
-  voiceAgentBuild,
-]);
 export const prepareBuildSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
-  routineBuild,
   voiceAgentBuild,
 ]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
-type Target = z.infer<typeof revision> | z.infer<typeof routineTarget>;
+type Target = z.infer<typeof revision> | z.infer<typeof voiceAgentTarget>;
 type Definition =
   | z.infer<typeof dashboardDefinition>
   | StoredViewBuild
-  | z.infer<typeof routineDefinition>
   | z.infer<typeof voiceAgentDefinition>;
 type Feature = Prepare['feature'];
 
@@ -142,7 +125,7 @@ const canRead = ({ scopes }: Caller) => scopes.includes('read') || scopes.includ
 const canWrite = ({ scopes }: Caller) => scopes.includes('write') || scopes.includes('admin');
 
 export function canBuild(caller: Caller, surface: BuildSurface, accounts: boolean) {
-  if (caller.run || caller.installation || caller.routine || caller.agent?.task) return false;
+  if (caller.run || caller.installation || caller.agent?.task) return false;
   if (caller.staff) return accounts && (surface === 'chat' || surface === 'rest');
   if (surface === 'chat') return !caller.cli || (accounts && !!caller.person);
   if (caller.agent || (surface === 'mcp' && caller.cli)) return false;
@@ -300,7 +283,6 @@ export class FeatureBuilds {
     private sql: Sql,
     private accounts: boolean,
     private publicOrigin?: string,
-    private routines?: Routines,
     private voiceAgents?: VoiceAgents,
   ) {}
 
@@ -308,11 +290,6 @@ export class FeatureBuilds {
     if (!this.voiceAgents)
       throw new AppError(503, 'voice_agents_unavailable', 'Voice agents are unavailable');
     return this.voiceAgents;
-  }
-
-  private routineService() {
-    if (!this.routines) throw new AppError(503, 'routines_unavailable', 'Routines are unavailable');
-    return this.routines;
   }
 
   private async targetDetails(
@@ -323,7 +300,6 @@ export class FeatureBuilds {
     delegated: boolean,
   ): Promise<TargetDetails> {
     if (feature === 'voice_agent') return this.customerService().target(tx, id);
-    if (feature === 'routine') return this.routineService().buildTarget(tx, id);
     if (feature === 'dashboard') {
       const dashboard = await readDashboardInTransaction(tx, caller, id, delegated);
       return { ...dashboard, revision: dashboard.updatedAt };
@@ -344,34 +320,12 @@ export class FeatureBuilds {
     id: string,
     delegated: boolean,
   ) {
-    if (feature === 'routine' && !this.routines) return null;
     try {
       return await this.targetDetails(tx, caller, feature, id, delegated);
     } catch (error) {
-      if (
-        !(error instanceof AppError) ||
-        (error.status !== 404 && error.code !== 'routine_archived')
-      )
-        throw error;
+      if (!(error instanceof AppError) || error.status !== 404) throw error;
       return null;
     }
-  }
-
-  private routinePreview(
-    tx: Tx,
-    caller: Caller,
-    definition: z.infer<typeof routineDefinition>,
-    target: Target | null | undefined,
-    scope: string,
-    preparingActor: Actor,
-  ) {
-    return this.routineService().draftInTransaction(
-      tx,
-      caller,
-      definition.sourceId,
-      { previewId: definition.previewId ?? undefined, routineId: target?.id },
-      { actor: preparingActor, personId: scope.startsWith('user:') ? scope.slice(5) : null },
-    );
   }
 
   async prepare(caller: Caller, surface: BuildSurface, input: Prepare) {
@@ -425,7 +379,6 @@ export class FeatureBuilds {
         const schema = await getSchema(tx, caller.workspaceId);
         let definition: Definition;
         let summary: object;
-        let checkedUntil: string | null = null;
         if (input.feature === 'dashboard') {
           definition = {
             ...input.definition,
@@ -445,47 +398,6 @@ export class FeatureBuilds {
             await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
           );
           summary = { warnings: checked.warnings, disclosure: checked.disclosure };
-        } else if (input.feature === 'routine') {
-          definition = input.definition;
-          const checked = await this.routinePreview(
-            tx,
-            caller,
-            input.definition,
-            input.target,
-            access.reviewScope,
-            caller.actor,
-          );
-          if (checked.problems.length)
-            throw new AppError(422, 'invalid_routine', 'The routine does not pass its checks', {
-              problems: checked.problems,
-            });
-          if (!checked.checkedUntil)
-            throw new AppError(
-              422,
-              'not_validated',
-              'Validate the checked source against current types before preparing',
-            );
-          if (input.definition.previewId && !checked.preview?.available)
-            throw new AppError(
-              422,
-              'preview_unavailable',
-              'The attached dry run could not be verified',
-            );
-          checkedUntil = checked.checkedUntil;
-          const preview = checked.preview;
-          summary = {
-            count: checked.count,
-            dryRun:
-              preview === null
-                ? 'not_attached'
-                : !preview.available
-                  ? 'unavailable'
-                  : !preview.done
-                    ? 'pending'
-                    : preview.runs.some((run) => run.status !== 'succeeded')
-                      ? 'failed'
-                      : 'complete',
-          };
         } else {
           if (!input.target && !('object' in input.definition))
             throw new AppError(
@@ -509,7 +421,7 @@ export class FeatureBuilds {
           select ${id}::uuid, ${caller.workspaceId}::uuid, ${access.chatId}::uuid, ${series}::uuid, ${input.feature},
             ${access.reviewScope}, ${tx.json(caller.actor)}, ${definition.name}, ${tx.json(jsonValue(definition))},
             ${input.target ? tx.json(input.target) : null}::jsonb,
-            least(clock_timestamp() + interval '7 days', ${checkedUntil}::timestamptz)
+            clock_timestamp() + interval '7 days'
           where ${liveTurn} returning expires_at`;
         if (!row) throw turnCancelled('The turn’s deadline passed before the draft was stored');
         return { title: definition.name, expiresAt: row.expires_at.toISOString(), summary, access };
@@ -539,12 +451,7 @@ export class FeatureBuilds {
     const receipt = draft.receipt;
     if (!receipt) return null;
     if (!canRead(caller)) return receiptWithoutSavedItem(receipt);
-    const exists =
-      draft.feature === 'routine' && this.routines
-        ? (
-            await tx`select 1 from routine_versions where id = ${receipt.revision} and routine_id = ${receipt.savedId}`
-          ).length > 0
-        : !!(await this.readTarget(tx, caller, draft.feature, receipt.savedId, delegated));
+    const exists = !!(await this.readTarget(tx, caller, draft.feature, receipt.savedId, delegated));
     return exists ? receipt : receiptWithoutSavedItem(receipt);
   }
 
@@ -590,7 +497,7 @@ export class FeatureBuilds {
           (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
       const actions: Action[] = [];
       if (canWrite(caller) && !draft.expired) {
-        if (draft.feature === 'routine' || draft.feature === 'voice_agent') {
+        if (draft.feature === 'voice_agent') {
           if (!target?.stale) actions.push('propose');
         } else if (target) {
           if (!target.stale && editable) actions.push('update');
@@ -616,48 +523,6 @@ export class FeatureBuilds {
           problems: checked.problems,
           actions: checked.problems.length ? [] : actions,
         };
-      }
-      if ('sourceId' in draft.definition) {
-        if (!this.routines)
-          return {
-            ...previewBase,
-            problems: [{ message: 'Routines are currently unavailable' }],
-            actions: [],
-          };
-        const { sourceId, name, description, summary, report, flow, previewId } = draft.definition;
-        try {
-          const checked = await this.routinePreview(
-            tx,
-            caller,
-            draft.definition,
-            draft.target,
-            draft.review_scope,
-            draft.preparing_actor,
-          );
-          const problems =
-            checked.ok || checked.problems.length
-              ? checked.problems
-              : [
-                  {
-                    part: 'code',
-                    message:
-                      'This source needs a fresh type-check against current workspace types.',
-                  },
-                ];
-          return {
-            ...previewBase,
-            routine: { sourceId, name, description, summary, report, flow, previewId, checked },
-            problems,
-            actions: checked.ok ? actions : [],
-          };
-        } catch (error) {
-          if (!(error instanceof AppError) || error.status !== 404) throw error;
-          return {
-            ...previewBase,
-            problems: [{ message: 'The checked routine source is no longer available.' }],
-            actions: [],
-          };
-        }
       }
       if ('program' in draft.definition) {
         const resolved = translateDashboard(tx, draft.definition.program, schema, 'read');
@@ -731,7 +596,7 @@ export class FeatureBuilds {
           ? draft.target
           : null;
       const allowed =
-        draft.feature === 'routine' || draft.feature === 'voice_agent'
+        draft.feature === 'voice_agent'
           ? action === 'propose'
           : draft.target
             ? action === 'save_as_new' || !!target
@@ -748,22 +613,6 @@ export class FeatureBuilds {
           draft.definition,
           draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
         );
-      } else if ('sourceId' in draft.definition) {
-        const { previewId: _previewId, ...input } = draft.definition;
-        const routineTarget =
-          draft.target && 'expectedVersionId' in draft.target ? draft.target : null;
-        const proposed = await this.routineService().proposeInTransaction(
-          tx,
-          caller,
-          {
-            ...input,
-            ...(routineTarget ? { routineId: routineTarget.id } : {}),
-          },
-          build,
-          routineTarget?.expectedVersionId,
-          caller.staff ? draft.preparing_actor : undefined,
-        );
-        saved = { id: proposed.routineId, updatedAt: proposed.versionId };
       } else if ('program' in draft.definition) {
         const { program, issues } = translateDashboard(
           tx,
@@ -812,7 +661,7 @@ export class FeatureBuilds {
       }
       if (!build) {
         await tx`insert into feature_activity (workspace_id, feature, event, event_key, chat_id, target_id, actor_id)
-          values (${caller.workspaceId}, ${draft.feature}, 'keep', ${id}, ${draft.chat_id}, ${draft.feature === 'routine' ? saved.updatedAt : saved.id}, ${agentAccessOf(caller, { keys: true })?.owner ?? caller.actor.id})
+          values (${caller.workspaceId}, ${draft.feature}, 'keep', ${id}, ${draft.chat_id}, ${saved.id}, ${agentAccessOf(caller, { keys: true })?.owner ?? caller.actor.id})
           on conflict do nothing`;
       }
       if (this.accounts) await recheckBrowserWrite(tx, caller);

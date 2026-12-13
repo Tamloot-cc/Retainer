@@ -1012,7 +1012,6 @@ template definitions as examples for `propose_schema_change`.
                           Workers ─────────────────────▲
                           ├─ consolidator (scheduled)
                           ├─ extension executor ──► sandbox (runner)
-                          ├─ routine executor ────► sandbox (runner)
                           ├─ change dispatch and retention
                           ├─ file storage maintenance
                           └─ recording maintenance
@@ -1025,17 +1024,16 @@ on their own), `files` (the worker's loops, including file storage
 maintenance) or `all`.
 A worker process runs the consolidator (4.2) on its timer; the extension
 executor, a continuous loop that claims due extension jobs and runs them in
-the sandbox (4.5); the routine executor, every second (4.7); change dispatch
+the sandbox (4.5); the Jobs executor (4.9); change dispatch
 and retention, every second, which turns the change feed
-([extensions spec](docs/specs/extensions.md) §9.4) into extension and
-routine work and prunes it; file storage maintenance, every minute, when
+([extensions spec](docs/specs/extensions.md) §9.4) into extension work and prunes it; file storage maintenance, every minute, when
 file storage is configured ([docs/files.md](docs/files.md)); and recording
 maintenance, every 5 seconds, which joins, transcribes, logs and erases
 recordings ([recording spec](docs/specs/recording.md) §4.2).
 Postgres is the only dependency, with the standard `pg_trgm`, `btree_gin`
 and `unaccent` extensions for search (5.1); the job queue runs on Postgres
 too. The core calls no language model. A model API key
-(`RETAINER_MODEL_API_KEY`) is optional: it lets extensions and routines call a
+(`RETAINER_MODEL_API_KEY`) is optional: it lets extensions and jobs call a
 model through the model proxy (docs/specs/extensions-model-calls.md). A speech
 key (`RETAINER_SPEECH_API_KEY`) is optional too: it lets the recording jobs
 transcribe audio through the proxy's speech route
@@ -1048,9 +1046,7 @@ infrastructure lives outside this repo. `api` serves the Hono app behind API Gat
 migrations and the operator CLI. What the container does on start
 (migrations, the first-boot key, the search rebuild) the deploy does once
 through `ops`, with the API stopped, so a cold start never migrates and no
-key is printed to the logs. `executor` claims and runs extension jobs and
-routine runs (4.5, 4.7); `changes` runs change dispatch, routine matching and
-schedules; `files` runs file storage maintenance; the scheduled `recordings`
+key is printed to the logs. `executor` claims and runs extension jobs (4.5); `changes` runs change dispatch, and maintenance; `files` runs file storage maintenance; the scheduled `recordings`
 function processes recording jobs and provider cleanup. Recording maintenance
 logs failed and overdue work for hosted alarms. `extensions` serves the
 extension control API and secret broker; `model` is the model proxy, outside
@@ -1236,16 +1232,16 @@ so it can be added without a migration.
 ### 4.3 No language model in Retainer's core
 
 Retainer's core (writes, conflict resolution, search, consolidation) stays
-deterministic and calls no model. Extensions, routines, recording
+deterministic and calls no model. Extensions, jobs, recording
 transcription and recording notes can call one through the model proxy.
 The notes worker interprets a transcript and submits its answer through the
 ordinary deterministic write rules. Self-hosted Retainer works without a
 model key. The core never calls an embedding provider.
 
-Extensions and routines can use Retainer's model key through the proxy
+Extensions and jobs can use Retainer's model key through the proxy
 (docs/specs/extensions-model-calls.md).
-A routine gets a model only when its manifest says so, within a daily cap per
-workspace (`RETAINER_ROUTINE_MODEL_CALLS_PER_DAY`, 1,000 by default). Without a
+A job uses the model through a checked action, within a daily cap per
+workspace (`RETAINER_JOB_MODEL_CALLS_PER_DAY`, 1,000 by default). Without a
 key the proxy answers `503 model_unavailable`, and each extension works without
 a model.
 
@@ -1346,47 +1342,6 @@ the workspace grant intact; hard user deletion can remove library refresh tokens
 An admin disconnects it in Extensions, deleting its library reference and tokens.
 Person-bound MCP authorization and membership rules remain separate (7.3).
 
-### 4.7 Routines
-
-A routine is a workspace's own standing instruction: a trigger, an optional
-condition and TypeScript code that a builder agent wrote from a person's
-description, approved by an admin
-([routines spec](docs/specs/routines.md)). Retainer never runs that code
-itself.
-
-- **Matching is data only.** Each routine reads the change feed with its own
-  cursor, set to the feed's head at approval, so it never runs on past
-  events. A scheduler fires time triggers once per due time
-  (`routine_firings`). Matching queues a run; the run sees the record as it is
-  when it starts, so rapid edits fold into one run.
-- **Running.** The routine executor claims due runs under a lease, checks the
-  condition and the holds (a paused routine, `oncePerRecord`, a changed tool
-  contract), then starts the first-party runner bundle (`packages/runner`) in
-  a fresh, closed process with no files, environment or network of its own.
-  In Compose that is a runner container; on the hosted service the `executor`
-  function polls routines beside extension jobs.
-- **Authority.** The run token is bound to one run, has agent rank and can
-  call only the tools its manifest lists. Every read and effect goes through
-  the API under the write rules (2), so a routine writes as an agent.
-- **Effects are numbered.** Each write, tool call and model call is recorded
-  by run and position. A retry replays the recorded results, so nothing
-  happens twice in Retainer, and ends as `diverged` if it takes another path.
-  Delivery is at least once; an outside effect repeats only if its tool
-  ignores the call's key.
-- After three failed runs in a row the routine pauses. A merge moves runs
-  and firings to the survivor
-  (`routine-runtime/merge.ts`).
-
-[Routine enrollments](docs/specs/routine-enrollments.md) give each record its
-own input, state, log, and wake-up. The change worker queues one unfinished
-run per enrollment. On first claim the run takes the wake-up and snapshots
-the enrollment. A later event or answer waits on the enrollment until that
-run settles. The run's ending, its log, and the enrollment's next step
-commit together with the numbered effect. A stop or archive fences the run
-and closes its question. A pause restores a consumed wake-up when a run
-had no committed ending. Lifecycle writes lock affected records, then the
-routine, enrollment, run, and task.
-
 ### 4.8 Hosted writer admission
 
 The hosted deployer can opt in after a timed rollout has covered every writer.
@@ -1398,7 +1353,7 @@ retires the old builds before reopening a new generation.
 
 A Postgres statement trigger checks admission under a shared transaction lock
 on the connection doing the write. This covers autocommit SQL, Better Auth
-writes, security-definer routines that mutate rows, and scheduled workers.
+writes, security-definer functions that mutate rows, and scheduled workers.
 The migration runner installs the triggers on new public tables in the same
 transaction as their DDL and journal entries. Retainer writes use read
 committed isolation. Deployment code proves the generation is closed under
@@ -1408,12 +1363,11 @@ the operator loses the response.
 
 Hosted HTTP and scheduled handlers also register a lease before starting work.
 A normal invocation lease ends at the Lambda hard deadline if the function
-cannot release it. The deployer checks routine runs, extension jobs and
+cannot release it. The deployer checks extension jobs and
 detached effect leases separately. The model proxy registers through the
 authenticated usage ingress before contacting its upstream. A detached
 effect with a lost outcome remains a migration blocker until an operator
-records evidence from its durable outcome or provider. Routine tool effects
-retain their existing idempotency contract (4.7).
+records evidence from its durable outcome or provider.
 
 Admission is global in protocol 1. Compatible serving requires a separate
 side-effect audit and a read-only transaction for each supported path.
@@ -1478,7 +1432,7 @@ Date and date-time filters (including built-in timestamps) support
 `within` for named or rolling periods and relative days with `lt`, `lte`,
 `gt` and `gte`. Both resolve at read time in the workspace's
 `settings.timeZone` (UTC by default), with weeks starting Monday. This also
-applies to dashboard queries and routine filters.
+applies to dashboard queries and job filters.
 
 Aggregates can group by built-in record timestamps or filterable date fields.
 Calendar periods use the workspace time zone, fill gaps, and return the latest
@@ -1641,8 +1595,8 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `DELETE /v1/events/:id/about/:recordId`           | Remove an `about` record (a person only)                                                                                                |
 | `POST /v1/search`                                 | Keyword search (5.1)                                                                                                                    |
 | `POST /v1/feed/query`                             | The workspace's Home feed, a read projection of recent changes (FRONTEND.md 5.3c)                                                       |
-| `GET /v1/changes` · `/:position`                  | The change feed: committed changes in order, for extensions, routines and outside agents (extensions spec §9.4)                         |
-| `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by routine time triggers (`admin`)                                                             |
+| `GET /v1/changes` · `/:position`                  | The change feed: committed changes in order, for extensions, jobs and outside agents (extensions spec §9.4)                         |
+| `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by job schedules (`admin`)                                                             |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
@@ -1650,7 +1604,6 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /voice-agents/hooks/twilio/call`            | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
 | `POST /voice-agents/hooks/twilio/status`, `/detection` | Twilio's signed reports on a call a job placed: how it ended, and whether a mailbox answered |
 | `/v1/voice-agents/*`                              | List, read, publish, pause and preview voice agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
-| `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
 Web sign-in and sign-out use `POST` and `DELETE /auth/session`, outside
 `/v1`; see section 7 for cookie and CSRF rules. Also outside `/v1`:
@@ -1664,7 +1617,7 @@ include totals and separate cursors for each collection (FRONTEND.md 9.1).
 
 An OpenAPI document generated per workspace from its schema is planned but
 not built yet. docs/rest-api.md lists the core routes; files, extensions and
-routines are described in docs/files.md and their specs.
+jobs are described in docs/files.md and their specs.
 
 ### 6.2 MCP
 
@@ -1701,21 +1654,14 @@ handle files (docs/files.md); `list_extensions`, `get_extension`,
 `list_extension_connections`, `list_extension_runs` and `preview_extension`
 inspect extensions; `get_event_content` reads the full text behind an event
 (1.3); `check_dashboard` checks a dashboard program and runs its queries
-without saving it (1.4); and, when routines are available, `list_routines`, `get_routine`,
-`get_routine_capabilities`, `validate_routine`, `preview_routine`,
-`get_routine_preview`, `propose_routine` and `get_routine_job` build and
-inspect routines (4.7).
+without saving it (1.4).
 
 The external workspace MCP surface also exposes `get_view`, `list_facts`,
 `preview_record_action`, and `preview_bulk_delete`. Build-capable surfaces
 offer `list_dashboards`, `get_dashboard`, `prepare_build`, and
 `get_build_status` for validated drafts and saved revisions. Available tools
 and actions depend on the surface, feature configuration, and caller
-permissions. With routines enabled, callers can read runs and enrollments
-with `get_routine_run`, `list_enrollments`, and `get_enrollment`. Where
-permitted, `prepare_routine_run` and `prepare_enrollment` return browser
-review links for exact targets. Nothing queues until the person confirms in
-Retainer. See [workspace capabilities](docs/specs/workspace-capabilities.md).
+permissions. See [workspace capabilities](docs/specs/workspace-capabilities.md).
 
 `remember`, `get_context` and `get_timeline` also take `workspace` and `me`
 for workspace and personal memory (1.3). `describe_schema` lists them as the
@@ -2132,10 +2078,10 @@ enforcement. Until then, new code keeps that path open:
    return the public signing keys and a connected app's person, role and
    workspace, and `retainer_workspaces_due` (4.2), which returns workspace
    IDs only.
-   Routines add `retainer_set_workspace_time_zone`; standalone installations add
+   Jobs add `retainer_set_workspace_time_zone`; standalone installations add
    `retainer_lookup_extension_key` and `retainer_oauth_reference` (4.6).
    Discovery functions that return due IDs (extension jobs and changes,
-   routine runs, schedules and retention, file maintenance, change retention
+   file maintenance, change retention
    and model-call pruning) are granted only to the `retainer_executor` role.
    Extension
    capabilities adopt/retire encrypted secrets, expose bounded secret metadata,
@@ -2293,7 +2239,7 @@ a pool of its own.
 | `packages/cli`       | MIT      | Browser-authenticated CLI for workspace administration                                    |
 | `packages/mcp`       | MIT      | stdio bridge to the hosted MCP endpoint                                  |
 | `packages/extension` | MIT      | Build-time contracts for extensions (`@retainer/extension`)              |
-| `packages/runner`    | MIT      | Runs first-party extension functions and routine code in fresh processes |
+| `packages/runner`    | MIT      | Runs first-party extension functions and job plans in fresh processes |
 | `packages/agent`     | MIT      | The workspace agent: Mastra's loop, its store, tools and the chat stream |
 | `packages/voice`     | MIT      | The customer voice loop, browser audio and Twilio Media Streams transport                       |
 | `plugins/retainer`   | MIT      | Claude Code plugin: the MCP server and a Stop hook that logs from chats  |
@@ -2309,10 +2255,10 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `routines`, `agent-sessions`, `voice-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs and routines, agent sessions and feature builds |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `routine-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
+| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the
@@ -2335,7 +2281,7 @@ reaches the `mastra` schema and nothing else.
 
 ## 9. Stack
 
-TypeScript on Node 26 (the extension and routine runner image uses Node
+TypeScript on Node 26 (the extension and job runner image uses Node
 24), pnpm workspaces, Hono, postgres.js with plain SQL,
 Drizzle for table definitions and drizzle-kit migrations, Zod, the
 official MCP TypeScript SDK, and Better Auth with its JWT, MCP and client
@@ -2366,9 +2312,9 @@ numbers. WhatsApp and public browser lines follow.
 
 Not planned: embeddings and semantic search, and any language model in
 Retainer's core (server-side extraction, generated summaries). Extensions,
-routines (including a routine's dry run) and the transcription of
+jobs and the transcription of
 recordings may call a model through the model proxy
-(docs/specs/routines.md §4.5, docs/specs/recording.md §6). Extensions can also
+(docs/specs/jobs.md, docs/specs/recording.md §6). Extensions can also
 hand tasks to the workspace agent, which runs in its own process
 ([workspace agent spec](docs/specs/agent.md)).
 Search is Postgres full-text only. A BM25 backend may come later as an
@@ -2392,7 +2338,7 @@ version taught:
   promise.
 - Erase what cites the person. Do not clear whole features because they
   might hold a copy.
-- Each feature that stores copies of record data (routine results,
+- Each feature that stores copies of record data (job results,
   extension state, agent chats, files) needs its own answer.
 
 ## 11. Testing
@@ -2414,7 +2360,7 @@ fresh database cloned from a migrated template per test. Run `pnpm build`
 then `pnpm test:web`; CI runs these beside the other layers, in parallel.
 CI runs the Jobs worker and runner acceptance flows with Docker Compose
 (`pnpm test:jobs:compose`). The other Docker tests (extension sandbox and
-Compose tests for extensions, routines and file storage) run locally with
+Compose tests for extensions, jobs and file storage) run locally with
 `pnpm test:docker` and during releases.
 
 ### Rules

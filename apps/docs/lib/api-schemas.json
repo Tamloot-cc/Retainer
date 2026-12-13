@@ -5361,10 +5361,6 @@
         "person": {
           "type": "boolean"
         },
-        "routinesAvailable": {
-          "type": "boolean",
-          "const": true
-        },
         "jobsAvailable": {
           "type": "boolean",
           "const": true
@@ -11377,78 +11373,6 @@
             "required": ["id", "records", "reason", "requestedBy", "createdAt"]
           }
         },
-        "agentQuestions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "enrollmentId": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "routine": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": ["id", "name"]
-              },
-              "record": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "label": {
-                    "type": ["string", "null"]
-                  }
-                },
-                "required": ["id", "label"]
-              },
-              "startedBy": {
-                "$ref": "#/components/schemas/Actor"
-              },
-              "question": {
-                "type": "string"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "enrollmentId",
-              "routine",
-              "record",
-              "startedBy",
-              "question",
-              "options",
-              "createdAt"
-            ]
-          }
-        },
         "jobQuestions": {
           "type": "array",
           "items": {
@@ -11540,11 +11464,6 @@
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
             },
-            "agentQuestions": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            },
             "jobQuestions": {
               "type": "integer",
               "minimum": -9007199254740991,
@@ -11555,8 +11474,7 @@
             "pendingAssertions",
             "unresolvedParticipants",
             "mergeSuggestions",
-            "deletionRequests",
-            "agentQuestions"
+            "deletionRequests"
           ]
         },
         "nextCursors": {
@@ -11574,9 +11492,6 @@
             "deletionRequests": {
               "type": ["string", "null"]
             },
-            "agentQuestions": {
-              "type": ["string", "null"]
-            },
             "jobQuestions": {
               "type": ["string", "null"]
             }
@@ -11585,8 +11500,7 @@
             "pendingAssertions",
             "unresolvedParticipants",
             "mergeSuggestions",
-            "deletionRequests",
-            "agentQuestions"
+            "deletionRequests"
           ]
         }
       },
@@ -11595,7 +11509,6 @@
         "unresolvedParticipants",
         "mergeSuggestions",
         "deletionRequests",
-        "agentQuestions",
         "totals",
         "nextCursors"
       ]

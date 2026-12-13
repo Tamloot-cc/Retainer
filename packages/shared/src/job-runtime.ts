@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
-import { reviewAnswerOptionSchema } from './enrollments.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
+import { reviewAnswerOptionSchema } from './job-answers.js';
 import { customerOutcome } from './voice-agents.js';
 
 export const JOB_SDK_VERSION = 2 as const;
@@ -11,6 +11,9 @@ export const JOB_RUNNER_REGISTRATION_ID = 'dc276a55-8145-4ad8-a366-71c668e539f1'
 export const JOB_RUNNER_FUNCTION_ID = '61f58aa3-87e1-407a-87a8-41a1a7214ca6';
 export const JOB_RUNTIME_PREFIX = '/v1/jobs/runtime/';
 export const JOB_RUNTIME_LIMITS = {
+  modelCallsPerRun: 50,
+  modelOutputTokens: 4096,
+  scheduleMinutes: 15,
   sourceBytes: 65_536,
   compiledBytes: 131_072,
   resultBytes: 32_768,

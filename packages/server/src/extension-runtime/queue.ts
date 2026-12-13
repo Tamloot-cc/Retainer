@@ -23,6 +23,7 @@ import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
 import { extensionAiConsent } from '../db/extension-ai.js';
+import { memberCanWrite } from '../db/member-write.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -35,7 +36,6 @@ import {
   extensionJobFenced,
   lockExtensionJobParent,
 } from '../job-runtime/extension-tools.js';
-import { enrollmentStarterIsMember, memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -621,7 +621,7 @@ export class ExtensionQueue {
    * transaction. The input is checked against the tool's `inputSchema`
    * before anything is queued. The dedupe key is the caller's effect key, so
    * a repeated call returns the same job. The call carries the caller's cause
-   * chain, so the tool's writes cannot trigger the routine that called it,
+   * chain, so the tool's writes cannot trigger its caller,
    * and it expires at the caller's deadline: it is never retried past it.
    */
   async enqueueTool(
@@ -637,7 +637,6 @@ export class ExtensionQueue {
       depth: number;
       expiresAt: Date;
       beforeInsert?: () => Promise<void>;
-      callerRunId?: string | null;
       callerUserId?: string | null;
     },
   ) {
@@ -653,7 +652,7 @@ export class ExtensionQueue {
       call.depth,
       call.beforeInsert,
     );
-    await tx`update extension_jobs set caller_run_id=${call.callerRunId ?? null},caller_user_id=${call.callerUserId ?? null},
+    await tx`update extension_jobs set caller_user_id=${call.callerUserId ?? null},
       expires_at=least(expires_at,${call.expiresAt}) where id=${id} and status='queued' and attempt=0`;
     return id;
   }
@@ -1088,32 +1087,18 @@ export class ExtensionQueue {
           parentLive = false;
         }
       }
-      // Enrollment effects lock the run before the queue. Hold the same
-      // fence through admission so Stop cannot overtake this claim.
       const caller = candidate as Job & {
-        caller_run_id?: string | null;
         caller_user_id?: string | null;
       };
-      const callerRun = caller.caller_run_id;
-      let callerCanUseMemberTool = true;
       const [calendarTool] =
         candidate.trigger_kind === 'tool' && candidate.connection_id
           ? await tx`select 1 from extension_installations where id=${candidate.installation_id}
           and registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID}`
           : [];
-      if (calendarTool) {
-        const member = caller.caller_user_id;
-        callerCanUseMemberTool = !!member && (await memberCanWrite(tx, workspace, member));
-      } else if (candidate.trigger_kind === 'tool' && callerRun) {
-        const [enrollmentRun] = await tx`select id from routine_runs where id=${callerRun}
-          and enrollment_id is not null for share`;
-        if (enrollmentRun && caller.caller_user_id)
-          callerCanUseMemberTool = await enrollmentStarterIsMember(
-            tx,
-            workspace,
-            caller.caller_user_id,
-          );
-      }
+      const callerCanWrite =
+        !!calendarTool &&
+        !!caller.caller_user_id &&
+        (await memberCanWrite(tx, workspace, caller.caller_user_id));
       let installation = await this.installation(
         tx,
         workspace,
@@ -1185,30 +1170,12 @@ export class ExtensionQueue {
       if (calendarTool) {
         const [connection] = await tx`
           select 1 from extension_connections c where c.id=${job.connection_id}
-            and c.owner_id=${caller.caller_user_id ?? null} and c.state='active'
-            and (${callerRun ?? null}::uuid is null or exists (
-              select 1 from routine_runs r join routine_versions v on v.id=r.version_id
-              where r.id=${callerRun ?? null} and v.account_owner->>'id'=c.owner_id
-                and v.account_owner->>'sourceAccountId'=c.source_account_id::text))`;
-        if (!callerCanUseMemberTool || !connection) {
+            and c.owner_id=${caller.caller_user_id ?? null} and c.state='active'`;
+        if (!callerCanWrite || !connection) {
           await tx`update extension_jobs set status='cancelled',code='account_owner_unavailable',
             lease_owner=null,lease_until=null,run_until=null where id=${id}`;
           await tx`update extension_attempts set status='cancelled',code='account_owner_unavailable',finished_at=now()
             where job_id=${id} and finished_at is null`;
-          return null;
-        }
-      }
-      // A routine's tool call repeats its caller's checks when it starts
-      // (routines spec §8): the run still running and not expired, and a
-      // run's routine active.
-      if (job.trigger_kind === 'tool' && callerRun) {
-        const [live] =
-          await tx`select 1 from routine_runs r left join routines rt on rt.id=r.routine_id
-          where r.id=${callerRun} and r.status='running' and r.enrollment_ended is null and coalesce(r.expires_at>clock_timestamp(),true)
-            and (r.mode<>'run' or rt.status='active')`;
-        if (!live || !callerCanUseMemberTool) {
-          await tx`update extension_jobs set status='cancelled',code='caller_stopped',lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
-          await tx`update extension_attempts set status='cancelled',code='caller_stopped',finished_at=now() where job_id=${id} and finished_at is null`;
           return null;
         }
       }
@@ -1331,9 +1298,8 @@ export class ExtensionQueue {
       await tx`update extension_attempts set status='expired',code='lease_expired',finished_at=now() where job_id=${id} and finished_at is null`;
       // The handler gets exactly its timeout; the lease keeps a short grace after it so the
       // coordinator can still record a timeout as an ordinary retry instead of being fenced.
-      // A routine's tool call ends by its caller's deadline, its expiry (routines spec §8).
       const runUntil =
-        job.trigger_kind === 'tool' && (callerRun || parent)
+        job.trigger_kind === 'tool' && parent
           ? tx`least(clock_timestamp()+${timeout + RUN_GRACE_SECONDS}*interval '1 second',expires_at+${RUN_GRACE_SECONDS}*interval '1 second')`
           : tx`clock_timestamp()+${timeout + RUN_GRACE_SECONDS}*interval '1 second'`;
       const [claimed] = await tx<
@@ -1726,7 +1692,7 @@ export class ExtensionQueue {
   }
   /**
    * A tool call ends here, never back in the queue: a failure goes to its
-   * caller as an error and the caller decides (routines spec 8). Its output
+   * caller as an error and the caller decides. Its output
    * must match the tool's `outputSchema` and fit in 64 KiB (extensions-tools
    * spec 3); otherwise the call fails and the caller gets no output.
    */

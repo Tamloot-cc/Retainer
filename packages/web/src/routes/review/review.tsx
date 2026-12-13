@@ -159,9 +159,6 @@ type ReviewOutcome = {
   showCurrent?: boolean;
   failed?: boolean;
 };
-/** The Questions category holds both job and legacy routine questions. */
-const questionCount = (totals: { jobQuestions?: number; agentQuestions: number }) =>
-  (totals.jobQuestions ?? 0) + totals.agentQuestions;
 
 function assertionCard(id: string) {
   return document.getElementById(`review-${id}`);
@@ -207,23 +204,17 @@ export function ReviewPage() {
   const [answerStatus, setAnswerStatus] = useState('');
   const jobsAvailable = session.jobsAvailable === true;
   const categories = reviewCategories(jobsAvailable);
-  const legacyLink = jobsAvailable && search.tab === 'agentQuestions';
-  const requestedTab = legacyLink
-    ? 'jobQuestions'
-    : categories.find((item) => item.value === search.tab)?.value;
+  const requestedTab = categories.find((item) => item.value === search.tab)?.value;
   const tab = requestedTab ?? 'pendingAssertions';
-  const cursor = legacyLink ? undefined : search.cursor;
-  const agentQuestionsCursor =
-    tab === 'jobQuestions' ? (legacyLink ? search.cursor : search.agentQuestionsCursor) : undefined;
+  const cursor = search.cursor;
   const wid = session.workspace.id;
   const review = useQuery({
-    queryKey: [wid, 'review', tab, cursor, agentQuestionsCursor],
+    queryKey: [wid, 'review', tab, cursor],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.review({
           limit: 50,
           ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
-          ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
           signal: context.signal,
         }),
       ),
@@ -243,7 +234,6 @@ export function ReviewPage() {
       return;
     const counts = {
       ...review.data.totals,
-      jobQuestions: questionCount(review.data.totals),
       schema: changes.data.total,
     };
     const first =
@@ -433,7 +423,7 @@ export function ReviewPage() {
       onPage={(page) => {
         setActiveId(undefined);
         lastActive.current = null;
-        void setSearch({ tab, cursor: page, agentQuestionsCursor });
+        void setSearch({ tab, cursor: page });
       }}
     />
   );
@@ -443,7 +433,7 @@ export function ReviewPage() {
       item={item}
       writable={canWrite}
       onAnswered={() => {
-        const name = 'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
+        const name = item.job.name;
         setAnswerStatus(`Answered the question for ${name}.`);
         void refresh();
       }}
@@ -489,8 +479,7 @@ export function ReviewPage() {
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             deletionRequests: review.data?.totals.deletionRequests,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
-            agentQuestions: review.data?.totals.agentQuestions,
-            jobQuestions: review.data && questionCount(review.data.totals),
+            jobQuestions: review.data?.totals.jobQuestions,
           }}
           onChange={(tab) => {
             setSelected([]);
@@ -503,7 +492,6 @@ export function ReviewPage() {
             void setSearch({
               tab,
               cursor: undefined,
-              agentQuestionsCursor: undefined,
               assertion: undefined,
             });
           }}
@@ -806,28 +794,14 @@ export function ReviewPage() {
             ) : null}
           </Stack>
         ) : null}
-        {tab === 'agentQuestions' || tab === 'jobQuestions' ? (
+        {tab === 'jobQuestions' ? (
           <Stack>
             <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
               {answerStatus}
             </p>
-            {tab === 'jobQuestions' ? (
-              <>
-                {review.data?.jobQuestions?.map(question)}
-                {pagination}
-              </>
-            ) : null}
-            {review.data?.agentQuestions.map(question)}
-            {tab === 'jobQuestions' ? (
-              <ReviewPagination
-                label="Routine questions"
-                cursor={agentQuestionsCursor}
-                next={review.data?.nextCursors.agentQuestions}
-                onPage={(page) => void setSearch({ tab, cursor, agentQuestionsCursor: page })}
-              />
-            ) : null}
-            {review.isSuccess &&
-            !(review.data.jobQuestions?.length || review.data.agentQuestions.length) ? (
+            {review.data?.jobQuestions?.map(question)}
+            {pagination}
+            {review.isSuccess && !review.data.jobQuestions?.length ? (
               <Empty quiet title="No questions waiting" />
             ) : null}
           </Stack>

@@ -127,7 +127,7 @@ async function inWorkspaceApp<T>(tx: Tx, workspaceId: string, read: () => Promis
 async function actionTargetName(
   tx: Tx,
   catalog: ExtensionCatalog,
-  operation: 'archive job plan' | 'archive routine' | 'enable extension',
+  operation: 'archive job plan' | 'enable extension',
   id: string,
   personId: string,
   admin: boolean,
@@ -139,10 +139,6 @@ async function actionTargetName(
       >`select coalesce((select v.name from job_plan_versions v where v.plan_id=p.id order by number desc limit 1),'Job plan') as name
         from job_plans p where id=${id} and (kind='one_off' and owner_user_id=${personId} or ${admin})`;
       return plan?.name;
-    }
-    case 'archive routine': {
-      const [routine] = await tx<{ name: string }[]>`select name from routines where id=${id}`;
-      return routine?.name;
     }
     case 'enable extension': {
       const [installation] = await tx<
@@ -379,7 +375,7 @@ export function createAccountsApp(deps: AccountsDeps) {
     const { operation, id } = await readBody(
       c,
       z.strictObject({
-        operation: z.enum(['archive job plan', 'archive routine', 'enable extension']),
+        operation: z.enum(['archive job plan', 'enable extension']),
         id: z.uuid(),
       }),
     );

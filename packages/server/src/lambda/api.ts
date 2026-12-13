@@ -46,7 +46,6 @@ export function createApiHandler(
     | 'recordings'
     | 'speechWebhookSecret'
   > = {},
-  routinesAvailable = false,
   restricted?: AppDeps['restricted'],
 ) {
   setLogLevel(config.LOG_LEVEL);
@@ -80,15 +79,8 @@ export function createApiHandler(
       config,
       hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
     ),
-    // The API issues routine-only credentials for the hosted model proxy.
-    routines: {
-      available: routinesAvailable,
-      manualCutoverWorkspaces: config.RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES,
-      modelAvailable: !!(config.RETAINER_MODEL_ORIGIN && config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY),
-      modelOrigin: config.RETAINER_MODEL_ORIGIN,
-      modelName: config.RETAINER_ROUTINE_MODEL,
-      modelCallsPerDay: config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
-      // A queued run starts now, not at the executor's next minute pass.
+    execution: {
+      modelAvailable: !!(config.RETAINER_MODEL_ORIGIN && config.RETAINER_JOB_ENDING_SECRET),
       wake: wakeExecutor,
     },
   });
@@ -107,20 +99,15 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
         config.RETAINER_RECALL_UPLOAD_FUNCTION,
         config.RETAINER_RECALL_REGION,
       );
-      return createApiHandler(
-        config,
-        sql,
-        {
-          fileStorage: extensions.fileStorage,
-          fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
-          recordings: { ...recordingOptions(config), ...(recall && { recall }) },
-          speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
-          extensionCatalog: extensions.catalog,
-          extensionActivation: extensions.activationReady,
-          ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
-        },
-        extensions.routinesAvailable,
-      );
+      return createApiHandler(config, sql, {
+        fileStorage: extensions.fileStorage,
+        fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
+        recordings: { ...recordingOptions(config), ...(recall && { recall }) },
+        speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
+        extensionCatalog: extensions.catalog,
+        extensionActivation: extensions.activationReady,
+        ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
+      });
     })();
     return (await cached)(event, context);
   });

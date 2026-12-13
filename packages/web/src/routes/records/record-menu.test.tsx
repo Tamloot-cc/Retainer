@@ -70,7 +70,6 @@ function List({ initial = [] as string[], selectable = true }) {
 }
 
 function mount(ui: React.ReactNode, { write = true, report = vi.fn() } = {}) {
-  vi.spyOn(api, 'routineButtons').mockResolvedValue({ buttons: [] });
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -79,7 +78,6 @@ function mount(ui: React.ReactNode, { write = true, report = vi.fn() } = {}) {
         value={{
           session: {
             actor: { type: 'user', id: 'u' },
-            routinesAvailable: false,
             scopes: write ? ['read', 'write'] : ['read'],
             workspace: { id: 'w' },
           } as unknown as Session,

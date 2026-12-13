@@ -1,5 +1,5 @@
 import { nextOccurrence } from '@retainer/extension';
-import { ROUTINE_LIMITS } from '@retainer/shared';
+import { JOB_RUNTIME_LIMITS } from '@retainer/shared';
 
 /** Whether a string is an IANA time zone this runtime knows. */
 export function validTimeZone(zone: string): boolean {
@@ -37,7 +37,7 @@ function offset(zone: string, at: Date): number {
 
 /**
  * The next occurrence of a five-field cron after `after`, read in a time
- * zone (routines spec §4.2, §7). The cron is matched against the zone's wall
+ * zone. The cron is matched against the zone's wall
  * clock. A wall time a clock change skips runs that much later (02:30 on a
  * spring-forward night runs at 03:30); a repeated one runs the first time.
  */
@@ -69,8 +69,11 @@ export function cronProblem(cron: string): string | undefined {
     let previous: Date | undefined;
     for (let i = 0; i < 200; i++) {
       const next = nextOccurrence(cron, at);
-      if (previous && next.getTime() - previous.getTime() < ROUTINE_LIMITS.scheduleMinutes * 60000)
-        return `a schedule fires at most every ${ROUTINE_LIMITS.scheduleMinutes} minutes`;
+      if (
+        previous &&
+        next.getTime() - previous.getTime() < JOB_RUNTIME_LIMITS.scheduleMinutes * 60000
+      )
+        return `a schedule fires at most every ${JOB_RUNTIME_LIMITS.scheduleMinutes} minutes`;
       previous = next;
       at = next;
     }

@@ -6,12 +6,10 @@ import {
   canBuild,
   FeatureBuilds,
   prepareBuildSchema,
-  prepareBuildWithoutRoutineSchema,
 } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import { listDashboards, readDashboard } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
-import type { Routines } from '../../routines/service.js';
 import { readCustomerConversation } from '../../voice-agents/detail.js';
 import type { VoiceAgents } from '../../voice-agents/service.js';
 import { run } from '../shared.js';
@@ -23,7 +21,6 @@ export function registerBuildTools(
   surface: BuildSurface,
   accounts: boolean,
   publicOrigin?: string,
-  routines?: Routines,
   voiceAgents?: VoiceAgents,
 ) {
   server.registerTool(
@@ -47,7 +44,7 @@ export function registerBuildTools(
     ({ id }) => run(caller, 'read', () => readDashboard(sql, caller, id, true)),
   );
   if (!canBuild(caller, surface, accounts)) return;
-  const builds = new FeatureBuilds(sql, accounts, publicOrigin, routines, voiceAgents);
+  const builds = new FeatureBuilds(sql, accounts, publicOrigin, voiceAgents);
   if (voiceAgents) {
     server.registerTool(
       'get_voice_agent_capabilities',
@@ -99,8 +96,8 @@ export function registerBuildTools(
   server.registerTool(
     'prepare_build',
     {
-      description: `Check and store a review draft for a dashboard, view, voice agent${routines ? ', or routine' : ''}. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
-      inputSchema: routines ? prepareBuildSchema : prepareBuildWithoutRoutineSchema,
+      description: `Check and store a review draft for a dashboard, view, voice agent. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
+      inputSchema: prepareBuildSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     (input: z.infer<typeof prepareBuildSchema>) =>

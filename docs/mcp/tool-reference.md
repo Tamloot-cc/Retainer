@@ -10,10 +10,7 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Read the calendar | `get_calendar` |
 | Inspect saved features | `list_views`, `get_view`, `list_dashboards`, `get_dashboard`, `get_voice_agent` |
 | Find out why a voice agent's conversation went as it did | `get_voice_conversation` |
-| Prepare a dashboard, view, voice agent, or routine | `check_view`, `check_dashboard`, `get_voice_agent_capabilities`, `check_voice_agent`, `prepare_build`, `get_build_status` |
-| Write and check a routine | `get_routine_capabilities`, `validate_routine`, `preview_routine`, `get_routine_preview`, `propose_routine` |
-| Inspect routine activity | `list_routines`, `get_routine`, `get_routine_run`, `get_routine_job`, `list_enrollments`, `get_enrollment` |
-| Prepare approved routine work | `prepare_routine_run`, `prepare_enrollment` |
+| Prepare a dashboard, view, or voice agent | `check_view`, `check_dashboard`, `get_voice_agent_capabilities`, `check_voice_agent`, `prepare_build`, `get_build_status` |
 | Preview a merge or a bulk delete | `preview_record_action`, `preview_bulk_delete` |
 | Ask a person to delete records | `request_deletion` |
 | Write records and their evidence | `upsert_record`, `upsert_records`, `log_event`, `remember` |
@@ -27,7 +24,7 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 
 Tool availability depends on server features and scopes such as `write` and `schema:write`. Some decisions require a signed-in person.
 
-Share the review link for builds, runs, enrollments, and individual record actions. The person confirms in their browser. Preparing a routine action queues no work. To stop an enrollment, use the controls on its routine page.
+Share the review link for builds, jobs, and individual record actions. The person confirms in their browser.
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.
 

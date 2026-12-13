@@ -20,7 +20,7 @@ export function chatStarter(
   schema: Pick<SchemaDescription, 'objects'>,
   staff = false,
 ): Starter | null {
-  const kind = search.new === 'routine' && session.jobsAvailable ? 'job' : search.new;
+  const kind = search.new;
   if (!kind || !canStart(kind, session)) return null;
   switch (kind) {
     case 'dashboard':
@@ -46,12 +46,6 @@ export function chatStarter(
       return {
         about: 'What should the job do, when should it run, and how will it know it’s done?',
         skill: { kind: 'job' },
-      };
-    case 'routine':
-      return {
-        about:
-          'Describe what should keep happening and the agent writes a routine and dry-runs it on recent records. You see what it would have done. Propose it to keep it; an admin approves it before anything runs.',
-        skill: { kind: 'routine' },
       };
   }
 }

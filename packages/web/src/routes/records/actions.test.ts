@@ -1,5 +1,5 @@
 import type { ExtensionRecordButton } from '@retainer/extension';
-import type { FieldView, ObjectView, PresentedRecord, RoutineButton } from '@retainer/shared';
+import type { FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { type ActionContext, type ActionHost, recordActions } from './actions.js';
 
@@ -23,7 +23,6 @@ const event = (id: string) =>
 const field = (name: string, extra: Partial<FieldView> = {}) =>
   ({ name, label: name, type: 'emails', settings: {}, readOnly: false, ...extra }) as FieldView;
 
-const routine = { routineId: 'r1', name: 'Send quote', label: 'Send quote' } as RoutineButton;
 const enrich = {
   installationId: 'i1',
   functionId: 'f1',
@@ -34,13 +33,11 @@ function setup(context: Partial<ActionContext> = {}, openRecord = true) {
   const host: ActionHost = {
     open: vi.fn(),
     openRecord: openRecord ? vi.fn() : undefined,
-    runRoutine: vi.fn(),
     runExtension: vi.fn(),
   };
   const ctx: ActionContext = {
     canWrite: true,
     jobButtons: [],
-    routineButtons: [],
     extensionButtons: [],
     pageAddress: (r, isEvent) => `http://x/app/${isEvent ? 'e' : 'r'}/${r.id}`,
     copy: vi.fn(),
@@ -72,13 +69,12 @@ describe('recordActions', () => {
   });
 
   it('lists one record’s actions in group order', () => {
-    const { host, ctx } = setup({ routineButtons: [routine], extensionButtons: [enrich] });
+    const { host, ctx } = setup({ extensionButtons: [enrich] });
     const actions = recordActions({ records: [record('a')], object: person }, host, ctx);
     expect(ids(actions)).toEqual([
       'open',
       'open-tab',
       'copy-link',
-      'routine:r1',
       'extension:i1:f1',
       'merge',
       'delete',
@@ -88,16 +84,15 @@ describe('recordActions', () => {
       'open',
       'open',
       'run',
-      'run',
       'change',
       'danger',
     ]);
   });
 
   it('never merges an event, and opens its event page', () => {
-    const { host, ctx } = setup({ routineButtons: [routine] });
+    const { host, ctx } = setup({});
     const actions = recordActions({ records: [event('e')], object: meeting }, host, ctx);
-    expect(ids(actions)).toEqual(['open', 'open-tab', 'copy-link', 'routine:r1', 'delete']);
+    expect(ids(actions)).toEqual(['open', 'open-tab', 'copy-link', 'delete']);
     actions.find((a) => a.id === 'copy-link')?.run();
     expect(ctx.copy).toHaveBeenCalledWith('http://x/app/e/e');
     actions.find((a) => a.id === 'delete')?.run();
@@ -106,24 +101,18 @@ describe('recordActions', () => {
     );
   });
 
-  it('acts on two selected records: run each routine, merge, delete both', () => {
-    const { host, ctx } = setup({ routineButtons: [routine], extensionButtons: [enrich] });
+  it('acts on two selected records: merge, delete both', () => {
+    const { host, ctx } = setup({ extensionButtons: [enrich] });
     const actions = recordActions(
       { records: [record('a'), record('b')], object: person },
       host,
       ctx,
     );
     // No open actions and no extension buttons, which take one record.
-    expect(actions.map((a) => a.label)).toEqual([
-      'Send quote on 2 people',
-      'Merge…',
-      'Delete 2 people…',
-    ]);
+    expect(actions.map((a) => a.label)).toEqual(['Merge…', 'Delete 2 people…']);
     actions[0]?.run();
-    expect(host.runRoutine).toHaveBeenCalledWith(routine, ['a', 'b']);
-    actions[1]?.run();
     expect(host.open).toHaveBeenCalledWith({ kind: 'merge', ids: ['a', 'b'] });
-    actions[2]?.run();
+    actions[1]?.run();
     expect(host.open).toHaveBeenCalledWith({
       kind: 'bulkDelete',
       ids: ['a', 'b'],
@@ -131,21 +120,20 @@ describe('recordActions', () => {
     });
   });
 
-  it('merges exactly two: three selected can only run and delete', () => {
-    const { host, ctx } = setup({ routineButtons: [routine] });
+  it('merges exactly two: three selected can only be deleted', () => {
+    const { host, ctx } = setup({});
     const actions = recordActions(
       { records: [record('a'), record('b'), record('c')], object: person },
       host,
       ctx,
     );
-    expect(ids(actions)).toEqual(['routine:r1', 'delete']);
-    expect(actions[1]?.label).toBe('Delete 3 people…');
+    expect(ids(actions)).toEqual(['delete']);
+    expect(actions[0]?.label).toBe('Delete 3 people…');
   });
 
   it('leaves a read-only person the open and cell actions', () => {
     const { host, ctx } = setup({
       canWrite: false,
-      routineButtons: [routine],
       extensionButtons: [enrich],
     });
     const actions = recordActions(

@@ -126,8 +126,8 @@ export function refusedBody(body: unknown): Refusal | undefined {
   return undefined;
 }
 
-/** Fields a routine's plain model call may send (routines spec §4.5). */
-const ROUTINE_BODY_FIELDS: ReadonlySet<string> = new Set([
+/** Fields a scoped plain model call may send. */
+const SCOPED_BODY_FIELDS: ReadonlySet<string> = new Set([
   'model',
   'messages',
   'system',
@@ -139,32 +139,32 @@ const ROUTINE_BODY_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The narrower list for a routine's model token: one plain call, the
+ * The narrower list for a scoped model token: one plain call, the
  * operator's model, at most its token cap of output, and no `tools` or
  * `mcp_servers`. The code holds its token and could call the proxy directly,
  * so the proxy is what makes "no tools" true; a model's server-side tools
  * would otherwise be a way out of the closed sandbox.
  */
-export function refusedRoutineBody(
+export function refusedScopedBody(
   body: unknown,
-  claims: { model: string; maxTokens: number; kind?: 'routine' | 'notes' | 'job' },
+  claims: { model: string; maxTokens: number; kind?: 'notes' | 'job' },
 ): Refusal | undefined {
   const value = body as Record<string, unknown>;
   for (const key of Object.keys(value))
     if (
-      !ROUTINE_BODY_FIELDS.has(key) &&
+      !SCOPED_BODY_FIELDS.has(key) &&
       !(claims.kind === 'notes' && key === 'fallbacks' && value.fallbacks === 'default')
     )
       return {
         status: 400,
         type: 'invalid_request_error',
-        message: `field ${key} is not allowed with a routine's model token`,
+        message: `field ${key} is not allowed with a scoped model token`,
       };
   if (value.model !== claims.model)
     return {
       status: 400,
       type: 'invalid_request_error',
-      message: `a routine's model token calls ${claims.model} only`,
+      message: `a scoped model token calls ${claims.model} only`,
     };
   if (
     typeof value.max_tokens !== 'number' ||
@@ -175,7 +175,7 @@ export function refusedRoutineBody(
     return {
       status: 400,
       type: 'invalid_request_error',
-      message: `max_tokens must be at most ${claims.maxTokens} with a routine's model token`,
+      message: `max_tokens must be at most ${claims.maxTokens} with a scoped model token`,
     };
   return undefined;
 }

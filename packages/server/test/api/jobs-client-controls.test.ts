@@ -28,7 +28,6 @@ async function setup() {
   const app = startAccountsApp(db, {
     fetchClientMetadata,
     runTokens,
-    routines: { available: true },
     mail: true,
     jobs: createJobsApi(sql, service, { catalog, model: false, agent: false }),
   });

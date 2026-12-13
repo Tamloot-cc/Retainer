@@ -21,8 +21,6 @@ export type ViewSearch = {
   /** Extension page, after an OAuth return: what the Connections tab says about it. */
   connect?: string;
   cursor?: string;
-  /** Keep pending routine questions independently paged in the Jobs Review inbox. */
-  agentQuestionsCursor?: string;
   filter?: string;
   sort?: string;
   assertion?: string;

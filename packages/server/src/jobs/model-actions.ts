@@ -2,10 +2,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   answerProblem,
   fitAnswer,
+  JOB_RUNTIME_LIMITS,
   type JobEffectRequest,
   jobModelRequestSchema,
   providerSchema,
-  ROUTINE_LIMITS,
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
@@ -72,7 +72,7 @@ async function callModel(
       },
       body: JSON.stringify({
         model: options.model,
-        max_tokens: ROUTINE_LIMITS.modelOutputTokens,
+        max_tokens: JOB_RUNTIME_LIMITS.modelOutputTokens,
         system: input.instructions,
         messages: [{ role: 'user', content: JSON.stringify(input.input ?? null) }],
         output_config: {
@@ -123,7 +123,7 @@ export function jobModelWorker(options: ModelOptions) {
         const [used] = await tx<{ count: number }[]>`
           select count(*)::int as count from job_actions where workspace_id=${lease.workspaceId}
             and dispatch_run_id=${lease.runId} and kind='model' and dispatch_state='submitted'`;
-        if ((used?.count ?? 0) > ROUTINE_LIMITS.modelCallsPerRun) {
+        if ((used?.count ?? 0) > JOB_RUNTIME_LIMITS.modelCallsPerRun) {
           await resolveJobAction(
             tx,
             lease.workspaceId,
@@ -134,11 +134,11 @@ export function jobModelWorker(options: ModelOptions) {
           return null;
         }
         const [quota] = await tx`
-          insert into routine_model_days(workspace_id,day,count)
+          insert into job_model_days(workspace_id,day,count)
           select ${lease.workspaceId},(clock_timestamp() at time zone 'UTC')::date,1
             where ${options.dailyLimit}>0
-          on conflict(workspace_id,day) do update set count=routine_model_days.count+1
-            where routine_model_days.count<${options.dailyLimit} returning count`;
+          on conflict(workspace_id,day) do update set count=job_model_days.count+1
+            where job_model_days.count<${options.dailyLimit} returning count`;
         if (quota) return submitted;
         await resolveJobAction(
           tx,
@@ -167,7 +167,7 @@ export function jobModelWorker(options: ModelOptions) {
             actionId: action.id,
             attempt,
             model: options.model,
-            maxTokens: ROUTINE_LIMITS.modelOutputTokens,
+            maxTokens: JOB_RUNTIME_LIMITS.modelOutputTokens,
           },
           effectsUntil,
         );

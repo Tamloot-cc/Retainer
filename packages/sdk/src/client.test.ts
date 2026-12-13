@@ -33,7 +33,7 @@ describe('REST transport', () => {
     expect(attempts).toBe(1);
   });
 
-  it('prepares typed builds and routine actions and confirms by action ID only', async () => {
+  it('prepares typed builds and reads their status', async () => {
     const requests: { path: string; method: string; body: unknown }[] = [];
     const client = new RetainerClient({
       baseUrl: 'http://localhost',
@@ -52,28 +52,9 @@ describe('REST transport', () => {
     } as const;
     await client.prepareBuild(build);
     await client.buildStatus('build-id');
-    await client.prepareRoutineRun('routine-id', ['record-id']);
-    await client.prepareEnrollment('routine-id', ['record-id'], { goal: 'Follow up' });
-    await client.confirmRoutineAction('action-id');
     expect(requests).toEqual([
       { path: '/v1/builds', method: 'POST', body: build },
       { path: '/v1/builds/build-id/status', method: 'GET', body: null },
-      {
-        path: '/v1/routine-actions',
-        method: 'POST',
-        body: { kind: 'run', routineId: 'routine-id', recordIds: ['record-id'] },
-      },
-      {
-        path: '/v1/routine-actions',
-        method: 'POST',
-        body: {
-          kind: 'enrollment',
-          routineId: 'routine-id',
-          recordIds: ['record-id'],
-          input: { goal: 'Follow up' },
-        },
-      },
-      { path: '/v1/routine-actions/action-id/confirm', method: 'POST', body: {} },
     ]);
   });
   it('supports cookie credentials, the CSRF header, and abort propagation', async () => {

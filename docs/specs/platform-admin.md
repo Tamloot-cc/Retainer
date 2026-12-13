@@ -103,7 +103,7 @@ workspace run follows its own runtime authorization. Removing its approver's
 grant does not cancel it or remove its attribution.
 
 See [accounts and access](accounts-and-access.md), [building with agents](feature-builds.md),
-and [routine approval and execution](routines.md).
+and routine approval and execution (retired).
 
 ## 5. Acceptance
 

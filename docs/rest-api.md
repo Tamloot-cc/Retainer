@@ -92,7 +92,7 @@ error the same way.
 
 Pass `limit` and `cursor` to list routes. Stop when `nextCursor` is `null`.
 
-- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, `deletionRequestsCursor`, and `agentQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
+- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, `deletionRequestsCursor`, and `jobQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
 - `GET /v1/events/:id/claims` takes separate `assertionsCursor` and `factsCursor` values.
 
 ## Idempotency
@@ -474,7 +474,7 @@ when `from` had no live events.
 
 ## Prepared builds
 
-Prepare a dashboard, view, voice agent or routine through REST or
+Prepare a dashboard, view or voice agent through REST or
 `prepare_build`. New
 web and CLI chats use the same draft service. In accounts mode the preparing
 credential must reach a verified person. In key mode a standalone link can
@@ -489,11 +489,11 @@ be reviewed by a user browser key for the same workspace.
 
 Preparation takes `{ feature, definition, target?, revisesDraftId? }`.
 `feature` selects the definition (dashboard name and program, view settings,
-a voice agent definition, or a checked routine source and proposal text).
+or a voice agent definition).
 A voice agent also needs `write`; a CLI login needs an editor or admin
 role, with no elevation.
 An edit target carries the ID and `expectedUpdatedAt` for a dashboard or
-view, or `expectedVersionId` for a routine or voice agent. A failed check returns `{ ok: false, problems }`. Status
+view, or `expectedVersionId` for a voice agent. A failed check returns `{ ok: false, problems }`. Status
 requires the original preparing actor in the same review scope.
 
 Preview and keep take the browser session. The keep body contains only
@@ -502,35 +502,10 @@ Preview and keep take the browser session. The keep body contains only
 expected revision come from the stored draft. The same action retried on
 the same draft returns its receipt. A differing action or series revision
 returns `409 build_kept`. Drafts outside the reviewer's scope return 404.
-Keeping expires after seven days, or earlier for a routine whose check expires.
+Keeping expires after seven days.
 The receipt identifies the saved item and revision when the reviewer can
-read it. Routine and voice agent receipts identify the proposed version
-and leave approval to an admin, on the Routines page or the agent's page.
-
-### Routine action review
-
-| Method | Path | Scope | Result |
-| --- | --- | --- | --- |
-| POST | `/v1/routine-actions` | read | Store the checked action and return its version, preview, expiry, and review link or path |
-| GET | `/v1/routine-actions/:id` | browser read | Exact records, version, input and limits where applicable, effects, and receipt |
-| POST | `/v1/routine-actions/:id/confirm` | browser write, or read to replay a receipt | Run or enrollment IDs |
-
-Use `{ kind: "run", routineId, recordIds }` for 1–50 exact targets or
-`{ kind: "enrollment", routineId, recordIds, input }` for 1–20. Preparation
-and review queue no work. Confirmation takes an empty JSON object and reads
-its parameters from the stored action. The server rechecks the approved
-version, eligibility, current access, and connected accounts. It can start
-new work for 24 hours from preparation. A successful confirmation stores
-the receipt in the same transaction, and eligible browser reviewers can
-replay it for 24 hours from confirmation. A merged target requires fresh
-review. If the approved version changes before a reviewed enrollment starts,
-the enrollment stops and needs a new review. Missing and out-of-scope
-actions return 404.
-
-The existing direct run and enrollment routes also accept an elevated CLI
-login for eligible actions. These CLI requests require both
-`expectedVersionId` and `Idempotency-Key`. Member-connected tools that use
-the execution initiator require browser confirmation.
+read it. Voice agent receipts identify the proposed version
+and leave approval to an admin, on the agent's page.
 
 ### Record action review
 
@@ -563,45 +538,6 @@ A person with write access decides in a browser session:
 `409 record_changed` if anything changed since that read, and
 `409 not_pending` if the request was already decided. Requests don't
 expire. One whose records are all gone leaves the inbox.
-
-### Running a manual routine
-
-`POST /v1/routines/:id/run` with `write` queues runs as the person for the
-1–50 `recordIds` in the body. A reviewed action sends the optional
-`expectedVersionId` and `Idempotency-Key` header. The server compares the
-version under the routine lock and returns `409 routine_version_changed`
-if the active version changed. A retry with the same key and parameters
-returns the original run IDs for 24 hours.
-
-
-### Routine enrollments
-
-| Route | Access | Result |
-| --- | --- | --- |
-| `POST /v1/routines/:id/enrollments` | `write`, person | Starts one enrollment per record and returns `202 { enrollments: [id, ...] }` |
-| `GET /v1/enrollments/starts/:id` | `read` | Returns `{ started }` for the caller's UUID Start action, using the stored response for its idempotency key |
-| `GET /v1/routines/:id/enrollments` | `read` | Lists a routine's enrollments |
-| `GET /v1/enrollments?record=<id>` | `read` | Lists a record's enrollments |
-| `GET /v1/enrollments/:id` | `read` | Returns one enrollment with its run log |
-| `POST /v1/enrollments/:id/stop` | `write`, person | Stops a live enrollment and returns its updated detail |
-| `POST /v1/review/requests/:id/answer` | `write`, person | Answers an open agent question |
-
-To start, send 1–20 `recordIds` and an `input` JSON object matching the
-routine's approved schema. Send the card's `expectedVersionId` in the body
-and its action ID in the `Idempotency-Key` header. Start checks the entire
-batch before creating enrollments. A changed version returns
-`routine_version_changed`. A record with a live enrollment returns
-`already_enrolled`. Retainer replays the original response for the same
-person, key, and parameters within 24 hours.
-
-`GET /v1/review` returns open items in `agentQuestions`, with a total and
-cursor for that collection. Answer with `text`, one listed `option`, or
-both. Retainer records the answer's author from the credential. An answer
-to a closed question returns `not_open`.
-
-`POST /v1/routines/preview` accepts `sampleInput` for the first dry run of
-an enrollment. Its enrollment effects appear as reported calls.
-
 
 ### Workspace destinations
 

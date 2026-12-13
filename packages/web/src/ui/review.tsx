@@ -53,25 +53,15 @@ export const REVIEW_CATEGORIES = [
     explanation:
       'Open the related activity to check its participants. These items are handled in the activity details.',
   },
-  {
-    value: 'agentQuestions',
-    label: 'Agent questions',
-    icon: MessageSquareText,
-    description: 'Questions from ongoing routines.',
-    explanation: 'Answer a question to give the routine what it needs for its next run.',
-  },
 ] as const;
 const JOB_QUESTIONS = {
   value: 'jobQuestions',
   label: 'Questions',
   icon: MessageSquareText,
   description: 'Work waiting for your input.',
-  explanation: 'Answer to give the job or routine context for its next run.',
+  explanation: 'Answer to give the job context for its next run.',
 } as const;
-const REVIEW_WITH_JOBS = [
-  ...REVIEW_CATEGORIES.filter(({ value }) => value !== 'agentQuestions'),
-  JOB_QUESTIONS,
-] as const;
+const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
 export const reviewCategories = (jobsAvailable = false) =>
   jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES;
 export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'jobQuestions';
@@ -202,7 +192,7 @@ export function ReviewIntroduction({
     category === 'jobQuestions'
       ? JOB_QUESTIONS
       : (REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0]);
-  const question = category === 'jobQuestions' || category === 'agentQuestions';
+  const question = category === 'jobQuestions';
   return (
     <div
       className={cn(

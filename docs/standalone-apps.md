@@ -37,16 +37,14 @@ not fabricate that lease or grant the hosted queue/KV/secret broker APIs.
 
 Declare a sidebar link in the release ([extensions.md](specs/extensions.md) §8). In accounts mode, members open the app with their Retainer account over OpenID Connect. The ID token identifies the person, workspace, role, and installation. Use it for identity and the installation credential for API access.
 
-To let routines call the app, include hosted `tool` functions in the same
+To let jobs call the app, include hosted `tool` functions in the same
 release ([extensions.md](specs/extensions.md) §8). Each tool calls the app's own
 API with a shared key. The app generates that key during its connection flow
 and writes it, with its own API address, to the installation's generated secret
 setting using its own credential, so the admin does not copy anything. Tools
 stay unavailable until that secret exists and the credential is live. The app
-records the tool call ID as its idempotency key and as the actor; Retainer's run
-log names the routine behind it. When a tool call leads to a later write, send
-that call ID as `Retainer-Caused-By`, so the write cannot trigger the routine
-that called the tool ([extensions.md](specs/extensions.md) §9.4). On Compose, a
+records the tool call ID as its idempotency key and as the actor. For later writes, send that call ID as `Retainer-Caused-By`
+to retain the cause chain. On Compose, a
 private app address must be listed in `RETAINER_EXECUTION_API_ORIGINS`.
 
 Verify hosted deployment and provider access separately from local OAuth and fixture tests.

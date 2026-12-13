@@ -1,5 +1,8 @@
 # Workspace capabilities across MCP, SDK, and CLI
 
+> Historical design note. [Jobs](jobs.md) replaced Routines. The original
+> Routine APIs, enrollments and runner described below have been removed.
+
 Status: **proposed**, 2026-12-01.
 
 ## 1. Outcome
@@ -190,7 +193,7 @@ confirmed starts and runs use the reviewed version and records.
 When implementing, update the MCP tool reference, SDK guide, CLI command
 reference, and REST reference. This spec expands the workspace data scope
 in [CLI §§3, 5.2, 6.4, and 9.1](cli.md#3-who-can-do-what) and replaces the
-MCP handoff described in [Routines in chat §3.4](routines-in-chat.md#34-running-a-manual-routine-from-chat)
-and [Routine enrollments §7](routine-enrollments.md#7-starting-from-the-chat).
+MCP handoff described in Routines in chat §3.4 (retired)
+and Routine enrollments §7 (retired).
 The [chat-build starters](chat-builds.md#52-starting-from-a-feature-page)
 continue to open the existing web chat flow.

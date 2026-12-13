@@ -8,7 +8,6 @@ import { test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { recordButtonInputSchema } from '@retainer/extension';
 import { ENRICHMENT, ENRICHMENT_BINDINGS } from '@retainer/runner/enrichment-contract';
-import { executeRoutine } from '@retainer/runner/routine';
 import { tamlootManifest } from '@retainer/runner/tamloot-contract';
 import { CustomerRuntimeApi } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
@@ -16,7 +15,6 @@ import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { createBrowserVoiceServer } from '../../voice/src/browser-server.js';
 import { type AppDeps, createApp, recordingOptions } from '../src/api/app.js';
-import { createJobsApi } from '../src/api/routes/jobs-service.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { type ClaimedJob, ExtensionQueue } from '../src/extension-runtime/queue.js';
@@ -26,11 +24,9 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { Extensions } from '../src/extensions/service.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
-import { Jobs } from '../src/jobs/service.js';
 import { VERSION } from '../src/version.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
 import { RecordingMaintenance } from '../src/worker/recordings.js';
-import { RoutineExecutor } from '../src/worker/routines.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import {
   extensionFixture as manifestFixture,
@@ -337,7 +333,6 @@ const AGENT_RUNTIME_SECRET = 'browser-agent-runtime-secret-0123456789abcdef';
 export const BROWSER_OAUTH_AUTHORIZE = 'https://provider.test/oauth/start';
 export const test = base.extend<
   {
-    routineFixture: boolean;
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
     voiceAgentFixture: boolean;
@@ -348,12 +343,7 @@ export const test = base.extend<
       anthropic: FakeAnthropic | undefined;
       keys: { user: string; writer: string; agent: string; reader: string; other: string };
       restrictReads: (active: boolean) => void;
-      enableManualRoutineCutover: () => void;
-      disableRoutineRuntime: () => void;
       createLegacyChat: (key: string) => Promise<string>;
-      passRoutineCheck: (jobId: string) => Promise<void>;
-      runRoutines: () => Promise<{ executed: number }>;
-      finishRoutinePreview: (previewId: string) => Promise<void>;
       request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
       /** Runs the consolidator once, which suggests merges. */
       consolidate: () => Promise<unknown>;
@@ -405,7 +395,6 @@ export const test = base.extend<
     fakeAnthropic: FakeAnthropic;
   }
 >({
-  routineFixture: [false, { option: true }],
   agentFixture: [false, { option: true }],
   voiceAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
@@ -434,7 +423,6 @@ export const test = base.extend<
     {
       browserName: _browserName,
       extensionFixture,
-      routineFixture,
       agentFixture,
       voiceAgentFixture,
       fakeAnthropic,
@@ -577,7 +565,6 @@ export const test = base.extend<
         )
       : undefined;
     const pair =
-      routineFixture ||
       recordButtonFixture ||
       sourceFixture ||
       memberFixture ||
@@ -688,7 +675,6 @@ export const test = base.extend<
             },
           }
         : {}),
-      ...(routineFixture && runTokens ? { routines: { available: true }, runTokens } : {}),
       ...(oauthMemberFixture && catalog
         ? {
             extensionOAuthClients: parseOAuthClients(
@@ -735,7 +721,7 @@ export const test = base.extend<
         : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     };
-    let app = createApp(appDeps);
+    const app = createApp(appDeps);
     let readers: ReturnType<typeof createSql> | undefined;
     let restricted: ReturnType<typeof createApp> | undefined;
     function restrictReads(active: boolean) {
@@ -1112,58 +1098,14 @@ export const test = base.extend<
         keys: { user, writer, agent, reader, other: otherKey },
         request,
         restrictReads,
-        enableManualRoutineCutover: () => {
-          if (!appDeps.routines?.available) throw new Error('Enable the routine fixture first');
-          const runtimeCatalog =
-            appDeps.extensionCatalog?.runtime ?? new ExtensionCatalog([]).runtime;
-          app = createApp({
-            ...appDeps,
-            routines: { ...appDeps.routines, manualCutoverWorkspaces: [workspace.id] },
-            jobs: createJobsApi(sql, new Jobs(sql, { catalog: runtimeCatalog }), {
-              catalog: runtimeCatalog,
-              model: false,
-              agent: false,
-            }),
-          });
-        },
-        disableRoutineRuntime: () => {
-          app = createApp({ ...appDeps, routines: undefined, runTokens: undefined });
-        },
         createLegacyChat: async (key) => {
           const { id } = await request('/agent/chats', { client: 'web' }, key);
           await owner`update agent_sessions set tools = (
             select jsonb_agg(tool order by position)
             from jsonb_array_elements(tools) with ordinality as pinned(tool, position)
-            where tool->>'name' not in ('prepare_build', 'get_build_status', 'list_dashboards', 'get_dashboard', 'prepare_routine_run', 'prepare_enrollment', 'list_enrollments', 'get_enrollment')
+            where tool->>'name' not in ('prepare_build', 'get_build_status', 'list_dashboards', 'get_dashboard')
           ) where id = ${id}`;
           return id;
-        },
-        runRoutines: async () => {
-          if (!runTokens || !routineFixture) throw new Error('Enable the routine fixture first');
-          const discovery = createSql(dbUrl.toString(), { role: 'retainer_executor', max: 1 });
-          try {
-            return await new RoutineExecutor({
-              sql,
-              discoverySql: discovery,
-              tokens: runTokens,
-              driver: { invoke: (_executable, input, signal) => executeRoutine(input, signal) },
-              executable: { releaseDigest: 'a'.repeat(64) } as never,
-              apiOrigin: url,
-              owner: 'browser-enrollments',
-              config: { modelAvailable: false, ...(catalog ? { catalog: catalog.runtime } : {}) },
-            }).tick();
-          } finally {
-            await discovery.end();
-          }
-        },
-        passRoutineCheck: async (jobId) => {
-          await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp(),
-            output = jsonb_build_object('valid', true, 'typesFingerprint', input->>'typesFingerprint')
-            where id = ${jobId} and mode = 'check'`;
-        },
-        finishRoutinePreview: async (previewId) => {
-          await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp()
-            where preview_id = ${previewId} and mode = 'dry'`;
         },
         consolidate: () => consolidateWorkspace(sql, workspace.id),
         owner,

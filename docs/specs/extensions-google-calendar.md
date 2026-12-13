@@ -5,7 +5,7 @@ core [calendar](calendars.md). Extends [extensions.md](extensions.md).
 Connects through the OAuth member connections built for Tamloot
 ([extensions-tamloot-connect.md](extensions-tamloot-connect.md) §4), and
 uses [extension tools](extensions-tools.md) to schedule meetings from the
-[agent chat](agent.md) and from [routines](routines.md). Prior art:
+[agent chat](agent.md) and from routines (retired). Prior art:
 Twenty's calendar module, `packages/twenty-server/src/modules/calendar` in
 the Twenty repo.
 
@@ -380,7 +380,7 @@ arguments can still send twice; that risk is accepted for v1.
 ### 8.2 Routines: the creator's calendar
 
 A routine belongs to the workspace, writes as an agent and keeps running
-after its creator or approver leaves ([routines.md](routines.md) §5.3).
+after its creator or approver leaves (routines.md (retired) §5.3).
 Today it may use only workspace connections. Calendar needs one exception:
 a routine that lists a `member` tool uses one member's connection, its
 **account owner**. By default that is its creator.

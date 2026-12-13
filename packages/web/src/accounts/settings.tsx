@@ -114,7 +114,7 @@ export function SettingsPage() {
           </SettingsSection>
           <MemoryTab />
           <RecordingSettingsPanel canEdit />
-          {session.jobsAvailable || session.routinesAvailable ? (
+          {session.jobsAvailable ? (
             <SettingsSection title="Time zone">
               <TimeZoneSetting />
             </SettingsSection>
@@ -835,7 +835,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           </Stack>
         </form>
       </SettingsSection>
-      {session.jobsAvailable || session.routinesAvailable ? (
+      {session.jobsAvailable ? (
         <SettingsSection title="Time zone">
           <TimeZoneSetting />
         </SettingsSection>

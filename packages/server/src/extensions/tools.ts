@@ -3,7 +3,6 @@ import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
   type JsonSchemaSubset,
-  type RoutineToolDescription,
   type ToolContract,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
@@ -12,9 +11,17 @@ import { type RuntimeCatalog, resolveRelease } from '../extension-runtime/availa
 /**
  * A tool an installed extension publishes (extensions-tools spec 2), with
  * what calling it needs: its installation, function and release, and whether
- * a standing routine can use it now (spec 5).
+ * a voice agent can use it now (spec 5).
  */
-export type InstalledTool = RoutineToolDescription & {
+export type InstalledTool = {
+  name: string;
+  title: string;
+  description: string;
+  effect: ToolContract['effect'];
+  connection: ToolContract['connection'];
+  model: boolean;
+  extension: string;
+  status: 'ready' | 'not_connected' | 'unhealthy' | 'member_only' | 'conflict';
   installationId: string;
   registrationId: string;
   functionId: string;
@@ -95,7 +102,7 @@ export async function installedTools(tx: Tx, catalog: RuntimeCatalog): Promise<I
   return tools;
 }
 
-/** Whether an installed tool still matches what a version pinned (routines spec §5.3). */
+/** Whether an installed tool still matches what a version pinned. */
 export const sameContract = (a: ToolContract | undefined, b: ToolContract | undefined) =>
   !!a &&
   !!b &&
@@ -104,7 +111,7 @@ export const sameContract = (a: ToolContract | undefined, b: ToolContract | unde
   a.connection === b.connection &&
   a.model === b.model;
 
-/** What a version pins about a tool (routines spec §5.3): a change pauses the routine. */
+/** What a version pins about a tool. */
 export const toolContract = (tool: InstalledTool): ToolContract => ({
   registrationId: tool.registrationId,
   effect: tool.effect,

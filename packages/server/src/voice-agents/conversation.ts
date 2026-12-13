@@ -7,6 +7,7 @@ import {
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
 import type { Caller } from '../caller.js';
+import { memberCanWrite } from '../db/member-write.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
   inWorkspace,
@@ -18,7 +19,6 @@ import {
 import { AppError, forbidden, notFound } from '../errors.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { lockPerson } from '../memory/profiles.js';
-import { memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {

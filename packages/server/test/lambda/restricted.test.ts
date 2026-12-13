@@ -27,10 +27,15 @@ it('serves account, REST and MCP reads on read-only pools and blocks mutations b
   const writer = db.connect({ role: RUNTIME_ROLE });
   const reader = db.connect({ role: RUNTIME_ROLE, readOnly: true });
   const control = () => db.connect({ role: CONTROL_ROLE, readOnly: true });
-  const api = createApiHandler(config(), reader, {}, false, {
-    // The fixture exercises the production rate middleware on a separate pool.
-    rateLimit: rateLimit(writer, { limit: 100 }),
-  });
+  const api = createApiHandler(
+    config(),
+    reader,
+    {},
+    {
+      // The fixture exercises the production rate middleware on a separate pool.
+      rateLimit: rateLimit(writer, { limit: 100 }),
+    },
+  );
   const writeApi = createApiHandler(config(), writer);
   const account = createControlHandler(config(), control(), control(), undefined, true);
   const { id: keyId, key } = await createApiKey(db.owner, {

@@ -6,7 +6,7 @@ const MAX_WINDOW_MS = 24 * 60 * 60_000;
 export const capturePolicySchema = z
   .strictObject({
     workspaceId: z.uuid(),
-    ownerKind: z.enum(['routine', 'extension']),
+    ownerKind: z.literal('extension'),
     ownerId: z.uuid(),
     startsAt: z.iso.datetime(),
     expiresAt: z.iso.datetime(),
@@ -28,13 +28,11 @@ export type CapturedPayload = z.infer<typeof capturedPayloadSchema>;
 
 /** The run or job a model token belongs to, as `model_calls` stores it. */
 export const ownerOf = (claims: ModelClaims) =>
-  claims.kind === 'routine'
-    ? { kind: 'routine' as const, id: claims.runId }
-    : claims.kind === 'notes'
-      ? { kind: 'notes' as const, id: claims.recordingId ?? claims.workspaceId }
-      : claims.kind === 'job'
-        ? { kind: 'job' as const, id: claims.runId }
-        : { kind: 'extension' as const, id: claims.jobId };
+  claims.kind === 'notes'
+    ? { kind: 'notes' as const, id: claims.recordingId ?? claims.workspaceId }
+    : claims.kind === 'job'
+      ? { kind: 'job' as const, id: claims.runId }
+      : { kind: 'extension' as const, id: claims.jobId };
 
 const credentialText =
   /(?:\bBearer\s+[A-Za-z0-9._~-]+|\bsk-ant-|\brt_(?:model|routine|job)_|\bgh[pousr]_|\bAKIA[A-Z0-9]{12})/i;

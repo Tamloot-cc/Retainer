@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,
  * input and an answer shape, and gets back a typed answer. Shared by the
- * server, the routine runner, the extension SDK and the agent runtime.
+ * server, the extension SDK and the agent runtime.
  */
 
 /**
@@ -25,8 +25,6 @@ export const AGENT_TASK_LIMITS = {
   maxOutputTokens: 32_000,
   maxToolCalls: 500,
   webSearches: 100,
-  /** Tasks one routine run may start (§10.1). */
-  tasksPerRun: 10,
   /** Instructions, in characters. */
   instructionsChars: 20_000,
   /** The task's input, serialized. */
@@ -43,7 +41,7 @@ export const agentTaskLimitsSchema = z.strictObject({
 });
 
 /**
- * An answer's JSON schema: the subset routine model calls take (object,
+ * An answer's JSON schema: the subset model calls take (object,
  * array, string, number, integer, boolean, null, `enum`, `required`,
  * `description`, `maxItems`).
  */
@@ -231,21 +229,3 @@ export function answerProblem(schema: AgentOutputSchema, value: unknown, at = '$
     return `${at} should be one of ${schema.enum.map((option) => JSON.stringify(option)).join(', ')}`;
   return null;
 }
-
-/**
- * One agent task a routine run started, for the run page's trace (agent spec
- * §5.3): its state and its saved messages, as AI SDK UI messages. `messages`
- * is empty once retention has erased them; `keptUntil` says when that happens
- * for a task that has ended.
- */
-export type RoutineRunAgentTask = {
-  sessionId: string;
-  /** The `ai.agent` effect's position in the run. */
-  position: number;
-  state: 'staged' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
-  code: string | null;
-  createdAt: string;
-  finishedAt: string | null;
-  keptUntil: string | null;
-  messages: Array<{ id: string; role: string; parts: Array<Record<string, unknown>> }>;
-};

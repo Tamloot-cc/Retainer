@@ -22,15 +22,29 @@ beforeAll(async () => {
   app = startTestApp(db, { runTokens: setup.tokens, modelUsageSecret: secret });
   const created = await app.setupWorkspace({ name: 'Model traces' }, {});
   workspace = created.workspace.id;
-  token = await setup.tokens.issueRoutineModel(
+  const planId = randomUUID(),
+    versionId = randomUUID(),
+    jobId = randomUUID();
+  const actor = db.owner.json({ type: 'system', id: 'trace-test' });
+  await db.owner`insert into job_plans(id,workspace_id,kind,created_by)
+    values(${planId},${workspace},'shared',${actor})`;
+  await db.owner`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
+    source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+    values(${versionId},${workspace},${planId},1,'Trace','Trace','done','source','digest','1','{}','{}','{}','{}',${actor})`;
+  await db.owner`insert into jobs(id,workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,authority,
+    started_by,expires_at,limits)
+    values(${jobId},${workspace},${planId},'shared',${versionId},'occurrence','{}','running','{}',${actor},now()+interval '1 day','{}')`;
+  await db.owner`insert into job_runs(id,workspace_id,job_id,number,state,retry_until,available_at,claimed_at,notes_at_claim)
+    values(${runId},${workspace},${jobId},1,'settled',now(),now(),now(),'{}')`;
+  token = await setup.tokens.issueJobModel(
     {
-      kind: 'routine',
+      kind: 'job',
       workspaceId: workspace,
-      routineId: null,
+      jobId,
+      actionId: randomUUID(),
       runId,
       model,
       attempt: 2,
-      position: 1,
       maxTokens: 20,
     },
     new Date(Date.now() + 120_000),
@@ -166,10 +180,38 @@ it('captures a bounded response only inside the approved scope and prunes payloa
     fetch: app.inProcessFetch as typeof fetch,
   };
   const now = Date.now();
+  const installationId = randomUUID(),
+    registrationId = randomUUID(),
+    functionId = randomUUID();
+  const extensionJobId = randomUUID(),
+    releaseDigest = 'c'.repeat(64);
+  await db.owner`insert into extension_installations
+    (id,workspace_id,registration_id,version,release_digest,state,granted_actor,granted_scopes,created_by,settings,bindings)
+    values(${installationId},${workspace},${registrationId},'1.0.0',${releaseDigest},'active',
+      'integration','["read"]','{"type":"system","id":"test"}','{}','{}')`;
+  await db.owner`insert into extension_jobs(id,workspace_id,installation_id,generation,release_digest,function_id,
+    input,input_hash,dedupe_key,trigger_kind,status)
+    values(${extensionJobId},${workspace},${installationId},0,${releaseDigest},${functionId},
+      '{}','h','capture','tool','succeeded')`;
+  const issued = Math.floor(now / 1000);
+  const extensionToken = await setup.sign(
+    {
+      kind: 'model',
+      workspaceId: workspace,
+      installationId,
+      registrationId,
+      releaseDigest,
+      functionId,
+      jobId: extensionJobId,
+      attempt: 1,
+    },
+    issued,
+    issued + 120,
+  );
   const policy = {
     workspaceId: workspace,
-    ownerKind: 'routine' as const,
-    ownerId: runId,
+    ownerKind: 'extension' as const,
+    ownerId: extensionJobId,
     startsAt: new Date(now - 1_000).toISOString(),
     expiresAt: new Date(now + 60_000).toISOString(),
   };
@@ -178,6 +220,7 @@ it('captures a bounded response only inside the approved scope and prunes payloa
     capturePolicy?: typeof policy,
     content?: string,
     captureWorkspaces: ReadonlySet<string> = new Set(),
+    credential = extensionToken,
   ) => {
     const proxy = createModelProxy({
       tokens: setup.tokens,
@@ -191,7 +234,7 @@ it('captures a bounded response only inside the approved scope and prunes payloa
     });
     const request = new Request('https://proxy.test/v1/messages', {
       method: 'POST',
-      headers: { 'x-api-key': token, authorization: 'Bearer fixture-header' },
+      headers: { 'x-api-key': credential, authorization: 'Bearer fixture-header' },
       body: JSON.stringify({
         model,
         max_tokens: 10,
@@ -202,6 +245,7 @@ it('captures a bounded response only inside the approved scope and prunes payloa
     const response = await proxy(request, '/v1/messages');
     expect(await response.text()).toBe(bytes);
   };
+  await send(undefined, undefined, new Set([workspace]), token);
   await send();
   await send({ ...policy, ownerId: randomUUID() });
   await send({
@@ -246,7 +290,7 @@ it('captures a bounded response only inside the approved scope and prunes payloa
 
   const extra = await app.setupWorkspace({ name: 'Workspace erase test' }, {});
   await db.owner`insert into model_calls (id,workspace_id,owner_kind,owner_id,attempt,provider,started_at,outcome)
-    values (${randomUUID()},${extra.workspace.id},'routine',${runId},1,'anthropic',now(),'started')`;
+    values (${randomUUID()},${extra.workspace.id},'job',${runId},1,'anthropic',now(),'started')`;
   await db.owner`insert into model_call_payloads (workspace_id,call_id,request_body,response_body,request_truncated,response_truncated,response_partial,expires_at)
     select workspace_id,id,decode('','hex'),decode('','hex'),false,false,true,now()+interval '7 days'
     from model_calls where workspace_id=${extra.workspace.id}`;
@@ -262,7 +306,7 @@ it('captures a bounded response only inside the approved scope and prunes payloa
 it('drains more than one batch of expired traces in a single maintenance tick', async () => {
   const owner = randomUUID();
   await db.owner`insert into model_calls (id,workspace_id,owner_kind,owner_id,attempt,provider,started_at,outcome)
-    select uuidv7(),${workspace},'routine',${owner},1,'anthropic',now()-interval '31 days','started'
+    select uuidv7(),${workspace},'job',${owner},1,'anthropic',now()-interval '31 days','started'
     from generate_series(1, 2500)`;
   const maintenance = new ChangeMaintenance(db.owner, db.connect({ role: EXECUTOR_ROLE }));
   expect((await maintenance.tick()).failed).toBe(0);

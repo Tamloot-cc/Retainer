@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { checkJobPlan } from '@retainer/runner/job';
-import { enrollmentAnswerSchema, jobEndingSchema } from '@retainer/shared';
+import { jobAnswerSchema, jobEndingSchema } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import { ensureCliClient } from '../../src/accounts/cli-logins.js';
@@ -786,28 +786,24 @@ it('applies the legacy dispatch limit after excluding older Jobs tasks', async (
   );
   const jobsTask = randomUUID();
   const extensionTask = randomUUID();
-  const routineTask = randomUUID();
   await f.owner`insert into agent_sessions(id,workspace_id,kind,owner,tools,system_blocks,limits)
     select id,${f.workspaceId},'task',${`user:${f.userId}`},'[]','[]','{}'
-    from unnest(${[jobsTask, extensionTask, routineTask]}::uuid[]) as id`;
+    from unnest(${[jobsTask, extensionTask]}::uuid[]) as id`;
   await f.owner`insert into agent_tasks(
     session_id,workspace_id,task_key,caller_kind,mode,state,tool_groups,output_schema,
     available_at,expires_at,job_run_id,job_action_id,job_fence,job_dispatch_nonce,
-    extension_job_id,installation_id,routine_run_id,position)
+    extension_job_id,installation_id)
     values
       (${jobsTask},${f.workspaceId},'job','job','run','queued','[]','{}',now()-interval '3 seconds',
-        now()+interval '1 minute',${run.run.id},${action.id},1,${randomUUID()},null,null,null,null),
+        now()+interval '1 minute',${run.run.id},${action.id},1,${randomUUID()},null,null),
       (${extensionTask},${f.workspaceId},'extension','extension','run','queued','[]','{}',
         now()-interval '2 seconds',now()+interval '1 minute',null,null,null,null,
-        ${randomUUID()},${randomUUID()},null,null),
-      (${routineTask},${f.workspaceId},'routine','routine','run','queued','[]','{}',
-        now()-interval '1 second',now()+interval '1 minute',null,null,null,null,
-        null,null,${randomUUID()},1)`;
+        ${randomUUID()},${randomUUID()})`;
   const executor = db.connect({ role: 'retainer_executor' });
   const due = (limit: number) =>
     executor<{ session_id: string }[]>`select session_id from retainer_agent_tasks_due(${limit})`;
   expect(await due(1)).toEqual([{ session_id: extensionTask }]);
-  expect(await due(2)).toEqual([{ session_id: extensionTask }, { session_id: routineTask }]);
+  expect(await due(2)).toEqual([{ session_id: extensionTask }]);
 });
 
 it('discloses shared plan code only to its authorized reviewers', async () => {
@@ -1087,7 +1083,7 @@ describe('Jobs transaction engine', () => {
     });
     const question = required((await f.jobs.get(f.caller, id)).question);
     expect(question.options).toEqual(['yes', 'no']);
-    const answer = enrollmentAnswerSchema.parse({ option: ' yes ' });
+    const answer = jobAnswerSchema.parse({ option: ' yes ' });
     await expect(
       f.jobs.answer(f.other, String(question.id), { option: 'yes' }),
     ).rejects.toMatchObject({ status: 404 });

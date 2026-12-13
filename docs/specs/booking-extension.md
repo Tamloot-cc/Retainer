@@ -42,7 +42,7 @@ reservation (section 5).
 This spec uses Booking-owned resource schedules. The core
 [calendar](calendars.md) is the shared Calendar primitive; Booking adopts it
 in a later revision (calendars.md §8). Booking writes to Retainer through the
-standalone REST grant, using `@retainer/sdk`. [Routines](routines.md) react to
+standalone REST grant, using `@retainer/sdk`. Routines (retired) react to
 the summary through `record` triggers. Booking's release also includes small
 hosted [tool functions](extensions-tools.md) that call Booking's API
 ([extensions.md](extensions.md) §8), so Routines can find slots, book, move and

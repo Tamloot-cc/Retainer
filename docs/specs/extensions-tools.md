@@ -1,7 +1,10 @@
 # Extension tools: spec
 
+> Historical design note. [Jobs](jobs.md) replaced Routines. The original
+> Routine APIs, enrollments and runner described below have been removed.
+
 Status: **proposal**, 2026-11-19. Not accepted and not built. Extracted from
-the routines spec ([routines.md](routines.md), §8 there), which is its first
+the routines spec (routines.md (retired), §8 there), which is its first
 caller. The rules for how a routine calls a tool stay in that spec.
 
 Builds on the extension platform in [extensions.md](extensions.md), model calls
@@ -109,7 +112,7 @@ output. Three kinds of caller use it:
 | A person          | A button on a record                         | With manual triggers |
 | A connected agent | An MCP tool                                  | Later                |
 
-In an [enrollment](routine-enrollments.md#103-whose-account), a member tool
+In an enrollment (retired), a member tool
 uses the starter's connection. The starter must still be a workspace
 member and the connection must be active when a call is admitted.
 

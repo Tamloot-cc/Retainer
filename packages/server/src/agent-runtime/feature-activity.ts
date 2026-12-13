@@ -10,7 +10,7 @@ export const buildContextSchema = z.strictObject({
 type BuildContext = z.infer<typeof buildContextSchema>;
 
 const savedFeature = z.enum(['dashboard', 'view']);
-const feature = z.enum(['dashboard', 'view', 'routine']);
+const feature = z.enum(['dashboard', 'view', 'voice_agent']);
 type Feature = z.infer<typeof feature>;
 
 export const browserActivitySchema = z.discriminatedUnion('event', [
@@ -70,20 +70,5 @@ export async function recordBrowserActivity(
       where workspace_id = ${caller.workspaceId} and id = ${input.targetId}
         and (visibility = 'workspace' or (${!caller.staff} and created_by ->> 'type' = ${caller.actor.type}
           and created_by ->> 'id' = ${caller.actor.id}))
-    on conflict do nothing`;
-}
-
-export async function recordRoutineApproval(tx: Tx, caller: Caller, version: string) {
-  await tx`
-    insert into feature_activity (workspace_id, feature, event, event_key, target_id, actor_id)
-    values (${caller.workspaceId}, 'routine', 'approve', ${version}, ${version}, ${caller.actor.id})
-    on conflict do nothing`;
-}
-
-/** Record the first admitted live run in the same transaction as its claim. */
-export async function recordFirstLiveRun(tx: Tx, workspace: string, version: string, run: string) {
-  await tx`
-    insert into feature_activity (workspace_id, feature, event, event_key, target_id)
-    values (${workspace}, 'routine', 'first_run', ${version}, ${run})
     on conflict do nothing`;
 }

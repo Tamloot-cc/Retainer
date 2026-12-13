@@ -5,7 +5,6 @@ import type { Sql } from '../db/client.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
-import type { RoutineConfig } from '../routines/capabilities.js';
 import { createMcpServer } from './server.js';
 import type { JobDraftTools } from './tools/jobs.js';
 
@@ -14,8 +13,6 @@ export type InProcessMcpOptions = {
   extensionActivation?: ReadonlySet<string> | undefined;
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
-  routines?: RoutineConfig | undefined;
-  routineHistory?: RoutineConfig | undefined;
   jobs?: JobDraftTools | undefined;
   publicOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;

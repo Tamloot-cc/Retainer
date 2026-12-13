@@ -1,11 +1,11 @@
 import {
   aggregateOps,
   filterOperatorsFor,
-  isReservedRoutineName,
+  isReservedJobName,
+  type JobSdkFilter,
+  type JobSdkObject,
+  type JobSdkRecord,
   type PresentedRecord,
-  type RoutineFilter,
-  type RoutineObjectDescription,
-  type RoutineRecord,
   SORTABLE_TYPES,
   writeRules,
 } from '@retainer/shared';
@@ -15,10 +15,10 @@ import type { FieldState } from '../schema/types.js';
 import { builtInNames } from './query.js';
 
 /** The workspace's objects as plan code sees them: fields by key (§4.4). */
-export function describeObjects(schema: CompiledSchema): RoutineObjectDescription[] {
-  const objects: RoutineObjectDescription[] = [];
+export function describeObjects(schema: CompiledSchema): JobSdkObject[] {
+  const objects: JobSdkObject[] = [];
   for (const object of schema.objectsByName.values()) {
-    if (isReservedRoutineName(object.name)) continue;
+    if (isReservedJobName(object.name)) continue;
     objects.push({
       name: object.name,
       universalId: object.state.universalId,
@@ -60,7 +60,7 @@ export function describeObjects(schema: CompiledSchema): RoutineObjectDescriptio
 }
 
 /** A record as plan code sees it: values by field key (§4.4). */
-export function keyed(schema: CompiledSchema, record: PresentedRecord): RoutineRecord {
+export function keyed(schema: CompiledSchema, record: PresentedRecord): JobSdkRecord {
   const object = schema.objectsByName.get(record.object);
   const values: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(record.fields)) {
@@ -109,21 +109,20 @@ export function fieldFor(object: CompiledObject, ref: string): FieldState | unde
  */
 export function mapFilter(
   object: CompiledObject,
-  filter: RoutineFilter,
+  filter: JobSdkFilter,
   to: 'key' | 'name',
   depth = 0,
-): RoutineFilter {
+): JobSdkFilter {
   if (depth > 8) throw new AppError(422, 'invalid_filter', 'filters nest at most 8 levels deep');
   if (!filter || typeof filter !== 'object' || Array.isArray(filter))
     throw new AppError(422, 'invalid_filter', 'a filter is an object of field conditions');
-  const out: RoutineFilter = {};
+  const out: JobSdkFilter = {};
   for (const [ref, condition] of Object.entries(filter)) {
     if (ref === 'and' || ref === 'or') {
       if (!Array.isArray(condition))
         throw new AppError(422, 'invalid_filter', `${ref} takes an array of filters`);
-      out[ref] = condition.map((child) => mapFilter(object, child as RoutineFilter, to, depth + 1));
-    } else if (ref === 'not')
-      out.not = mapFilter(object, condition as RoutineFilter, to, depth + 1);
+      out[ref] = condition.map((child) => mapFilter(object, child as JobSdkFilter, to, depth + 1));
+    } else if (ref === 'not') out.not = mapFilter(object, condition as JobSdkFilter, to, depth + 1);
     else if (builtInNames(object).includes(ref)) out[ref] = condition;
     else {
       const field = fieldFor(object, ref);

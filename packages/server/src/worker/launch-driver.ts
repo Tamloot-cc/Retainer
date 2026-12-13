@@ -6,7 +6,6 @@ import {
   type JobCheckInvocation,
   type JobInvocation,
   jobCheckExecutionResultSchema,
-  type RoutineInvocation,
 } from '@retainer/shared';
 import type { Executable, ExecutionDriver } from './extensions.js';
 
@@ -30,10 +29,9 @@ export class LauncherDriver implements ExecutionDriver {
       throw new Error('invalid launcher configuration');
     this.origin = url.origin;
   }
-  /** An extension run, or a routine run of the routine runner bundle (routines spec §3.3). */
   async invoke(
     executable: Executable,
-    invocation: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
+    invocation: Invocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ) {
     const url = new URL('/run', this.origin);

@@ -103,30 +103,3 @@ test('a read-only person sees no actions that change records', async ({ page, re
   for (const name of [/Delete/, /Merge/])
     await expect(menu(page).getByRole('menuitem', { name })).toHaveCount(0);
 });
-
-test.describe('with a routine button', () => {
-  test.use({ routineFixture: true });
-
-  test('runs a routine on two selected records', async ({ page, retainer: r }) => {
-    const ids: string[] = [];
-    for (const name of ['Dana Levi', 'Avi Katz'])
-      ids.push((await r.request('/objects/person/records', { values: { name } })).record.id);
-    // An approved manual routine needs the sandbox to build; its button list is what matters here.
-    await page.route('**/v1/routines/buttons*', (route) =>
-      route.fulfill({
-        json: { buttons: [{ routineId: 'routine-1', name: 'Send welcome', label: 'Welcome' }] },
-      }),
-    );
-    let pressed: unknown;
-    await page.route('**/v1/routines/routine-1/run', async (route) => {
-      pressed = route.request().postDataJSON();
-      await route.fulfill({ status: 202, json: { runs: ['run-1', 'run-2'] } });
-    });
-    const grid = await people(page, r.url, r.keys.user);
-    await grid.getByRole('checkbox', { name: 'Select all rows on this page' }).check();
-    await grid.getByRole('link', { name: 'Dana Levi' }).click({ button: 'right' });
-    await menu(page).getByRole('menuitem', { name: 'Welcome on 2 people' }).click();
-    await expect(page.getByText('Started “Welcome” on 2 records.')).toBeVisible();
-    expect((pressed as { recordIds: string[] }).recordIds.sort()).toEqual([...ids].sort());
-  });
-});

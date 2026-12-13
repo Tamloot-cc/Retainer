@@ -26,7 +26,6 @@ import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
-import { admitRoutine } from '../routine-runtime/admission.js';
 import {
   type CompiledObject,
   type CompiledSchema,
@@ -98,8 +97,6 @@ export type TransactionOptions = {
    * memory spec 4.2).
    */
   asPerson?: boolean;
-  /** An enrollment effect checks its lease again after acquiring CRM locks. */
-  deferEnrollmentLock?: boolean;
   /** Trusted effect transport. The action broker rechecks the fence after the CRM locks. */
   jobLease?: JobLease;
 };
@@ -108,18 +105,10 @@ export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  {
-    schema: schemaLock = 'shared',
-    asPerson = true,
-    deferEnrollmentLock = false,
-    jobLease,
-  }: TransactionOptions = {},
+  { schema: schemaLock = 'shared', asPerson = true, jobLease }: TransactionOptions = {},
 ): Promise<T> {
   const person =
-    !jobLease && !caller.run && !caller.installation && !caller.routine && asPerson
-      ? caller.person
-      : undefined;
-  const effect = deferEnrollmentLock && caller.routine?.effect ? caller.routine : undefined;
+    !jobLease && !caller.run && !caller.installation && asPerson ? caller.person : undefined;
   for (let attempt = 0; ; attempt++) {
     try {
       return await inWorkspace(
@@ -128,16 +117,10 @@ export async function withWrite<T>(
         async (tx) => {
           if (schemaLock === 'exclusive') await lockSchemaExclusive(tx, caller.workspaceId);
           else await lockSchemaShared(tx, caller.workspaceId);
-          const [enrollmentRun] = effect
-            ? await tx`select 1 from routine_runs where id=${effect.runId} and enrollment_id is not null`
-            : [];
-          const routine = enrollmentRun ? effect : undefined;
           const extensionParent = caller.run
             ? await extensionJobAction(tx, caller.workspaceId, caller.run.jobId)
             : undefined;
-          if (routine)
-            await admitRoutine(tx, caller.workspaceId, routine, { write: true, lock: false });
-          else if (extensionParent) await lockJobAdmission(tx, extensionParent.lease);
+          if (extensionParent) await lockJobAdmission(tx, extensionParent.lease);
           else await admitCaller(tx, caller, !caller.agent?.cli);
           if (jobLease) await lockJobAdmission(tx, jobLease);
           const schema = await getSchema(tx, caller.workspaceId);
@@ -157,7 +140,6 @@ export async function withWrite<T>(
             person,
             changes,
           });
-          if (routine) await admitRoutine(tx, caller.workspaceId, routine, { write: true });
           // Merge and deletion lock records before fencing their Jobs. Take both
           // the parent and extension row fences after the record locks as well.
           if (extensionParent) await admitCaller(tx, caller, true);
@@ -186,7 +168,7 @@ export async function withRead<T>(
   options: { schema?: boolean } = {},
 ): Promise<T> {
   const { workspaceId } = caller;
-  const machine = caller.run || caller.installation || caller.routine;
+  const machine = caller.run || caller.installation;
   const person = machine ? undefined : caller.person;
   return inWorkspace(
     sql,

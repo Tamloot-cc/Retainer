@@ -1,11 +1,5 @@
 import type { ExtensionRecordButton } from '@retainer/extension';
-import type {
-  FieldView,
-  JobRecordAction,
-  ObjectView,
-  PresentedRecord,
-  RoutineButton,
-} from '@retainer/shared';
+import type { FieldView, JobRecordAction, ObjectView, PresentedRecord } from '@retainer/shared';
 import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -42,7 +36,6 @@ import {
   useExtensionButtons,
 } from '../extensions/record-buttons.js';
 import { JobRecordStart, useJobRecordActions } from '../jobs/record-start.js';
-import { useRoutineButtons, useRunRoutineButton } from '../routines/record-buttons.js';
 import { objectByName, recordTitle, useReport } from '../state.js';
 import { MergeDialog, MergePicker } from './merge.js';
 import { BulkDeleteDialog, DeleteDialog, dropRecords, plural } from './record-actions.js';
@@ -86,14 +79,12 @@ export type ActionHost = {
   open: (dialog: HostDialog) => void;
   /** Opens a record where the surface does (its sheet); none, no Open. */
   openRecord?: (id: string) => void;
-  runRoutine: (button: RoutineButton, recordIds: string[]) => void;
   runExtension: (button: ExtensionRecordButton, recordId: string) => void;
 };
 
 /** What the actions depend on besides the target: who is asking, and the buttons. */
 export type ActionContext = {
   canWrite: boolean;
-  routineButtons: RoutineButton[];
   jobButtons: JobRecordAction[];
   extensionButtons: ExtensionRecordButton[];
   /** A record's page: its full address. */
@@ -186,14 +177,6 @@ export function recordActions(
       group: 'run',
       run: () => host.open({ kind: 'jobStart', action, recordIds: ids }),
     });
-  for (const button of context.routineButtons)
-    actions.push({
-      id: `routine:${button.routineId}`,
-      label: one ? button.label : `${button.label} on ${count(records.length, object)}`,
-      icon: Play,
-      group: 'run',
-      run: () => host.runRoutine(button, ids),
-    });
   // Extension buttons take one record.
   if (one)
     for (const button of context.extensionButtons)
@@ -238,21 +221,19 @@ export function recordActions(
   return actions;
 }
 
-/** `recordActions` for this person, with the object's routine and extension buttons. */
+/** `recordActions` for this person, with the object's job and extension buttons. */
 export function useRecordActions(target: ActionTarget | null, host: ActionHost): RecordAction[] {
   const { session } = useWorkspace();
   const router = useRouter();
   const report = useReport();
   const objectName = target?.object?.nameSingular ?? target?.records[0]?.object ?? '';
   const jobButtons = useJobRecordActions(objectName, !!target).data?.items;
-  const routineButtons = useRoutineButtons(objectName, !!target);
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
     if (!target) return [];
     return recordActions(target, host, {
       canWrite: canMutate(session),
       jobButtons: jobButtons ?? [],
-      routineButtons,
       extensionButtons,
       pageAddress: (record, isEvent) => {
         const location = router.buildLocation({
@@ -267,7 +248,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
         ),
       openTab: (address) => window.open(address, '_blank', 'noopener'),
     });
-  }, [target, host, session, jobButtons, routineButtons, extensionButtons, router, report]);
+  }, [target, host, session, jobButtons, extensionButtons, router, report]);
 }
 
 /** Actions as menu items, a line between groups; an empty group leaves no line. */
@@ -308,8 +289,6 @@ export function useActionHost({
   const [runs, setRuns] = useState<{ key: string; button: ExtensionRecordButton; runId: string }[]>(
     [],
   );
-  const routine = useRunRoutineButton();
-  const runRoutine = routine.mutate;
   const endRun = useCallback(
     (key: string) => setRuns((list) => list.filter((x) => x.key !== key)),
     [],
@@ -319,7 +298,6 @@ export function useActionHost({
     () => ({
       open: setDialog,
       openRecord,
-      runRoutine: (button, recordIds) => runRoutine({ button, recordIds }),
       runExtension: (button, recordId) => {
         void startExtensionRun(button, recordId, report).then((id) => {
           if (id)
@@ -330,7 +308,7 @@ export function useActionHost({
         });
       },
     }),
-    [openRecord, runRoutine, report],
+    [openRecord, report],
   );
 
   const close = () => setDialog(null);

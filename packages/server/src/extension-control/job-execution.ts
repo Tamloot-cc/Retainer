@@ -81,8 +81,8 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
             sql,
             tokens,
             origin: modelOrigin,
-            model: config.RETAINER_ROUTINE_MODEL,
-            dailyLimit: config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
+            model: config.RETAINER_JOB_MODEL,
+            dailyLimit: config.RETAINER_JOB_MODEL_CALLS_PER_DAY,
           }),
         ]
       : []),

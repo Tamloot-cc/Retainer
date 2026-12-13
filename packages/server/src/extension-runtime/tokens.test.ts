@@ -5,14 +5,14 @@ import { type NotesModelClaims, RunTokens } from './tokens.js';
 
 it('bounds notes setup tokens and reserves recording tokens for the run key', async () => {
   const run = await generateKeyPair('EdDSA');
-  const routine = await generateKeyPair('EdDSA');
+  const notesSetup = await generateKeyPair('EdDSA');
   const tokens = new RunTokens({
     issuer: 'https://retainer.example.test',
     keyId: 'test',
     signingKey: run.privateKey,
     verificationKey: run.publicKey,
-    routineModelSigningKey: routine.privateKey,
-    routineModelVerificationKey: routine.publicKey,
+    notesSetupModelSigningKey: notesSetup.privateKey,
+    notesSetupModelVerificationKey: notesSetup.publicKey,
   });
   const setup: NotesModelClaims = {
     kind: 'notes',
@@ -38,7 +38,7 @@ it('bounds notes setup tokens and reserves recording tokens for the run key', as
   for (const claims of [{ ...setup, maxTokens: 2049 }, recording]) {
     const invalid = await new SignJWT({ ...payload, model: claims })
       .setProtectedHeader({ ...decodeProtectedHeader(validSetup), alg: 'EdDSA' })
-      .sign(routine.privateKey);
+      .sign(notesSetup.privateKey);
     await expect(tokens.verifyModel(`rt_model_${invalid}`)).rejects.toMatchObject({
       status: 401,
     });

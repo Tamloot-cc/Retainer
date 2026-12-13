@@ -35,9 +35,9 @@ export const isRunToken = (token: string) => token.startsWith(prefix);
  * has its own audience, so the API refuses it and the proxy refuses a run token.
  */
 const modelAudience = 'retainer:extension-model';
-const routineModelAudience = 'retainer:routine-model';
+const notesSetupModelAudience = 'retainer:notes-setup-model';
 const modelTokenType = 'retainer-model+jwt';
-const routineModelTokenType = 'retainer-routine-model+jwt';
+const notesSetupModelTokenType = 'retainer-notes-setup-model+jwt';
 /** Where the self-hosted server serves the model proxy, under the API origin (spec 3.6). */
 export const MODEL_PROXY_PATH = '/v1/extensions/runtime/model';
 const modelPrefix = 'rt_model_';
@@ -51,21 +51,6 @@ const extensionModelClaims = z.strictObject({
   functionId: z.uuid(),
   jobId: z.uuid(),
   attempt: z.number().int().positive(),
-});
-/**
- * A routine's model token (routines spec §4.5, §6.3): one per call, issued by
- * the API once it has reserved the call against the caps. The proxy accepts
- * only a plain call with it: this model, a bounded output, no tools.
- */
-const routineModelClaims = z.strictObject({
-  kind: z.literal('routine'),
-  workspaceId: z.uuid(),
-  routineId: z.uuid().nullable(),
-  runId: z.uuid(),
-  position: z.number().int().positive(),
-  attempt: z.number().int().positive(),
-  model: z.string().min(1).max(200),
-  maxTokens: z.number().int().positive().max(4096),
 });
 const jobModelClaims = z.strictObject({
   kind: z.literal('job'),
@@ -92,7 +77,6 @@ const notesModelClaims = z
   .refine((claims) => claims.recordingId !== null || claims.maxTokens <= NOTES_PLAN_MAX_TOKENS);
 const modelClaims = z.discriminatedUnion('kind', [
   extensionModelClaims,
-  routineModelClaims,
   jobModelClaims,
   notesModelClaims,
 ]);
@@ -100,7 +84,6 @@ export type NotesModelClaims = z.infer<typeof notesModelClaims>;
 /** Who a model call is for, taken from its token and never from the request. */
 export type ModelClaims = z.infer<typeof modelClaims>;
 export type ExtensionModelClaims = z.infer<typeof extensionModelClaims>;
-export type RoutineModelClaims = z.infer<typeof routineModelClaims>;
 
 /**
  * A speech token opens the speech route for one transcription attempt and
@@ -121,23 +104,6 @@ const speechClaims = z.strictObject({
   target: z.string().min(1).max(200),
 });
 export type SpeechClaims = z.infer<typeof speechClaims>;
-
-/**
- * A routine run's credential (routines spec §3.3): bound to one run and its
- * fence, agent rank, limited to the tools its manifest lists. A dry run's
- * binding has no write scope. It carries no model access.
- */
-const routineBinding = z.strictObject({
-  runId: z.uuid(),
-  routineId: z.uuid().nullable(),
-  fence: z.string().regex(/^[1-9][0-9]{0,18}$/),
-  mode: z.enum(['run', 'test', 'dry', 'check']),
-  tools: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,99}$/)).max(20),
-});
-export type RoutineBinding = z.infer<typeof routineBinding>;
-const routineAudience = 'retainer:routine-run';
-const routinePrefix = 'rt_routine_';
-export const isRoutineToken = (token: string) => token.startsWith(routinePrefix);
 
 const jobLease = z.strictObject({
   workspaceId: z.uuid(),
@@ -168,7 +134,7 @@ export async function importRunPublicKey(json: string): Promise<CryptoKey> {
   return key;
 }
 
-/** The hosted API can sign routine model tokens with a separate key. */
+/** The hosted API can sign notes setup model tokens with a separate key. */
 export class RunTokens {
   constructor(
     private readonly options: {
@@ -176,8 +142,8 @@ export class RunTokens {
       keyId: string;
       verificationKey: CryptoKey;
       signingKey?: CryptoKey;
-      routineModelSigningKey?: CryptoKey;
-      routineModelVerificationKey?: CryptoKey;
+      notesSetupModelSigningKey?: CryptoKey;
+      notesSetupModelVerificationKey?: CryptoKey;
     },
   ) {}
   async issue(sql: Sql, job: ClaimedJob, registrationId: string, scopes: ('read' | 'write')[]) {
@@ -259,34 +225,6 @@ export class RunTokens {
       .sign(key);
     return modelPrefix + token;
   }
-  /**
-   * A routine model call's token, after the API reserved the call. It lasts
-   * one request: at most five minutes, and never past the run's expiry.
-   */
-  async issueRoutineModel(claims: RoutineModelClaims, until: Date) {
-    const routineKey = this.options.routineModelSigningKey;
-    const key = routineKey ?? this.options.signingKey;
-    if (!key) throw new Error('routine model signing key is unavailable');
-    const expiry = Math.min(
-      Math.floor(Date.now() / 1000) + 300,
-      Math.floor(until.getTime() / 1000),
-    );
-    if (expiry <= Math.floor(Date.now() / 1000))
-      throw new AppError(409, 'run_expired', 'the run has expired');
-    const token = await new SignJWT({ model: routineModelClaims.parse(claims) })
-      .setProtectedHeader({
-        alg: 'EdDSA',
-        typ: routineKey ? routineModelTokenType : modelTokenType,
-        kid: this.options.keyId,
-      })
-      .setIssuer(this.options.issuer)
-      .setAudience(routineKey ? routineModelAudience : modelAudience)
-      .setIssuedAt()
-      .setExpirationTime(expiry)
-      .setJti(randomUUID())
-      .sign(key);
-    return modelPrefix + token;
-  }
 
   /** Only the trusted job worker receives the token for a submitted model action. */
   async issueJobModel(claims: JobModelClaims, until: Date) {
@@ -307,17 +245,18 @@ export class RunTokens {
     return modelPrefix + token;
   }
   async issueNotesModel(claims: NotesModelClaims) {
-    const setupKey = claims.recordingId === null ? this.options.routineModelSigningKey : undefined;
+    const setupKey =
+      claims.recordingId === null ? this.options.notesSetupModelSigningKey : undefined;
     const key = setupKey ?? this.options.signingKey;
     if (!key) throw new Error('notes model signing key is unavailable');
     const token = await new SignJWT({ model: notesModelClaims.parse(claims) })
       .setProtectedHeader({
         alg: 'EdDSA',
-        typ: setupKey ? routineModelTokenType : modelTokenType,
+        typ: setupKey ? notesSetupModelTokenType : modelTokenType,
         kid: this.options.keyId,
       })
       .setIssuer(this.options.issuer)
-      .setAudience(setupKey ? routineModelAudience : modelAudience)
+      .setAudience(setupKey ? notesSetupModelAudience : modelAudience)
       .setIssuedAt()
       .setExpirationTime(claims.recordingId === null ? '60s' : `${NOTES_MODEL_SECONDS}s`)
       .setJti(randomUUID())
@@ -365,60 +304,6 @@ export class RunTokens {
       return speechClaims.parse(payload.speech);
     } catch {
       throw new AppError(401, 'unauthorized', 'speech credential is invalid or expired');
-    }
-  }
-  /** A routine run's token, valid until `until` and at most five minutes. */
-  async issueRoutine(workspaceId: string, binding: RoutineBinding, until: Date) {
-    const key = this.options.signingKey;
-    if (!key) throw new Error('run signing key is unavailable');
-    const expiry = Math.min(
-      Math.floor(Date.now() / 1000) + 300,
-      Math.floor(until.getTime() / 1000),
-    );
-    if (expiry <= Math.floor(Date.now() / 1000))
-      throw new AppError(409, 'lease_expired', 'run deadline passed');
-    const token = await new SignJWT({
-      routine: routineBinding.parse(binding),
-      workspace: workspaceId,
-    })
-      .setProtectedHeader({ alg: 'EdDSA', typ: 'retainer-routine+jwt', kid: this.options.keyId })
-      .setIssuer(this.options.issuer)
-      .setAudience(routineAudience)
-      .setIssuedAt()
-      .setExpirationTime(expiry)
-      .setJti(randomUUID())
-      .sign(key);
-    return routinePrefix + token;
-  }
-  /** Verifies a routine token's signature and lifetime; admission checks the run itself. */
-  async verifyRoutine(token: string): Promise<{ workspaceId: string; binding: RoutineBinding }> {
-    try {
-      if (!isRoutineToken(token)) throw new Error('wrong credential type');
-      const { payload, protectedHeader } = await jwtVerify(
-        token.slice(routinePrefix.length),
-        this.options.verificationKey,
-        {
-          algorithms: ['EdDSA'],
-          issuer: this.options.issuer,
-          audience: routineAudience,
-          maxTokenAge: '5m',
-          requiredClaims: ['iat', 'exp', 'jti'],
-        },
-      );
-      if (
-        protectedHeader.typ !== 'retainer-routine+jwt' ||
-        protectedHeader.kid !== this.options.keyId ||
-        typeof payload.iat !== 'number' ||
-        typeof payload.exp !== 'number' ||
-        payload.exp - payload.iat > 300
-      )
-        throw new Error('invalid routine token header or lifetime');
-      return {
-        workspaceId: z.uuid().parse(payload.workspace),
-        binding: routineBinding.parse(payload.routine),
-      };
-    } catch {
-      throw new AppError(401, 'unauthorized', 'routine credential is invalid or expired');
     }
   }
 
@@ -482,14 +367,14 @@ export class RunTokens {
     try {
       if (!isModelToken(token)) throw new Error('wrong credential type');
       const jwt = token.slice(modelPrefix.length);
-      const usingRoutineKey = decodeProtectedHeader(jwt).typ === routineModelTokenType;
-      const routineKey = this.options.routineModelVerificationKey;
-      const key = usingRoutineKey ? routineKey : this.options.verificationKey;
-      if (!key) throw new Error('routine model verification key is unavailable');
+      const usingSetupKey = decodeProtectedHeader(jwt).typ === notesSetupModelTokenType;
+      const setupVerificationKey = this.options.notesSetupModelVerificationKey;
+      const key = usingSetupKey ? setupVerificationKey : this.options.verificationKey;
+      if (!key) throw new Error('notes setup model verification key is unavailable');
       const { payload, protectedHeader } = await jwtVerify(jwt, key, {
         algorithms: ['EdDSA'],
         issuer: this.options.issuer,
-        audience: usingRoutineKey ? routineModelAudience : modelAudience,
+        audience: usingSetupKey ? notesSetupModelAudience : modelAudience,
         maxTokenAge: NOTES_MODEL_SECONDS,
         clockTolerance: graceSeconds,
         requiredClaims: ['iat', 'exp', 'jti'],
@@ -498,7 +383,7 @@ export class RunTokens {
       const setup = claims.kind === 'notes' && claims.recordingId === null;
       const lifetime = setup ? 60 : claims.kind === 'notes' ? NOTES_MODEL_SECONDS : 300;
       if (
-        protectedHeader.typ !== (usingRoutineKey ? routineModelTokenType : modelTokenType) ||
+        protectedHeader.typ !== (usingSetupKey ? notesSetupModelTokenType : modelTokenType) ||
         protectedHeader.kid !== this.options.keyId ||
         typeof payload.iat !== 'number' ||
         typeof payload.exp !== 'number' ||
@@ -506,12 +391,9 @@ export class RunTokens {
         Math.floor(Date.now() / 1000) - payload.iat > lifetime + graceSeconds
       )
         throw new Error('invalid model token header or lifetime');
-      // The hosted API can sign routine calls and the short, bounded notes
+      // The hosted API can sign the short, bounded notes
       // setup call. Processing a recording requires the separate run key.
-      if (
-        (usingRoutineKey || routineKey) &&
-        usingRoutineKey !== (claims.kind === 'routine' || setup)
-      )
+      if ((usingSetupKey || setupVerificationKey) && usingSetupKey !== setup)
         throw new Error('model claims do not match the signing key');
       return { ...claims, expiresAt: payload.exp };
     } catch {

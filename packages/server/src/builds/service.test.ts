@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAction, buildPreviewLink, prepareBuildSchema } from './service.js';
+import { buildPreviewLink, prepareBuildSchema } from './service.js';
 
 const id = '28c5d204-4bf3-4bd4-847c-9a70564768d3';
 
@@ -25,33 +25,6 @@ describe('prepared build contract', () => {
         target: { id, expectedUpdatedAt: '2026-11-29T00:00:00.000Z' },
       }).success,
     ).toBe(true);
-  });
-
-  it('takes a routine source by reference and requires an explicit active revision on edits', () => {
-    const definition = {
-      sourceId: id,
-      name: 'Routine',
-      description: 'A routine',
-      summary: 'Read a record.',
-      report: { verdict: 'full', gaps: [] },
-    };
-    expect(
-      prepareBuildSchema.safeParse({ feature: 'routine', definition, target: { id } }).success,
-    ).toBe(false);
-    expect(
-      prepareBuildSchema.safeParse({
-        feature: 'routine',
-        definition,
-        target: { id, expectedVersionId: null },
-      }).success,
-    ).toBe(true);
-    expect(
-      prepareBuildSchema.safeParse({
-        feature: 'routine',
-        definition: { ...definition, code: 'inline code' },
-      }).success,
-    ).toBe(false);
-    expect(buildAction.safeParse('approve').success).toBe(false);
   });
 
   it('uses the configured public origin or returns instructions with a relative path', () => {

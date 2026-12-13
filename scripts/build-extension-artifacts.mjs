@@ -18,8 +18,6 @@ import { stableJson } from '../packages/server/dist/stable-json.js';
 import {
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
-  ROUTINE_RUNNER_FUNCTION_ID,
-  ROUTINE_RUNNER_REGISTRATION_ID,
 } from '../packages/shared/dist/index.js';
 import { extensionRelease, extensionServerRange } from './extension-release.mjs';
 
@@ -565,7 +563,7 @@ writeGoogleCalendar(
   })),
 );
 
-// The trusted plan and routine runners have executable metadata and no extension catalog entry.
+// The trusted plan runner has executable metadata and no extension catalog entry.
 const planSandboxFiles = [
   'api-error.js',
   'sandbox-compiler.js',
@@ -573,12 +571,6 @@ const planSandboxFiles = [
   'sandbox-process.js',
 ];
 for (const { bundleId, registrationId, functionId, files } of [
-  {
-    bundleId: 'routine-runner',
-    registrationId: ROUTINE_RUNNER_REGISTRATION_ID,
-    functionId: ROUTINE_RUNNER_FUNCTION_ID,
-    files: ['routine.js', 'routine-sandbox.js', ...planSandboxFiles],
-  },
   {
     bundleId: 'job-runner',
     registrationId: JOB_RUNNER_REGISTRATION_ID,

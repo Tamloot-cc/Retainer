@@ -4,7 +4,12 @@ import { api, useWorkspace } from './client.js';
 
 type SavedFeature = 'dashboard' | 'view';
 type Event =
-  | { event: 'preview'; feature: SavedFeature | 'routine'; build: BuildContext; hasIssues: boolean }
+  | {
+      event: 'preview';
+      feature: SavedFeature | 'voice_agent';
+      build: BuildContext;
+      hasIssues: boolean;
+    }
   | { event: 'open'; feature: SavedFeature; visitId: string; targetId: string; hasIssues: boolean };
 
 function send(event: Event) {
@@ -12,7 +17,7 @@ function send(event: Event) {
 }
 
 export function useDraftPreview(
-  feature: SavedFeature | 'routine',
+  feature: SavedFeature | 'voice_agent',
   build: BuildContext | undefined,
   ready: boolean,
   hasIssues = false,

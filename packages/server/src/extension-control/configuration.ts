@@ -1,5 +1,4 @@
 import { type ExtensionManifest, runsHostedCode } from '@retainer/extension';
-import { ROUTINE_RUNNER_FUNCTION_ID, ROUTINE_RUNNER_REGISTRATION_ID } from '@retainer/shared';
 import { importJWK, importPKCS8, importSPKI } from 'jose';
 import { z } from 'zod';
 import { AgentTaskDispatcher, agentTaskDriver } from '../agent-sessions/dispatch.js';
@@ -21,7 +20,6 @@ import { createFileStorage } from '../file-storage/configuration.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
 import { recallFrom } from '../recordings/recall.js';
-import { expireRoutineTaskWaits } from '../routine-runtime/agent-tasks.js';
 import { Webhooks } from '../webhooks/service.js';
 import { ChangeMaintenance } from '../worker/changes.js';
 import { type Executable, ExecutionRegistry, ExtensionExecutor } from '../worker/extensions.js';
@@ -35,7 +33,6 @@ import {
 import { LauncherDriver } from '../worker/launch-driver.js';
 import { localNotesDispatch, notesWorkerFrom } from '../worker/notes-configuration.js';
 import { RecordingMaintenance } from '../worker/recordings.js';
-import { RoutineExecutor, RoutineMaintenance } from '../worker/routines.js';
 import { httpSpeechClient, Transcription } from '../worker/transcription.js';
 
 import { LauncherVerifier } from '../worker/verifier-driver.js';
@@ -58,9 +55,7 @@ const workerTriggers = {
 export function configuredAgentMaintenance(config: Config, sql: Sql, discovery: Sql) {
   const driver = agentTaskDriver(config);
   const tasks = driver ? new AgentTaskDispatcher(sql, discovery, driver) : undefined;
-  return agentMaintenance(sql, discovery, tasks, (workspace) =>
-    expireRoutineTaskWaits(sql, workspace),
-  );
+  return agentMaintenance(sql, discovery, tasks);
 }
 
 /** These are operator-provisioned release inputs. Workspace APIs cannot change them. */
@@ -98,18 +93,18 @@ export async function runTokensFrom(
       keyId: config.RETAINER_EXTENSION_RUN_KEY_ID,
       verificationKey,
       ...(signingKey ? { signingKey } : {}),
-      ...(config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY
+      ...(config.RETAINER_NOTES_SETUP_MODEL_PRIVATE_KEY
         ? {
-            routineModelSigningKey: await importPKCS8(
-              config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY,
+            notesSetupModelSigningKey: await importPKCS8(
+              config.RETAINER_NOTES_SETUP_MODEL_PRIVATE_KEY,
               'EdDSA',
             ),
           }
         : {}),
-      ...(config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY
+      ...(config.RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY
         ? {
-            routineModelVerificationKey: await importSPKI(
-              config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY,
+            notesSetupModelVerificationKey: await importSPKI(
+              config.RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY,
               'EdDSA',
             ),
           }
@@ -230,8 +225,6 @@ export async function extensionServices(
     const registry = executableEntries
       ? new ExecutionRegistry(executableEntries as Executable[])
       : undefined;
-    const routineRunner = registry?.find(ROUTINE_RUNNER_REGISTRATION_ID);
-    const routinesAvailable = !!tokens && routineRunner?.functionId === ROUTINE_RUNNER_FUNCTION_ID;
     const activationReady = new Set<string>();
     if (tokens && registry) {
       for (const release of catalog.runnable()) {
@@ -354,39 +347,6 @@ export async function extensionServices(
         upgrades: new Extensions(options.workerSql, catalog, broker, activationReady),
       });
     }
-    // Routines (routines spec §6.1): matching runs in change maintenance; the
-    // runs execute only where the routine runner bundle is deployed.
-    const routineMaintenance =
-      options.workerSql && discovery
-        ? new RoutineMaintenance(options.workerSql, discovery, routinesAvailable)
-        : undefined;
-    let routineExecutor: RoutineExecutor | undefined;
-    if (options.workerSql && discovery && tokens && routinesAvailable) {
-      const apiOrigin = config.RETAINER_EXTENSION_API_ORIGIN ?? config.RETAINER_PUBLIC_ORIGIN;
-      if (apiOrigin && config.RETAINER_EXTENSION_RUN_PRIVATE_KEY)
-        routineExecutor = new RoutineExecutor({
-          sql: options.workerSql,
-          discoverySql: discovery,
-          tokens,
-          driver: lambda
-            ? new LambdaDriver(
-                config.RETAINER_EXTENSION_LAMBDA_PREFIX,
-                undefined,
-                options.workerSql,
-              )
-            : new LauncherDriver(
-                config.RETAINER_EXTENSION_LAUNCHER_ORIGIN as string,
-                config.RETAINER_LAUNCHER_TOKEN as string,
-              ),
-          executable: routineRunner,
-          apiOrigin,
-          owner: `routines-${crypto.randomUUID()}`,
-          config: {
-            catalog: catalog.runtime,
-            modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
-          },
-        });
-    }
     // Without an executor (standalone apps only), change maintenance runs the
     // automatic upgrades the executor would.
     const changeMaintenance =
@@ -396,7 +356,6 @@ export async function extensionServices(
             discovery,
             changeQueue,
             executor ? undefined : new Extensions(options.workerSql, catalog, broker, activation),
-            routineMaintenance,
             configuredAgentMaintenance(config, options.workerSql, discovery),
           )
         : undefined;
@@ -413,8 +372,6 @@ export async function extensionServices(
       fileMaintenance,
       recordingMaintenance,
       changeMaintenance,
-      routineExecutor,
-      routinesAvailable,
       close,
     };
   } catch {

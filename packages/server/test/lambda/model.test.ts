@@ -1,17 +1,14 @@
-import { exportJWK, exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
+import { exportJWK, exportSPKI, generateKeyPair } from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../../src/config.js';
-import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { extensionServices } from '../../src/extension-control/configuration.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { createApiHandler } from '../../src/lambda/api.js';
 import { createModelApp } from '../../src/lambda/model.js';
 import { MAX_REQUEST_BYTES } from '../../src/model/proxy.js';
 import { reportTrace, reportUsage, USAGE_REPORT_PATH } from '../../src/model/routes.js';
 import type { UsageReport } from '../../src/model/usage.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { bodyOf, context, httpEvent } from '../helpers/lambda.js';
 import {
   claimRun,
   fakeAnthropic,
@@ -35,15 +32,13 @@ let t: TestApp,
   env: Record<string, string>,
   token: string,
   installationId: string,
-  executorTokens: Awaited<ReturnType<typeof testRunTokens>>['tokens'],
-  routineModelPrivateKey: string;
+  executorTokens: Awaited<ReturnType<typeof testRunTokens>>['tokens'];
 
 beforeAll(async () => {
   upstream = await fakeAnthropic();
   const { tokens, keys } = await testRunTokens();
   executorTokens = tokens;
-  const routineKeys = await generateKeyPair('EdDSA', { extractable: true });
-  routineModelPrivateKey = await exportPKCS8(routineKeys.privateKey);
+  const setupKeys = await generateKeyPair('EdDSA', { extractable: true });
   // No DATABASE_URL: the function admits model tokens by signature alone.
   env = {
     RETAINER_MODEL_API_KEY: 'sk-hosted-key',
@@ -51,7 +46,7 @@ beforeAll(async () => {
     RETAINER_EXTENSION_RUN_PUBLIC_KEY: JSON.stringify(await exportJWK(keys.publicKey)),
     RETAINER_EXTENSION_RUN_KEY_ID: 'test',
     RETAINER_EXTENSION_ISSUER: 'https://retainer.test',
-    RETAINER_ROUTINE_MODEL_PUBLIC_KEY: await exportSPKI(routineKeys.publicKey),
+    RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY: await exportSPKI(setupKeys.publicKey),
     RETAINER_PUBLIC_ORIGIN: 'http://retainer.test',
     RETAINER_MODEL_UPSTREAM_ORIGIN: upstream.origin,
   };
@@ -141,91 +136,6 @@ describe('the hosted model function', () => {
         payload: expect.objectContaining({ requestBody: Buffer.from(message).toString('base64') }),
       }),
     );
-  });
-
-  it('queues a hosted dry run and signs its metered model call with only the routine model key', async () => {
-    const origin = 'https://model.lambda-url.test';
-    const config = loadConfig({
-      DATABASE_URL: db.url,
-      RETAINER_EXTENSION_RUN_PUBLIC_KEY: env.RETAINER_EXTENSION_RUN_PUBLIC_KEY,
-      RETAINER_EXTENSION_RUN_KEY_ID: env.RETAINER_EXTENSION_RUN_KEY_ID,
-      RETAINER_EXTENSION_ISSUER: env.RETAINER_EXTENSION_ISSUER,
-      RETAINER_MODEL_ORIGIN: origin,
-      RETAINER_ROUTINE_MODEL_PRIVATE_KEY: routineModelPrivateKey,
-    });
-    const services = await extensionServices(config);
-    if (!services.tokens) throw new Error('API run tokens are unavailable');
-    const api = createApiHandler(
-      config,
-      db.connect({ role: RUNTIME_ROLE }),
-      { runTokens: services.tokens },
-      true,
-    );
-    const { workspace, keys } = await t.setupWorkspace(
-      { name: 'Hosted routine dry run' },
-      { agent: { actor: { type: 'agent', id: 'builder-test' }, scopes: ['read', 'write'] } },
-    );
-    const request = (path: string, key: string, body: unknown) =>
-      api(
-        httpEvent('POST', path, {
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        }),
-        context,
-      );
-    const company = await request('/v1/objects/company/records', keys.agent, {
-      values: { name: 'Acme' },
-    });
-    expect(company.statusCode).toBe(201);
-    // A dry run of a routine that calls the model: its call is metered like a run's.
-    const preview = await request('/v1/routines/preview', keys.agent, {
-      manifest: {
-        when: { kind: 'manual', object: 'company', label: 'Ask' },
-        uses: { tools: [], model: true },
-      },
-      code: `export async function main({ retainer }: RoutineContext<'company'>) {
-  return retainer.ai.generate({ instructions: 'Say hi', input: null, output: { type: 'string' } });
-}
-`,
-    });
-    expect(preview.statusCode).toBe(200);
-    const [jobId] = (JSON.parse(bodyOf(preview)) as { runs: string[] }).runs as [string];
-    await db.owner`
-      update routine_runs set status='running', fence=1, lease_until=clock_timestamp()+interval '1 minute'
-      where id=${jobId}`;
-    const runToken = await executorTokens.issueRoutine(
-      workspace.id,
-      { runId: jobId, routineId: null, fence: '1', mode: 'dry', tools: [] },
-      new Date(Date.now() + 60_000),
-    );
-    const effect = await request('/v1/routines/runtime/effects', runToken, {
-      position: 1,
-      operation: 'ai.generate',
-      args: { instructions: 'Say hi', input: null, output: { type: 'string' } },
-    });
-    expect(effect.statusCode).toBe(200);
-    const result = JSON.parse(bodyOf(effect)) as {
-      state: string;
-      model: { origin: string; token: string };
-    };
-    expect(result).toMatchObject({ state: 'model', model: { origin } });
-    await expect(executorTokens.verifyModel(result.model.token)).rejects.toMatchObject({
-      status: 401,
-    });
-    const reporting = {
-      origin: 'http://retainer.test',
-      secret: SECRET,
-      fetch: t.inProcessFetch as typeof fetch,
-    };
-    const app = await createModelApp(env, {
-      record: reportUsage(reporting),
-      trace: reportTrace(reporting),
-    });
-    const response = await post(app, message, result.model.token);
-    expect(response.status).toBe(200);
-    await response.text();
-    const usage = await db.owner`select kind from ai_usage where routine_run_id=${jobId}`;
-    expect(usage).toEqual([{ kind: 'routine' }]);
   });
 
   it('refuses a body over 6 MB with 413', async () => {

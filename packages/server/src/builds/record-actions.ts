@@ -35,7 +35,7 @@ export async function previewRecordAction(
   input: z.infer<typeof recordActionInput>,
   publicOrigin?: string,
 ) {
-  if (caller.run || caller.installation || caller.routine || caller.agent?.task)
+  if (caller.run || caller.installation || caller.agent?.task)
     throw forbidden('This connection cannot prepare a record action');
   return withRead(sql, caller, async (tx, schema) => {
     const record = await findLiveRecord(tx, caller.workspaceId, schema, input.recordId);

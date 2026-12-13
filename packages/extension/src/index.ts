@@ -126,7 +126,7 @@ const object = z.strictObject({
   labelField: name.optional(),
   fields: z.array(field).max(200),
 });
-// `then` would make the routine SDK's tools object look like a promise.
+// `then` would make the Job SDK's tools object look like a promise.
 const toolName = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,99}$/)
