@@ -447,7 +447,9 @@ async function getReview(ctx: CommandContext, id?: string) {
           inbox,
           schemaChanges,
           extensions: extensions.installations,
-          ...(inbox.jobQuestions ? { jobPlansUrl: ctx.workspacePage(workspace, 'jobs') } : {}),
+          ...(inbox.jobQuestions
+            ? { automationsUrl: ctx.workspacePage(workspace, 'automations?filter=attention') }
+            : {}),
         };
       }),
     ),
