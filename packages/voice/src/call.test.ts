@@ -1,4 +1,4 @@
-import type { CustomerSession } from '@retainer/shared';
+import { type CustomerSession, customerFinish } from '@retainer/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { type CallReview, openCustomerCall, type VoiceEvent, type VoiceModel } from './call.js';
 
@@ -30,6 +30,20 @@ const session = (seconds: number, silenceSeconds: number): CustomerSession => ({
   ],
 });
 
+const parameters: CustomerSession['tools'][number]['parameters'] = {
+  type: 'object',
+  properties: {},
+  required: [],
+  additionalProperties: false,
+};
+const messageTool: CustomerSession['tools'][number] = {
+  name: 'message',
+  description: '',
+  effect: 'write',
+  message: true,
+  parameters,
+};
+
 const outboundSession = (): CustomerSession => ({
   ...session(120, 60),
   recording: true,
@@ -56,6 +70,8 @@ async function fixture({
   silenceSeconds = 60,
   actionMs = 50,
   outbound = false,
+  message = false,
+  reviewMs = undefined as number | undefined,
   early = [] as Buffer[],
 } = {}) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -70,14 +86,14 @@ async function fixture({
       inputTokens: 5,
       outputTokens: 2,
     })),
+    promised: vi.fn<VoiceModel['promised']>(async () => ({ inputTokens: 7, outputTokens: 3 })),
     close: vi.fn(),
   };
+  const open = outbound ? outboundSession() : session(seconds, silenceSeconds);
+  if (message) open.tools.push(messageTool);
   const transport = { play: vi.fn(), mark: vi.fn(), close: vi.fn() };
   const api = {
-    claim: vi.fn().mockResolvedValue({
-      token: 'conv',
-      session: outbound ? outboundSession() : session(seconds, silenceSeconds),
-    }),
+    claim: vi.fn().mockResolvedValue({ token: 'conv', session: open }),
     action: vi.fn().mockResolvedValue({ outcome: 'done' }),
     finish: vi.fn().mockResolvedValue({ outcome: 'answered', eventId: null }),
   };
@@ -92,7 +108,7 @@ async function fixture({
       emit = events;
       return model;
     },
-    timeout: { actionMs, goodbyeMs: 1000, quietMs: 200 },
+    timeout: { actionMs, goodbyeMs: 1000, quietMs: 200, reviewMs },
   });
   const event = async (value: VoiceEvent) => {
     emit(value);
@@ -103,8 +119,8 @@ async function fixture({
   const speak = () => event({ type: 'audio', pcm: voice });
   const words = (role: 'customer' | 'agent', text: string, startMs: number, endMs: number) =>
     event({ type: 'transcript', role, text, startMs, endMs });
-  const act = (name: string, key = name) =>
-    event({ type: 'actions', actions: [{ id: key, name, input: {} }] });
+  const act = (name: string, key = name, handoff?: string) =>
+    event({ type: 'actions', actions: [{ id: key, name, input: {}, handoff }] });
   const finished = () => api.finish.mock.lastCall?.[2];
   return { recording, call, api, transport, model, event, speak, words, act, finished };
 }
@@ -244,7 +260,10 @@ it('says goodbye before its time limit, and handles a lost API', async () => {
   expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('time limit'));
   await vi.advanceTimersByTimeAsync(1300);
   expect(transport.close).toHaveBeenCalledTimes(1);
-  expect(api.finish).toHaveBeenCalledTimes(1);
+  // Once more without the trace, for an API that refused it. Then it gives up.
+  expect(api.finish).toHaveBeenCalledTimes(2);
+  expect(api.finish.mock.calls[0]?.[2]).toHaveProperty('trace');
+  expect(api.finish.mock.lastCall?.[2]).not.toHaveProperty('trace');
 });
 
 it('does not hold a call open when the agent says nothing', async () => {
@@ -465,4 +484,302 @@ it('drains final words and usage without playing audio or running actions after 
     transcript: [{ text: 'Wrong number' }],
     usage: { inputTokens: 8, outputTokens: 3 },
   });
+});
+
+it('traces a hand-off across two responses with the action it asked for', async () => {
+  const { call, event, speak, words, act, finished } = await fixture();
+  const start = Date.now();
+  await speak();
+  await words('customer', 'When?', 1000, 1400);
+  await event({ type: 'handoff', id: 'h1', state: 'open' });
+  await vi.advanceTimersByTimeAsync(500);
+  await act('lookup', 'c1', 'h1');
+  await vi.advanceTimersByTimeAsync(700);
+  await event({ type: 'handoff', id: 'h1', state: 'open', text: 'Tuesday at ten.' });
+  await event({ type: 'handoff', id: 'h1', state: 'completed' });
+  // The agent said "let me check", and the backend had nothing to run.
+  await event({ type: 'handoff', id: 'h2', state: 'open' });
+  await event({ type: 'handoff', id: 'h2', state: 'completed', text: 'No action is needed.' });
+  await event({ type: 'handoff', id: 'h3', state: 'failed' });
+  await event({ type: 'handoff', id: 'h4', state: 'open' });
+  await act('end', 'c2', 'h4');
+  await call?.stop();
+  const time = (ms: number) => new Date(start + ms).toISOString();
+  const { trace, transcript } = finished();
+  expect(trace).toEqual([
+    {
+      type: 'handoff',
+      id: 'h1',
+      at: time(0),
+      endedAt: time(1200),
+      state: 'completed',
+      text: 'Tuesday at ten.',
+    },
+    {
+      type: 'action',
+      key: 'c1',
+      name: 'lookup',
+      handoff: 'h1',
+      at: time(500),
+      endedAt: time(500),
+      outcome: 'done',
+    },
+    expect.objectContaining({ id: 'h2', state: 'completed', text: 'No action is needed.' }),
+    expect.objectContaining({ id: 'h3', state: 'failed', text: '' }),
+    { type: 'handoff', id: 'h4', at: time(1200), state: 'open', text: '' },
+    expect.objectContaining({ key: 'c2', name: 'end', handoff: 'h4', outcome: 'done' }),
+  ]);
+  expect(transcript).toEqual([
+    { role: 'customer', text: 'When?', at: time(1000), endedAt: time(1400) },
+  ]);
+  expect(customerFinish.safeParse(finished()).success).toBe(true);
+});
+
+it('times the transcript from the first audio the model was sent', async () => {
+  const { call, words, finished } = await fixture({ early: Array(50).fill(quiet) });
+  const ready = Date.now();
+  await words('customer', 'Hello?', 200, 600);
+  await call?.stop();
+  expect(finished().transcript[0].at).toBe(new Date(ready - 800).toISOString());
+});
+
+it('keeps an action that was still running at hang-up, without an end', async () => {
+  const { api, act, call, finished } = await fixture();
+  api.action.mockReturnValue(new Promise(() => {}));
+  await act('lookup');
+  await call?.stop();
+  expect(finished().trace).toEqual([
+    expect.objectContaining({ key: 'lookup', outcome: 'unknown' }),
+  ]);
+  expect(finished().trace[0]).not.toHaveProperty('endedAt');
+});
+
+it('drops the oldest of a trace that is too large, and never the transcript', async () => {
+  const { call, event, words, finished } = await fixture();
+  for (let n = 0; n < 250; n++)
+    await words(n % 2 ? 'agent' : 'customer', '\u05d0'.repeat(200), n * 5000, n * 5000 + 900);
+  for (let n = 0; n < 320; n++)
+    await event({ type: 'handoff', id: `h${n}`, state: 'completed', text: '\u05d0'.repeat(5000) });
+  await call?.stop();
+  const body = finished();
+  expect(customerFinish.safeParse(body).success).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(256 * 1024);
+  expect(body.transcript).toHaveLength(250);
+  expect(body.trace.length).toBeGreaterThan(10);
+  expect(body.trace.at(-1)).toMatchObject({ id: 'h319' });
+});
+
+it('keeps nothing a mailbox said in the trace', async () => {
+  const { event, words, act, finished } = await fixture({ outbound: true, message: true });
+  await words('customer', 'Dana is away until May', 0, 900);
+  await event({ type: 'handoff', id: 'h1', state: 'open', text: 'Dana is away until May.' });
+  await act('voicemail', 'vm', 'h1');
+  expect(finished().trace).toMatchObject([
+    { type: 'handoff', text: '' },
+    { type: 'action', name: 'voicemail', outcome: 'done' },
+  ]);
+  expect(JSON.stringify(finished().trace)).not.toContain('Dana');
+});
+
+const callback = { id: 'late', name: 'message', input: { text: 'Call Dana' } };
+const promise = { action: callback, inputTokens: 7, outputTokens: 3 };
+
+it('saves a promised callback once the line is down', async () => {
+  const { api, call, model, speak, words, transport, event, finished } = await fixture({
+    message: true,
+  });
+  model.promised.mockResolvedValue(promise);
+  await speak();
+  await words('agent', 'Reception will call you, all right?', 0, 900);
+  await words('customer', 'Yes', 1000, 1300);
+  await event({ type: 'lost' });
+  expect(transport.close).toHaveBeenCalledOnce();
+  await call?.stop();
+  expect(api.action).toHaveBeenCalledExactlyOnceWith(
+    'id',
+    'conv',
+    'message',
+    'late',
+    callback.input,
+    expect.any(AbortSignal),
+  );
+  expect(api.action.mock.invocationCallOrder[0]).toBeLessThan(
+    api.finish.mock.invocationCallOrder[0] ?? 0,
+  );
+  expect(transport.close.mock.invocationCallOrder[0]).toBeLessThan(
+    model.promised.mock.invocationCallOrder[0] ?? 0,
+  );
+  expect(finished()).toMatchObject({
+    trace: [{ key: 'late', name: 'message', outcome: 'done', afterCall: true }],
+    usage: { inputTokens: 7, outputTokens: 3 },
+  });
+});
+
+it('hangs up before it looks for a promise, and reviews the call meanwhile', async () => {
+  const { act, call, model, speak, words, transport, finished } = await fixture({ message: true });
+  let answer!: (value: typeof promise) => void;
+  model.promised.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await speak();
+  await words('customer', 'Yes, call me', 0, 900);
+  // The agent is already saying goodbye, which must not stop the save.
+  await act('end');
+  await speak();
+  await vi.advanceTimersByTimeAsync(200);
+  call?.played(transport.mark.mock.lastCall?.[0]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(transport.close).toHaveBeenCalledOnce();
+  expect(model.promised).toHaveBeenCalledOnce();
+  expect(model.review).toHaveBeenCalledOnce();
+  expect(finished()).toBeUndefined();
+  answer(promise);
+  await call?.stop();
+  expect(finished()).toMatchObject({
+    outcome: 'answered',
+    summary: 'The customer asked a question.',
+    trace: [{ name: 'end' }, { key: 'late', outcome: 'done', afterCall: true }],
+    usage: { inputTokens: 12, outputTokens: 5 },
+  });
+  expect(model.review).toHaveBeenCalledOnce();
+});
+
+it('saves nothing when nothing was promised', async () => {
+  const { api, call, model, speak, words, finished } = await fixture({ message: true });
+  await speak();
+  await words('customer', 'No need, thanks', 0, 900);
+  await call?.stop();
+  expect(model.promised).toHaveBeenCalledOnce();
+  expect(api.action).not.toHaveBeenCalled();
+  expect(finished()).toMatchObject({ outcome: 'answered', trace: [], usage: { inputTokens: 12 } });
+});
+
+it.each(['done', 'pending_review', 'unknown'])(
+  'never saves again after a message that came back %s',
+  async (outcome) => {
+    const { api, act, call, model, speak, words } = await fixture({ message: true });
+    api.action.mockResolvedValue({ outcome });
+    await speak();
+    await words('customer', 'Call me', 0, 900);
+    await act('message');
+    await call?.stop();
+    expect(model.promised).not.toHaveBeenCalled();
+    expect(api.action).toHaveBeenCalledOnce();
+  },
+);
+
+it('waits for a message that was being saved at hang-up', async () => {
+  const { api, act, call, model, speak, words, finished } = await fixture({ message: true });
+  let saved!: (value: object) => void;
+  api.action.mockReturnValue(new Promise((resolve) => (saved = resolve)));
+  await speak();
+  await words('customer', 'Call me', 0, 900);
+  await act('message');
+  const stopped = call?.stop();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(finished()).toBeUndefined();
+  saved({ outcome: 'done' });
+  await stopped;
+  expect(model.promised).not.toHaveBeenCalled();
+  expect(finished().trace).toMatchObject([{ key: 'message', outcome: 'done' }]);
+});
+
+it('saves a message that was refused during the call, correcting it once if needed', async () => {
+  const { api, act, call, model, speak, words, finished } = await fixture({ message: true });
+  const refusal = { outcome: 'refused', reason: 'Give the phone number with +' };
+  api.action.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+  const seen: string[][] = [];
+  model.promised.mockImplementation(async (_lines, ran) => {
+    seen.push(ran.map(({ result }) => result.outcome));
+    return { ...promise, action: { ...callback, id: `late-${seen.length}` } };
+  });
+  await speak();
+  await words('customer', 'Call me', 0, 900);
+  await act('message');
+  await call?.stop();
+  expect(seen).toEqual([['refused'], ['refused', 'refused']]);
+  expect(model.promised.mock.calls[0]?.[1][0]?.result).toEqual(refusal);
+  expect(model.review).toHaveBeenCalledOnce();
+  expect(finished().trace).toMatchObject([
+    { key: 'message', outcome: 'refused' },
+    { key: 'late-1', outcome: 'refused', afterCall: true },
+    { key: 'late-2', outcome: 'done', afterCall: true },
+  ]);
+});
+
+it.each([
+  ['refused', 2],
+  ['unknown', 1],
+])('tells the summary when a promised message came back %s', async (outcome, tries) => {
+  const { api, call, model, speak, words, finished } = await fixture({ message: true });
+  api.action.mockResolvedValue({ outcome });
+  model.promised.mockResolvedValue(promise);
+  model.review.mockImplementation(async (_lines, _signal, unsaved) => ({
+    state: 'over',
+    summary: unsaved ? 'Staff must still call back.' : 'A callback was saved.',
+    inputTokens: 1,
+    outputTokens: 1,
+  }));
+  await speak();
+  await words('customer', 'Call me', 0, 900);
+  await call?.stop();
+  expect(api.action).toHaveBeenCalledTimes(tries);
+  expect(finished().summary).toBe('Staff must still call back.');
+});
+
+it('finishes a call whose promise check fails or never answers', async () => {
+  for (const check of [
+    () => Promise.reject(new Error('Backend down')),
+    (_lines: unknown, _actions: unknown, signal: AbortSignal) =>
+      new Promise<never>((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason)),
+      ),
+  ]) {
+    const { api, call, model, speak, words, finished } = await fixture({
+      message: true,
+      reviewMs: 20,
+    });
+    model.promised.mockImplementation(check);
+    await speak();
+    await words('customer', 'Call me', 0, 900);
+    await call?.stop();
+    expect(api.action).not.toHaveBeenCalled();
+    expect(finished()).toMatchObject({
+      outcome: 'answered',
+      summary: 'The customer asked a question.',
+      transcript: [{ text: 'Call me' }],
+    });
+  }
+});
+
+it('ends a call at its limit early enough to save a message', async () => {
+  const { api, model, speak, words, transport, finished } = await fixture({
+    message: true,
+    seconds: 60,
+  });
+  model.promised.mockResolvedValue(promise);
+  await speak();
+  await words('customer', 'Call me', 0, 900);
+  // The person goes on, so the line is never quiet.
+  for (let second = 1; second < 52; second++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    await speak();
+  }
+  expect(transport.close).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transport.close).toHaveBeenCalledOnce();
+  expect(api.action).toHaveBeenCalledOnce();
+  expect(finished()).toMatchObject({ outcome: 'answered', trace: [{ afterCall: true }] });
+});
+
+it('does not save a message for a mailbox the agent spoke to', async () => {
+  const { api, call, model, speak, words, finished } = await fixture({
+    outbound: true,
+    message: true,
+  });
+  model.promised.mockResolvedValue(promise);
+  model.review.mockResolvedValue(mailbox);
+  await words('customer', 'Leave a message', 0, 900);
+  await speak();
+  await call?.stop();
+  expect(api.action).not.toHaveBeenCalled();
+  expect(finished()).toMatchObject({ outcome: 'voicemail', trace: [] });
 });

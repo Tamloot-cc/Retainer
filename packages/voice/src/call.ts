@@ -3,10 +3,17 @@ import type {
   CustomerFinish,
   CustomerRuntimeApi,
   CustomerSession,
+  CustomerTrace,
   CustomerTranscript,
 } from '@retainer/shared';
 
-export type VoiceAction = { id: string; name: string; input: Record<string, unknown> };
+export type VoiceAction = {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  /** The hand-off that asked for it. */
+  handoff?: string;
+};
 
 export type VoiceEvent =
   | { type: 'ready' }
@@ -21,8 +28,15 @@ export type VoiceEvent =
       endMs: number;
     }
   | { type: 'actions'; actions: VoiceAction[] }
+  /** The voice model handed work to its backend model, which said something or ended it. */
+  | { type: 'handoff'; id: string; state: HandOff['state']; text?: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
   | { type: 'lost' };
+
+type HandOff = Extract<CustomerTrace[number], { type: 'handoff' }>;
+type TracedAction = Extract<CustomerTrace[number], { type: 'action' }>;
+/** An action of the call, as the check for a promised message reads it. */
+export type ActionRun = { name: string; input: object; result: CustomerActionResult };
 
 export type CallReview = {
   /** `mailbox` when only a recording answered, `over` when nothing is left to say. */
@@ -37,8 +51,21 @@ export type VoiceModel = {
   /** Tells the agent to speak, optionally with words to say. */
   say(instructions: string, words?: string): void;
   results(results: { id: string; result: CustomerActionResult }[]): void;
-  /** Reads the call so far without a word on the line. */
-  review(transcript: CustomerTranscript, signal: AbortSignal): Promise<CallReview>;
+  /**
+   * Reads the call so far without a word on the line. `unsaved`: the message the
+   * agent promised did not reach the team.
+   */
+  review(
+    transcript: CustomerTranscript,
+    signal: AbortSignal,
+    unsaved?: boolean,
+  ): Promise<CallReview>;
+  /** The message action the agent promised the customer and never ran, if any. */
+  promised(
+    transcript: CustomerTranscript,
+    actions: ActionRun[],
+    signal: AbortSignal,
+  ): Promise<{ action?: VoiceAction; inputTokens: number; outputTokens: number }>;
   /** Stop the session, allowing its last transcript and usage events to arrive. */
   close(): Promise<void> | void;
 };
@@ -68,6 +95,27 @@ const PAUSE_MS = 1200;
 /** A customer louder than a line's usual noise for this long is speaking. */
 const SPEECH_MS = 200;
 const LINE_NOISE = 1000;
+
+/**
+ * The API refuses actions after a call's deadline, so a call that can take a
+ * message ends this much earlier, leaving time to save a promised one.
+ */
+const SAVE_MS = 8000;
+/** The API takes a finish of 256 KB, and the transcript goes before the trace. */
+const FINISH_BYTES = 250_000;
+const TRANSCRIPT_BYTES = 200_000;
+
+/** The newest items that fit. */
+function newest<T>(items: T[], bytes: number) {
+  let left = bytes;
+  let start = items.length;
+  while (start > 0) {
+    left -= Buffer.byteLength(JSON.stringify(items[start - 1])) + 1;
+    if (left < 0) break;
+    start--;
+  }
+  return items.slice(start);
+}
 
 /** Whether PCM16 audio holds a voice rather than silence. */
 function voiced(pcm: Buffer, level = 300) {
@@ -127,6 +175,9 @@ export async function openCustomerCall({
   const transcript: (CustomerTranscript[number] & { startMs: number; endMs: number })[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   const actionsSeen = new Set<string>();
+  const trace: CustomerTrace = [];
+  const ran: ActionRun[] = [];
+  const messages: Promise<CustomerActionResult>[] = [];
   let live: VoiceModel;
   let startedAt = 0;
   let heard = false;
@@ -152,16 +203,47 @@ export async function openCustomerCall({
   let idle: NodeJS.Timeout | undefined;
   let goodbye: NodeJS.Timeout | undefined;
 
-  const review = async () => {
+  const now = () => new Date().toISOString();
+  const addUsage = (used: typeof usage) => {
+    usage.inputTokens += used.inputTokens;
+    usage.outputTokens += used.outputTokens;
+  };
+  const reviewMs = timeout.reviewMs ?? 8000;
+  const review = async (unsaved?: boolean) => {
     try {
-      const signal = AbortSignal.timeout(timeout.reviewMs ?? 8000);
-      const result = await live.review(lines(), signal);
-      usage.inputTokens += result.inputTokens;
-      usage.outputTokens += result.outputTokens;
+      const result = await live.review(lines(), AbortSignal.timeout(reviewMs), unsaved);
+      addUsage(result);
       return result;
     } catch {
       return undefined;
     }
+  };
+  /**
+   * An agent can promise a callback and never save it, or lose the line first.
+   * Returns whether it was saved, or nothing when there was none to save.
+   */
+  const savePromised = async (reviewed?: ReturnType<typeof review>) => {
+    if (!session.tools.some(({ message }) => message)) return;
+    // An unknown one may have been saved, so only refusals are tried again.
+    if ((await Promise.all(messages)).some(({ outcome }) => outcome !== 'refused')) return;
+    let saved: false | undefined;
+    try {
+      // A refusal saved nothing, so the model may correct its input once.
+      for (let tries = 0; tries < 2; tries++) {
+        const left = Date.parse(session.limits.deadline) - Date.now();
+        if (left <= 0) break;
+        const signal = AbortSignal.timeout(Math.min(left, reviewMs));
+        const { action, ...used } = await live.promised(lines(), ran, signal);
+        addUsage(used);
+        if (!action || (outbound && (await reviewed)?.state === 'mailbox')) break;
+        saved = false;
+        const { outcome } = await runAction(action, true);
+        if (outcome !== 'refused') return outcome !== 'unknown';
+      }
+    } catch {
+      // The call still finishes with its transcript.
+    }
+    return saved;
   };
   /** Agents can say goodbye and not hang up, or miss that a mailbox answered. */
   const hangUpIfOver = async () => {
@@ -189,7 +271,12 @@ export async function openCustomerCall({
   const speechPending = () => speaking() || Date.now() - loudAt < SPEECH_MS;
   const lines = () =>
     transcript
-      .map(({ role, text, at }) => ({ role, text: text.trim().slice(0, 8000), at }))
+      .map(({ role, text, at, endMs }) => ({
+        role,
+        text: text.trim().slice(0, 8000),
+        at,
+        endedAt: new Date(startedAt + endMs).toISOString(),
+      }))
       .filter(({ text }) => text);
   const finish = (forced?: CustomerFinish['outcome'], disconnect = true) => {
     if (finishPromise) return finishPromise;
@@ -212,13 +299,40 @@ export async function openCustomerCall({
       let outcome = forced ?? (heard ? 'answered' : 'abandoned');
       // Even at the greeting deadline, classify the last words before keeping audio.
       const checkMailbox = silentOutbound && heard && outcome === 'failed';
-      const result = outcome === 'answered' || checkMailbox ? await review() : undefined;
+      const reviewed = outcome === 'answered' || checkMailbox ? review() : undefined;
+      const saving = heard && spoke && outcome !== 'voicemail' ? savePromised(reviewed) : undefined;
+      let result = await reviewed;
       if (outbound && result?.state === 'mailbox') outcome = 'voicemail';
+      // The agent may have told the customer it was saved, and the first summary believed it.
+      if ((await saving) === false && reviewed) result = await review(true);
       const summary = outcome === 'answered' ? (result?.summary ?? '').slice(0, 1000) : '';
       // A mailbox heard no conversation, so no audio of it is kept.
       if (outcome !== 'voicemail') await recording?.seal().catch(() => undefined);
+      const said = newest(lines(), TRANSCRIPT_BYTES);
+      const did = trace.map((entry) =>
+        entry.type === 'handoff'
+          ? // Nothing heard in a mailbox is kept, and the backend may have repeated it.
+            { ...entry, text: outcome === 'voicemail' ? '' : entry.text.trim().slice(0, 4000) }
+          : entry,
+      );
+      const left = FINISH_BYTES - Buffer.byteLength(JSON.stringify(said));
       await api
-        .finish(id, token, { outcome, summary, transcript: lines(), usage })
+        .finish(id, token, {
+          outcome,
+          summary,
+          transcript: said,
+          trace: newest(did.slice(-300), left),
+          usage,
+        })
+        // An API that refuses the trace, such as an older one, still gets the conversation.
+        .catch(() =>
+          api.finish(id, token, {
+            outcome,
+            summary,
+            transcript: said.map(({ role, text, at }) => ({ role, text, at })),
+            usage,
+          }),
+        )
         .catch(() => undefined);
     })();
     return finishPromise;
@@ -261,17 +375,39 @@ export async function openCustomerCall({
     );
   };
 
-  async function runAction({ id: key, name, input }: VoiceAction): Promise<CustomerActionResult> {
+  async function runAction(action: VoiceAction, afterCall?: true): Promise<CustomerActionResult> {
+    const { id: key, name, input, handoff } = action;
     const tool = session.tools.find((tool) => tool.name === name);
-    if (!tool || ending) return { outcome: tool?.end ? 'done' : 'refused' };
+    const entry: TracedAction = {
+      type: 'action',
+      key,
+      name,
+      ...(handoff && { handoff }),
+      at: now(),
+      outcome: 'unknown',
+      ...(afterCall && { afterCall }),
+    };
+    trace.push(entry);
+    const ended = (result: CustomerActionResult) => {
+      entry.outcome = result.outcome;
+      entry.endedAt = now();
+      ran.push({ name, input, result });
+      return result;
+    };
+    if (!tool || (ending && !afterCall)) return ended({ outcome: tool?.end ? 'done' : 'refused' });
     if (tool.voicemail) {
       void finish('voicemail');
-      return { outcome: 'done' };
+      return ended({ outcome: 'done' });
     }
     if (tool.end) {
       end();
-      return { outcome: 'done' };
+      return ended({ outcome: 'done' });
     }
+    const result = callApi(action);
+    if (tool.message) messages.push(result);
+    return ended(await result);
+  }
+  async function callApi({ id: key, name, input }: VoiceAction): Promise<CustomerActionResult> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const result = await Promise.race([
@@ -324,22 +460,34 @@ export async function openCustomerCall({
       });
   };
 
+  const addHandOff = ({ id, state, text }: Extract<VoiceEvent, { type: 'handoff' }>) => {
+    let entry = trace.find(
+      (entry): entry is HandOff => entry.type === 'handoff' && entry.id === id,
+    );
+    if (!entry) {
+      entry = { type: 'handoff', id, at: now(), state, text: '' };
+      trace.push(entry);
+    }
+    entry.state = state;
+    entry.endedAt = state === 'open' ? undefined : now();
+    if (text) entry.text += `${text}\n`;
+  };
+
   const event = (event: VoiceEvent) => {
     if (drained) return;
-    if (event.type === 'usage') {
-      usage.inputTokens += event.inputTokens;
-      usage.outputTokens += event.outputTokens;
-    }
+    if (event.type === 'usage') addUsage(event);
+    if (event.type === 'handoff') addHandOff(event);
     if (event.type === 'transcript') {
       addWords(event);
       if (event.role === 'customer') heard = true;
     }
-    // While closing, only collect the final words and usage. No more actions or audio.
+    // While closing, only collect the final words, hand-offs and usage. No more actions or audio.
     if (closed) return;
     switch (event.type) {
       case 'ready':
         if (startedAt) break;
-        startedAt = Date.now();
+        // The model's clock starts with the first audio it is sent, which waited here.
+        startedAt = Date.now() - early.reduce((ms, { length }) => ms + length / 48, 0);
         for (const pcm of early) listen(pcm);
         early = [];
         if (outbound) {
@@ -394,7 +542,9 @@ export async function openCustomerCall({
     recording?.input(pcm);
     live.audio(pcm);
   };
-  const remaining = Date.parse(session.limits.deadline) - Date.now();
+  const allowed = Date.parse(session.limits.deadline) - Date.now();
+  const spare = session.tools.some(({ message }) => message) ? Math.min(SAVE_MS, allowed / 6) : 0;
+  const remaining = allowed - spare;
   hardLimit = setTimeout(() => void finish(), Math.max(0, remaining));
   const reserve = Math.min(goodbyeMs + quietMs, Math.ceil(remaining / 3));
   limit = setTimeout(
