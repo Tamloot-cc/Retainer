@@ -483,6 +483,8 @@ export type JobBulkReview = JobBulkReviewLink & {
 };
 export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
   records: { requestedId: string; id: string; label: string | null }[];
+  /** Stable across input edits, but changes when the reviewed authority or records change. */
+  scopeProof?: string;
 };
 export type JobPreviewReport = {
   id: string;

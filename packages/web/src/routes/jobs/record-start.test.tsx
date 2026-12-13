@@ -1,6 +1,7 @@
+import { RetainerApiError } from '@retainer/sdk';
 import type { JobPlanDetail, PreparedJobBatch, Session } from '@retainer/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
@@ -11,7 +12,10 @@ vi.mock('@tanstack/react-router', async (original) => {
   return mockRouter(original);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  vi.restoreAllMocks();
+});
 
 function setup(hasInputs: boolean, single = false) {
   const action = { planId: 'plan', versionId: 'v2', objectTypeId: 'person', label: 'Follow up' };
@@ -62,6 +66,7 @@ function setup(hasInputs: boolean, single = false) {
     planId: 'plan',
     versionId: 'v2',
     approvalProof: 'approval',
+    scopeProof: 'original-scope',
     name: 'Personal follow-up',
     description: null,
     goal: 'Follow up with each person',
@@ -81,7 +86,9 @@ function setup(hasInputs: boolean, single = false) {
   const start = vi.spyOn(api, 'startJobsBulk');
   const user = userEvent.setup();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: 'always' } } })}
+    >
       <WorkspaceContext.Provider
         value={{
           session: { workspace: { id: 'ws' } } as Session,
@@ -96,7 +103,7 @@ function setup(hasInputs: boolean, single = false) {
   return { prepare, start, prepared, recordIds, user };
 }
 
-it.each(['blank', 'edited', 'account changed'])(
+it.each(['blank', 'edited', 'account changed', 'same account label'])(
   'starts from a single contact with optional guidance (%s)',
   async (scenario) => {
     const { prepare, start, prepared, user } = setup(false, true);
@@ -108,6 +115,7 @@ it.each(['blank', 'edited', 'account changed'])(
     expect(screen.queryByRole('button', { name: 'Review job' })).toBeNull();
     const button = screen.getByRole('button', { name: 'Start job' });
     const edited = scenario !== 'blank';
+    const scopeChanged = scenario === 'account changed' || scenario === 'same account label';
     const input: PreparedJobBatch['input'] = edited ? { guidance: 'Evenings' } : {};
     if (edited) {
       await user.type(field, 'Evenings');
@@ -115,6 +123,7 @@ it.each(['blank', 'edited', 'account changed'])(
         ...prepared,
         input,
         approvalProof: 'updated',
+        scopeProof: scopeChanged ? 'new-scope' : prepared.scopeProof,
         ...(scenario === 'account changed'
           ? { accounts: [{ label: 'new@example.test', provider: 'gmail' }] }
           : {}),
@@ -122,9 +131,10 @@ it.each(['blank', 'edited', 'account changed'])(
     }
     expect(start).not.toHaveBeenCalled();
     await user.click(button);
-    if (scenario === 'account changed') {
+    if (scopeChanged) {
       await screen.findByText('Job details changed. Check the updated details above.');
-      expect(screen.getByText(/new@example.test/)).toBeTruthy();
+      const label = scenario === 'account changed' ? 'new@example.test' : 'casey@example.test';
+      expect(screen.getByText(new RegExp(label))).toBeTruthy();
       expect(field).toHaveProperty('value', 'Evenings');
       expect(start).not.toHaveBeenCalled();
       await user.click(button);
@@ -148,6 +158,46 @@ it.each(['blank', 'edited', 'account changed'])(
     expect(start.mock.calls[1]).toEqual(start.mock.calls[0]);
   },
 );
+
+it('keeps the contact review across window focus and refreshes a rejected proof on request', async () => {
+  const { prepare, start, prepared, user } = setup(false, true);
+  const input = { guidance: 'Evenings' };
+  start
+    .mockRejectedValueOnce(
+      new RetainerApiError(409, 'job_approval_changed', 'Review this account again'),
+    )
+    .mockResolvedValueOnce({ items: [{ recordId: 'a', jobId: 'job-a', receiptId: 'receipt' }] });
+  const guidance = await screen.findByRole('textbox', { name: 'Guidance (optional)' });
+  prepare.mockResolvedValueOnce({ ...prepared, input, approvalProof: 'with-guidance' });
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  expect(prepare).toHaveBeenCalledTimes(1);
+  await user.type(guidance, 'Evenings');
+  await user.click(screen.getByRole('button', { name: 'Start job' }));
+  await screen.findByText('Review this account again');
+  prepare.mockResolvedValueOnce({
+    ...prepared,
+    input,
+    approvalProof: 'refreshed',
+    scopeProof: 'new-scope',
+    accounts: [{ label: 'new@example.test', provider: 'gmail' }],
+  });
+  await user.click(screen.getByRole('button', { name: 'Review again' }));
+  await screen.findByText('Job details changed. Check the updated details above.');
+  expect(screen.getByText(/new@example.test/)).toBeTruthy();
+  expect(guidance).toHaveProperty('value', 'Evenings');
+  expect(guidance.matches(':disabled')).toBe(false);
+  expect(start).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Start job' }));
+  await screen.findByText('Job started');
+  expect(start).toHaveBeenLastCalledWith(
+    'plan',
+    { recordIds: ['a'], expectedVersionId: 'v2', input, approvalProof: 'refreshed' },
+    start.mock.calls[0]?.[2],
+  );
+});
 
 it.each([false, true])(
   'reviews before Start and retries with the same request key (has inputs: %s)',

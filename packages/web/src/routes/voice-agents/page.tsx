@@ -221,7 +221,7 @@ export function VoiceAgentPage() {
               warnings={proposal.check.warnings}
             />
             <BuildProblems problems={proposal.check.problems} />
-            {!failure && !proposal.check.problems.length && canMutate(session) && (
+            {!proposal.check.problems.length && canMutate(session) && (
               <CustomerPreview id={id} proposalId={proposal.id} definition={proposal.definition} />
             )}
           </DraftCard>

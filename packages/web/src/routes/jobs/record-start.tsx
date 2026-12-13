@@ -1,3 +1,4 @@
+import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
   type JobBulkPrepareInput,
@@ -86,6 +87,7 @@ export function JobRecordStart({
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
   const [requestId] = useState(() => crypto.randomUUID());
+  const [reviewChanged, setReviewChanged] = useState(false);
   const plan = useQuery({
     queryKey: [...key, 'plan', action.planId],
     queryFn: ({ signal }) => api.jobPlan(action.planId, signal),
@@ -113,6 +115,8 @@ export function JobRecordStart({
     enabled: (noFields || inline) && recordIds.length <= maxJobBatchSize,
     queryFn: () => reviewInput({}),
     staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
   const prepare = useMutation({ mutationFn: reviewInput });
@@ -128,6 +132,17 @@ export function JobRecordStart({
 
   const review = prepare.data ?? automatic.data;
   const pending = prepare.isPending || start.isPending;
+  const approvalChanged =
+    start.error instanceof RetainerApiError && start.error.code === 'job_approval_changed';
+  function reviewAgain() {
+    if (!start.variables || pending) return;
+    prepare.mutate(start.variables.request.input, {
+      onSuccess() {
+        setReviewChanged(true);
+        start.reset();
+      },
+    });
+  }
   function submit(input: JobBulkPrepareInput['input']) {
     if (pending) return;
     if (!inline || !review) {
@@ -143,11 +158,16 @@ export function JobRecordStart({
     prepare.mutate(input, {
       onSuccess(next) {
         if (sameScope(review.evidence, next.evidence)) start.mutate(next);
+        else setReviewChanged(true);
       },
     });
   }
   const jobCount = review?.evidence.records.length ?? recordIds.length;
   const jobs = jobCount === 1 ? 'job' : `${jobCount} jobs`;
+  const updated =
+    reviewChanged && !pending && !start.isError
+      ? 'Job details changed. Check the updated details above.'
+      : undefined;
 
   return (
     <JobDialog
@@ -182,17 +202,19 @@ export function JobRecordStart({
                 external={!!(version?.grantCeiling.calls || version?.grantCeiling.tools.length)}
               />
               {prepare.error && <Notice error>{prepare.error.message}</Notice>}
-              {prepare.isSuccess && !start.isPending && !start.isError && (
-                <Notice>Job details changed. Check the updated details above.</Notice>
-              )}
+              {updated && <Notice>{updated}</Notice>}
               {start.error && <Notice error>{start.error.message}</Notice>}
               <ActionGroup className="sticky -bottom-1 justify-end border-t border-border bg-background pt-3">
                 <Button variant="ghost" disabled={pending} onClick={onClose}>
                   Cancel
                 </Button>
                 {start.isError ? (
-                  <Button variant="primary" onClick={() => start.mutate(start.variables)}>
-                    Try again
+                  <Button
+                    variant="primary"
+                    disabled={pending}
+                    onClick={approvalChanged ? reviewAgain : () => start.mutate(start.variables)}
+                  >
+                    {approvalChanged ? 'Review again' : 'Try again'}
                   </Button>
                 ) : (
                   <Button variant="primary" type="submit" disabled={pending}>
@@ -205,19 +227,22 @@ export function JobRecordStart({
         ) : review ? (
           <JobBatchApproval
             evidence={review.evidence}
-            pending={start.isPending}
-            error={start.error}
-            onStart={() => start.mutate(review)}
+            pending={pending}
+            error={prepare.error ?? start.error}
+            startLabel={approvalChanged ? 'Review again' : undefined}
+            status={updated}
+            onStart={approvalChanged ? reviewAgain : () => start.mutate(review)}
             cancel={
               <Button
                 autoFocus
-                disabled={start.isPending}
+                disabled={pending}
                 onClick={
                   noFields || start.isError
                     ? onClose
                     : () => {
                         prepare.reset();
                         start.reset();
+                        setReviewChanged(false);
                       }
                 }
               >
@@ -270,7 +295,7 @@ export function JobRecordStart({
 function sameScope(previous: PreparedJobBatch, next: PreparedJobBatch) {
   const scope = ({ input: _input, approvalProof: _proof, ...rest }: PreparedJobBatch) =>
     hashKey([rest]);
-  return scope(previous) === scope(next);
+  return !!previous.scopeProof && scope(previous) === scope(next);
 }
 
 function RecordJobSummary({

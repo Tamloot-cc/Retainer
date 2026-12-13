@@ -1,3 +1,4 @@
+import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
   type JobHeldResult,
@@ -197,20 +198,30 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [uncertain, setUncertain] = useState(false);
   const schema = inputSchema.safeParse(version.inputSchema);
   const canSupplyInputs = version.consent?.canGrant && version.consent.granted;
   const start = useMutation({
-    mutationFn: (input: JobRunNowInput['input']) =>
+    mutationFn: ({ input, key }: { input: JobRunNowInput['input']; key: string }) =>
       api.runJobScheduleNow(version.planId, { expectedVersionId: version.id, input }, key),
+    onError: (error) => {
+      if (!(error instanceof RetainerApiError) || error.status >= 500 || error.status === 408)
+        setUncertain(true);
+    },
     onSuccess: async () => {
-      setKey(crypto.randomUUID());
+      setUncertain(false);
       setOpen(false);
       await client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) });
     },
   });
   if (!schema.success) return null;
   const hasInputs = canSupplyInputs && Object.keys(schema.data.properties ?? {}).length > 0;
+  function run(input: JobRunNowInput['input']) {
+    if (!start.isPending) start.mutate({ input, key: crypto.randomUUID() });
+  }
+  function retry() {
+    if (!start.isPending && start.variables) start.mutate(start.variables);
+  }
   return (
     <>
       {start.data && (
@@ -226,10 +237,20 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
         variant="primary"
         touch
         disabled={start.isPending}
-        onClick={() => (hasInputs ? setOpen(true) : start.mutate({}))}
+        onClick={() => {
+          if (hasInputs) setOpen(true);
+          else if (uncertain) retry();
+          else run({});
+        }}
       >
         <Play size={15} aria-hidden />
-        {start.isPending ? 'Starting…' : 'Run now'}
+        {start.isPending
+          ? 'Starting…'
+          : uncertain
+            ? hasInputs
+              ? 'Check previous run'
+              : 'Try again'
+            : 'Run now'}
       </Button>
       {start.error && !open && <Notice error>{start.error.message}</Notice>}
       {open && (
@@ -242,22 +263,31 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
               <JobAccess access={version.access} />
             </div>
           )}
-          <JobInputForm
-            schema={schema.data}
-            onSubmit={(input) => {
-              if (!start.isPending) start.mutate(input);
-            }}
-          >
-            {start.error && <Notice error>{start.error.message}</Notice>}
-            <ActionGroup className="justify-end">
-              <Button disabled={start.isPending} onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="primary" type="submit" disabled={start.isPending}>
-                {start.isPending ? 'Starting…' : 'Run now'}
-              </Button>
-            </ActionGroup>
-          </JobInputForm>
+          {start.error && <Notice error>{start.error.message}</Notice>}
+          {uncertain ? (
+            <>
+              <p className="text-sm">Try again to recover the run with the same inputs.</p>
+              <ActionGroup className="justify-end">
+                <Button disabled={start.isPending} onClick={() => setOpen(false)}>
+                  Close for now
+                </Button>
+                <Button variant="primary" disabled={start.isPending} onClick={retry}>
+                  {start.isPending ? 'Starting…' : 'Try again'}
+                </Button>
+              </ActionGroup>
+            </>
+          ) : (
+            <JobInputForm schema={schema.data} disabled={start.isPending} onSubmit={run}>
+              <ActionGroup className="justify-end">
+                <Button disabled={start.isPending} onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button variant="primary" type="submit" disabled={start.isPending}>
+                  {start.isPending ? 'Starting…' : 'Run now'}
+                </Button>
+              </ActionGroup>
+            </JobInputForm>
+          )}
         </JobDialog>
       )}
     </>

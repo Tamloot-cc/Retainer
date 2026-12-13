@@ -432,3 +432,66 @@ it('runs an approved schedule with no inputs in one click, retaining its key acr
   await waitFor(() => expect(run).toHaveBeenCalledTimes(3));
   expect(run.mock.calls[2]?.[2]).not.toBe(run.mock.calls[0]?.[2]);
 });
+
+it('replays the same schedule inputs and key after closing an uncertain run', async () => {
+  const run = vi
+    .spyOn(api, 'runJobScheduleNow')
+    .mockRejectedValueOnce(new Error('Connection interrupted'))
+    .mockResolvedValueOnce({ jobId: 'job', receiptId: 'receipt' });
+  const [version] = detail().versions;
+  if (!version) throw new Error('Missing fixture version');
+  show(
+    <JobPlanControls
+      plan={detail({
+        triggers: [
+          {
+            id: 'daily',
+            mode: 'start',
+            status: 'enabled',
+            source: { kind: 'schedule', cron: '0 9 * * *' },
+          },
+        ],
+        versions: [
+          {
+            ...version,
+            consent: {
+              canGrant: true,
+              granted: true,
+              member: 'Ada',
+              accounts: [],
+              bindingDigest: 'reviewed',
+            },
+            inputSchema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: { guidance: { type: 'string' } },
+            },
+          },
+        ],
+      })}
+    />,
+  );
+  const actions = within(screen.getByRole('group', { name: 'Plan actions' }));
+  fireEvent.click(actions.getByRole('button', { name: 'Run now' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Guidance (optional)' }), {
+    target: { value: 'Evenings' },
+  });
+  fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+  await dialog.findByText('Connection interrupted');
+  fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
+  fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
+  await screen.findByRole('link', { name: 'Open job' });
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenNthCalledWith(
+    1,
+    'clinic',
+    {
+      expectedVersionId: 'clinic-v1',
+      input: { guidance: 'Evenings' },
+    },
+    expect.any(String),
+  );
+  expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
+});

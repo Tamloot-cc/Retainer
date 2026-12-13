@@ -76,10 +76,10 @@ function KeptBuild({
     queryFn: ({ signal }) => api.routine(savedId ?? '', signal),
     enabled: feature === 'routine' && !!savedId,
   });
-  // The build receipt survives navigation. The voice agent only lists
-  // proposals that have not yet been published.
+  // An agent page can be cached from before this proposal existed.
+  // Read publication state under the receipt's own key.
   const voice = useQuery({
-    queryKey: [session.workspace.id, 'voice-agents', savedId],
+    queryKey: [session.workspace.id, 'voice-agents', savedId, 'kept', receipt.revision],
     queryFn: ({ signal }) => api.voiceAgent(savedId ?? '', signal),
     enabled: feature === 'voice_agent' && !!savedId && !!receipt.revision,
   });

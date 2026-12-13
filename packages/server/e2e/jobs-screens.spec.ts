@@ -728,6 +728,14 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(startJob).toBeVisible();
   await capture(page, '6-record-action');
   await page.setViewportSize({ width: 320, height: 760 });
+  await page.evaluate(() => {
+    document.documentElement.dir = 'rtl';
+  });
+  if (shots)
+    await page.screenshot({
+      path: join(shots, '6-record-action-phone-rtl.png'),
+      animations: 'disabled',
+    });
   await modal.getByRole('button', { name: 'About Guidance' }).click();
   await expect(page.getByRole('tooltip')).toContainText('tone, pace');
   await page.keyboard.press('Escape');

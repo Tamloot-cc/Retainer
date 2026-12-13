@@ -277,8 +277,8 @@ A voice agent is the fourth kind built in the chat
 | Check      | `check_voice_agent`: records, links, bindings, effects, account owner, sizes    |
 | Preview    | **Start test call** and **Chat with it** (§4.4)                                |
 | Keep       | Save a proposal for review or, as an admin, publish directly from the draft    |
-| Kept as    | A proposal. No line answers until it is published                               |
-| Edit later | **Edit with agent** drafts a proposal while the current version stays live      |
+| Kept as    | A saved proposal leaves the current version in place. Publishing activates the reviewed version |
+| Edit later | **Edit with agent** opens a new draft while the current version stays live       |
 
 The builder reads the guide, inspects the workspace schema and drafts the
 instructions, records, brief and actions for the requested job. If the job

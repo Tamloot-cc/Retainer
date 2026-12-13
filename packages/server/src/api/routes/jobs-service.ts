@@ -241,6 +241,7 @@ export function createJobsApi(
         planId,
         versionId: prepared.version.id,
         approvalProof: prepared.approvalProof,
+        scopeProof: prepared.scopeProof,
         name: prepared.version.name,
         description: prepared.version.description,
         goal: prepared.version.goal,

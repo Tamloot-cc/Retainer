@@ -152,7 +152,7 @@ export function PublicCall({ slug }: { slug: string }) {
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center px-4 py-8">
+    <main className="grid min-h-dvh place-items-center px-2 py-8 sm:px-4">
       <section className="flex w-full min-w-0 max-w-sm flex-col items-center gap-5 text-center">
         <div className="grid size-20 place-items-center rounded-full bg-muted text-primary">
           <AudioLines aria-hidden size={36} strokeWidth={1.5} />

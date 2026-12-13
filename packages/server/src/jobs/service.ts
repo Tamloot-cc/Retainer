@@ -1721,21 +1721,20 @@ export class Jobs {
       order by id for share`;
     if (records.length !== input.recordIds.length) throw notFound('one or more selected records');
     const principal = await liveJobMember(tx, workspaceId, identity.userId);
-    const approvalProof = this.signature({
-      kind: 'record_action',
+    const scope = {
       workspaceId,
       credential: identity.credential,
       version: jobReviewDigest(version),
       accounts,
       recordIds: input.recordIds,
-      input: normalized,
-    });
+    };
     return {
       version,
       accounts,
       input: normalized,
       records: records.map((row) => ({ ...row, requestedId: row.id })),
-      approvalProof,
+      approvalProof: this.signature({ kind: 'record_action', ...scope, input: normalized }),
+      scopeProof: this.signature({ kind: 'record_action_scope', ...scope }),
       principalUserId: identity.userId,
       principalName: principal?.user_name ?? identity.userId,
       permissions: jobAccess(
