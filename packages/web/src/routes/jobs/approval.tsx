@@ -72,7 +72,7 @@ export const approveLabel = (withConsent: boolean) =>
   withConsent ? 'Allow account access and approve' : 'Approve version';
 
 /** The accounts that the Access list does not already name as a sender. */
-function otherAccounts(accounts: readonly string[] = [], access: readonly string[]) {
+export function otherAccounts(accounts: readonly string[] = [], access: readonly string[]) {
   return accounts
     .filter((label) => !access.some((entry) => entry.endsWith(` from ${label}`)))
     .join(', ');

@@ -66,7 +66,7 @@ async function capture(page: Page, name: string) {
       await page.waitForTimeout(150);
       await page.screenshot({
         path: join(shots, `${name}-${label}-${scheme}.png`),
-        fullPage: true,
+        fullPage: name !== '6-record-action',
       });
     }
   }
@@ -190,7 +190,17 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     source: `export async function main({ job }: JobContext): Promise<JobReport> {
       return { ending: { kind: 'finish', outcome: 'All pre-treatment tasks are done' }, notes: {}, log: String(job.id), changed: false };
     }`,
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guidance: {
+          type: 'string',
+          description:
+            'Anything to keep in mind for this patient, such as tone, pace or what to avoid.',
+        },
+      },
+      additionalProperties: false,
+    },
     grantCeiling: {
       records: [
         { operation: 'records.get', objectTypeId: person.id },
@@ -215,7 +225,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       },
       sendGapHours: 72,
     },
-    recordAction: { objectTypeId: person.id, label: 'Start follow-up' },
+    recordAction: { objectTypeId: person.id, label: 'מעקב אחרי ייעוץ' },
     intentSteps: {},
   } satisfies JobPlanVersionInput;
   const triggers: Omit<JobTriggerInput, 'expectedVersionId'>[] = [
@@ -299,6 +309,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   await page.getByRole('button', { name: 'Allow account access and approve' }).click();
   await expect(page.getByText('Version approved')).toBeVisible();
+  await capture(page, '1-approved');
   await page.getByRole('button', { name: 'Enable all 2 triggers' }).click();
   await expect(
     page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
@@ -652,7 +663,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const recordJobs = page.getByRole('list', { name: 'Jobs on this record' });
   await expect(recordJobs.getByText('Pre-treatment follow-up')).toBeVisible();
   await expect(recordJobs.getByText('X-ray on Thursday; hygienist still open')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start follow-up' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'מעקב אחרי ייעוץ' })).toBeVisible();
   await capture(page, '5-record-page');
 
   // A revision says how many live jobs move to it.
@@ -697,4 +708,40 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await note.press('ControlOrMeta+Enter');
   await expect(page.getByText('Note sent', { exact: true })).toBeVisible();
   await expect(note).toHaveValue('');
+
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+    values: { name: 'Dana Amir', patientStatus: 'consulted' },
+  });
+  await page.goto(`${app}/r/${record.id}`);
+  const followUp = page.getByRole('button', { name: 'מעקב אחרי ייעוץ' });
+  await followUp.click();
+  const modal = page.getByRole('dialog', { name: 'מעקב אחרי ייעוץ' });
+  const guidance = modal.getByRole('textbox', { name: 'Guidance (optional)' });
+  await expect(guidance).toBeVisible();
+  await expect(modal.getByText('Dana Amir')).toBeVisible();
+  await expect(modal.getByRole('checkbox')).toHaveCount(0);
+  await expect(modal.getByRole('button', { name: 'Review job' })).toHaveCount(0);
+  await modal.getByRole('button', { name: 'Cancel' }).click();
+  await expect(followUp).toBeFocused();
+  await followUp.click();
+  const startJob = modal.getByRole('button', { name: 'Start job' });
+  await expect(startJob).toBeVisible();
+  await capture(page, '6-record-action');
+  await page.setViewportSize({ width: 320, height: 760 });
+  await modal.getByRole('button', { name: 'About Guidance' }).click();
+  await expect(page.getByRole('tooltip')).toContainText('tone, pace');
+  await page.keyboard.press('Escape');
+  await expect(guidance).toBeVisible();
+  await guidance.fill('עדיף בבוקר');
+  await expect(startJob).toBeInViewport();
+  expect(
+    await page.evaluate(
+      `(() => {const el = document.querySelector('[role="dialog"]'); return el.scrollWidth <= el.clientWidth})()`,
+    ),
+  ).toBe(true);
+  await startJob.click();
+  await expect(modal.getByText('Job started')).toBeVisible();
+  expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
+    { input: { guidance: 'עדיף בבוקר' } },
+  ]);
 });

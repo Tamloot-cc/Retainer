@@ -7,8 +7,10 @@ export function JobDialog({
   children,
   onClose,
   returnFocus,
+  layout,
 }: {
   title: string;
+  layout?: 'default' | 'reference';
   pending: boolean;
   children: ReactNode;
   onClose: () => void;
@@ -19,6 +21,7 @@ export function JobDialog({
     <Dialog
       open
       title={title}
+      layout={layout}
       closeDisabled={pending}
       onOpenChange={(open) => {
         if (!open && !pending) onClose();

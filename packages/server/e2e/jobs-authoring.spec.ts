@@ -341,8 +341,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(page.getByText('Plan code')).toBeVisible();
 
   await page.getByRole('button', { name: 'Dry run' }).click();
-  await page.getByLabel('Reason', { exact: false }).check();
-  await page.getByRole('textbox', { name: 'Reason value' }).fill('Browser sample');
+  await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('Browser sample');
   await page.getByRole('button', { name: 'Run preview' }).click();
   await expect(page.getByText('Dry run queued')).toBeVisible();
   expect(await accounts.runJobPreview(workspaceId)).toBe(true);

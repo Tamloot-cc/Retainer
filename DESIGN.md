@@ -17,6 +17,10 @@
   controls when the decisions are the same.
 - Skip empty forms and repeat reviews. Run checks in the background.
   Ask for input only when the answer changes what happens next.
+- Let people type into optional fields directly. Use a separate switch only
+  when turning the option on is a decision of its own.
+- Keep the next action beside the result. Opening a detail page should be
+  optional when the user can finish the task in place.
 - Keep the target, access, external effects and blockers beside the action.
   Put examples, technical details and optional advice behind a short,
   descriptive control that works by touch and keyboard.
