@@ -1,7 +1,15 @@
 -- Retire pending side effects before dropping their caller and lease checks.
+UPDATE extension_attempts AS attempt SET status='cancelled', code='caller_stopped', finished_at=now()
+FROM extension_jobs AS job
+WHERE attempt.workspace_id = job.workspace_id AND attempt.job_id = job.id AND attempt.finished_at IS NULL
+  AND job.caller_run_id IS NOT NULL AND job.status IN ('queued','running','waiting');
+--> statement-breakpoint
 UPDATE extension_jobs SET status='cancelled', code='caller_stopped',
   lease_owner=null, lease_until=null, run_until=null, updated_at=now()
 WHERE caller_run_id IS NOT NULL AND status IN ('queued','running','waiting');
+--> statement-breakpoint
+-- Erase Routine tool payloads before dropping the caller used to expire them.
+UPDATE extension_jobs SET input='{}'::jsonb, input_hash='', output=null WHERE caller_run_id IS NOT NULL;
 --> statement-breakpoint
 DELETE FROM agent_sessions WHERE kind='task' AND id IN
   (SELECT session_id FROM agent_tasks WHERE caller_kind='routine');

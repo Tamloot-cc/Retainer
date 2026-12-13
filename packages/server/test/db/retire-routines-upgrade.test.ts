@@ -24,19 +24,58 @@ it('retires legacy runs and keeps Job plans and daily model consumption', async 
     await retryingDeadlocks(() => migrate(drizzle(sql), { migrationsFolder: folder }));
 
     const ws = randomUUID(),
-      plan = randomUUID();
+      plan = randomUUID(),
+      run = randomUUID(),
+      installation = randomUUID(),
+      fn = randomUUID(),
+      running = randomUUID(),
+      finished = randomUUID(),
+      unrelated = randomUUID();
     await sql`insert into organizations (name) values ('Default')`;
     await sql`insert into workspaces (id,slug,name,organization_id)
       values (${ws},'upgrade','Upgrade',(select id from organizations limit 1))`;
     await sql`insert into routine_runs (id, workspace_id, mode, trigger_kind, status)
-      values (${randomUUID()}, ${ws}, 'dry', 'preview', 'queued')`;
+      values (${run}, ${ws}, 'dry', 'preview', 'queued')`;
     await sql`insert into routine_model_days (workspace_id, day, count) values (${ws},current_date,7)`;
     await sql`insert into job_plans (id,workspace_id,kind,created_by)
       values (${plan},${ws},'shared','{"type":"system","id":"test"}')`;
+    await sql`insert into extension_installations
+      (id, workspace_id, registration_id, version, release_digest, granted_actor, granted_scopes, created_by)
+      values (${installation}, ${ws}, ${randomUUID()}, '1.0.0', repeat('a', 64), 'integration', '[]', '{"type":"system","id":"test"}')`;
+    await sql`insert into extension_jobs
+      (id, workspace_id, installation_id, generation, release_digest, function_id, trigger_kind,
+        dedupe_key, status, input, input_hash, output, caller_run_id)
+      values
+        (${running}, ${ws}, ${installation}, 1, repeat('a', 64), ${fn}, 'tool', 'routine-running',
+          'running', '{"message":"retired"}', 'retired-running', null, ${run}),
+        (${finished}, ${ws}, ${installation}, 1, repeat('a', 64), ${fn}, 'tool', 'routine-done',
+          'succeeded', '{"message":"retired"}', 'retired-done', '{"sent":true}', ${run}),
+        (${unrelated}, ${ws}, ${installation}, 1, repeat('a', 64), ${fn}, 'tool', 'other',
+          'queued', '{"message":"retained"}', 'retained', null, null)`;
+    await sql`insert into extension_attempts (workspace_id, job_id, attempt, fence, status)
+      values (${ws}, ${running}, 1, 1, 'running')`;
     await retryingDeadlocks(() => runMigrations(url));
     expect(await sql`select id from job_plans where workspace_id=${ws}`).toEqual([{ id: plan }]);
     expect(await sql`select count from job_model_days where workspace_id=${ws}`).toEqual([
       { count: 7 },
+    ]);
+    expect(
+      await sql`select status, code, finished_at is not null as ended
+      from extension_attempts where job_id=${running}`,
+    ).toEqual([{ status: 'cancelled', code: 'caller_stopped', ended: true }]);
+    expect(
+      await sql`select status, code, input, input_hash, output from extension_jobs
+      where id in (${running}, ${finished}, ${unrelated}) order by dedupe_key`,
+    ).toEqual([
+      {
+        status: 'queued',
+        code: null,
+        input: { message: 'retained' },
+        input_hash: 'retained',
+        output: null,
+      },
+      { status: 'succeeded', code: null, input: {}, input_hash: '', output: null },
+      { status: 'cancelled', code: 'caller_stopped', input: {}, input_hash: '', output: null },
     ]);
     expect(
       await sql`select tablename from pg_tables where schemaname='public' and tablename like 'routine%'`,

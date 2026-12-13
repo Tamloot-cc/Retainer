@@ -10,8 +10,12 @@ include breaking changes.
 
 - **Jobs replaces Routines.** Use Jobs for new plans, schedules, and ongoing
   work. Upgrading deletes Routine definitions, schedules, enrollments, run
-  history, and pending reviews. Migrate any work you want to keep before
-  upgrading. Existing Job plans and daily model usage carry over.
+  history, pending reviews, direct Routine model usage, and tool payloads.
+  Migrate any work you want to keep before upgrading. Job plans and their
+  shared daily quota counter carry over. Use `RETAINER_JOB_MODEL` and
+  `RETAINER_JOB_MODEL_CALLS_PER_DAY` for new configuration. Existing values
+  in the corresponding `RETAINER_ROUTINE_*` settings still apply when the
+  Jobs settings are empty or unset.
 
 - **Customer agents are now voice agents.** The REST routes move from
   `/v1/customer-agents` to `/v1/voice-agents`. The MCP tools, the MCP guide,

@@ -3,6 +3,7 @@ import { agentClient } from '@retainer/extension';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 import {
   completeTask,
+  deliverTask,
   expireTasks,
   lockTaskForEnding,
   type TaskResult,
@@ -94,6 +95,24 @@ const close = (
     body: { errorCode: null, durationMs: 1000, ...body },
   });
 
+const report = (
+  s: Pick<Awaited<ReturnType<typeof extensionSetup>>, 'app'>,
+  id: string,
+  turnToken: string,
+  stepId: string,
+  toolCalls = 0,
+) =>
+  s.app.request(`${runtimeBase(id)}/report`, {
+    key: turnToken,
+    body: {
+      stepId,
+      usage: { input: 40, cacheRead: 0, cacheWrite: 0, output: 7 },
+      webSearches: 0,
+      toolCalls,
+      finishReason: 'tool-calls',
+    },
+  });
+
 async function extensionSetup() {
   const fnId = randomUUID(),
     installId = randomUUID();
@@ -175,6 +194,12 @@ async function extensionSetup() {
     );
     return { job, client };
   };
+  const park = async () => {
+    const { job, client } = await start();
+    const { taskId } = await client.start(request);
+    await queue.complete(job, { status: 'succeeded', wait: taskId });
+    return { job, taskId };
+  };
   const delivered: { sessionId: string; jobToken: string }[] = [];
   const dispatcher = new AgentTaskDispatcher(
     app.sql,
@@ -196,6 +221,7 @@ async function extensionSetup() {
     installationId,
     queue,
     start,
+    park,
     dispatcher,
     delivered,
   };
@@ -370,6 +396,110 @@ it('expires overdue extension tasks before attempting more deliveries', async ()
   });
   expect(await maintenance(Date.now() + 10_000)).toBe(0);
   expect(stateAtDispatch).toEqual({ state: 'failed', code: 'timed_out' });
+});
+
+it('keeps a running extension task whose last delivery renewed its lease while expiry waited', async () => {
+  const e = await extensionSetup();
+  const { taskId } = await e.park();
+  expect((await claimJob(e, taskId)).status).toBe(200);
+  await db.owner`update agent_tasks set attempts = 3, lease_until = now() - interval '1 second' where session_id = ${taskId}`;
+  const holder = await holdLock(
+    db,
+    (tx) => lockExtension(tx, e.workspace, e.manifest.universalId),
+    async (tx) => {
+      await tx`update agent_tasks set lease_until = now() + interval '10 minutes' where session_id = ${taskId}`;
+    },
+  );
+  const expiring = expireTasks(e.app.sql, e.workspace);
+  await lockWaiters(db, 1).finally(() => holder.release());
+  await expiring;
+  expect(await db.owner`select state, code from agent_tasks where session_id = ${taskId}`).toEqual([
+    { state: 'running', code: null },
+  ]);
+});
+
+it('reserves an extension task delivery while its caller is locked', async () => {
+  const e = await extensionSetup();
+  const { taskId } = await e.park();
+  const holder = await holdLock(db, (tx) => lockExtension(tx, e.workspace, e.manifest.universalId));
+  const delivery = await inWorkspace(e.app.sql, e.workspace, async (tx) => {
+    await tx`set local lock_timeout = '1s'`;
+    return deliverTask(tx, taskId);
+  }).finally(() => holder.release());
+  expect(delivery?.attempt).toBe(1);
+  expect(
+    (
+      await e.app.request(`${runtimeBase(taskId)}/claim`, {
+        key: RUNTIME_SECRET,
+        body: { job: delivery?.jobToken },
+      })
+    ).status,
+  ).toBe(200);
+});
+
+async function expireDeliveryLease(taskId: string) {
+  await db.owner`update agent_turns set deadline = now() - interval '5 minutes' where session_id = ${taskId}`;
+  await db.owner`update agent_tasks set lease_until = now() - interval '1 second' where session_id = ${taskId}`;
+}
+
+it('gives a redelivered extension task its remaining budget and fences late step reports', async () => {
+  const e = await extensionSetup();
+  const { job, taskId } = await e.park();
+  const first = await claimJob(e, taskId);
+  expect(first.status).toBe(200);
+  for (const step of ['s1', 's2', 's3'])
+    expect((await report(e, taskId, first.body.turnToken, step, 2)).status).toBe(200);
+  await expireDeliveryLease(taskId);
+
+  const second = await claimJob(e, taskId);
+  expect(second.status, JSON.stringify(second.body)).toBe(200);
+  expect(second.body.limits.maxSteps).toBe(first.body.limits.maxSteps - 3);
+  expect(second.body.limits.maxToolCalls).toBe(first.body.limits.maxToolCalls - 6);
+  expect(second.body.session.firstTurn).toBe(false);
+  expect((await report(e, taskId, first.body.turnToken, 's3')).status).not.toBe(200);
+  expect(
+    await db.owner`select job_id, installation_id from ai_usage where agent_session_id = ${taskId}`,
+  ).toEqual(
+    Array.from({ length: 3 }, () => ({ job_id: job.jobId, installation_id: e.installationId })),
+  );
+  expect(
+    await db.owner`select coalesce(sum(steps), 0)::int as steps from agent_turns where session_id = ${taskId}`,
+  ).toEqual([{ steps: 3 }]);
+});
+
+it('ends an extension task that exhausted its steps before redelivery', async () => {
+  const e = await extensionSetup();
+  const { taskId } = await e.park();
+  await db.owner`update agent_sessions set limits = limits || '{"maxSteps": 2}' where id = ${taskId}`;
+  const first = await claimJob(e, taskId);
+  expect(first.status).toBe(200);
+  for (const step of ['s1', 's2'])
+    expect((await report(e, taskId, first.body.turnToken, step)).status).toBe(200);
+  await expireDeliveryLease(taskId);
+  expect((await claimJob(e, taskId)).status).toBe(429);
+  expect(await db.owner`select state, code from agent_tasks where session_id = ${taskId}`).toEqual([
+    { state: 'failed', code: 'limit_reached' },
+  ]);
+});
+
+it('ends an extension task that expires between delivery and claim', async () => {
+  const e = await extensionSetup();
+  const { taskId } = await e.park();
+  await e.dispatcher.tick();
+  const delivery = e.delivered.find((d) => d.sessionId === taskId);
+  if (!delivery) throw new Error('the extension task was not delivered');
+  await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+  expect(
+    (
+      await e.app.request(`${runtimeBase(taskId)}/claim`, {
+        key: RUNTIME_SECRET,
+        body: { job: delivery.jobToken },
+      })
+    ).status,
+  ).toBe(409);
+  expect(await db.owner`select state, code from agent_tasks where session_id = ${taskId}`).toEqual([
+    { state: 'failed', code: 'timed_out' },
+  ]);
 });
 
 it('drops a staged task its invocation ends without waiting for', async () => {

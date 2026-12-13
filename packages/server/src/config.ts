@@ -524,7 +524,13 @@ const configSchema = z
 export type Config = z.infer<typeof configSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = configSchema.safeParse(env);
+  // Jobs used the same model settings as Routines before the upgrade.
+  const parsed = configSchema.safeParse({
+    ...env,
+    RETAINER_JOB_MODEL: env.RETAINER_JOB_MODEL || env.RETAINER_ROUTINE_MODEL,
+    RETAINER_JOB_MODEL_CALLS_PER_DAY:
+      env.RETAINER_JOB_MODEL_CALLS_PER_DAY || env.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
+  });
   if (!parsed.success) {
     const problems = parsed.error.issues
       .map((issue) => `  ${issue.path.join('.')}: ${issue.message}`)

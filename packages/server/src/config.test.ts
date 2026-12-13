@@ -230,6 +230,28 @@ describe('accounts mode', () => {
 });
 
 describe('job model settings', () => {
+  it('keeps a configured model and disabled quota when upgrading', () => {
+    const legacy = {
+      DATABASE_URL: 'postgres://localhost/test',
+      RETAINER_ROUTINE_MODEL: 'claude-sonnet',
+      RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: '0',
+    };
+    expect(loadConfig(legacy)).toMatchObject({
+      RETAINER_JOB_MODEL: 'claude-sonnet',
+      RETAINER_JOB_MODEL_CALLS_PER_DAY: 0,
+    });
+    expect(
+      loadConfig({
+        ...legacy,
+        RETAINER_JOB_MODEL: 'new-model',
+        RETAINER_JOB_MODEL_CALLS_PER_DAY: '5',
+      }),
+    ).toMatchObject({
+      RETAINER_JOB_MODEL: 'new-model',
+      RETAINER_JOB_MODEL_CALLS_PER_DAY: 5,
+    });
+  });
+
   it('default when unset or empty, as Compose passes them', () => {
     const env = { DATABASE_URL: 'postgres://localhost/test' };
     for (const value of [undefined, '']) {
