@@ -371,6 +371,10 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
     await review.getByRole('link', { name: 'Open job' }).click();
     await expect(review.getByRole('button', { name: 'Make reusable' })).toBeVisible();
+    if (process.env.JOBS_SCREENSHOTS_DIR)
+      await review.screenshot({
+        path: join(process.env.JOBS_SCREENSHOTS_DIR, 'job-make-reusable.png'),
+      });
     await review.getByText('What this job does').click();
     await expect(review.getByText('Check the revised handoff')).toBeVisible();
     const jobId = new URL(review.url()).pathname.split('/').at(-1);
