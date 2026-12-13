@@ -653,18 +653,38 @@ it('saves nothing when nothing was promised', async () => {
 });
 
 it.each(['done', 'pending_review', 'unknown'])(
-  'never saves again after a message that came back %s',
+  'checks a call whose message came back %s with that message in view',
   async (outcome) => {
-    const { api, act, call, model, speak, words } = await fixture({ message: true });
+    const { api, act, call, model, speak, words, finished } = await fixture({ message: true });
     api.action.mockResolvedValue({ outcome });
     await speak();
     await words('customer', 'Call me', 0, 900);
     await act('message');
     await call?.stop();
-    expect(model.promised).not.toHaveBeenCalled();
+    const ran = { name: 'message', input: {}, result: { outcome } };
+    expect(model.promised.mock.calls.map(([, actions]) => actions)).toEqual([[ran]]);
     expect(api.action).toHaveBeenCalledOnce();
+    // Only an unknown one leaves the summary in doubt.
+    expect(model.review.mock.calls.map(([, , saved]) => saved)).toEqual(
+      outcome === 'unknown' ? [undefined, []] : [undefined],
+    );
+    expect(finished().outcome).toBe('answered');
   },
 );
+
+it('saves a second promise that no saved message covers', async () => {
+  const { api, act, call, model, speak, words, finished } = await fixture({ message: true });
+  model.promised.mockResolvedValue(promise);
+  await speak();
+  await words('customer', 'Call me, and move my visit', 0, 900);
+  await act('message');
+  await call?.stop();
+  expect(api.action).toHaveBeenCalledTimes(2);
+  expect(finished().trace).toMatchObject([
+    { key: 'message', outcome: 'done' },
+    { key: 'late', outcome: 'done', afterCall: true },
+  ]);
+});
 
 it('waits for a message that was being saved at hang-up', async () => {
   const { api, act, call, model, speak, words, finished } = await fixture({ message: true });
@@ -678,7 +698,7 @@ it('waits for a message that was being saved at hang-up', async () => {
   expect(finished()).toBeUndefined();
   saved({ outcome: 'done' });
   await stopped;
-  expect(model.promised).not.toHaveBeenCalled();
+  expect(model.promised.mock.calls[0]?.[1]).toMatchObject([{ result: { outcome: 'done' } }]);
   expect(finished().trace).toMatchObject([{ key: 'message', outcome: 'done' }]);
 });
 
@@ -712,9 +732,9 @@ it.each([
   const { api, call, model, speak, words, finished } = await fixture({ message: true });
   api.action.mockResolvedValue({ outcome });
   model.promised.mockResolvedValue(promise);
-  model.review.mockImplementation(async (_lines, _signal, unsaved) => ({
+  model.review.mockImplementation(async (_lines, _signal, saved) => ({
     state: 'over',
-    summary: unsaved ? 'Staff must still call back.' : 'A callback was saved.',
+    summary: saved ? 'Staff must still call back.' : 'A callback was saved.',
     inputTokens: 1,
     outputTokens: 1,
   }));
@@ -725,7 +745,7 @@ it.each([
   expect(finished().summary).toBe('Staff must still call back.');
 });
 
-it('finishes a call whose promise check fails or never answers', async () => {
+it('finishes a call whose promise check fails, with a summary that claims nothing', async () => {
   for (const check of [
     () => Promise.reject(new Error('Backend down')),
     (_lines: unknown, _actions: unknown, signal: AbortSignal) =>
@@ -742,6 +762,7 @@ it('finishes a call whose promise check fails or never answers', async () => {
     await words('customer', 'Call me', 0, 900);
     await call?.stop();
     expect(api.action).not.toHaveBeenCalled();
+    expect(model.review.mock.calls.map(([, , saved]) => saved)).toEqual([undefined, []]);
     expect(finished()).toMatchObject({
       outcome: 'answered',
       summary: 'The customer asked a question.',
@@ -782,4 +803,60 @@ it('does not save a message for a mailbox the agent spoke to', async () => {
   await call?.stop();
   expect(api.action).not.toHaveBeenCalled();
   expect(finished()).toMatchObject({ outcome: 'voicemail', trace: [] });
+});
+
+const nearDeadline = async (slowMessage = false) => {
+  const call = await fixture({ message: true, seconds: 60, actionMs: 20_000 });
+  await call.speak();
+  await call.words('customer', 'Call me', 0, 900);
+  // The line goes down at the call's limit, eight seconds before its deadline.
+  for (let second = 1; second <= 51; second++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    await call.speak();
+    if (slowMessage && second === 43) {
+      call.api.action.mockReturnValueOnce(new Promise(() => {}));
+      await call.act('message', 'slow');
+    }
+  }
+  return call;
+};
+
+it('does not wait for a slow message past its share of the time, nor repeat it', async () => {
+  const { api, model, transport, finished } = await nearDeadline(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transport.close).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(3900);
+  expect(model.promised).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(model.promised.mock.calls[0]?.[1]).toMatchObject([{ result: { outcome: 'unknown' } }]);
+  expect(api.action).toHaveBeenCalledOnce();
+  expect(model.review.mock.lastCall?.[2]).toEqual([]);
+  expect(finished().trace).toMatchObject([{ key: 'slow', outcome: 'unknown' }]);
+});
+
+it('stops a slow check while an action would still be in time', async () => {
+  const timeouts = vi.spyOn(AbortSignal, 'timeout');
+  const { model, transport } = await nearDeadline();
+  model.promised.mockReturnValue(new Promise(() => {}));
+  timeouts.mockClear();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transport.close).toHaveBeenCalledOnce();
+  expect(model.promised).toHaveBeenCalledOnce();
+  // The review has its usual 8 s. The check ends 2 s before the deadline.
+  const check = timeouts.mock.calls.map(([ms]) => ms).find((ms) => ms !== 8000);
+  expect(check).toBeGreaterThan(5900);
+  expect(check).toBeLessThanOrEqual(6000);
+  timeouts.mockRestore();
+});
+
+it('checks nothing once the time is up, and says so to the summary', async () => {
+  const { api, model, finished } = await nearDeadline();
+  model.promised.mockResolvedValue(promise);
+  // The voice model takes its time to close.
+  model.close.mockReturnValue(new Promise<void>((resolve) => setTimeout(resolve, 7000)));
+  await vi.advanceTimersByTimeAsync(8100);
+  expect(model.promised).not.toHaveBeenCalled();
+  expect(api.action).not.toHaveBeenCalled();
+  expect(model.review.mock.calls.map(([, , saved]) => saved).slice(-2)).toEqual([undefined, []]);
+  expect(finished()).toMatchObject({ outcome: 'answered', trace: [] });
 });

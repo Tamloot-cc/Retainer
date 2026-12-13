@@ -52,15 +52,15 @@ export type VoiceModel = {
   say(instructions: string, words?: string): void;
   results(results: { id: string; result: CustomerActionResult }[]): void;
   /**
-   * Reads the call so far without a word on the line. `unsaved`: the message the
-   * agent promised did not reach the team.
+   * Reads the call so far without a word on the line. `saved`, when a promise may
+   * be left that did not reach the team: the only messages known to have.
    */
   review(
     transcript: CustomerTranscript,
     signal: AbortSignal,
-    unsaved?: boolean,
+    saved?: ActionRun[],
   ): Promise<CallReview>;
-  /** The message action the agent promised the customer and never ran, if any. */
+  /** The message action the agent promised the customer and `actions` does not cover, if any. */
   promised(
     transcript: CustomerTranscript,
     actions: ActionRun[],
@@ -101,6 +101,9 @@ const LINE_NOISE = 1000;
  * message ends this much earlier, leaving time to save a promised one.
  */
 const SAVE_MS = 8000;
+/** Of that, what the check and then the action itself keep when an earlier step is slow. */
+const CHECK_MS = 2000;
+const ACTION_MS = 2000;
 /** The API takes a finish of 256 KB, and the transcript goes before the trace. */
 const FINISH_BYTES = 250_000;
 const TRANSCRIPT_BYTES = 200_000;
@@ -115,6 +118,17 @@ function newest<T>(items: T[], bytes: number) {
     start--;
   }
   return items.slice(start);
+}
+
+/** The result of some work, or nothing when it takes longer. */
+async function within<T>(work: Promise<T>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), Math.max(0, ms));
+  });
+  const result = await Promise.race([work, late]);
+  clearTimeout(timer);
+  return result;
 }
 
 /** Whether PCM16 audio holds a voice rather than silence. */
@@ -209,41 +223,47 @@ export async function openCustomerCall({
     usage.outputTokens += used.outputTokens;
   };
   const reviewMs = timeout.reviewMs ?? 8000;
-  const review = async (unsaved?: boolean) => {
+  const review = async (saved?: ActionRun[]) => {
     try {
-      const result = await live.review(lines(), AbortSignal.timeout(reviewMs), unsaved);
+      const result = await live.review(lines(), AbortSignal.timeout(reviewMs), saved);
       addUsage(result);
       return result;
     } catch {
       return undefined;
     }
   };
+  const messagesThat = (...outcomes: CustomerActionResult['outcome'][]) =>
+    ran.filter(
+      ({ name, result }) =>
+        outcomes.includes(result.outcome) &&
+        session.tools.some((tool) => tool.name === name && tool.message),
+    );
   /**
    * An agent can promise a callback and never save it, or lose the line first.
-   * Returns whether it was saved, or nothing when there was none to save.
+   * Returns whether a promise may be left that is not known to be saved.
    */
   const savePromised = async (reviewed?: ReturnType<typeof review>) => {
-    if (!session.tools.some(({ message }) => message)) return;
-    // An unknown one may have been saved, so only refusals are tried again.
-    if ((await Promise.all(messages)).some(({ outcome }) => outcome !== 'refused')) return;
-    let saved: false | undefined;
+    if (!session.tools.some(({ message }) => message)) return false;
+    const actBy = Date.parse(session.limits.deadline) - ACTION_MS;
+    const left = () => actBy - Date.now();
+    // One still running after this stays unknown: it may have been saved.
+    await within(Promise.all(messages), left() - CHECK_MS);
+    const unknown = () => messagesThat('unknown').length > 0;
     try {
       // A refusal saved nothing, so the model may correct its input once.
-      for (let tries = 0; tries < 2; tries++) {
-        const left = Date.parse(session.limits.deadline) - Date.now();
-        if (left <= 0) break;
-        const signal = AbortSignal.timeout(Math.min(left, reviewMs));
+      for (let tries = 0; tries < 2 && left() > 0; tries++) {
+        const signal = AbortSignal.timeout(Math.min(left(), reviewMs));
         const { action, ...used } = await live.promised(lines(), ran, signal);
         addUsage(used);
-        if (!action || (outbound && (await reviewed)?.state === 'mailbox')) break;
-        saved = false;
-        const { outcome } = await runAction(action, true);
-        if (outcome !== 'refused') return outcome !== 'unknown';
+        if (!action) return tries > 0 || unknown();
+        if (outbound && reviewed && (await within(reviewed, left()))?.state === 'mailbox')
+          return false;
+        if ((await runAction(action, true)).outcome !== 'refused') return unknown();
       }
     } catch {
-      // The call still finishes with its transcript.
+      // Nobody knows what was promised. The call still finishes with its transcript.
     }
-    return saved;
+    return true;
   };
   /** Agents can say goodbye and not hang up, or miss that a mailbox answered. */
   const hangUpIfOver = async () => {
@@ -304,7 +324,9 @@ export async function openCustomerCall({
       let result = await reviewed;
       if (outbound && result?.state === 'mailbox') outcome = 'voicemail';
       // The agent may have told the customer it was saved, and the first summary believed it.
-      if ((await saving) === false && reviewed) result = await review(true);
+      if ((await saving) && outcome === 'answered') {
+        result = await review(messagesThat('done', 'pending_review'));
+      }
       const summary = outcome === 'answered' ? (result?.summary ?? '').slice(0, 1000) : '';
       // A mailbox heard no conversation, so no audio of it is kept.
       if (outcome !== 'voicemail') await recording?.seal().catch(() => undefined);
@@ -388,10 +410,12 @@ export async function openCustomerCall({
       ...(afterCall && { afterCall }),
     };
     trace.push(entry);
+    const run: ActionRun = { name, input, result: { outcome: 'unknown' } };
+    ran.push(run);
     const ended = (result: CustomerActionResult) => {
       entry.outcome = result.outcome;
       entry.endedAt = now();
-      ran.push({ name, input, result });
+      run.result = result;
       return result;
     };
     if (!tool || (ending && !afterCall)) return ended({ outcome: tool?.end ? 'done' : 'refused' });
@@ -409,20 +433,12 @@ export async function openCustomerCall({
   }
   async function callApi({ id: key, name, input }: VoiceAction): Promise<CustomerActionResult> {
     const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
-    const result = await Promise.race([
-      api.action(id, token, name, key, input, controller.signal).catch(() => ({
-        outcome: 'unknown' as const,
-      })),
-      new Promise<CustomerActionResult>((resolve) => {
-        timer = setTimeout(() => {
-          resolve({ outcome: 'unknown' });
-          controller.abort();
-        }, timeout.actionMs ?? 20_000);
-      }),
-    ]);
-    clearTimeout(timer);
-    return result;
+    const result = await within(
+      api.action(id, token, name, key, input, controller.signal).catch(() => undefined),
+      timeout.actionMs ?? 20_000,
+    );
+    if (!result) controller.abort();
+    return result ?? { outcome: 'unknown' };
   }
   const runActions = async (actions: VoiceAction[]) => {
     running++;
