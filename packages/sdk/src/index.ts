@@ -369,7 +369,6 @@ export type PrepareBuildResult =
         count?: number;
         queries?: unknown[];
         warnings?: FeatureBuildProblem[];
-        dryRun?: 'not_attached' | 'unavailable' | 'pending' | 'failed' | 'complete';
       };
     };
 export type BuildStatus =

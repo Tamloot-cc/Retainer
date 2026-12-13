@@ -234,7 +234,6 @@ export function ReviewPage() {
       return;
     const counts = {
       ...review.data.totals,
-      jobQuestions: review.data.totals.jobQuestions,
       schema: changes.data.total,
     };
     const first =
@@ -480,7 +479,7 @@ export function ReviewPage() {
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             deletionRequests: review.data?.totals.deletionRequests,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
-            jobQuestions: review.data && review.data.totals.jobQuestions,
+            jobQuestions: review.data?.totals.jobQuestions,
           }}
           onChange={(tab) => {
             setSelected([]);

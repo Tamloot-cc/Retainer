@@ -65,7 +65,7 @@ export function JobsPage() {
     !oneOffJobs.length;
   const inChat = canStart('job', session);
   return (
-    <Page title="Jobs" actions={<>{inChat && <NewAutomation kind="job" />}</>}>
+    <Page title="Jobs" actions={inChat && <NewAutomation kind="job" />}>
       <Stack>
         {empty ? (
           <Empty

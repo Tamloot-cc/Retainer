@@ -399,10 +399,6 @@ describe('the discover_schema guide', () => {
         ...GUIDE_NAMES,
         ...cardinalities,
         'this_quarter',
-        'dry_run_budget',
-        'limit_reached',
-        'too_soon',
-        'not_possible',
         'voice_agent',
         'find_times',
         ...(name === 'jobs'

@@ -379,7 +379,6 @@ export class FeatureBuilds {
         const schema = await getSchema(tx, caller.workspaceId);
         let definition: Definition;
         let summary: object;
-        const checkedUntil: string | null = null;
         if (input.feature === 'dashboard') {
           definition = {
             ...input.definition,
@@ -422,7 +421,7 @@ export class FeatureBuilds {
           select ${id}::uuid, ${caller.workspaceId}::uuid, ${access.chatId}::uuid, ${series}::uuid, ${input.feature},
             ${access.reviewScope}, ${tx.json(caller.actor)}, ${definition.name}, ${tx.json(jsonValue(definition))},
             ${input.target ? tx.json(input.target) : null}::jsonb,
-            least(clock_timestamp() + interval '7 days', ${checkedUntil}::timestamptz)
+            clock_timestamp() + interval '7 days'
           where ${liveTurn} returning expires_at`;
         if (!row) throw turnCancelled('The turn’s deadline passed before the draft was stored');
         return { title: definition.name, expiresAt: row.expires_at.toISOString(), summary, access };

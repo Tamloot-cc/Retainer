@@ -215,8 +215,7 @@ export interface JobsApi {
   ): Promise<{ actionId: string }>;
 }
 
-export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs?: JobsApi) {
-  if (!jobs) return;
+export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/review/requests/:id/answer', requireScope('write'), async (c) => {
     const caller = c.get('caller');
     const id = idParam(c);

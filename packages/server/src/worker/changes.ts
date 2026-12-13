@@ -94,9 +94,8 @@ export class ChangeMaintenance {
     }
     if (this.agents && !this.stopped && Date.now() < deadline) {
       const remaining = Math.min(30_000, deadline - Date.now());
-      const agentBudget = remaining;
       try {
-        failed += await this.agents(Date.now() + agentBudget);
+        failed += await this.agents(Date.now() + remaining);
       } catch {
         failed++;
       }

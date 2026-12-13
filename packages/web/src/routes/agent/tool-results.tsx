@@ -107,9 +107,9 @@ export function ToolResultCards({
         <JobDraftReview draft={card.draft} />
       ) : card.type === 'job-draft' ? (
         <StoredJobDraftCard draftId={card.draftId} />
-      ) : card.type === 'job-bulk' ? (
+      ) : (
         <JobBulkReviewCard planId={card.planId} reviewId={card.draftId} />
-      ) : null}
+      )}
     </Suspense>
   ));
 }

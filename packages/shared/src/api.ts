@@ -449,7 +449,6 @@ export type ReviewQueue = {
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
   deletionRequests: DeletionRequest[];
-
   jobQuestions?: JobQuestion[];
   totals: Record<Exclude<ReviewCollection, 'jobQuestions'>, number> & { jobQuestions?: number };
   nextCursors: Record<Exclude<ReviewCollection, 'jobQuestions'>, string | null> & {

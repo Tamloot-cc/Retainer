@@ -5,7 +5,7 @@ import {
   type LucideIcon,
   Workflow,
 } from 'lucide-react';
-import type { SkillKind } from './chats-search.js';
+import type { StarterKind } from './chats-search.js';
 
 type ChatSkill = {
   command: string;
@@ -16,7 +16,7 @@ type ChatSkill = {
   icon: LucideIcon;
 };
 
-export const CHAT_SKILLS: Record<SkillKind, ChatSkill> = {
+export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
   dashboard: {
     command: '/dashboard',
     label: 'Dashboard',
@@ -52,7 +52,7 @@ export const CHAT_SKILLS: Record<SkillKind, ChatSkill> = {
 };
 
 export type SkillSelection = {
-  kind: SkillKind;
+  kind: StarterKind;
   object?: { name: string; label: string };
 };
 

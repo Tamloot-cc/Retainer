@@ -15,7 +15,7 @@ let lastOrphanSweep = 0;
  * The change worker handles agent upkeep (agent spec §5.4, §6.3). It times
  * out abandoned turns and overdue tasks, deletes expired stream tokens,
  * erases old task content and stopped deleted chats, and sweeps orphaned
- * Mastra rows daily. Compatibility callers can supply legacy wait expiry.
+ * Mastra rows daily.
  * The runtime role performs upkeep and the executor role discovers workspaces.
  */
 export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number) {
@@ -57,7 +57,7 @@ export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number)
   }
 }
 
-/** Extension agent tasks and chat upkeep run. */
+/** Runs agent upkeep, then delivers due tasks. */
 export function agentMaintenance(
   sql: Sql,
   discovery: Sql,

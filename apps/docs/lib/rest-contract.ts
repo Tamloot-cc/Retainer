@@ -926,7 +926,8 @@ const collections = [
   'pendingAssertions',
   'unresolvedParticipants',
   'mergeSuggestions',
-  'agentQuestions',
+  'deletionRequests',
+  'jobQuestions',
 ];
 endpoint({
   tag: 'Review',

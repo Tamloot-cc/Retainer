@@ -3302,8 +3302,6 @@ export const modelCallPayloads = pgTable(
   ],
 ).enableRLS();
 
-// ---------------------------------------------------------------------------
-
 const tenantPolicy = (name: string, column: AnyPgColumn) =>
   pgPolicy(name, {
     for: 'all',

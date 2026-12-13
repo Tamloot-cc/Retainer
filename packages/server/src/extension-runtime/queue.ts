@@ -1090,16 +1090,15 @@ export class ExtensionQueue {
       const caller = candidate as Job & {
         caller_user_id?: string | null;
       };
-      let callerCanUseMemberTool = true;
       const [calendarTool] =
         candidate.trigger_kind === 'tool' && candidate.connection_id
           ? await tx`select 1 from extension_installations where id=${candidate.installation_id}
           and registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID}`
           : [];
-      if (calendarTool) {
-        const member = caller.caller_user_id;
-        callerCanUseMemberTool = !!member && (await memberCanWrite(tx, workspace, member));
-      }
+      const callerCanWrite =
+        !!calendarTool &&
+        !!caller.caller_user_id &&
+        (await memberCanWrite(tx, workspace, caller.caller_user_id));
       let installation = await this.installation(
         tx,
         workspace,
@@ -1172,7 +1171,7 @@ export class ExtensionQueue {
         const [connection] = await tx`
           select 1 from extension_connections c where c.id=${job.connection_id}
             and c.owner_id=${caller.caller_user_id ?? null} and c.state='active'`;
-        if (!callerCanUseMemberTool || !connection) {
+        if (!callerCanWrite || !connection) {
           await tx`update extension_jobs set status='cancelled',code='account_owner_unavailable',
             lease_owner=null,lease_until=null,run_until=null where id=${id}`;
           await tx`update extension_attempts set status='cancelled',code='account_owner_unavailable',finished_at=now()

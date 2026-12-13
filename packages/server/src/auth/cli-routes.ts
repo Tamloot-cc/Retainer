@@ -76,7 +76,6 @@ function writeNotice(method: string, path: string) {
   return {
     kind,
     detail: target ? `${kind}: ${target}` : kind,
-    urgent: false,
   };
 }
 

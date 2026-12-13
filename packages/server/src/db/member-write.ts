@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lockMemberShared, type Tx } from '../db/tx.js';
+import { lockMemberShared, type Tx } from './tx.js';
 /** A member whose role can write: an admin or an editor. */
 export async function memberCanWrite(tx: Tx, workspace: string, userId: string) {
   if (!z.uuid().safeParse(userId).success) return false;

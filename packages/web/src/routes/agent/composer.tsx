@@ -14,7 +14,7 @@ import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { composing, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { canStart, type SkillKind } from './chats-search.js';
+import { canStart, type StarterKind } from './chats-search.js';
 import {
   type DraftMention,
   type MentionQuery,
@@ -26,7 +26,7 @@ import {
 import { CHAT_SKILLS, type SkillSelection, skillMessage } from './skills.js';
 
 const SEND_KEYS = `Enter or ${SUBMIT_SHORTCUT}`;
-const SKILL_KINDS = Object.keys(CHAT_SKILLS) as SkillKind[];
+const SKILL_KINDS = Object.keys(CHAT_SKILLS) as StarterKind[];
 const NO_MENTIONS: DraftMention[] = [];
 
 type ComposerOption = {
@@ -156,7 +156,7 @@ export function Composer({
   }
 
   function pickSkill(
-    kind: SkillKind,
+    kind: StarterKind,
     rest = '',
     position = rest.length,
     items: DraftMention[] = [],

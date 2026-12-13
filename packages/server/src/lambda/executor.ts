@@ -48,9 +48,7 @@ export async function runExecutorLeader(
       await executor.run({
         idleTimeoutMs: options.idleTimeoutMs ?? 15000,
         ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
-        onClaimingStopped: async () => {
-          await release();
-        },
+        onClaimingStopped: release,
         onError: report,
       });
     });

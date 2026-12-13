@@ -92,7 +92,7 @@ error the same way.
 
 Pass `limit` and `cursor` to list routes. Stop when `nextCursor` is `null`.
 
-- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, `deletionRequestsCursor`, and `agentQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
+- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, `deletionRequestsCursor`, and `jobQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
 - `GET /v1/events/:id/claims` takes separate `assertionsCursor` and `factsCursor` values.
 
 ## Idempotency

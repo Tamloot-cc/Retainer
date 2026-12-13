@@ -436,8 +436,10 @@ export function createApp(deps: AppDeps) {
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
   workspaceTimeZoneRoutes(v1, deps.sql);
-  if (jobs) jobRoutes(v1, jobs);
-  reviewAnswerRoutes(v1, jobs);
+  if (jobs) {
+    jobRoutes(v1, jobs);
+    reviewAnswerRoutes(v1, jobs);
+  }
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);

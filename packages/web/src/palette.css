@@ -32,7 +32,7 @@
   --shadow-ink: color-mix(in srgb, var(--black) 6%, transparent);
   --shadow-control: color-mix(in srgb, var(--black) 20%, transparent);
 
-  /* Existing category colors identify objects, values and routine triggers. */
+  /* Existing category colors identify objects, values and calendars. */
   --category-forest-fg: #245c3b;
   --category-forest-bg: #e8f2e9;
   --category-teal-fg: #23645e;
