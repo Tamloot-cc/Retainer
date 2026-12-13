@@ -368,7 +368,13 @@ test.describe('touch and mixed direction', () => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/review`);
     const queues = page.getByRole('combobox', { name: 'Review queue' });
-    await expect(queues.locator('option')).toHaveCount(6);
+    await expect(queues.locator('option')).toHaveText([
+      'Proposed updates (1)',
+      'Structure changes (0)',
+      'Possible duplicates (0)',
+      'Deletion requests (0)',
+      'Participant issues (0)',
+    ]);
     await expect(queues.locator('option:checked')).toHaveText('Proposed updates (1)');
     await expect(page.getByText('No other queues need attention.')).toBeVisible();
     for (const width of [320, 390]) {
