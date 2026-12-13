@@ -19,7 +19,7 @@ import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 
-it('groups only permitted work before search, counts, sorting and keyset pagination', async () => {
+async function setup(slug: string) {
   const sql = db.connect({ role: RUNTIME_ROLE });
   const catalog = new ExtensionCatalog([]).runtime;
   const jobs = createJobsApi(sql, new Jobs(sql, { catalog, approvalSecret: 'automations-test' }), {
@@ -30,8 +30,8 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   const app = startAccountsApp(db, { jobs });
   const org = await createOrganization(db.owner, { name: 'Automations' });
   async function signIn(role: 'owner' | 'editor' | 'viewer') {
-    const email = `${role}@automations.example.test`;
-    const person = await app.signIn({ email, name: role, sub: role });
+    const email = `${role}@${slug}.example.test`;
+    const person = await app.signIn({ email, name: role, sub: `${slug}-${role}` });
     await setOrganizationMember(db.owner, {
       organization: org.id,
       email,
@@ -46,7 +46,7 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   ]);
   const workspace = await createWorkspace(db.owner, {
     name: 'Automations',
-    slug: 'automations-tests',
+    slug,
     organization: org.id,
     template: 'starter',
   });
@@ -69,12 +69,6 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   const ws = workspace.id;
   const actor = { type: 'user', id: owner.userId };
   const limits = { maxRuns: 1, maxDays: 1, maxSends: 0 };
-  const voice = randomUUID(),
-    reception = randomUUID(),
-    spare = randomUUID();
-  await db.owner`insert into voice_agents (id,workspace_id,name) values
-    (${voice},${ws},'Outreach Voice'),(${reception},${ws},'Reception'),(${spare},${ws},'Do not match % unless literal')`;
-  await db.owner`insert into voice_agent_lines (workspace_id,agent_id,slug) values (${ws},${reception},'public-link')`;
   async function plan(
     name: string,
     kind: 'shared' | 'one_off',
@@ -93,7 +87,7 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
         '{}'::jsonb,'{}'::jsonb,${db.owner.json(grant)},${db.owner.json(limits)},${db.owner.json(actor)})`;
     if (status !== 'draft')
       await db.owner`update job_plans set status=${status},active_version_id=${version} where id=${id}`;
-    return { id, version, kind };
+    return { id, version, kind, grant };
   }
   async function job(
     p: Awaited<ReturnType<typeof plan>>,
@@ -104,10 +98,26 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
     await db.owner`insert into jobs (id,workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,
       authority,started_by,expires_at,limits,ended_at)
       values (${id},${ws},${p.id},${p.kind},${p.version},'occurrence','{"private":"NEVER_MATCH"}',
-        ${state},${db.owner.json({ principalUserId: principal, records: [], tools: [], model: false })},${db.owner.json(actor)},
+        ${state},${db.owner.json({ ...p.grant, principalUserId: principal, records: [], tools: [], model: false })},${db.owner.json(actor)},
         now()+interval '1 day',${db.owner.json(limits)},case when ${state}='done' then now() end)`;
     return id;
   }
+  async function propose(voice: string) {
+    await db.owner`insert into voice_agent_proposals(workspace_id,agent_id,definition,proposed_by)
+      values (${ws},${voice},'{}',${db.owner.json(actor)})`;
+  }
+  return { sql, jobs, owner, editor, viewer, client, ws, actor, limits, plan, job, propose };
+}
+
+it('groups only permitted work before search, counts, sorting and keyset pagination', async () => {
+  const { sql, jobs, owner, editor, viewer, client, ws, actor, limits, plan, job, propose } =
+    await setup('automations-tests');
+  const voice = randomUUID(),
+    reception = randomUUID(),
+    spare = randomUUID();
+  await db.owner`insert into voice_agents (id,workspace_id,name) values
+    (${voice},${ws},'Outreach Voice'),(${reception},${ws},'Reception'),(${spare},${ws},'Do not match % unless literal')`;
+  await db.owner`insert into voice_agent_lines (workspace_id,agent_id,slug) values (${ws},${reception},'public-link')`;
   const shared = await plan('Team outreach', 'shared', null, 'active', voice);
   const archived = await plan('Old team work', 'shared', null, 'archived');
   const privatePlan = await plan('Dana private work', 'one_off', owner.userId, 'active');
@@ -203,35 +213,27 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   });
   expect(new Set([...first.items, ...second.items].map(({ ref }) => ref.id)).size).toBe(6);
 
-  // Publication review follows an outbound voice into the rows that use it.
-  await db.owner`insert into voice_agent_proposals(workspace_id,agent_id,definition,proposed_by)
-    values (${ws},${voice},'{}',${db.owner.json(actor)}),(${ws},${spare},'{}',${db.owner.json(actor)})`;
-  const livePlan = await plan('Make a call now', 'one_off', editor.userId, 'active');
-  const live = await job(livePlan, editor.userId, 'waiting');
-  await db.owner`update jobs set authority=authority || jsonb_build_object('calls',jsonb_build_object('agentId',${spare}::text))
-    where id=any(${[once, live]}::uuid[])`;
-  const asAdmin = client(owner);
-  const adminAttention = (await asAdmin.listAutomations({ filter: 'attention' })).items;
-  expect(adminAttention.find(({ ref }) => ref.id === shared.id)?.attention).toContain(
-    'voice_review',
-  );
-  expect(adminAttention.find(({ ref }) => ref.id === live)?.attention).toContain('voice_review');
-  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(once);
-  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(voice);
-  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(spare);
-  expect(
-    (await asEditor.listAutomations({ filter: 'attention' })).items.flatMap(
-      ({ attention }) => attention,
-    ),
-  ).not.toContain('voice_review');
-  await db.owner`update jobs set state='done',ended_at=now() where id=${live}`;
-  const afterFinish = (await asAdmin.listAutomations({ filter: 'attention' })).items;
-  expect(afterFinish.find(({ ref }) => ref.id === spare)).toMatchObject({
-    ref: { kind: 'voice_agent', id: spare },
-    attention: ['voice_review'],
+  // A grouped exception and a voice decision coexist, even across attention pages.
+  await propose(voice);
+  await propose(spare);
+  const admin = client(owner);
+  const pending = await admin.listAutomations({ filter: 'attention', limit: 1 });
+  expect(pending.items).toMatchObject([{ ref: { id: spare }, attention: ['voice_review'] }]);
+  expect(pending.nextCursor).not.toBeNull();
+  const more = await admin.listAutomations({
+    filter: 'attention',
+    limit: 1,
+    cursor: pending.nextCursor ?? '',
   });
-  expect(afterFinish.map(({ ref }) => ref.id)).not.toContain(live);
-  expect(afterFinish.map(({ ref }) => ref.id)).not.toContain(once);
+  expect(more.items).toMatchObject([
+    {
+      ref: { id: shared.id },
+      attention: expect.arrayContaining(['stuck', 'voice_review']),
+      counts: { attention: 1 },
+      exceptions: [{ ref: { id: stuck }, attention: ['stuck'] }],
+    },
+  ]);
+  expect(more.nextCursor).toBeNull();
 
   const mcp = inProcessMcp(sql, { jobs });
   const caller: Caller = {
@@ -248,4 +250,108 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
     kind: 'voice_agent',
     id: reception,
   });
+});
+
+it('keeps historical uses nested unless the caller can act on a current proposal', async () => {
+  const { owner, editor, viewer, client, ws, actor, plan, job, propose } = await setup('history');
+  const admin = client(owner);
+  const voice = randomUUID();
+  await db.owner`insert into voice_agents (id,workspace_id,name) values (${voice},${ws},'Outbound')`;
+  const once = await plan('Call Dana', 'one_off', editor.userId, 'active', voice);
+  const done = await job(once, editor.userId, 'done');
+  for (const caller of [admin, client(editor)]) {
+    expect((await caller.listAutomations()).items).toMatchObject([
+      { ref: { id: done }, attention: [] },
+    ]);
+    expect((await caller.listAutomations({ q: 'Outbound' })).items).toEqual([]);
+  }
+  // The viewer cannot see the private job, so the voice is unused for them.
+  expect((await client(viewer).listAutomations()).items).toMatchObject([
+    { ref: { id: voice }, attention: [] },
+  ]);
+
+  await propose(voice);
+  const live = await job(
+    await plan('Call again', 'one_off', editor.userId, 'active', voice),
+    editor.userId,
+    'waiting',
+  );
+  expect((await admin.listAutomations({ filter: 'attention' })).items).toMatchObject([
+    { ref: { id: live }, attention: ['voice_review'] },
+  ]);
+  await db.owner`update jobs set state='done',ended_at=now() where id=${live}`;
+  const fallback = { ref: { kind: 'voice_agent', id: voice }, attention: ['voice_review'] };
+  expect((await admin.listAutomations({ filter: 'attention' })).items).toMatchObject([fallback]);
+  expect((await client(editor).listAutomations({ q: 'Outbound' })).items).toEqual([]);
+  const archived = await plan('Past campaign', 'shared', null, 'archived', voice);
+  await propose(voice);
+  expect((await admin.listAutomations()).items).toMatchObject([
+    fallback,
+    { ref: { id: archived.id }, attention: [] },
+    { ref: { id: live }, attention: [] },
+    { ref: { id: done }, attention: [] },
+  ]);
+  expect((await admin.listAutomations({ filter: 'attention' })).items).toMatchObject([fallback]);
+  expect((await admin.listAutomations({ filter: 'completed' })).items).toMatchObject([
+    { ref: { id: live }, attention: [] },
+    { ref: { id: done }, attention: [] },
+  ]);
+  for (const caller of [client(editor), client(viewer)]) {
+    expect((await caller.listAutomations({ filter: 'attention' })).items).toEqual([]);
+    expect((await caller.listAutomations({ q: 'Outbound' })).items).toEqual([]);
+  }
+
+  // A new active version makes both proposals stale.
+  const version = randomUUID();
+  await db.owner`insert into voice_agent_versions(id,workspace_id,agent_id,definition,published_by)
+    values (${version},${ws},${voice},'{}',${db.owner.json(actor)})`;
+  await db.owner`update voice_agents set active_version_id=${version} where id=${voice}`;
+  expect((await admin.listAutomations({ filter: 'attention' })).items).toEqual([]);
+  expect((await admin.listAutomations({ q: 'Outbound' })).items).toEqual([]);
+});
+
+it('shows one publication decision per voice across jobs, reusable plans and answering lines', async () => {
+  const { owner, editor, viewer, client, ws, plan, job, propose } = await setup('carriers');
+  const admin = client(owner);
+  const voice = randomUUID();
+  await db.owner`insert into voice_agents (id,workspace_id,name) values (${voice},${ws},'Outreach')`;
+  await propose(voice);
+  const once = await plan('Call now', 'one_off', editor.userId, 'active', voice);
+  const first = await job(once, editor.userId, 'waiting');
+  const another = await plan('Call later', 'one_off', editor.userId, 'active', voice);
+  const second = await job(another, editor.userId, 'waiting');
+  const winner = first.localeCompare(second) < 0 ? first : second;
+  async function expectReview(id: string) {
+    expect((await admin.listAutomations({ filter: 'attention' })).items).toMatchObject([
+      { ref: { id }, attention: ['voice_review'] },
+    ]);
+    const all = (await admin.listAutomations()).items;
+    expect(
+      all.filter((item) => item.attention.includes('voice_review')).map((item) => item.ref.id),
+    ).toEqual([id]);
+    expect(all.some((item) => item.ref.id === voice)).toBe(id === voice);
+  }
+  await expectReview(winner);
+  await db.owner`update jobs set state='done',ended_at=now() where id=${winner}`;
+  await expectReview(winner === first ? second : first);
+  const a = await plan('Campaign A', 'shared', null, 'active', voice);
+  const b = await plan('Campaign B', 'shared', null, 'active', voice);
+  await expectReview(a.id.localeCompare(b.id) < 0 ? a.id : b.id);
+  expect((await admin.voiceUsedBy(voice)).items.map(({ ref }) => ref.id).sort()).toEqual(
+    [first, second, a.id, b.id].sort(),
+  );
+  expect((await admin.listAutomations({ filter: 'attention', q: 'Call' })).items).toEqual([]);
+  expect((await admin.listAutomations({ filter: 'active' })).items).toMatchObject([
+    { ref: { id: winner === first ? second : first }, attention: [] },
+  ]);
+  for (const caller of [client(editor), client(viewer)]) {
+    expect((await caller.listAutomations({ filter: 'attention' })).items).toEqual([]);
+    expect((await caller.listAutomations({ q: 'Outreach' })).items).toEqual([]);
+  }
+  await db.owner`insert into voice_agent_lines (workspace_id,agent_id,slug)
+    values (${ws},${voice},'incoming')`;
+  await expectReview(voice);
+  expect((await client(viewer).listAutomations({ q: 'Outreach' })).items).toMatchObject([
+    { ref: { id: voice }, start: { kind: 'incoming' }, attention: [] },
+  ]);
 });

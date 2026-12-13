@@ -130,14 +130,11 @@ export async function listAutomations(
       job_rows as (
         select 'job'::text as kind,j.id,j.name,j.description,j.label,j.state,
           jsonb_strip_nulls(jsonb_build_object('kind','once','at',case when j.state in ('waiting','needs_you') then j.timer_at end)) as start,
-          j.attention || array_remove(array[
-            case when proposal.review_at is not null then 'voice_review' end
-          ],null) as attention,
+          j.attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
           j.state in ('running','waiting') as active,
-          greatest(j.changed_at,proposal.review_at) as changed_at,j.ended_at,j.voice_id,false as record_match
+          j.changed_at,j.ended_at,j.voice_id,false as record_match
         from visible_jobs j
-        left join voice_proposals proposal on proposal.agent_id::text=j.voice_id and j.ended_at is null
         where ${
           filter === 'completed'
             ? tx`j.ended_at is not null`
@@ -154,7 +151,6 @@ export async function listAutomations(
             else '{"kind":"manual"}'::jsonb end) as start,
           array_remove(array[
             case when p.status='active' and voice.pause_reason<>'admin' then 'voice_blocked' end,
-            case when p.status<>'archived' and proposal.review_at is not null then 'voice_review' end,
             case when p.paused_reason='failures' and p.status='paused' then 'failure_pause' end,
             case when coalesce(t.blocked,false) or p.feed_error is not null and ${admin(caller)} then 'blocked_trigger' end,
             case when p.status<>'archived' and exists (
@@ -171,34 +167,37 @@ export async function listAutomations(
           case when ${admin(caller)} or p.owner_user_id=${member(caller)} then
             jsonb_build_object('active',coalesce(g.active_count,0),'attention',coalesce(g.attention_count,0)) end as counts,
           p.status='active' and (coalesce(t.active,false) or coalesce(g.ongoing,false)) as active,
-          greatest(p.updated_at,p.version_created_at,g.changed_at,t.changed_at,proposal.review_at) as changed_at,
+          greatest(p.updated_at,p.version_created_at,g.changed_at,t.changed_at) as changed_at,
           null::timestamptz as ended_at, p.grant_ceiling#>>'{calls,agentId}' as voice_id,
           coalesce(g.record_match,false) as record_match
         from visible_plans p
         left join job_groups g on g.plan_id=p.id
         left join voice_agents voice on voice.workspace_id=${caller.workspaceId}
           and voice.id::text=p.grant_ceiling#>>'{calls,agentId}'
-        left join voice_proposals proposal on proposal.agent_id=voice.id
         left join trigger_groups t on t.plan_id=p.id
         left join object_types o on o.workspace_id=${caller.workspaceId}
           and o.id::text=p.record_action->>'objectTypeId' and o.id=any(${visibleObjects}::uuid[])
         left join exception_groups ex on ex.plan_id=p.id and p.status<>'archived'
         left join exception_reasons er on er.plan_id=p.id and p.status<>'archived'
       ),
+      work_rows as (
+        select * from job_rows
+        union all select * from plan_rows where ${filter !== 'completed'}
+      ),
+      -- History counts as use. For one publication decision prefer a reusable
+      -- plan, then a live job, with a stable tie-break before search and paging.
+      voice_uses as (
+        select distinct on (voice_id) voice_id,kind,id,
+          ended_at is null and state<>'archived' as can_review
+        from work_rows where voice_id is not null
+        order by voice_id,can_review desc,(kind='plan') desc,id
+      ),
       voices as (
-        select 'voice_agent'::text as kind,v.id,v.name,null::text as description,null::text as label,
-          case when v.pause_reason is not null then 'paused'
-            when v.active_version_id is null then 'awaiting_publication'
-            when lines.live then 'active' else 'ready' end as state,
-          jsonb_build_object('kind',case when lines.incoming then 'incoming' else 'voice' end) as start,
-          array_remove(array[
-            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
-            case when proposals.review_at is not null then 'voice_review' end
-          ],null) as attention,
-          '[]'::jsonb as exceptions,null::jsonb as counts,
-          v.active_version_id is not null and v.pause_reason is null and lines.live as active,
+        select v.id,v.name,v.pause_reason,v.active_version_id,lines.incoming,lines.live,
           greatest(v.updated_at,lines.changed_at,proposals.changed_at) as changed_at,
-          null::timestamptz as ended_at,null::text as voice_id,false as record_match
+          proposals.review_at,u.kind as carrier_kind,u.id as carrier_id,
+          lines.incoming or u.voice_id is null
+            or (proposals.review_at is not null and not u.can_review) as standalone
         from voice_agents v
         cross join lateral (
           select count(*)>0 as incoming,max(l.created_at) as changed_at,
@@ -209,12 +208,22 @@ export async function listAutomations(
             and (l.slug is not null or n.id is not null and n.unassigned_at is null)
         ) lines
         left join voice_proposals proposals on proposals.agent_id=v.id
-        where v.workspace_id=${caller.workspaceId} and
-          (lines.incoming or not exists (
-            select 1 from job_rows j where j.voice_id=v.id::text and j.ended_at is null
-            union all
-            select 1 from plan_rows p where p.voice_id=v.id::text and p.state<>'archived'
-          ))
+        left join voice_uses u on u.voice_id=v.id::text
+        where v.workspace_id=${caller.workspaceId} and ${filter !== 'completed'}
+      ),
+      voice_rows as (
+        select 'voice_agent'::text as kind,v.id,v.name,null::text as description,null::text as label,
+          case when v.pause_reason is not null then 'paused'
+            when v.active_version_id is null then 'awaiting_publication'
+            when v.live then 'active' else 'ready' end as state,
+          jsonb_build_object('kind',case when v.incoming then 'incoming' else 'voice' end) as start,
+          array_remove(array[
+            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end
+          ],null) as attention,
+          '[]'::jsonb as exceptions,null::jsonb as counts,
+          v.active_version_id is not null and v.pause_reason is null and v.live as active,
+          v.changed_at,null::timestamptz as ended_at,null::text as voice_id,false as record_match,v.review_at
+        from voices v where v.standalone
       ),
       question_rows as (
         select 'question'::text as kind,q.id,null::text as name,null::text as description,
@@ -225,21 +234,25 @@ export async function listAutomations(
         from assigned_questions q where not exists (select 1 from visible_jobs j where j.id=q.job_id)
       ),
       candidates as (
-        select * from job_rows
-        union all select * from plan_rows where ${filter !== 'completed'}
-        union all select * from voices where ${filter !== 'completed' && !voiceId}
-        union all select * from question_rows where ${filter !== 'completed' && !voiceId}
+        select w.*,v.review_at from work_rows w
+        left join voices v on not v.standalone and v.carrier_kind=w.kind and v.carrier_id=w.id
+        union all select * from voice_rows where ${!voiceId}
+        union all select q.*,null from question_rows q where ${filter !== 'completed' && !voiceId}
+      ),
+      reviewed as (
+        select *,case when review_at is null then attention else array_append(attention,'voice_review') end as reasons,
+          coalesce(ended_at,greatest(changed_at,review_at)) as stamp
+        from candidates
       ),
       ordered as (
         select *, case when ${filter === 'completed'} then 0
-          when cardinality(attention)>0 then 3 when active then 2 when ended_at is null then 1 else 0 end as priority,
-          coalesce(ended_at,changed_at) as stamp
-        from candidates
-        where ${filter === 'attention' ? tx`cardinality(attention)>0` : filter === 'active' ? tx`active` : tx`true`}
+          when cardinality(reasons)>0 then 3 when active then 2 when ended_at is null then 1 else 0 end as priority
+        from reviewed
+        where ${filter === 'attention' ? tx`cardinality(reasons)>0` : filter === 'active' ? tx`active` : tx`true`}
           and ${voiceId ? tx`voice_id=${voiceId}` : tx`true`}
           and (record_match or ${match(tx, q, tx`name`, tx`description`, tx`label`)})
       )
-      select kind,id,name,description,label,state,start,attention,exceptions,counts,priority,stamp::text
+      select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,priority,stamp::text
       from ordered
       where ${
         boundary
