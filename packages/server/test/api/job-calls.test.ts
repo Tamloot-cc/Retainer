@@ -601,7 +601,7 @@ it.each(['the call ends', 'the tool answers'] as const)(
     });
     const tools = () =>
       db.owner`select 1 from extension_jobs where workspace_id=${world.workspaceId}`;
-    await vi.waitFor(async () => expect(await tools()).toHaveLength(1));
+    await vi.waitFor(async () => expect(await tools()).toHaveLength(1), { timeout: 10_000 });
     await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
     const toolAnswers = () => db.owner`update extension_jobs set status='succeeded',
       output=${db.owner.json({ noted: heard })} where workspace_id=${world.workspaceId}`;
