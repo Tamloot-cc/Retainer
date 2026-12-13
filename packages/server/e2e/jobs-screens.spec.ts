@@ -709,6 +709,24 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText('Note sent', { exact: true })).toBeVisible();
   await expect(note).toHaveValue('');
 
+  const question = 'Should I call again or wait for Dana to reply?';
+  const jobId = jobs.Dana;
+  const patientId = patients.Dana;
+  if (!jobId || !patientId) throw new Error('Missing the seeded job or patient');
+  await set('Dana', { state: 'needs_you' });
+  await sql`insert into job_questions(workspace_id,job_id,record_id,recipient_user_id,question,options)
+    values (${workspaceId},${jobId},${patientId},${admin.id},${question},
+      ${sql.json(['Call again', 'Wait for a reply'])})`;
+  await page.reload();
+  await expect(page.getByText(question)).toBeVisible();
+  await capture(page, '4-job-question');
+  await page.getByRole('combobox', { name: 'Choose an option' }).selectOption('Wait for a reply');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(page.getByText(question)).toHaveCount(0);
+  expect(await sql`select answer from job_questions where job_id=${jobId}`).toEqual([
+    { answer: { option: 'Wait for a reply' } },
+  ]);
+
   const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
     values: { name: 'Dana Amir', patientStatus: 'consulted' },
   });
@@ -728,9 +746,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(startJob).toBeVisible();
   await capture(page, '6-record-action');
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.evaluate(() => {
-    document.documentElement.dir = 'rtl';
-  });
+  await page.evaluate("document.documentElement.dir = 'rtl'");
   if (shots)
     await page.screenshot({
       path: join(shots, '6-record-action-phone-rtl.png'),

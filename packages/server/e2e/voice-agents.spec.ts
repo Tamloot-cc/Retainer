@@ -241,6 +241,7 @@ for (const role of ['user', 'writer'] as const) {
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
     const publish = page.getByRole('button', { name: 'Publish agent' });
     const shots = process.env.RETAINER_SCREENSHOT_DIR;
+    if (shots) await more.blur();
     if (role === 'writer') {
       await expect(publish).toHaveCount(0);
       if (shots)
@@ -252,16 +253,13 @@ for (const role of ['user', 'writer'] as const) {
       return;
     }
     if (shots) {
-      await more.blur();
       await page.evaluate("window.scrollTo(0,0); document.querySelector('main')?.scrollTo(0,0)");
       await page.screenshot({ path: `${shots}/voice-draft-phone.png`, fullPage: true });
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.screenshot({ path: `${shots}/voice-draft-desktop.png`, fullPage: true });
       await page.setViewportSize({ width: 320, height: 760 });
     }
-    await page.evaluate(() => {
-      document.documentElement.dir = 'rtl';
-    });
+    await page.evaluate("document.documentElement.dir = 'rtl'");
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
     if (shots)
       await page.screenshot({ path: `${shots}/voice-draft-phone-rtl.png`, fullPage: true });
