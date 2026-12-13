@@ -57,6 +57,7 @@ import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
+import { automationRoutes } from './routes/automations.js';
 import { buildRoutes } from './routes/builds.js';
 import {
   acknowledgeFencedCalendarCopy,
@@ -313,6 +314,19 @@ export function createApp(deps: AppDeps) {
           )
         : undefined));
   const jobsAvailable = !!jobs;
+  const phone = !!(
+    publicOrigin &&
+    !deps.restricted &&
+    voiceAgents.options.voice &&
+    voiceAgents.options.twilio
+  );
+  const web = !!(
+    publicOrigin &&
+    !deps.restricted &&
+    voiceAgents.options.voice &&
+    voiceAgents.options.turnstile
+  );
+  const calling = phone || web;
   const toolOptions: InProcessMcpOptions = {
     publicOrigin,
     extensionCatalog: deps.extensionCatalog,
@@ -320,6 +334,13 @@ export function createApp(deps: AppDeps) {
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
     jobs,
+    automationAvailability: {
+      jobs: jobsAvailable,
+      calling,
+      phone,
+      web,
+      chat: !!deps.agent?.readStoreUrl && !!runtimeSecret && !!customerOrigin,
+    },
     accounts: !!deps.accountsSecret,
   };
 
@@ -400,6 +421,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.accountsSecret)
     sessionRoutes(app, deps.sql, publicOrigin, {
       jobsAvailable,
+      voiceAvailable: calling,
       agentAvailable,
     });
   const v1 = new Hono<AppEnv>();
@@ -431,10 +453,18 @@ export function createApp(deps: AppDeps) {
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
     jobsAvailable,
+    voiceAvailable: calling,
     agentAvailable,
     restricted: deps.restricted !== undefined,
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
+  automationRoutes(v1, deps.sql, {
+    jobs: jobsAvailable,
+    calling,
+    phone,
+    web,
+    chat: agentAvailable,
+  });
   workspaceTimeZoneRoutes(v1, deps.sql);
   if (jobs) {
     jobRoutes(v1, jobs);

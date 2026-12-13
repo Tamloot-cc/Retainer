@@ -1,0 +1,309 @@
+import type { AutomationItem, AutomationPage, automationListInput } from '@retainer/shared';
+import { z } from 'zod';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { stampSchema } from '../db/pagination.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { admitCaller } from '../extension-runtime/admission.js';
+import { SEND_REFUSALS } from '../job-runtime/types.js';
+import { getSchema } from '../schema/compiled.js';
+import { admin, editor, jobVisible, member, planRows } from './jobs.js';
+
+type Input = z.output<typeof automationListInput>;
+export type AutomationAvailability = {
+  jobs: boolean;
+  calling: boolean;
+  phone?: boolean;
+  web?: boolean;
+  chat: boolean;
+};
+const cursorSchema = z.tuple([z.number().int().min(0).max(3), stampSchema, z.string(), z.uuid()]);
+
+function readCursor(raw: string | undefined) {
+  if (!raw) return undefined;
+  const cursor = cursorSchema.safeParse(parseCursor(raw));
+  if (!cursor.success)
+    throw new AppError(400, 'invalid_cursor', 'pass nextCursor from the previous page');
+  return cursor.data;
+}
+
+function parseCursor(raw: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(raw, 'base64url').toString());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Both the workspace and the Voice settings reuse the same permitted work. */
+export async function listAutomations(
+  sql: Sql,
+  caller: Caller,
+  availability: AutomationAvailability,
+  { filter, q, limit, cursor }: Input,
+  voiceId?: string,
+): Promise<AutomationPage> {
+  const jobsAvailable = availability.jobs && !caller.staff;
+  const boundary = readCursor(cursor);
+  const unavailable = (['jobs', 'calling', 'chat'] as const).filter(
+    (key) => !(key === 'jobs' ? jobsAvailable : availability[key]),
+  );
+  const rows = await inWorkspace(
+    sql,
+    caller.workspaceId,
+    async (tx) => {
+      if (jobsAvailable) await lockSchemaShared(tx, caller.workspaceId);
+      await admitCaller(tx, caller);
+      const visibleObjects = jobsAvailable
+        ? (await getSchema(tx, caller.workspaceId)).visibleObjectIds
+        : [];
+      return tx<
+        {
+          kind: AutomationItem['ref']['kind'];
+          id: string;
+          name: string | null;
+          description: string | null;
+          label: string | null;
+          state: AutomationItem['state'];
+          start: AutomationItem['start'];
+          attention: AutomationItem['attention'];
+          exceptions: AutomationItem['exceptions'];
+          counts: AutomationItem['counts'] | null;
+          priority: number;
+          stamp: string;
+        }[]
+      >`with
+      ${jobCandidates(tx, caller, jobsAvailable, visibleObjects)},
+      job_groups as (
+        select j.plan_id, count(*) filter (where j.ended_at is null)::int as active_count,
+          bool_or(j.state in ('running','waiting')) as ongoing,
+          count(*) filter (where cardinality(j.attention)>0)::int as attention_count,
+          max(j.changed_at) as changed_at,
+          bool_or(${match(tx, q, tx`j.label`)}) as record_match
+        from visible_jobs j group by j.plan_id
+      ),
+      ranked_exceptions as (
+        select j.*,row_number() over (partition by j.plan_id order by j.changed_at desc,j.id desc) as rank
+        from visible_jobs j where cardinality(j.attention)>0
+      ),
+      exception_groups as (
+        select j.plan_id,jsonb_agg(jsonb_build_object(
+          'ref',jsonb_build_object('kind',case when j.question_id is null then 'job' else 'question' end,
+            'id',coalesce(j.question_id,j.id)),
+          'recordLabel',j.label,'attention',j.attention) order by j.rank) as items
+        from ranked_exceptions j where j.rank<=5 group by j.plan_id
+      ),
+      exception_reasons as (
+        select j.plan_id,array_agg(distinct reason order by reason) as reasons
+        from ranked_exceptions j cross join lateral unnest(j.attention) reason
+        group by j.plan_id
+      ),
+      trigger_groups as (
+        select t.plan_id, bool_or(t.status='blocked') as blocked,
+          max(t.updated_at) as changed_at,
+          (array_agg(jsonb_strip_nulls(jsonb_build_object(
+              'kind',t.source_kind,'label',o.label_singular,'operation',t.source_spec->>'operation',
+              'at',case when t.status='enabled' and p.status='active' then t.next_tick_at end))
+            order by (t.status='enabled') desc,t.created_at,t.id)
+            filter (where t.mode='start'))[1] as start,
+          bool_or(t.status='enabled' and t.mode='start') as active
+        from job_triggers t join visible_plans p on p.id=t.plan_id
+        left join object_types o on o.workspace_id=t.workspace_id and o.id::text=t.source_spec->>'objectTypeId'
+          and o.id=any(${visibleObjects}::uuid[])
+        where t.workspace_id=${caller.workspaceId} and (t.status='enabled' or
+          t.status='blocked' and (${admin(caller)} or p.owner_user_id=${member(caller)}))
+        group by t.plan_id
+      ),
+      job_rows as (
+        select 'job'::text as kind,j.id,j.name,j.description,j.label,j.state,
+          jsonb_strip_nulls(jsonb_build_object('kind','once','at',case when j.state in ('waiting','needs_you') then j.timer_at end)) as start,
+          j.attention,'[]'::jsonb as exceptions,null::jsonb as counts,
+          j.state in ('running','waiting') as active,j.changed_at,j.ended_at,j.voice_id,false as record_match
+        from visible_jobs j
+        where ${
+          filter === 'completed'
+            ? tx`j.ended_at is not null`
+            : tx`j.plan_kind='one_off' or j.ended_at is null and not exists
+              (select 1 from visible_plans p where p.id=j.plan_id and p.status<>'archived')`
+        }
+      ),
+      plan_rows as (
+        select 'plan'::text as kind,p.id,p.name,p.description,null::text as label,
+          case when p.status<>'active' then p.status
+            when coalesce(t.active,false) or coalesce(g.active_count,0)>0 then 'active' else 'ready' end as state,
+          coalesce(t.start, case when p.record_action is not null then
+            jsonb_strip_nulls(jsonb_build_object('kind','record_action','label',o.label_singular))
+            else '{"kind":"manual"}'::jsonb end) as start,
+          array_remove(array[
+            case when p.status='active' and voice.pause_reason<>'admin' then 'voice_blocked' end,
+            case when p.paused_reason='failures' and p.status='paused' then 'failure_pause' end,
+            case when coalesce(t.blocked,false) or p.feed_error is not null and ${admin(caller)} then 'blocked_trigger' end,
+            case when p.status<>'archived' and exists (
+              select 1 from job_plan_versions draft
+              where draft.workspace_id=${caller.workspaceId} and draft.plan_id=p.id
+                and draft.validation->>'status'='valid' and draft.approved_at is null and draft.withdrawn_at is null
+                and draft.created_at>=coalesce((select created_at from job_plan_versions where id=p.active_version_id),'-infinity')
+                and (${admin(caller)} or ${editor(caller)}
+                  and draft.grant_ceiling#>>'{triggerMember,userId}'=${member(caller)}
+                  and draft.consented_by is distinct from ${member(caller)}::uuid)
+            ) then 'review' end
+          ],null) || coalesce(er.reasons,'{}'::text[]) as attention,
+          coalesce(ex.items,'[]'::jsonb) as exceptions,
+          case when ${admin(caller)} or p.owner_user_id=${member(caller)} then
+            jsonb_build_object('active',coalesce(g.active_count,0),'attention',coalesce(g.attention_count,0)) end as counts,
+          p.status='active' and (coalesce(t.active,false) or coalesce(g.ongoing,false)) as active,
+          greatest(p.updated_at,p.version_created_at,g.changed_at,t.changed_at) as changed_at,
+          null::timestamptz as ended_at, p.grant_ceiling#>>'{calls,agentId}' as voice_id,
+          coalesce(g.record_match,false) as record_match
+        from visible_plans p
+        left join job_groups g on g.plan_id=p.id
+        left join voice_agents voice on voice.workspace_id=${caller.workspaceId}
+          and voice.id::text=p.grant_ceiling#>>'{calls,agentId}'
+        left join trigger_groups t on t.plan_id=p.id
+        left join object_types o on o.workspace_id=${caller.workspaceId}
+          and o.id::text=p.record_action->>'objectTypeId' and o.id=any(${visibleObjects}::uuid[])
+        left join exception_groups ex on ex.plan_id=p.id and p.status<>'archived'
+        left join exception_reasons er on er.plan_id=p.id and p.status<>'archived'
+      ),
+      voices as (
+        select 'voice_agent'::text as kind,v.id,v.name,null::text as description,null::text as label,
+          case when v.pause_reason is not null then 'paused'
+            when v.active_version_id is null then 'awaiting_publication'
+            when lines.live then 'active' else 'ready' end as state,
+          jsonb_build_object('kind',case when lines.incoming then 'incoming' else 'voice' end) as start,
+          array_remove(array[
+            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
+            case when proposals.changed_at is not null and ${caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user'}
+              then 'review' end
+          ],null) as attention,
+          '[]'::jsonb as exceptions,null::jsonb as counts,
+          v.active_version_id is not null and v.pause_reason is null and lines.live as active,
+          greatest(v.updated_at,lines.changed_at,proposals.changed_at) as changed_at,
+          null::timestamptz as ended_at,null::text as voice_id,false as record_match
+        from voice_agents v
+        cross join lateral (
+          select count(*)>0 as incoming,max(l.created_at) as changed_at,
+            coalesce(bool_or(l.slug is not null and ${!!availability.web}
+              or n.id is not null and ${!!availability.phone}), false) as live
+          from voice_agent_lines l left join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+          where l.workspace_id=v.workspace_id and l.agent_id=v.id and l.detached_at is null
+            and (l.slug is not null or n.id is not null and n.unassigned_at is null)
+        ) lines
+        cross join lateral (
+          select max(created_at) as changed_at from voice_agent_proposals
+          where workspace_id=v.workspace_id and agent_id=v.id and published_version_id is null
+        ) proposals
+        where v.workspace_id=${caller.workspaceId} and
+          (lines.incoming or not exists (
+            select 1 from job_rows j where j.voice_id=v.id::text
+            union all
+            select 1 from plan_rows p where p.voice_id=v.id::text and p.state<>'archived'
+          ))
+      ),
+      question_rows as (
+        select 'question'::text as kind,q.id,null::text as name,null::text as description,
+          null::text as label,'needs_you'::text as state,'{"kind":"review"}'::jsonb as start,
+          array['question'] as attention,'[]'::jsonb as exceptions,null::jsonb as counts,
+          false as active,q.created_at as changed_at,null::timestamptz as ended_at,
+          null::text as voice_id,false as record_match
+        from assigned_questions q where not exists (select 1 from visible_jobs j where j.id=q.job_id)
+      ),
+      candidates as (
+        select * from job_rows
+        union all select * from plan_rows where ${filter !== 'completed'}
+        union all select * from voices where ${filter !== 'completed' && !voiceId}
+        union all select * from question_rows where ${filter !== 'completed' && !voiceId}
+      ),
+      ordered as (
+        select *, case when ${filter === 'completed'} then 0
+          when cardinality(attention)>0 then 3 when active then 2 when ended_at is null then 1 else 0 end as priority,
+          coalesce(ended_at,changed_at) as stamp
+        from candidates
+        where ${filter === 'attention' ? tx`cardinality(attention)>0` : filter === 'active' ? tx`active` : tx`true`}
+          and ${voiceId ? tx`voice_id=${voiceId}` : tx`true`}
+          and (record_match or ${match(tx, q, tx`name`, tx`description`, tx`label`)})
+      )
+      select kind,id,name,description,label,state,start,attention,exceptions,counts,priority,stamp::text
+      from ordered
+      where ${
+        boundary
+          ? tx`(priority,stamp,kind,id)<(${boundary[0]}::int,${boundary[1]}::timestamptz,${boundary[2]},${boundary[3]}::uuid)`
+          : tx`true`
+      }
+      order by priority desc,stamp desc,kind desc,id desc limit ${limit + 1}`;
+    },
+    member(caller) ?? undefined,
+  );
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items: items.map(
+      ({ kind, id, name, description, label, state, start, attention, exceptions, counts }) => ({
+        ref: { kind, id },
+        name,
+        description,
+        recordLabel: label,
+        state,
+        start,
+        attention,
+        exceptions,
+        ...(counts ? { counts } : {}),
+      }),
+    ),
+    nextCursor:
+      rows.length > limit && last
+        ? Buffer.from(JSON.stringify([last.priority, last.stamp, last.kind, last.id])).toString(
+            'base64url',
+          )
+        : null,
+    unavailable,
+  };
+}
+
+function match(tx: Tx, query: string | undefined, ...columns: ReturnType<Tx>[]) {
+  if (!query) return tx`true`;
+  return tx`(${columns.map(
+    (column, i) => tx`${i ? tx`or` : tx``} strpos(lower(coalesce(${column},'')),lower(${query}))>0`,
+  )})`;
+}
+
+function jobCandidates(tx: Tx, caller: Caller, available: boolean, visibleObjects: string[]) {
+  return tx`visible_plans as materialized (
+    ${planRows(tx, caller)} and p.kind='shared' and ${available}
+  ),
+  assigned_questions as materialized (
+    select distinct on (q.job_id) q.id,q.job_id,q.created_at from job_questions q
+    where q.workspace_id=${caller.workspaceId} and q.recipient_user_id=${member(caller)}
+      and q.closed_at is null and ${available}
+    order by q.job_id,q.created_at desc,q.id desc
+  ),
+  visible_jobs as materialized (
+    select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,j.state,j.ended_at,j.timer_at,
+      q.id as question_id,j.authority#>>'{calls,agentId}' as voice_id,
+      greatest(j.started_at,j.ended_at,q.created_at,recent.finished_at) as changed_at,
+      array_remove(array[
+        case when q.id is not null then 'question' end,
+        case when j.state='stuck' then 'stuck' end,
+        case when j.ended_at is null and voice.pause_reason<>'admin' then 'voice_blocked' end,
+        case when j.ended_at is null and ${editor(caller)}
+          and j.authority->>'principalUserId'=${member(caller)}
+          and j.send_count<(j.limits->>'maxSends')::int and exists (
+          select 1 from job_actions a where a.workspace_id=j.workspace_id and a.job_id=j.id
+            and a.status='unknown' and a.effect_class='send'
+            and not exists (select 1 from job_actions retry where retry.workspace_id=a.workspace_id and retry.retry_of=a.id
+              and not (retry.status='failed' and retry.dispatch_state='reserved'
+                and retry.error_code=any(${SEND_REFUSALS}::text[])))
+        ) then 'external_action' end
+      ],null) as attention
+    from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
+      and r.deleted_at is null and r.object_type_id=any(${visibleObjects}::uuid[])
+    left join assigned_questions q on q.job_id=j.id
+    left join voice_agents voice on voice.workspace_id=j.workspace_id and voice.id::text=j.authority#>>'{calls,agentId}'
+    left join lateral (
+      select max(finished_at) as finished_at from job_runs where workspace_id=j.workspace_id and job_id=j.id
+    ) recent on true
+    where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)} and ${available}
+  )`;
+}

@@ -19,6 +19,10 @@ It amends:
 - `packages/voice`: who speaks first, and ending on voicemail (§7).
 - `docs/self-hosting.md`: two new webhooks and Twilio's country settings.
 
+In [Automations](automations.md), open **Voice settings** from the job or
+plan to review the published definition and its visible uses. An attached
+answering line also gives that definition its own workspace row.
+
 ## 1. The idea on one page
 
 A job decides that a call is the right next step. It names the person and

@@ -705,6 +705,18 @@ export const GUIDES = {
       'The person signs in to Start a one-off. Shared approval requires a browser admin, account consent requires the named member, and enabling a proposed trigger is a separate browser decision after approval.',
     ].join('\n'),
   },
+  automations: {
+    title: 'Prepare an automation',
+    promptIntro: 'Help me prepare an automation for review.',
+    description: 'Choose how work starts and what the person needs to review.',
+    text: [
+      'Confirm the goal, the start condition and available capabilities. Use list_automations to find existing visible work. Use get_job_capabilities and the jobs guide for one-time or shared work, or get_voice_agent_capabilities and the voice_agents guide for incoming calls. Only suggest features available in the workspace.',
+      'A one-time request authorizes one job only. Show the exact target, limits, accounts, permissions and stopping condition before the person decides to Start. Shared plans need their own admin approval. A named trigger member consents before approval, and enabling a rule is a distinct decision.',
+      'For a telephone automation, identify the Voice, published version, line and what the Voice may do during a call. Never silently edit a shared voice. Publishing the proposal and assigning its line are separate decisions. Use the saved draft status before refining a proposal or telling someone it is ready.',
+      'Make reusable: read only the owner’s one-off with get_job_reuse_context. Ask what should vary, then show a generalized title and goal in the private chat. Remove names, dates and other personal details. Suggest a manual record action by default. Wait for the person to accept the generalized text before calling prepare_job. Use kind shared and no edit target or predecessor. Build fresh code and grants. Never copy the original inputs, account bindings, consent, history or execution state. Never start work or edit the original in this flow.',
+      'In CLI Chat give the browser review URL. In web Chat the review card shows the decision. Approval and any later start use their ordinary permission checks.',
+    ].join('\n'),
+  },
   voice_agents: {
     title: 'Build voice agents',
     promptIntro: 'Help me draft a voice agent for this workspace.',

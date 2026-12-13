@@ -69,11 +69,13 @@ async function presentSession(sql: Sql, caller: Caller, waitForSchema = true): P
 /** Which optional parts this deployment runs, for the web app to show or hide. */
 type Availability = {
   jobsAvailable?: boolean;
+  voiceAvailable?: boolean;
   agentAvailable?: boolean;
 };
 function withAvailability<T extends object>(session: T, available: Availability) {
   return {
     ...session,
+    ...(available.voiceAvailable ? { voiceAvailable: true as const } : {}),
     ...(available.jobsAvailable ? { jobsAvailable: true as const } : {}),
     ...(available.agentAvailable ? { agentAvailable: true as const } : {}),
   };

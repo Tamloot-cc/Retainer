@@ -24,10 +24,7 @@ import { JobTriggers, TriggerMatches } from './triggers.js';
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
   return (
-    <Page
-      title="Review draft"
-      breadcrumbs={<AutomationBreadcrumbs kind="job" current="Review draft" />}
-    >
+    <Page title="Review draft" breadcrumbs={<AutomationBreadcrumbs current="Review draft" />}>
       <Stack>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>

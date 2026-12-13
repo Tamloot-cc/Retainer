@@ -3737,6 +3737,187 @@
     }
   },
   "responses": {
+    "AutomationPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["job", "plan", "voice_agent", "question"]
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["kind", "id"]
+              },
+              "name": {
+                "type": ["string", "null"]
+              },
+              "description": {
+                "type": ["string", "null"]
+              },
+              "recordLabel": {
+                "type": ["string", "null"]
+              },
+              "start": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "once",
+                      "manual",
+                      "record_action",
+                      "schedule",
+                      "record_change",
+                      "record_event",
+                      "incoming",
+                      "voice",
+                      "review"
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": ["create", "update"]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": ["kind"]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "archived",
+                  "awaiting_publication",
+                  "done",
+                  "draft",
+                  "expired",
+                  "needs_you",
+                  "paused",
+                  "ready",
+                  "running",
+                  "stopped",
+                  "stuck",
+                  "waiting"
+                ]
+              },
+              "attention": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "question",
+                    "stuck",
+                    "external_action",
+                    "blocked_trigger",
+                    "failure_pause",
+                    "review",
+                    "voice_blocked"
+                  ]
+                }
+              },
+              "exceptions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["job", "plan", "voice_agent", "question"]
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": ["kind", "id"]
+                    },
+                    "recordLabel": {
+                      "type": ["string", "null"]
+                    },
+                    "attention": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "question",
+                          "stuck",
+                          "external_action",
+                          "blocked_trigger",
+                          "failure_pause",
+                          "review",
+                          "voice_blocked"
+                        ]
+                      }
+                    }
+                  },
+                  "required": ["ref", "recordLabel", "attention"]
+                }
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "active": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "attention": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["active", "attention"]
+              }
+            },
+            "required": [
+              "ref",
+              "name",
+              "description",
+              "recordLabel",
+              "start",
+              "state",
+              "attention",
+              "exceptions"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        },
+        "unavailable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["jobs", "calling", "chat"]
+          }
+        }
+      },
+      "required": ["items", "nextCursor", "unavailable"]
+    },
     "JobPlanVersionInput": {
       "type": "object",
       "properties": {
@@ -5380,6 +5561,10 @@
           "type": "boolean"
         },
         "jobsAvailable": {
+          "type": "boolean",
+          "const": true
+        },
+        "voiceAvailable": {
           "type": "boolean",
           "const": true
         },
@@ -11839,24 +12024,31 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "job": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": ["string", "null"]
+                      },
+                      "goal": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "name", "description", "goal"]
                   },
-                  "name": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": ["string", "null"]
-                  },
-                  "goal": {
-                    "type": "string"
+                  {
+                    "type": "null"
                   }
-                },
-                "required": ["id", "name", "description", "goal"]
+                ]
               },
               "record": {
                 "anyOf": [

@@ -47,7 +47,6 @@ function shell(
       workspace="Acme"
       preferenceScope={options.preferenceScope ?? 'acme-dana'}
       agentAvailable={options.agent}
-      jobsAvailable={options.jobs}
       recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
       {...(options.accounts
@@ -218,16 +217,16 @@ describe('the sidebar', () => {
     shell(false, { accounts: true });
     const workspace = openWorkspaceSection();
     expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Voice agents',
+      'Automations',
       'Extensions',
       'Schema',
     ]);
   });
 
-  it('uses Jobs as the automation entry when enabled', () => {
+  it('uses Automations as the workspace entry', () => {
     shell(false, { accounts: true, jobs: true });
     const workspace = openWorkspaceSection();
-    expect(workspace.getByRole('link', { name: 'Jobs' })).toBeTruthy();
+    expect(workspace.getByRole('link', { name: 'Automations' })).toBeTruthy();
     expect(workspace.queryByRole('link', { name: 'Routines' })).toBeNull();
   });
 
@@ -235,7 +234,7 @@ describe('the sidebar', () => {
     shell(false);
     const workspace = openWorkspaceSection();
     expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Voice agents',
+      'Automations',
       'Extensions',
       'Schema',
     ]);

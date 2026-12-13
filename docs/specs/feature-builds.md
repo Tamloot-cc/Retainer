@@ -21,6 +21,10 @@ earlier draft handoff for chats with their original pinned tools.
 At rollout, update [FRONTEND.md](../../FRONTEND.md) and the
 [REST API reference](../rest-api.md) alongside the affected feature sections.
 
+For calling, [Automations](automations.md) is the web entry point.
+The build kind stays `voice_agent`. Its kept proposal opens the voice
+settings for publication and line management.
+
 ## 1. The experience
 
 A person can ask Retainer chat or a connected MCP agent to build a pipeline

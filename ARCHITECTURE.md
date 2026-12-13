@@ -1411,6 +1411,7 @@ signed approval bound to that session and the exact review.
 
 | Operation                          | What it returns                                                                                                                                    |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_automations`                 | Visible Jobs and calling automations. Postgres applies visibility before grouping, searching, counting and keyset pagination. |
 | `describe_schema`                  | The workspace (ID, name, applied templates, `initialized`), its objects and fields, and `builtIns`                                                 |
 | `query_records`                    | Structured filter, sort and pagination over one object; for an event type, its built-in columns and `linked`; `event` for every type at once (1.3) |
 | `aggregate_records`                | Count and calculate totals over matching records, optionally grouped by select, date or a single relation                  |

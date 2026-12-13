@@ -162,6 +162,7 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   vi.spyOn(api, 'job').mockResolvedValue({
     id: 'job-2',
     planId: 'plan-1',
+    automationPlanId: 'plan-1',
     versionId: 'version-1',
     name: 'Pre-treatment follow-up',
     description: null,

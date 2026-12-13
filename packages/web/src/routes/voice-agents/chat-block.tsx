@@ -19,12 +19,12 @@ export default function VoiceAgentChatBlock({
     mutationFn: (definition: ReturnType<typeof voiceAgentDefinition.parse>) =>
       api.prepareBuild({ feature: 'voice_agent', definition }),
   });
-  if (!complete || streaming) return <Notice>Drafting a voice agent…</Notice>;
+  if (!complete || streaming) return <Notice>Drafting voice settings…</Notice>;
   let json: unknown;
   try {
     json = JSON.parse(code);
   } catch {
-    return <Notice error>The voice agent draft is not valid JSON.</Notice>;
+    return <Notice error>The voice draft is not valid JSON.</Notice>;
   }
   const parsed = voiceAgentDefinition.safeParse(json);
   if (!parsed.success)

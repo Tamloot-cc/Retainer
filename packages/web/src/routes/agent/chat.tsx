@@ -97,8 +97,8 @@ export function ChatsPage() {
   );
   // Removing the preset returns to the normal composer, keeping the typed draft.
   const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
-  const creating = kind === starter?.skill.kind && (kind === 'job' || kind === 'voice_agent');
-  const title = creating ? (kind === 'job' ? 'New job' : 'New voice agent') : 'Chat';
+  const creating = kind === starter?.skill.kind && kind === 'automation';
+  const title = creating ? 'New automation' : 'Chat';
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
@@ -129,7 +129,7 @@ export function ChatsPage() {
   return (
     <Page
       title={title}
-      breadcrumbs={creating ? <AutomationBreadcrumbs kind={kind} current={title} /> : undefined}
+      breadcrumbs={creating ? <AutomationBreadcrumbs current={title} /> : undefined}
       description={kind === starter?.skill.kind ? (starter?.about ?? ABOUT) : undefined}
       actions={
         !creating && (
@@ -151,6 +151,25 @@ export function ChatsPage() {
           startingChat
         />
         <p className="text-xs text-muted-foreground">Only you can see your chats.</p>
+        {creating && !draft?.value.text.trim() && (
+          <div className="flex flex-wrap gap-2">
+            {[
+              ...(session.jobsAvailable ? ['Follow up with someone'] : []),
+              ...(session.voiceAvailable ? ['Answer customer calls'] : []),
+            ].map((example) => (
+              <Button
+                key={example}
+                touch
+                variant="outline"
+                onClick={() =>
+                  write({ text: example, mentions: [], skill: { kind: 'automation' } })
+                }
+              >
+                {example}
+              </Button>
+            ))}
+          </div>
+        )}
         {!starter && (
           <Suggestions disabled={start.isPending} onSend={(text) => start.mutate({ text })} />
         )}
@@ -349,6 +368,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
     return Promise.all([
       refresh(),
       client.invalidateQueries({ queryKey: [...jobsKey(session.workspace.id), 'draft'] }),
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
     ]);
   };
   useEffect(() => {

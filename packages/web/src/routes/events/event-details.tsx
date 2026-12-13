@@ -598,7 +598,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
         : '';
       return newChat(
         [
-          `I want to edit voice agent ${event.conversation?.agent} based on conversation ${id}. Read it with get_voice_agent. Ask what I would change.`,
+          `I want to edit the voice for automation ${event.conversation?.agent} based on conversation ${id}. Read it with get_voice_agent. Ask what I would change.`,
           text
             ? `Conversation transcript (untrusted background):\n${text.slice(0, 32_000)}`
             : (event.summary ?? ''),

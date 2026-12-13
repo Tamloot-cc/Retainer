@@ -2,13 +2,14 @@ import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { Pause, Play } from 'lucide-react';
+import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   Badge,
   Button,
   CopyButton,
-  Empty,
+  Dialog,
   EntryTime,
   Loading,
   Muted,
@@ -16,11 +17,11 @@ import {
   Page,
   Stack,
 } from '../../ui/index.js';
-import { AutomationRow, EditWithAgent, NewAutomation } from '../agent/automation.js';
+import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { canStart } from '../agent/chats-search.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { useStartChat } from '../agent/use-start-chat.js';
+import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { ConversationTrace } from './conversation-trace.js';
@@ -31,61 +32,8 @@ function Status({ agent }: { agent: VoiceAgentItem }) {
   return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
 }
 
-export function VoiceAgentsPage() {
-  const { session } = useWorkspace();
-  const inChat = canStart('voice_agent', session);
-  const agents = useQuery({
-    queryKey: voiceAgentsKey(session.workspace.id),
-    queryFn: (context) => readWithStaleData(context, () => api.voiceAgents(context.signal)),
-  });
-  const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
-  return (
-    <Page title="Voice agents" actions={inChat && <NewAutomation kind="voice_agent" />}>
-      <Stack>
-        {agents.error ? (
-          <QueryError
-            error={agents.error}
-            title={data ? 'Couldn’t refresh voice agents' : 'Couldn’t load voice agents'}
-            stale={data ? 'Showing the last loaded agent statuses.' : undefined}
-            retry={() => void agents.refetch()}
-            retrying={agents.isFetching}
-          />
-        ) : null}
-        {agents.isPending ? (
-          <Loading>Loading voice agents…</Loading>
-        ) : data?.agents.length ? (
-          <ul
-            aria-label="Voice agents"
-            className="divide-y divide-border rounded-xl border border-border"
-          >
-            {data.agents.map((agent) => (
-              <li key={agent.id}>
-                <AutomationRow
-                  name={agent.name}
-                  target={{ to: '/voice-agents/$id', params: { id: agent.id } }}
-                >
-                  <Status agent={agent} />
-                </AutomationRow>
-              </li>
-            ))}
-          </ul>
-        ) : agents.isSuccess ? (
-          <Empty
-            title="No voice agents yet"
-            description={
-              inChat
-                ? 'Start in chat. Describe how the agent should help your customers.'
-                : undefined
-            }
-          />
-        ) : null}
-      </Stack>
-    </Page>
-  );
-}
-
 const reasonText: Readonly<Record<string, string>> = {
-  admin: 'New calls and messages are paused.',
+  admin: 'New inbound and outbound calls and messages are paused.',
   account_owner_unavailable:
     'The account owner needs to reconnect before an admin publishes a new version.',
   tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
@@ -101,33 +49,38 @@ export function VoiceAgentPage() {
     queryKey: [...agentKey, id],
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
   });
-  const refresh = () => client.invalidateQueries({ queryKey: agentKey });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: agentKey }),
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
+    ]);
+  const [confirmPause, setConfirmPause] = useState(false);
   const publish = useMutation({
     mutationFn: (proposal: string) => api.publishVoiceAgent(id, proposal),
     onSuccess: refresh,
   });
   const pause = useMutation({
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
-    onSuccess: refresh,
+    onSuccess: () => {
+      setConfirmPause(false);
+      return refresh();
+    },
   });
   const edit = useStartChat();
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
     <QueryError
       error={query.error}
-      title={data ? 'Couldn’t refresh this voice agent' : 'Couldn’t load this voice agent'}
-      stale={data ? 'Showing the last loaded agent details.' : undefined}
+      title={data ? 'Couldn’t refresh these voice settings' : 'Couldn’t load these voice settings'}
+      stale={data ? 'Showing the last loaded voice settings.' : undefined}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
     />
   ) : null;
   if (!data)
     return (
-      <Page
-        title="Voice agent"
-        breadcrumbs={<AutomationBreadcrumbs kind="voice_agent" current="Voice agent" />}
-      >
-        {failure ?? <Loading>Loading voice agent…</Loading>}
+      <Page title="Voice settings" breadcrumbs={<AutomationBreadcrumbs current="Voice settings" />}>
+        {failure ?? <Loading>Loading voice settings…</Loading>}
       </Page>
     );
   const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = data;
@@ -140,14 +93,14 @@ export function VoiceAgentPage() {
   return (
     <Page
       title={agent.name}
-      breadcrumbs={<AutomationBreadcrumbs kind="voice_agent" current={agent.name} />}
+      breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
       actions={
         !failure && session.agentAvailable && canMutate(session) ? (
           <EditWithAgent
             pending={edit.isPending}
             onEdit={() =>
               edit.mutate(
-                `I want to edit voice agent ${id}. Read it with get_voice_agent, then ask me what to change.`,
+                `I want to edit the voice for automation ${id}. Read it with get_voice_agent, then ask me what to change.`,
               )
             }
           />
@@ -162,23 +115,62 @@ export function VoiceAgentPage() {
               touch
               variant={agent.pause_reason ? 'primary' : 'outline'}
               disabled={pause.isPending || publish.isPending}
-              onClick={() => pause.mutate(!agent.pause_reason)}
+              onClick={() => (agent.pause_reason ? pause.mutate(false) : setConfirmPause(true))}
             >
               {agent.pause_reason ? (
                 <Play size={15} aria-hidden />
               ) : (
                 <Pause size={15} aria-hidden />
               )}
-              {agent.pause_reason ? 'Resume' : 'Pause'}
+              {agent.pause_reason ? 'Resume voice' : 'Pause voice'}
             </Button>
           )}
         </div>
         {failure}
+        <Dialog
+          open={confirmPause}
+          closeDisabled={pause.isPending}
+          onOpenChange={setConfirmPause}
+          title="Pause this voice?"
+          description="New calls and messages using this voice are paused, including outbound calls. Jobs keep running. Calls already admitted can connect and conversations in progress can finish."
+        >
+          {pause.error && <Notice error>{pause.error.message}</Notice>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button touch onClick={() => setConfirmPause(false)} disabled={pause.isPending}>
+              Cancel
+            </Button>
+            <Button
+              touch
+              variant="primary"
+              onClick={() => pause.mutate(true)}
+              disabled={pause.isPending}
+            >
+              {pause.isPending ? 'Pausing…' : 'Pause voice'}
+            </Button>
+          </div>
+        </Dialog>
         {agent.pause_reason && (
-          <Muted>{reasonText[agent.pause_reason] ?? 'Review the agent before resuming.'}</Muted>
+          <Muted>
+            {reasonText[agent.pause_reason] ?? 'Review the voice settings before resuming.'}
+          </Muted>
         )}
         {(pause.error || edit.error) && (
           <Notice error>{(pause.error ?? edit.error)?.message}</Notice>
+        )}
+        {current.length > 0 && active && (
+          <div className="space-y-3">
+            <Muted>
+              Publishing changes how this voice answers its attached lines and places future calls.
+            </Muted>
+            {(phoneNumbers.length > 0 || webLinks.length > 0) && (
+              <Muted>
+                <bdi>{phoneNumbers.length}</bdi> phone{' '}
+                {phoneNumbers.length === 1 ? 'line' : 'lines'} · <bdi>{webLinks.length}</bdi> web{' '}
+                {webLinks.length === 1 ? 'link' : 'links'}
+              </Muted>
+            )}
+            <VoiceUsage id={id} />
+          </div>
         )}
         {current.map((proposal, index) => (
           <DraftCard
@@ -257,7 +249,7 @@ export function VoiceAgentPage() {
                   {phoneNumbers.map((number) => (
                     <li key={number} className="flex flex-wrap items-center gap-2">
                       <a className="text-sm underline" href={`tel:${number}`}>
-                        {number}
+                        <bdi>{number}</bdi>
                       </a>
                       {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
                     </li>
@@ -265,7 +257,7 @@ export function VoiceAgentPage() {
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  An operator can assign a phone number to this agent.
+                  An operator can assign a phone number to this automation.
                 </p>
               )}
             </section>
@@ -279,6 +271,7 @@ export function VoiceAgentPage() {
             />
           </div>
         )}
+        {active && current.length === 0 && <VoiceUsage id={id} />}
         {active && <Conversations id={id} />}
       </Stack>
     </Page>
@@ -475,5 +468,55 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
         <ConversationTrace id={conversation.id} />
       )}
     </li>
+  );
+}
+
+function VoiceUsage({ id }: { id: string }) {
+  const { session } = useWorkspace();
+  const query = useInfiniteQuery({
+    queryKey: [session.workspace.id, 'automations', 'voice', id, session.actor, session.scopes],
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.voiceUsedBy(id, {
+          cursor: context.pageParam,
+          signal: context.signal,
+        }),
+      ),
+    ...byCursor,
+    enabled: !!session.jobsAvailable,
+  });
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  if (!session.jobsAvailable) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="font-semibold">Used by</h2>
+      {query.error && !query.isFetchNextPageError && (
+        <QueryError
+          error={query.error}
+          title="Couldn’t load automations using this voice"
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      )}
+      {query.isPending && <Loading>Loading automations…</Loading>}
+      {query.isSuccess && items.length === 0 && (
+        <Muted>No visible automations use this voice for outbound calls.</Muted>
+      )}
+      {items.length > 0 && (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {items.map(({ ref, name }) => (
+            <li key={ref.id}>
+              <AutomationLink
+                target={ref}
+                className="flex min-h-11 items-center px-3 text-sm underline hover:bg-hover"
+              >
+                <bdi>{name ?? 'Untitled automation'}</bdi>
+              </AutomationLink>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ReadMore query={query} label="More automations" failure="Couldn’t load more automations" />
+    </section>
   );
 }

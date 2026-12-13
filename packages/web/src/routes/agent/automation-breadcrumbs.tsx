@@ -1,27 +1,30 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { automationCopy } from '../automations/copy.js';
 
 export function AutomationBreadcrumbs({
-  kind,
   planId,
   planName,
   current,
 }: {
-  kind: 'job' | 'voice_agent';
   planId?: string;
   planName?: string | null;
   current: string;
 }) {
+  const state = useLocation({ select: (location) => location.state });
+  const search = state?.automationsSearch;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-muted-foreground">
       <ol className="flex items-center gap-1">
         <li className="shrink-0">
           <Link
-            to={kind === 'job' ? '/jobs' : '/voice-agents'}
+            to="/automations"
+            search={search ?? {}}
+            state={{ automationItem: state?.automationItem }}
             className="inline-flex items-center pointer-coarse:min-h-11 hover:underline"
           >
-            {kind === 'job' ? 'Jobs' : 'Voice agents'}
+            {automationCopy().title}
           </Link>
         </li>
         {planId ? (
@@ -30,15 +33,16 @@ export function AutomationBreadcrumbs({
               to="/jobs/plans/$planId"
               params={{ planId }}
               search={{}}
+              state={{ automationsSearch: search, automationItem: state?.automationItem }}
               className="max-w-48 truncate hover:underline"
             >
-              {planName ?? 'Plan'}
+              <bdi>{planName ?? 'Plan'}</bdi>
             </Link>
           </Crumb>
         ) : null}
         <Crumb>
           <span aria-current="page" className="truncate font-medium text-foreground">
-            {current}
+            <bdi>{current}</bdi>
           </span>
         </Crumb>
       </ol>

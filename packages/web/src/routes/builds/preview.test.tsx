@@ -60,7 +60,7 @@ it('checks the exact saved proposal before reporting an agent as published', asy
   );
   await screen.findByText('Proposal saved');
   expect(read).toHaveBeenCalledOnce();
-  expect(screen.queryByText('Agent published')).toBeNull();
+  expect(screen.queryByText('Voice published')).toBeNull();
   await act(async () => finish({ ...cached, agent: { ...cached.agent, active_version_id: 'v2' } }));
-  await screen.findByText('Agent published');
+  await screen.findByText('Voice published');
 });

@@ -65,6 +65,7 @@ import { UpdatingBanner } from './api/maintenance.js';
 import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
+import { validateAutomationsSearch } from './routes/automations/search.js';
 import { CommandPalette } from './routes/command.js';
 import {
   DeveloperContext,
@@ -268,7 +269,6 @@ function Layout() {
             key={preferenceScope}
             preferenceScope={preferenceScope}
             workspace={session.workspace.name}
-            jobsAvailable={session.jobsAvailable === true}
             agentAvailable={session.agentAvailable === true}
             user={{
               name: session.actor.name || session.actor.id,
@@ -404,6 +404,9 @@ const rootRoute = createRootRoute({
 const jobsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/jobs',
+  beforeLoad: ({ location }) => {
+    if (/\/jobs\/?$/.test(location.pathname)) throw notFound();
+  },
   component: function JobsLayout() {
     const { session } = useAuth();
     return session.jobsAvailable ? (
@@ -625,8 +628,14 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: '/voice-agents',
-    component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentsPage'),
+    path: '/automations',
+    validateSearch: validateAutomationsSearch,
+    component: lazyRouteComponent(() => import('./routes/automations/page.js'), 'AutomationsPage'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/review/questions/$id',
+    component: lazyRouteComponent(() => import('./routes/review/question-page.js'), 'QuestionPage'),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -634,11 +643,6 @@ const routeTree = rootRoute.addChildren([
     component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),
   jobsRoute.addChildren([
-    createRoute({
-      getParentRoute: () => jobsRoute,
-      path: '/',
-      component: lazyRouteComponent(() => import('./routes/jobs/list.js'), 'JobsPage'),
-    }),
     createRoute({
       getParentRoute: () => jobsRoute,
       path: '$jobId',

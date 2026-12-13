@@ -293,9 +293,11 @@ A conversation's event has **Edit with agent** too. It opens the chat
 with that conversation's text, so a person can say "it should have offered
 a callback here" and get a new proposal.
 
-The Voice agents page lists agents and their status. Open an agent to
-manage phone numbers and web links or browse recent conversations.
-**New voice agent** opens a focused chat
+[Automations](automations.md) lists answering automations alongside Jobs.
+Open an answering automation to manage its lines and web links or browse
+conversations. Outbound Jobs link to **Voice settings**, which shows the
+automations the viewer can see under **Used by**.
+**New automation** opens the shared Chat entry
 ([chat-builds.md](chat-builds.md) §5.2).
 
 ### 4.4 Trying it

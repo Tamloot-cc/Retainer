@@ -42,6 +42,8 @@ import type {
   AggregateResult,
   AssertionView,
   AttachedEventPage,
+  AutomationFilter,
+  AutomationPage,
   BulkDeleteImpact,
   CommentPage,
   ContextInput,
@@ -755,6 +757,19 @@ export class RetainerClient {
   }
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
+  }
+  listAutomations({
+    signal,
+    ...params
+  }: PageOptions & { filter?: AutomationFilter; q?: string } = {}) {
+    return this.get<AutomationPage>('/v1/automations', params, signal);
+  }
+  voiceUsedBy(id: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AutomationPage>(
+      `/v1/voice-agents/${encodeURIComponent(id)}/used-by`,
+      params,
+      signal,
+    );
   }
   voiceAgents(signal?: AbortSignal) {
     return this.get<VoiceAgentList>('/v1/voice-agents', {}, signal);
@@ -2333,6 +2348,13 @@ export class RetainerClient {
       'DELETE',
       `/v1/agent/chats/${encodeURIComponent(id)}`,
       undefined,
+      signal,
+    );
+  }
+  agentQuestion(id: string, signal?: AbortSignal) {
+    return this.get<{ id: string; question: string; options: string[] }>(
+      `/v1/review/questions/${encodeURIComponent(id)}`,
+      {},
       signal,
     );
   }

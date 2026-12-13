@@ -1,10 +1,4 @@
-import {
-  AudioLines,
-  ChartNoAxesCombined,
-  ListFilter,
-  type LucideIcon,
-  Workflow,
-} from 'lucide-react';
+import { ChartNoAxesCombined, ListFilter, type LucideIcon, Workflow } from 'lucide-react';
 import type { StarterKind } from './chats-search.js';
 
 type ChatSkill = {
@@ -33,21 +27,13 @@ export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
     instruction: 'Help me build a saved view using the views guide.',
     icon: ListFilter,
   },
-  job: {
-    command: '/job',
-    label: 'Job',
-    description: 'Hand off one-time or recurring work',
+  automation: {
+    command: '/automation',
+    label: 'Automation',
+    description: 'Hand off work or set up incoming calls',
     placeholder: 'Describe what you want done…',
-    instruction: 'Help me prepare a job for review using the jobs guide.',
+    instruction: 'Help me prepare an automation for review using the automations guide.',
     icon: Workflow,
-  },
-  voice_agent: {
-    command: '/voice-agent',
-    label: 'Voice agent',
-    description: 'Build an agent that talks to customers',
-    placeholder: 'Describe a voice agent…',
-    instruction: 'Help me build a voice agent using the voice agents guide.',
-    icon: AudioLines,
   },
 };
 

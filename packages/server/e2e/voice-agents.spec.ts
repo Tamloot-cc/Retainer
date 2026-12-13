@@ -55,7 +55,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Save proposal', exact: true }).click();
-  await page.getByRole('link', { name: 'Open voice agent' }).click();
+  await page.getByRole('link', { name: 'Open voice settings' }).click();
   await expect(page.getByText('What a caller or sender can access')).toBeVisible();
   await expect(
     page.getByText(/dates and summaries of recent conversations with this agent/i),
@@ -65,7 +65,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   const agentDetails = '**/v1/voice-agents/*';
   await page.route(agentDetails, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh this voice agent')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh these voice settings')).toBeVisible();
   await expect(page.getByText('Call connected')).toBeVisible();
   await page.getByRole('button', { name: 'End test call' }).click();
   await page.unroute(agentDetails);
@@ -73,7 +73,7 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await page.getByRole('button', { name: 'Publish proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
   await expect(
-    page.getByText('An operator can assign a phone number to this agent.'),
+    page.getByText('An operator can assign a phone number to this automation.'),
   ).toBeVisible();
 
   const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`
@@ -132,17 +132,17 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(page.getByText('Couldn’t refresh conversations')).toHaveCount(0);
   await expect(conversationRow).toBeVisible();
 
-  await page.goto(`${retainer.url}/app/voice-agents`);
+  await page.goto(`${retainer.url}/app/automations`);
   const agentCard = page.getByRole('link', { name: /Help desk/ });
   await expect(agentCard).toBeVisible();
-  const agentList = '**/v1/voice-agents';
+  const agentList = '**/v1/automations?**';
   await page.route(agentList, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh voice agents')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh automations')).toBeVisible();
   await expect(agentCard).toBeVisible();
   await page.unroute(agentList);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Couldn’t refresh voice agents')).toHaveCount(0);
+  await expect(page.getByText('Couldn’t refresh automations')).toHaveCount(0);
   await expect(agentCard).toBeVisible();
   await page.context().addCookies([{ name: 'test-session', value: 'fixture', url: retainer.url }]);
   await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
@@ -247,7 +247,7 @@ for (const role of ['user', 'writer'] as const) {
       if (shots)
         await page.screenshot({ path: `${shots}/voice-draft-writer-phone.png`, fullPage: true });
       await page.getByRole('button', { name: 'Propose for approval' }).click();
-      await page.getByRole('link', { name: 'Open voice agent' }).click();
+      await page.getByRole('link', { name: 'Open voice settings' }).click();
       await expect(page.getByRole('heading', { name: 'Proposal' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Publish proposal' })).toHaveCount(0);
       return;
@@ -264,22 +264,26 @@ for (const role of ['user', 'writer'] as const) {
     if (shots)
       await page.screenshot({ path: `${shots}/voice-draft-phone-rtl.png`, fullPage: true });
     await publish.click();
-    await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
+    await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Open voice agent' }).click();
+    await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Open voice settings' }).click();
     await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
-    await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await page.getByRole('button', { name: 'Resume', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Pause voice', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Pause this voice?' })
+      .getByRole('button', { name: 'Pause voice' })
+      .click();
+    await page.getByRole('button', { name: 'Resume voice', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause voice', exact: true })).toBeEnabled();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
-      .getByRole('link', { name: 'Voice agents' })
+      .getByRole('link', { name: 'Automations' })
       .click();
-    await expect(page.getByRole('link', { name: /Bookings.*Published/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Bookings.*Ready/ })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/voice-list-phone.png` });
-    await page.getByRole('link', { name: 'New voice agent' }).click();
-    await expect(page.getByRole('button', { name: 'Remove Voice agent skill' })).toBeVisible();
+    await page.getByRole('link', { name: 'New automation' }).click();
+    await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/voice-chat-phone.png` });
   });
 }
@@ -315,8 +319,8 @@ test('a failed publish leaves the exact saved proposal available for retry', asy
   });
   await page.getByRole('button', { name: 'Publish agent' }).click();
   await expect(page.getByText('Proposal saved')).toBeVisible();
-  await expect(page.getByText('Agent published')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Open voice agent' }).click();
+  await expect(page.getByText('Voice published')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open voice settings' }).click();
   await page.getByRole('button', { name: 'Publish proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
   expect(attempts).toEqual([expect.any(String), attempts[0]]);
@@ -343,7 +347,7 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}${draft.previewPath}`);
   await page.getByRole('button', { name: 'Publish agent' }).click();
-  await expect(page.getByText('Agent published', { exact: true })).toBeVisible();
+  await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
   const [agent] = await r.owner<{ id: string; workspace_id: string }[]>`
     select id, workspace_id from voice_agents where name = 'מרפאת השרון'`;
   if (!agent) throw new Error('Published agent not found');

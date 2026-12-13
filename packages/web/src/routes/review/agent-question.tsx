@@ -15,7 +15,8 @@ export function AgentQuestionCard({
   onAnswered,
   inline = false,
 }: {
-  item: JobQuestion;
+  item: Pick<JobQuestion, 'id' | 'question' | 'options'> &
+    Partial<Pick<JobQuestion, 'record' | 'job' | 'createdAt'>>;
   writable: boolean;
   onAnswered: () => void;
   inline?: boolean;
@@ -41,7 +42,7 @@ export function AgentQuestionCard({
   );
   return (
     <ReviewCard>
-      {!inline && (
+      {!inline && item.job && item.createdAt && (
         <ReviewCardHeader
           leading={<ReviewIcon icon={MessageSquareText} />}
           title={
@@ -62,7 +63,7 @@ export function AgentQuestionCard({
         />
       )}
       <ReviewCardBody>
-        {!inline && 'job' in item && item.job.description ? (
+        {!inline && item.job?.description ? (
           <p dir="auto" className="text-sm text-muted-foreground">
             {item.job.description}
           </p>

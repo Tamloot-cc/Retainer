@@ -871,14 +871,14 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   it.each([
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],
-    ['voice_agent', {}, /Try the draft in a test call/, 'Voice agent'],
+    ['automation', {}, /review the details before it goes live/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
-    show(<ChatsPage />, { session: {}, objects: [companies] });
-    if (kind === 'voice_agent') {
-      expect(await screen.findByRole('heading', { name: 'New voice agent' })).toBeTruthy();
+    show(<ChatsPage />, { session: { voiceAvailable: true }, objects: [companies] });
+    if (kind === 'automation') {
+      expect(await screen.findByRole('heading', { name: 'New automation' })).toBeTruthy();
       expect(screen.queryByText('No chats yet')).toBeNull();
       expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
     } else expect(await screen.findByText('No chats yet')).toBeTruthy();
@@ -893,15 +893,15 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 
   it('keeps the draft and removes job guidance when the user clears the preset', async () => {
     const chats = vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    router.search = { new: 'job' };
+    router.search = { new: 'automation' };
     show(<ChatsPage />, { session: { jobsAvailable: true } });
-    expect(await screen.findByRole('heading', { name: 'New job' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeTruthy();
     expect(chats).not.toHaveBeenCalled();
     const input = screen.getByRole('textbox', { name: 'Message' });
     await userEvent.type(input, 'Remind me');
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Job skill' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Automation skill' }));
     expect(await screen.findByText('No chats yet')).toBeTruthy();
-    expect(screen.queryByText(/What should the job do/)).toBeNull();
+    expect(screen.queryByText(/review the details before it goes live/)).toBeNull();
     expect(input).toHaveProperty('value', 'Remind me');
   });
 
@@ -942,7 +942,7 @@ describe('Composer skills', () => {
     const user = userEvent.setup();
     await user.type(box, '/');
     const list = screen.getByRole('listbox', { name: 'Skills' });
-    expect(within(list).getAllByRole('option')).toHaveLength(4);
+    expect(within(list).getAllByRole('option')).toHaveLength(3);
     await user.keyboard('da');
     expect(
       within(list)
@@ -971,7 +971,7 @@ describe('Composer skills', () => {
     const user = userEvent.setup();
     await user.type(box, '/');
     const options = screen.getAllByRole('option');
-    expect(options).toHaveLength(3);
+    expect(options).toHaveLength(2);
     await user.keyboard('{ArrowDown}');
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     await user.keyboard('{Escape}');

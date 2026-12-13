@@ -64,7 +64,7 @@ export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff 
       <p className="text-sm">Proposed: {destinations(diff.to)}</p>
       {diff.affectedVoiceAgents.length > 0 && (
         <p className="text-sm">
-          Voice agents that would lose their notes destination:{' '}
+          Calling automations that would lose their notes destination:{' '}
           {diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')}
         </p>
       )}

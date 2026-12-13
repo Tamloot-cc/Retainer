@@ -417,9 +417,12 @@ function ViewBadge() {
  */
 export function Page({
   breadcrumbs,
+  dir,
+  lang,
   eyebrow,
   eyebrowLink,
   title,
+  titleInHeader = false,
   icon,
   avatar,
   apiName,
@@ -429,10 +432,13 @@ export function Page({
   children,
 }: {
   breadcrumbs?: ReactNode;
+  dir?: 'ltr' | 'rtl';
+  lang?: string;
   eyebrow?: string;
   /** Where the eyebrow crumb leads; without it the crumb is plain text. */
   eyebrowLink?: LinkProps;
   title: ReactNode;
+  titleInHeader?: boolean;
   icon?: ReactNode;
   avatar?: ReactNode;
   /** Developer view: the API name, shown beside the title. */
@@ -448,6 +454,8 @@ export function Page({
   const record = layout === 'record';
   return (
     <section
+      dir={dir}
+      lang={lang}
       className={cn(
         'flex flex-col',
         record && '@container/record [--profile-width:clamp(22.5rem,36cqw,27rem)]',
@@ -530,8 +538,14 @@ export function Page({
                 </>
               ) : null}
               {icon}
-              {fill ? (
-                <h1 className="truncate font-medium">{title}</h1>
+              {fill || titleInHeader ? (
+                <h1
+                  className={
+                    titleInHeader ? 'truncate text-base font-semibold' : 'truncate font-medium'
+                  }
+                >
+                  {title}
+                </h1>
               ) : (
                 (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
               )}
@@ -546,17 +560,21 @@ export function Page({
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
-          <div className="flex min-w-0 items-start gap-3">
-            {avatar}
-            <div className="min-w-0">
-              <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-                {title}
-              </h1>
-              {description ? (
-                <p className="mt-1 max-w-2xl text-sm text-secondary-foreground">{description}</p>
-              ) : null}
+          {(!titleInHeader || description || avatar) && (
+            <div className="flex min-w-0 items-start gap-3">
+              {avatar}
+              <div className="min-w-0">
+                {!titleInHeader && (
+                  <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+                    {title}
+                  </h1>
+                )}
+                {description ? (
+                  <p className="mt-1 max-w-2xl text-sm text-secondary-foreground">{description}</p>
+                ) : null}
+              </div>
             </div>
-          </div>
+          )}
           {children}
         </div>
       )}
