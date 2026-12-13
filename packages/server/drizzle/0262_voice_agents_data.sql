@@ -52,3 +52,11 @@ UPDATE "schema_changes" SET "workspace_bindings_review" = jsonb_set(
     '{diff,affectedVoiceAgents}',
     "workspace_bindings_review" #> '{diff,affectedCustomerAgents}')
   WHERE "workspace_bindings_review" #> '{diff,affectedCustomerAgents}' IS NOT NULL;
+--> statement-breakpoint
+-- A chat keeps the tools and prompt it started with, and a WhatsApp chat never
+-- starts over. The tool names, guide name and build kind all contain the old
+-- identifier.
+UPDATE "agent_sessions" SET
+    "tools" = replace("tools"::text, 'customer_agent', 'voice_agent')::jsonb,
+    "system_blocks" = replace("system_blocks"::text, 'customer_agent', 'voice_agent')::jsonb
+  WHERE "tools"::text LIKE '%customer\_agent%' OR "system_blocks"::text LIKE '%customer\_agent%';

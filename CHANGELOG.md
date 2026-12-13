@@ -20,7 +20,7 @@ the renamed routes. If the server answers calls or WhatsApp, then point each
 Twilio number, WhatsApp sender and TwiML app at
 `/voice-agents/hooks/twilio/…`. Conversations fail until both are done. Update
 saved views, Jobs and integrations that filter events on the `customer_agent`
-channel, and start a new chat to draft or edit a voice agent.
+channel.
 
 ## 2.0.0
 
