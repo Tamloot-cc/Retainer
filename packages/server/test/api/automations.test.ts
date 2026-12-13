@@ -203,6 +203,24 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   });
   expect(new Set([...first.items, ...second.items].map(({ ref }) => ref.id)).size).toBe(6);
 
+  // Publication review follows an outbound voice into the rows that use it.
+  await db.owner`insert into voice_agent_proposals(workspace_id,agent_id,definition,proposed_by)
+    values (${ws},${voice},'{}',${db.owner.json(actor)}),(${ws},${spare},'{}',${db.owner.json(actor)})`;
+  await db.owner`update jobs set authority=authority || jsonb_build_object('calls',jsonb_build_object('agentId',${spare}::text))
+    where id=${once}`;
+  const adminAttention = (await client(owner).listAutomations({ filter: 'attention' })).items;
+  expect(adminAttention.find(({ ref }) => ref.id === shared.id)?.attention).toContain(
+    'voice_review',
+  );
+  expect(adminAttention.find(({ ref }) => ref.id === once)?.attention).toContain('voice_review');
+  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(voice);
+  expect(adminAttention.map(({ ref }) => ref.id)).not.toContain(spare);
+  expect(
+    (await asEditor.listAutomations({ filter: 'attention' })).items.flatMap(
+      ({ attention }) => attention,
+    ),
+  ).not.toContain('voice_review');
+
   const mcp = inProcessMcp(sql, { jobs });
   const caller: Caller = {
     workspaceId: ws,

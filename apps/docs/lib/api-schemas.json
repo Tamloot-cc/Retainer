@@ -3830,7 +3830,8 @@
                     "blocked_trigger",
                     "failure_pause",
                     "review",
-                    "voice_blocked"
+                    "voice_blocked",
+                    "voice_review"
                   ]
                 }
               },
@@ -3868,7 +3869,8 @@
                           "blocked_trigger",
                           "failure_pause",
                           "review",
-                          "voice_blocked"
+                          "voice_blocked",
+                          "voice_review"
                         ]
                       }
                     }

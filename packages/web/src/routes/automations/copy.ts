@@ -30,6 +30,7 @@ const english = {
     failure_pause: 'Paused after failures',
     review: 'Review proposal',
     voice_blocked: 'Review voice settings',
+    voice_review: 'Review voice proposal',
   } satisfies Record<AutomationItem['attention'][number], string>,
   starts: {
     once: 'Once',
@@ -102,6 +103,7 @@ const hebrew: typeof english = {
     failure_pause: 'הושהתה בעקבות כשלים',
     review: 'סקירת הצעה',
     voice_blocked: 'בדיקת הגדרות הקול',
+    voice_review: 'סקירת הצעת קול',
   },
   starts: {
     once: 'חד־פעמית',

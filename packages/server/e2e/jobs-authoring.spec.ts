@@ -207,15 +207,20 @@ test('Automations keeps filters across details and recovers from a failed read o
     expect(firstTab?.y).toBe(lastTab?.y);
     await captureState(page, 'automations-workspace');
     const search = page.getByRole('searchbox', { name: 'Search automations' });
-    await search.fill('handoff');
+    await search.fill('Customer ');
+    await expect(page).toHaveURL(/q=Customer(?:&|$)/);
+    await expect(search).toHaveValue('Customer ');
+    await search.press('End');
+    await search.pressSequentially('handoff');
     await page.getByRole('link', { name: 'Active', exact: true }).click();
-    await expect(page).toHaveURL(/filter=active.*q=handoff|q=handoff.*filter=active/);
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Customer handoff');
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('active');
     await page.getByRole('link', { name: /Visible one-off job/ }).click();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Automations' })
       .click();
-    await expect(search).toHaveValue('handoff');
+    await expect(search).toHaveValue('Customer handoff');
     await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeFocused();
 
     // A permission failure clears the previous view and exposes no empty-state claim.

@@ -20,15 +20,22 @@ export function AutomationsPage() {
   const search = useSearch({ from: '/automations' });
   const { session } = useWorkspace();
   const navigate = useNavigate({ from: '/automations' });
-  const [typed, setTyped] = useState(search.q ?? '');
+  const [typed, setTyped] = useState<string>(search.q ?? '');
+  const lastQuery = useRef(search.q);
   const restoreItem = useLocation({ select: ({ state }) => state?.automationItem });
   const restored = useRef(false);
   const filter: AutomationFilter = search.filter ?? 'all';
-  useEffect(() => setTyped(search.q ?? ''), [search.q]);
+  useEffect(() => {
+    // URL changes made by the input must not overwrite newer text or trailing spaces.
+    if (search.q === lastQuery.current) return;
+    lastQuery.current = search.q;
+    setTyped((current) => (current.trim() === (search.q ?? '') ? current : (search.q ?? '')));
+  }, [search.q]);
   useEffect(() => {
     const q = typed.trim() || undefined;
     if (q === search.q) return;
     const timer = setTimeout(() => {
+      lastQuery.current = q;
       void navigate({
         search: (previous: AutomationsSearch) => ({ ...previous, q }),
         replace: true,
@@ -334,14 +341,24 @@ function AutomationRow({
         <div className="px-4 pb-3 text-sm">
           {exceptions.length > 0 &&
             attention.some((reason) =>
-              ['blocked_trigger', 'failure_pause', 'review', 'voice_blocked'].includes(reason),
+              [
+                'blocked_trigger',
+                'failure_pause',
+                'review',
+                'voice_blocked',
+                'voice_review',
+              ].includes(reason),
             ) && (
               <p className="mb-1 text-muted-foreground">
                 {attention
                   .filter((reason) =>
-                    ['blocked_trigger', 'failure_pause', 'review', 'voice_blocked'].includes(
-                      reason,
-                    ),
+                    [
+                      'blocked_trigger',
+                      'failure_pause',
+                      'review',
+                      'voice_blocked',
+                      'voice_review',
+                    ].includes(reason),
                   )
                   .map((reason) => copy.reasons[reason])
                   .join(' · ')}

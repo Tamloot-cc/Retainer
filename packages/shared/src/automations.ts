@@ -24,6 +24,7 @@ const attention = z.enum([
   'failure_pause',
   'review',
   'voice_blocked',
+  'voice_review',
 ]);
 const automationItem = z.object({
   ref: automationRef,

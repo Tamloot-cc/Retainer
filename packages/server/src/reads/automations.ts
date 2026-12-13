@@ -45,6 +45,8 @@ export async function listAutomations(
   voiceId?: string,
 ): Promise<AutomationPage> {
   const jobsAvailable = availability.jobs && !caller.staff;
+  const canPublishVoice =
+    caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user';
   const boundary = readCursor(cursor);
   const unavailable = (['jobs', 'calling', 'chat'] as const).filter(
     (key) => !(key === 'jobs' ? jobsAvailable : availability[key]),
@@ -75,6 +77,16 @@ export async function listAutomations(
         }[]
       >`with
       ${jobCandidates(tx, caller, jobsAvailable, visibleObjects)},
+      voice_proposals as (
+        select v.id as agent_id, max(proposal.created_at) as changed_at,
+          max(proposal.created_at) filter (where ${canPublishVoice}) as review_at
+        from voice_agents v join voice_agent_proposals proposal
+          on proposal.workspace_id=v.workspace_id and proposal.agent_id=v.id
+          and proposal.published_version_id is null
+          and proposal.base_version_id is not distinct from v.active_version_id
+        where v.workspace_id=${caller.workspaceId}
+        group by v.id
+      ),
       job_groups as (
         select j.plan_id, count(*) filter (where j.ended_at is null)::int as active_count,
           bool_or(j.state in ('running','waiting')) as ongoing,
@@ -118,9 +130,14 @@ export async function listAutomations(
       job_rows as (
         select 'job'::text as kind,j.id,j.name,j.description,j.label,j.state,
           jsonb_strip_nulls(jsonb_build_object('kind','once','at',case when j.state in ('waiting','needs_you') then j.timer_at end)) as start,
-          j.attention,'[]'::jsonb as exceptions,null::jsonb as counts,
-          j.state in ('running','waiting') as active,j.changed_at,j.ended_at,j.voice_id,false as record_match
+          j.attention || array_remove(array[
+            case when ${filter !== 'completed'} and proposal.review_at is not null then 'voice_review' end
+          ],null) as attention,
+          '[]'::jsonb as exceptions,null::jsonb as counts,
+          j.state in ('running','waiting') as active,
+          greatest(j.changed_at,proposal.review_at) as changed_at,j.ended_at,j.voice_id,false as record_match
         from visible_jobs j
+        left join voice_proposals proposal on proposal.agent_id::text=j.voice_id
         where ${
           filter === 'completed'
             ? tx`j.ended_at is not null`
@@ -137,6 +154,7 @@ export async function listAutomations(
             else '{"kind":"manual"}'::jsonb end) as start,
           array_remove(array[
             case when p.status='active' and voice.pause_reason<>'admin' then 'voice_blocked' end,
+            case when p.status<>'archived' and proposal.review_at is not null then 'voice_review' end,
             case when p.paused_reason='failures' and p.status='paused' then 'failure_pause' end,
             case when coalesce(t.blocked,false) or p.feed_error is not null and ${admin(caller)} then 'blocked_trigger' end,
             case when p.status<>'archived' and exists (
@@ -153,13 +171,14 @@ export async function listAutomations(
           case when ${admin(caller)} or p.owner_user_id=${member(caller)} then
             jsonb_build_object('active',coalesce(g.active_count,0),'attention',coalesce(g.attention_count,0)) end as counts,
           p.status='active' and (coalesce(t.active,false) or coalesce(g.ongoing,false)) as active,
-          greatest(p.updated_at,p.version_created_at,g.changed_at,t.changed_at) as changed_at,
+          greatest(p.updated_at,p.version_created_at,g.changed_at,t.changed_at,proposal.review_at) as changed_at,
           null::timestamptz as ended_at, p.grant_ceiling#>>'{calls,agentId}' as voice_id,
           coalesce(g.record_match,false) as record_match
         from visible_plans p
         left join job_groups g on g.plan_id=p.id
         left join voice_agents voice on voice.workspace_id=${caller.workspaceId}
           and voice.id::text=p.grant_ceiling#>>'{calls,agentId}'
+        left join voice_proposals proposal on proposal.agent_id=voice.id
         left join trigger_groups t on t.plan_id=p.id
         left join object_types o on o.workspace_id=${caller.workspaceId}
           and o.id::text=p.record_action->>'objectTypeId' and o.id=any(${visibleObjects}::uuid[])
@@ -174,8 +193,7 @@ export async function listAutomations(
           jsonb_build_object('kind',case when lines.incoming then 'incoming' else 'voice' end) as start,
           array_remove(array[
             case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
-            case when proposals.changed_at is not null and ${caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user'}
-              then 'review' end
+            case when proposals.review_at is not null then 'voice_review' end
           ],null) as attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
           v.active_version_id is not null and v.pause_reason is null and lines.live as active,
@@ -190,10 +208,7 @@ export async function listAutomations(
           where l.workspace_id=v.workspace_id and l.agent_id=v.id and l.detached_at is null
             and (l.slug is not null or n.id is not null and n.unassigned_at is null)
         ) lines
-        cross join lateral (
-          select max(created_at) as changed_at from voice_agent_proposals
-          where workspace_id=v.workspace_id and agent_id=v.id and published_version_id is null
-        ) proposals
+        left join voice_proposals proposals on proposals.agent_id=v.id
         where v.workspace_id=${caller.workspaceId} and
           (lines.incoming or not exists (
             select 1 from job_rows j where j.voice_id=v.id::text
