@@ -46,9 +46,7 @@ import {
   Row,
   Section,
   Stack,
-  TabPanel,
   Tabs,
-  useTabAnchor,
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper } from '../developer.js';
@@ -203,80 +201,83 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
   const select = (next: string) => nav.set({ tab: next, fields: undefined, fact: undefined });
   const [channel, setChannel] = useState('');
   const [sources, setSources] = useState<string[]>([]);
-  const anchor = useTabAnchor(tab);
+
   const object = objectByName(schema, record.object);
   const rid = record.id;
   return (
-    <div className="[overflow-anchor:none]">
-      <Tabs
-        wrapLabels={!developer && !agent}
-        ref={anchor.nav}
-        sticky
-        value={section}
-        items={tabs}
-        onChange={select}
-      />
-      <TabPanel ref={anchor.panel}>
-        {section === 'events' ? (
-          <div className="flex flex-wrap items-center gap-2 pt-2">
-            <fieldset className="inline-flex rounded-lg bg-muted p-1" aria-label="Timeline view">
-              {views.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={tab === key ? 'page' : undefined}
-                  onClick={() => select(key)}
-                  className="rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
-                >
-                  {label}
-                </button>
-              ))}
-            </fieldset>
-            {tab === 'events' && (sources.length > 1 || channel) ? (
-              <span className="relative ms-auto min-w-0 max-w-full">
-                <select
-                  aria-label="Filter by source"
-                  className="block max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
-                  value={channel}
-                  onChange={(e) => setChannel(e.target.value)}
-                >
-                  <option value="">All sources</option>
-                  {sources.map((source) => (
-                    <option key={source} value={source}>
-                      {sourceLabel(source)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={14}
-                  aria-hidden
-                  className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
-                />
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        {tab === 'comments' ? <CommentsPanel recordId={rid} /> : null}
-        {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
-        {tab === 'events' ? (
-          <ActivityPanel record={record} channel={channel} setSources={setSources} />
-        ) : null}
-        {tab === 'calendar' ? <RecordCalendar recordId={rid} /> : null}
-        {tab === 'history' ? (
-          <RecordHistory
-            recordId={rid}
-            object={object}
-            fields={nav.fields}
-            onFieldsChange={(fields) => nav.set({ fields })}
-          />
-        ) : null}
-        {tab === 'linked' ? <LinkedPanel recordId={rid} anchorObject={object} /> : null}
-        {tab === 'claims' ? <ClaimsPanel eventId={rid} /> : null}
-        {tab === 'json' ? (
-          <JsonBlock value={record} label={isEvent ? 'Event JSON' : 'Record JSON'} />
-        ) : null}
-        {tab === 'context' ? <AgentContextPanel record={record} /> : null}
-      </TabPanel>
+    <div className="flex h-[clamp(18rem,calc(100dvh-12rem),48rem)] min-w-0 flex-col rounded-xl border border-border px-3 pb-3 [overflow-anchor:none] @[54rem]:sticky @[54rem]:top-16">
+      <Tabs wrapLabels={!developer && !agent} value={section} items={tabs} onChange={select} />
+
+      {section === 'events' ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 py-2">
+          <fieldset className="inline-flex rounded-lg bg-muted p-1" aria-label="Timeline view">
+            {views.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={tab === key ? 'page' : undefined}
+                onClick={() => select(key)}
+                className="rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+          {tab === 'events' && (sources.length > 1 || channel) ? (
+            <span className="relative ms-auto min-w-0 max-w-full">
+              <select
+                aria-label="Filter by source"
+                className="block max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
+                value={channel}
+                onChange={(e) => setChannel(e.target.value)}
+              >
+                <option value="">All sources</option>
+                {sources.map((source) => (
+                  <option key={source} value={source}>
+                    {sourceLabel(source)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={14}
+                aria-hidden
+                className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground forced-colors:hidden"
+              />
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {tab === 'comments' ? (
+        <CommentsPanel recordId={rid} />
+      ) : (
+        <section
+          key={tab}
+          aria-label="Record activity"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling for long lists
+          tabIndex={0}
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
+        >
+          {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
+          {tab === 'events' ? (
+            <ActivityPanel record={record} channel={channel} setSources={setSources} />
+          ) : null}
+          {tab === 'calendar' ? <RecordCalendar recordId={rid} /> : null}
+          {tab === 'history' ? (
+            <RecordHistory
+              recordId={rid}
+              object={object}
+              fields={nav.fields}
+              onFieldsChange={(fields) => nav.set({ fields })}
+            />
+          ) : null}
+          {tab === 'linked' ? <LinkedPanel recordId={rid} anchorObject={object} /> : null}
+          {tab === 'claims' ? <ClaimsPanel eventId={rid} /> : null}
+          {tab === 'json' ? (
+            <JsonBlock value={record} label={isEvent ? 'Event JSON' : 'Record JSON'} />
+          ) : null}
+          {tab === 'context' ? <AgentContextPanel record={record} /> : null}
+        </section>
+      )}
     </div>
   );
 }

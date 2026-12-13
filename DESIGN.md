@@ -145,6 +145,11 @@
   a set of tabs when each count is available, comparable and useful.
 - Switch sections in place. Keep the tab row still, give it no vertical
   scroll of its own and keep direct links to specific views working.
+- Size the activity panel to the available viewport. Keep tabs and filters
+  visible as results scroll. Let the page scroll past the panel at its edges.
+- In conversations, pin the composer below the scrollable thread. Open
+  at the newest message. Keep the reader’s place when loading older messages
+  and follow new replies only while the reader is at the bottom.
 - Show the source, time and a readable summary for each interaction.
   Offer filters that distinguish the actual entries. Apply them across
   all pages and give people a visible way to clear them.

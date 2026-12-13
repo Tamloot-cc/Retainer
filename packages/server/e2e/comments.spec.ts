@@ -164,3 +164,52 @@ test('the shortcut reference follows a record opened over the list or home feed'
     await expect(reference.getByText('Post a comment in Comments')).toBeVisible();
   }
 });
+
+test('comments open at the latest message and scroll independently of the composer', async ({
+  page,
+  retainer: r,
+}) => {
+  const { record } = await r.request('/objects/person/records', { values: { name: 'Maya' } });
+  for (let index = 1; index <= 52; index++) {
+    await r.request(
+      `/records/${record.id}/comments`,
+      { body: `Visit update #${index}` },
+      index % 2 ? r.keys.user : r.keys.writer,
+    );
+  }
+  await signIn(page, r.url, r.keys.user);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`${r.url}/app/r/${record.id}?tab=comments`);
+    const thread = page.getByRole('region', { name: 'Comment thread' });
+    const box = page.getByRole('textbox', { name: 'Add a comment' });
+    const tabs = page.getByRole('navigation', { name: 'Sections' });
+    await expect(thread.getByText('Visit update #52')).toBeInViewport();
+    await expect(box).toBeInViewport();
+    const positions = async () => [(await tabs.boundingBox())?.y, (await box.boundingBox())?.y];
+    const original = await positions();
+    await thread.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(thread.getByText('Visit update #52')).not.toBeInViewport();
+    const first = thread.getByText('Visit update #3', { exact: true });
+    // Compare layout pixels, the same precision as the scroll offset.
+    const firstPosition = () =>
+      first.evaluate((el) => {
+        const row = el.closest('li');
+        const viewport = el.closest('section');
+        if (!row || !viewport) throw new Error('Missing comment row');
+        return row.offsetTop - viewport.scrollTop;
+      });
+    const top = await firstPosition();
+    await thread.getByRole('button', { name: 'Load earlier comments' }).click();
+    await expect(thread.getByText('Visit update #1', { exact: true })).toBeAttached();
+    expect(await firstPosition()).toBe(top);
+    expect(await positions()).toEqual(original);
+    if (width === 390) {
+      await box.fill('New update');
+      await box.press('ControlOrMeta+Enter');
+      await expect(thread.getByText('New update')).toBeInViewport();
+    }
+  }
+});

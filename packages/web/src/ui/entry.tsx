@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
@@ -190,7 +190,7 @@ export function EntryComposer({
   action: ReactNode;
 }) {
   return (
-    <div className="mt-2 flex flex-col gap-1 rounded-xl border border-input bg-background p-2 focus-within:border-ring [&_textarea]:min-h-11 [&_textarea]:border-0 [&_textarea]:p-1.5 [&_textarea:focus]:ring-0 [&_textarea]:[field-sizing:content] [&_textarea]:max-h-64">
+    <div className="mt-2 flex shrink-0 flex-col gap-1 rounded-xl border border-input bg-background p-2 focus-within:border-ring [&_textarea]:min-h-11 [&_textarea]:border-0 [&_textarea]:p-1.5 [&_textarea:focus]:ring-0 [&_textarea]:[field-sizing:content] [&_textarea]:max-h-[min(10rem,20dvh)]">
       {input}
       <div className="flex items-center justify-end gap-2 pointer-coarse:[&_button]:min-h-11">
         {hint}
@@ -244,49 +244,4 @@ export function LoadMore({
       </Button>
     </div>
   );
-}
-
-/**
- * What is under a row of `Tabs`. It is always tall enough to fill the screen
- * below them, so a short tab can't pull the row back down by shrinking the page
- * under it. 5.25rem is the height of the page's or sheet's header (3rem) and the
- * tab row (2.25rem).
- */
-export function TabPanel({ ref, children }: { ref?: Ref<HTMLDivElement>; children: ReactNode }) {
-  return (
-    <div ref={ref} className="flex min-h-[calc(100dvh-5.25rem)] min-w-0 flex-col gap-2 pt-1">
-      {children}
-    </div>
-  );
-}
-
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) return parent;
-  }
-  return null;
-}
-
-/**
- * Keeps sticky tabs still when the tab changes. While they are stuck, the new
- * tab starts at its top, right under them, rather than wherever the last
- * tab's scroll position lands in it. While they aren't, nothing moves.
- */
-export function useTabAnchor(tab: string) {
-  const nav = useRef<HTMLElement>(null),
-    panel = useRef<HTMLDivElement>(null);
-  const shown = useRef(tab);
-  useLayoutEffect(() => {
-    if (shown.current === tab) return;
-    shown.current = tab;
-    const row = nav.current,
-      under = panel.current;
-    if (!row || !under) return;
-    const gap = under.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
-    if (gap >= 0) return;
-    const scroller = scrollParent(row);
-    if (scroller) scroller.scrollTop += gap;
-    else window.scrollBy(0, gap);
-  }, [tab]);
-  return { nav, panel };
 }
