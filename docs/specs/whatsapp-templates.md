@@ -5,7 +5,8 @@ hold, not how it is built.
 
 A voice agent's number answers WhatsApp messages, but only within 24 hours of
 the person's last message. Outside that window WhatsApp allows one thing: a
-template Meta approved. This lets a [job](jobs.md) send one, to confirm a
+template, either approved by Meta or a Utility one sent with Direct Send. This
+lets a [job](jobs.md) send one, to confirm a
 booking or remind someone of it. It is the "outbound WhatsApp" that
 [outbound calls](voice-agents-outbound.md) §12 left for later.
 
@@ -18,7 +19,7 @@ booking or remind someone of it. It is the "outbound WhatsApp" that
                         event on the timeline   the number's agent answers
 ```
 
-- The operator writes templates and gets them approved, outside Retainer.
+- The operator writes templates and submits them, outside Retainer.
 - A workspace is given the templates it may send.
 - A plan names a number and the templates it may send from it. A person
   approves that, as for emails and calls.
@@ -32,8 +33,21 @@ does for a call. A button on a record is a plan with a record action.
 ## 2. Templates
 
 **Written in Twilio.** The operator creates each one in Twilio's Content
-Template Builder or Content API and submits it for WhatsApp approval. An
-approved template cannot be edited: new wording is a new template.
+Template Builder or Content API and submits it to WhatsApp. A submitted
+template cannot be edited: new wording is a new template.
+
+**Direct Send** is the normal way for Utility templates, where the business is
+eligible for it. The operator submits with `direct_send` set, the template can
+be sent at once, and Meta reviews messages after they go out instead of the
+template before. Without eligibility, the same template waits for approval,
+usually minutes. Plans and jobs see no difference.
+([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/direct-send),
+[Twilio](https://www.twilio.com/docs/whatsapp/direct-send), a public beta
+there.)
+
+Meta can pause a template that performs badly. The operator keeps two or three
+wordings for each use, so a plan can be moved to another. Direct Send allows
+no emojis.
 
 **Registered to a workspace** by the operator:
 
@@ -43,8 +57,9 @@ retainer-ops whatsapp template remove <HX…> --workspace <slug|id>
 retainer-ops whatsapp template list [--workspace <slug|id>]
 ```
 
-`add` reads the name, language, category, text, variables and approval status
-from Twilio. It accepts only an **approved Utility** template. A hosted
+`add` reads the name, language, category, text, variables and status from
+Twilio. It accepts only a **Utility** template that is approved or was
+submitted with Direct Send. A hosted
 deployment has one Twilio account for every workspace, so a workspace sees
 and sends only the templates registered to it.
 
@@ -103,7 +118,8 @@ the agent's brief, so "yes" or "can we move it?" has a subject. What the
 agent may then change is set by its published actions.
 
 **Delivery.** Twilio can accept a message and fail it later: no WhatsApp on
-the number, the person blocked the business, a paused template. A signed
+the number, the person blocked the business, a paused template, Direct Send
+not available to the account. A signed
 status callback records it on the event and wakes the job with the reason. A
 failed message is not sent again by itself.
 
@@ -129,20 +145,17 @@ callback is on the API. `retainer-cloud` changes to match.
 | Creating and submitting templates in Retainer | The operator does it in Twilio              |
 | Marketing and authentication templates    | Utility only                                    |
 | Media headers and link buttons            | Text and quick replies                          |
-| [Direct Send](https://developers.facebook.com/documentation/business-messaging/whatsapp/direct-send) | Approval before sending |
+| Text the job writes, with no template     | Templates only                                  |
+| Moving to another wording by itself       | The job is told, and a person changes the plan  |
 
-**Direct Send** lets a business send Utility messages without waiting for
-approval, and Meta reviews them afterwards. It is rolling out to accounts
-with a messaging limit of 100,000 or more, and Twilio offers it as a public
-beta (a `direct_send` flag on the approval request). Approval usually takes
-minutes, so version 1 does not need it. A template registered this way would
-work with no change to plans.
+Meta's own API can send Direct Send text with no template at all. Twilio
+documents Direct Send only through templates.
 
 ## 9. Done when
 
 - Integration tests against real Postgres cover each refusal of §4, that a
   workspace cannot use another's template, the event, and a late failure.
 - Sending one intent twice at once sends one message.
-- Live: a job in a demo workspace sends an approved template to a phone that
+- Live: a job in a demo workspace sends a Direct Send template to a phone that
   never wrote to the number, the reply reaches the agent, and the agent knows
   what the person is answering.
