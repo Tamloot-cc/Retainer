@@ -70,6 +70,15 @@ event. The engine validates both against the resulting schema and stores their
 stable IDs in `workspaces.workspace_bindings` when it stamps `initialized_at`.
 See [minimum workspace schema](docs/specs/minimal-workspace-schema.md).
 
+An entity's optional `summaryFields` lists up to three field names in
+header order. Set it on `create_object` or replace it on `update_object`
+(`[]` clears it). The engine stores field universal IDs in
+`object_types.summary_field_ids` so renames preserve the selection and
+deleting a field removes it. Choose distinct fields other than the label.
+Use plain text, numbers, booleans, dates, times, a single select, money,
+a full name, a primary email, phone or link, or a single owning relation.
+Headers use the record's existing values and resolved relation labels.
+
 Workspaces carry a `schema_version` that increments on every applied change.
 API and MCP schemas are cached per `(workspace, schema_version)`.
 
@@ -533,9 +542,11 @@ up to 10,000 characters, `author`, `created_at`, `updated_at`, `edited_at`,
 `deleted_at`, `deleted_by`), with row-level security like every workspace
 table. It is not an event and not an assertion, so:
 
-- **Never evidence.** Nothing can cite one. It is outside the Activity feed,
-  the events query, timelines, context packs and fact sources. A fact in a
-  comment becomes memory only when something writes it through
+- **Never evidence.** Nothing can cite one. The record page can display a
+  comment as team discussion in its mixed activity feed. The workspace
+  Activity feed, events query, evidence timeline, context packs and fact
+  sources exclude comments. A fact in a comment becomes memory only when
+  something writes it through
   `upsert_record`, `log_event` or `remember`, and the guides tell agents so.
 - **Only people write.** The actor must be `user`, whatever the key's scopes;
   anyone else gets 403 with a message naming what to use instead. Agents and
@@ -907,7 +918,7 @@ person or agent). Same pattern as Twenty's migration engine:
 4. **Diff** current against desired into a list of operations.
 5. **Classify** each operation:
    - Additive: create object, create an optional non-unique field, add or
-     relabel a select option, change a label, description or label field,
+     relabel a select option, change a label, description, label field or summary fields,
      mark a field filterable/searchable, turn `rollUpEvents` on or off,
      change a text field's display format, protect an object or field (1.1).
    - Destructive: everything else: rename, remove option, delete field or
@@ -1572,6 +1583,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET /v1/records/:id/delete-impact`               | Records a delete would cascade to, at any depth, counted by object                                                                      |
 | `POST /v1/records/delete-impact`                  | The same for several records deleted together, overlaps counted once                                                                    |
 | `GET /v1/records/:id/assertions`                  | Paginated per-field assertion history                                                                                                   |
+| `GET /v1/records/:id/activity`                    | Record page feed of communications, past calendar entries, field changes, team comments and caller-visible Job outcomes. The evidence timeline stays separate. |
 | `GET /v1/records/:id/events`                      | Paginated events attached to a record, newest first, each with `via`; `link` narrows to participant, about or field (1.3)               |
 | `GET /v1/assertions/:id`                          | One assertion, including status and review details                                                                                      |
 | `GET /v1/events/:id/claims`                       | Paginated assertions and facts citing an event                                                                                          |

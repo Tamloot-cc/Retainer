@@ -264,6 +264,8 @@ type SelectMenuProps = {
   options: PickerOption[];
   className?: string;
   triggerIcon?: ReactNode;
+  /** A short summary for multiple selections in compact toolbars. */
+  selectionSummary?: (count: number) => string;
   controlState?: Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'>;
   placeholder?: string;
   /** Show a search box; by default when there are more than seven options. */
@@ -316,19 +318,22 @@ export function SelectMenu(props: SelectMenuProps) {
   const chosen = selected
     .map((v) => options.find((o) => o.value === v))
     .filter((o): o is PickerOption => !!o);
-  const shown = chosen.length ? (
-    <span className="flex min-w-0 items-center gap-1 truncate">
-      {chosen.map((o) => (
-        <span key={o.value} className="flex min-w-0 shrink-0 items-center">
-          {o.content ?? o.label}
-        </span>
-      ))}
-    </span>
-  ) : selected.length && fallback ? (
-    fallback
-  ) : (
-    <span className="text-muted-foreground">{placeholder}</span>
-  );
+  const shown =
+    chosen.length > 1 && props.selectionSummary ? (
+      props.selectionSummary(chosen.length)
+    ) : chosen.length ? (
+      <span className="flex min-w-0 items-center gap-1 truncate">
+        {chosen.map((o) => (
+          <span key={o.value} className="flex min-w-0 shrink-0 items-center">
+            {o.content ?? o.label}
+          </span>
+        ))}
+      </span>
+    ) : selected.length && fallback ? (
+      fallback
+    ) : (
+      <span className="text-muted-foreground">{placeholder}</span>
+    );
   function pick(value: string) {
     if (props.multiple) {
       props.onChange(toggleValue(props.value, value));

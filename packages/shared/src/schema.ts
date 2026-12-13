@@ -188,6 +188,8 @@ export type ObjectDefinition = {
    * entity; an event type's label is always its core `title` field.
    */
   labelField?: string;
+  /** Up to three ordered field names shown beside the entity title. */
+  summaryFields?: string[];
   /**
    * The object's own fields. An event type gets its core `title` and
    * `summary` fields from the schema engine; list only the others.

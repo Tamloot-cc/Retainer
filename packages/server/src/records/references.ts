@@ -1,4 +1,5 @@
 import type { RecordReference } from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import type { PresentedRecord } from './read.js';
@@ -19,8 +20,7 @@ export async function references(
   if (!ids.length) return {};
   const rows = await tx<
     { id: string; label: string | null; object_type_id: string }[]
-  >`select id, label, object_type_id from records where id = any(${ids}::uuid[]) and deleted_at is null
-    and object_type_id = any(${schema.visibleObjectIds}::uuid[])`;
+  >`${referenceRows(tx, schema, tx`${ids}::uuid[]`)}`;
   return Object.fromEntries(
     rows.map((r) => [
       r.id,
@@ -31,6 +31,12 @@ export async function references(
       },
     ]),
   );
+}
+
+/** Also used by reads that must match a visible label before paging. */
+export function referenceRows(tx: Tx, schema: CompiledSchema, ids: Fragment) {
+  return tx`select id, label, object_type_id from records where id = any(${ids}) and deleted_at is null
+    and object_type_id = any(${schema.visibleObjectIds}::uuid[])`;
 }
 
 /**

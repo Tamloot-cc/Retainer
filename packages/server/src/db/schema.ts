@@ -812,6 +812,8 @@ export const objectTypes = pgTable(
     description: text('description'),
     /** The field shown when a record is referenced (usually its name). */
     labelFieldId: uuid('label_field_id'),
+    /** Ordered field universal IDs for the entity header. */
+    summaryFieldIds: uuid('summary_field_ids').array().notNull().default([]),
     /** Server code depends on the object; set by the schema engine only (1.1). */
     isProtected: boolean('is_protected').notNull().default(false),
     /**

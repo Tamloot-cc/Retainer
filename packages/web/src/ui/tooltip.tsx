@@ -72,11 +72,13 @@ export function ActionTooltip({
   label,
   shortcut,
   side = 'bottom',
+  sideOffset = 6,
   children,
 }: {
   label?: string;
   shortcut?: string | null;
   side?: 'top' | 'bottom' | 'right';
+  sideOffset?: number;
   children: ReactElement;
 }) {
   const hasContent = !!(label || shortcut);
@@ -148,7 +150,7 @@ export function ActionTooltip({
               onPointerEnter={() => clearTimeout(timer.current)}
               onPointerLeave={leave}
               side={side}
-              sideOffset={6}
+              sideOffset={sideOffset}
               collisionPadding={12}
               hideWhenDetached
               className="z-[60] flex items-center gap-2 max-w-[min(18rem,calc(100vw-1.5rem))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-md wrap-anywhere data-hoverable:pointer-events-auto"

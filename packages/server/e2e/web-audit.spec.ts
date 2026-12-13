@@ -234,7 +234,10 @@ test('late comment success preserves newer edits, selection and the remounted dr
     await box.press('ControlOrMeta+Enter');
     await saved.promise;
     await box.fill('Second update — still typing');
-    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+    await page.getByRole('button', { name: /Activity type/ }).click();
+    await page.getByRole('option', { name: 'Record changes' }).click();
+    await page.keyboard.press('Escape');
     await expect(box).toHaveCount(0);
     await page.getByRole('button', { name: /^Comments/ }).click();
     await expect(box).toHaveValue('Second update — still typing');
@@ -526,10 +529,14 @@ test.describe('touch and mixed direction', () => {
       'page',
     );
     await expect(page.getByText('Bring the Acme proposal.')).toBeInViewport();
-    await expect(page.getByRole('heading', { name: 'Fields', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Fields', exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(page.getByText('Bring the Acme proposal.')).toBeInViewport();
     await capture(page, 'record-comments');
     await page.goto(`${r.url}/app/r/${record.id}?tab=history`);
-    await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: /Activity type Record changes/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -538,20 +545,22 @@ test.describe('touch and mixed direction', () => {
     await capture(page, 'record-history');
 
     await page.goto(`${r.url}/app/r/${record.id}`);
-    const fields = page.getByRole('heading', { name: 'Fields', exact: true });
-    const history = page.getByRole('button', { name: 'History', exact: true });
-    await history.scrollIntoViewIfNeeded();
-    await history.click();
-    const aboveTabs = async () => {
-      const [fieldBox, tabBox] = await Promise.all([fields.boundingBox(), history.boundingBox()]);
-      return !!fieldBox && !!tabBox && fieldBox.y < tabBox.y;
-    };
-    expect(await aboveTabs()).toBe(true);
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await expect(sections).toBeInViewport();
+    const top = (await sections.boundingBox())?.y;
+    const history = page.getByRole('button', { name: 'Timeline', exact: true });
+    await page.getByRole('button', { name: /Activity type/ }).click();
+    await page.getByRole('option', { name: 'Record changes' }).click();
+    await page.keyboard.press('Escape');
+    await expect(history).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('button', { name: /Activity type Record changes/ })).toBeVisible();
+    expect((await sections.boundingBox())?.y).toBe(top);
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await mainLink(page, 'Home').click();
     await page.goBack();
     await expect(history).toHaveAttribute('aria-current', 'page');
-    expect(await aboveTabs()).toBe(true);
+    await expect(page.getByRole('button', { name: /Activity type Record changes/ })).toBeVisible();
+    expect((await sections.boundingBox())?.y).toBe(top);
   });
 });
 

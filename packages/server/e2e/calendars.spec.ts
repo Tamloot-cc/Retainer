@@ -32,8 +32,8 @@ test('opens the calendar and shows native meetings on a person', async ({ page, 
   await selectCalendarView(page, 'Month');
   await page.getByRole('button', { name: 'Next month' }).click();
   await page.goto(`${r.url}/app/r/${person.id}`);
-  await expect(page.getByText(/Next: Renewal call/)).toBeVisible();
-  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await expect(page.getByText(/^Next:/).filter({ hasText: 'Renewal call' })).toBeVisible();
+  await page.getByRole('button', { name: /Next: Renewal call/ }).click();
   await page.getByRole('link', { name: 'Renewal call' }).click();
   await expect(page.getByRole('heading', { name: 'Renewal call' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'History', exact: true })).toBeVisible();

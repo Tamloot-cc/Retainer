@@ -242,9 +242,9 @@ Rules that follow:
 
 **On entity pages:**
 
-- A **Comments** tab joins Facts, Activity, Timeline and Open tasks.
-- It shows a count, and it opens first when the record has comments and no
-  other tab was asked for.
+- **Comments** sits alongside Timeline, Facts and Linked. Timeline opens
+  by default. A direct link to Comments opens the discussion.
+- The tabs have stable labels without counters.
 
 **On event pages:**
 
@@ -389,11 +389,10 @@ it. Each picks the safer option.
 
 **Web**
 
-- **Comments come first in the tabs**, and a record with comments opens on them;
-  otherwise an entity opens on Facts, as before. The opening tab is chosen once
-  per visit, so deleting the last comment doesn't move the person.
-- **A count of zero is hidden, and Activity and Timeline have no count**, since
-  counting them means the same fan-out as the list.
+- **Entity pages open on Timeline.** Posting or removing a comment keeps
+  the current section selected. Events and calendar entries open on Comments.
+- **Tab labels omit counts.** Record counts still determine whether an event
+  needs its own Facts tab.
 - **`include=counts` and `claims?own=false` are new read options.** Counts come
   with the record so tabs don't each fetch; `own=false` is how Claims shows what
   cites an event without the values it logged itself.

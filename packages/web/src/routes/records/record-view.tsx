@@ -56,6 +56,7 @@ import {
 } from '../state.js';
 import { RecordActions } from './actions.js';
 import { type MemoryNav, type MemoryState, MemoryTabs, pointsAt } from './record-memory.js';
+import { RecordSummary, recordSummary } from './record-summary.js';
 import { isWritable } from './write-model.js';
 
 function AssertionCard({ assertion }: { assertion: AssertionView }) {
@@ -132,6 +133,7 @@ export function RecordSheet({
   );
   const r = record.data;
   const object = r ? objectByName(schema, r.object) : undefined;
+  const summary = r ? recordSummary(r, object) : [];
   return (
     <Sheet
       onClose={onClose}
@@ -150,11 +152,13 @@ export function RecordSheet({
         ) : undefined
       }
       subtitle={
-        r?.upcoming?.[0]
-          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
-          : r
-            ? `Updated ${new Date(r.updatedAt).toLocaleString()}`
-            : undefined
+        r && summary.length ? (
+          <RecordSummary record={r} items={summary} />
+        ) : r?.upcoming?.[0] ? (
+          `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+        ) : r ? (
+          `Updated ${new Date(r.updatedAt).toLocaleString()}`
+        ) : undefined
       }
       description={
         readOnly || r?.calendar?.managed
@@ -208,11 +212,13 @@ export function RecordView({
   record: r,
   requestedId,
   readOnly = false,
+  pagePane,
   nav,
 }: {
   record: PresentedRecord;
   requestedId: string;
   readOnly?: boolean;
+  pagePane?: 'details' | 'activity';
   nav: MemoryNav;
 }) {
   const { session, schema } = useWorkspace(),
@@ -242,90 +248,130 @@ export function RecordView({
       : undefined,
   );
   const incoming = polymorphicLinksTo(schema.objects, r.object);
+  const entity = !r.event && !r.calendar;
+  const timeline = useRef<HTMLDivElement>(null);
   return (
     <>
       {r.id !== requestedId ? (
         <Notice>This record was merged. You’re viewing the surviving record.</Notice>
       ) : null}
-      {nav.first ? <MemoryTabs record={r} nav={nav} /> : null}
-      <DeveloperFacts record={r} object={object} />
-      {r.event ? (
-        <Section title="Event">
-          <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
-        </Section>
-      ) : null}
-      {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
-      {!calendarSummary ? (
-        <Section title="Fields">
-          <PropertyList>
-            {own.map((f) => (
-              <FieldProperty
-                key={f.name}
-                record={r}
-                field={f}
-                apiName={apiName(f.name)}
-                editable={canWrite && isWritable(f)}
-                onHistory={() => setHistory(f)}
-              />
-            ))}
-          </PropertyList>
-        </Section>
-      ) : null}
-      {inverse.length || incoming.length ? (
-        <Section title="Relations">
-          <PropertyList>
-            {inverse.map((f) => {
-              const Display = fields[f.type].Display;
-              return (
-                <Property
-                  key={f.name}
-                  label={f.label}
-                  apiName={apiName(f.name)}
-                  descriptionLine={agentDescription(f.description)}
-                >
-                  <Stack>
-                    <Display
+      <div
+        className={
+          pagePane
+            ? 'grid min-h-0 flex-1 grid-cols-1 grid-rows-1 @[46rem]/record:grid-cols-[var(--profile-width)_minmax(0,1fr)]'
+            : '@container'
+        }
+      >
+        {!pagePane && entity && !nav.first ? (
+          <button
+            type="button"
+            className="mb-4 text-sm text-accent hover:underline pointer-coarse:min-h-11"
+            onClick={() => {
+              timeline.current?.scrollIntoView();
+              timeline.current?.focus({ preventScroll: true });
+            }}
+          >
+            Jump to activity ↓
+          </button>
+        ) : null}
+        <div className={pagePane ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
+          <div
+            className={
+              pagePane
+                ? `${pagePane === 'details' ? 'flex' : 'hidden'} min-w-0 flex-col gap-4 overflow-y-auto px-4 pb-5 [scrollbar-width:thin] @[46rem]/record:flex @[46rem]/record:border-e @[46rem]/record:border-border @[46rem]/record:px-5 [&>section>h3]:min-h-11 [&>section>h3]:border-b [&>section>h3]:border-border [&>section>h3]:text-sm [&>section>h3]:font-medium [&>section>h3]:text-foreground`
+                : 'flex min-w-0 flex-col gap-5'
+            }
+          >
+            <DeveloperFacts record={r} object={object} />
+            {r.event ? (
+              <Section title="Event">
+                <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
+              </Section>
+            ) : null}
+            {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
+            {!calendarSummary ? (
+              <Section title="Fields">
+                <PropertyList>
+                  {own.map((f) => (
+                    <FieldProperty
+                      key={f.name}
+                      record={r}
                       field={f}
-                      value={
-                        Array.isArray(r.fields[f.name])
-                          ? (r.fields[f.name] as string[]).slice(0, 5)
-                          : []
-                      }
-                      references={r.relationReferences}
+                      apiName={apiName(f.name)}
+                      editable={canWrite && isWritable(f)}
+                      onHistory={() => setHistory(f)}
                     />
-                    {f.settings.targetObject && f.settings.inverseField ? (
-                      <ObjectLink
-                        object={f.settings.targetObject}
-                        filter={JSON.stringify({
-                          // The other side holds this record: as its value, or in its set.
-                          [f.settings.inverseField]: pointsAt(f, rid),
-                        })}
+                  ))}
+                </PropertyList>
+              </Section>
+            ) : null}
+            {inverse.length || incoming.length ? (
+              <Section title="Relations">
+                <PropertyList>
+                  {inverse.map((f) => {
+                    const Display = fields[f.type].Display;
+                    const value = r.fields[f.name];
+                    const related = Array.isArray(value) ? value.slice(0, 5) : [];
+                    const linkedObject = f.settings.targetObject && f.settings.inverseField;
+                    return (
+                      <Property
+                        key={f.name}
+                        label={f.label}
+                        apiName={apiName(f.name)}
+                        descriptionLine={agentDescription(f.description)}
                       >
-                        View related records
+                        <div className="flex flex-col items-start gap-1">
+                          {related.length || !linkedObject ? (
+                            <Display field={f} value={related} references={r.relationReferences} />
+                          ) : null}
+                          {f.settings.targetObject && f.settings.inverseField ? (
+                            <ObjectLink
+                              object={f.settings.targetObject}
+                              filter={JSON.stringify({
+                                // The other side holds this record: as its value, or in its set.
+                                [f.settings.inverseField]: pointsAt(f, rid),
+                              })}
+                            >
+                              View all {f.label.toLowerCase()}
+                            </ObjectLink>
+                          ) : null}
+                        </div>
+                      </Property>
+                    );
+                  })}
+                  {incoming.map(({ object: o, field: f }) => (
+                    <Property
+                      key={`${o.nameSingular}.${f.name}`}
+                      label={`${o.labelSingular} → ${f.label}`}
+                    >
+                      <ObjectLink
+                        object={o.nameSingular}
+                        filter={JSON.stringify({ [f.name]: pointsAt(f, rid) })}
+                      >
+                        View {o.labelPlural.toLowerCase()} linking here
                       </ObjectLink>
-                    ) : null}
-                  </Stack>
-                </Property>
-              );
-            })}
-            {incoming.map(({ object: o, field: f }) => (
-              <Property
-                key={`${o.nameSingular}.${f.name}`}
-                label={`${o.labelSingular} → ${f.label}`}
-              >
-                <ObjectLink
-                  object={o.nameSingular}
-                  filter={JSON.stringify({ [f.name]: pointsAt(f, rid) })}
-                >
-                  View {o.labelPlural.toLowerCase()} linking here
-                </ObjectLink>
-              </Property>
-            ))}
-          </PropertyList>
-        </Section>
-      ) : null}
-      {!r.event && !r.calendar ? <RecordJobs recordId={r.id} /> : null}
-      {!nav.first ? <MemoryTabs record={r} nav={nav} /> : null}
+                    </Property>
+                  ))}
+                </PropertyList>
+              </Section>
+            ) : null}
+            {entity ? <RecordJobs recordId={r.id} /> : null}
+          </div>
+          <div
+            ref={timeline}
+            tabIndex={-1}
+            className={
+              pagePane
+                ? `${pagePane === 'activity' ? 'block' : 'hidden'} min-w-0 min-h-0 @[46rem]/record:block`
+                : nav.first
+                  ? 'order-first min-w-0 scroll-mt-12 outline-none'
+                  : 'min-w-0 scroll-mt-12 outline-none'
+            }
+          >
+            <MemoryTabs record={r} nav={nav} fill={!!pagePane} />
+          </div>
+        </div>
+      </div>
       {history ? (
         <FieldHistoryDialog recordId={rid} field={history} onClose={() => setHistory(null)} />
       ) : null}
@@ -442,6 +488,8 @@ export function FieldProperty({
               size="iconSmall"
               aria-label={`Edit ${field.label}`}
               title="Edit"
+              tooltipSide="right"
+              tooltipSideOffset={32}
               onClick={() => setEditing(true)}
             >
               <Pencil size={13} />

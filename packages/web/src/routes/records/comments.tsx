@@ -1,25 +1,20 @@
 import type { Actor, PresentedComment, Session } from '@retainer/shared';
 import { MAX_COMMENT_LENGTH, sameActor } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Trash2, UserRound } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { categoryColor } from '../../ui/colors.js';
+import { initials } from '../../ui/identity.js';
 import {
   Badge,
   Button,
   Code,
   Dialog,
-  Empty,
-  Entry,
-  EntryComposer,
-  EntryList,
   EntryLoading,
-  EntryName,
-  EntryText,
   EntryTime,
   LoadMore,
-  Muted,
   Notice,
   PropertyEditor,
   Row,
@@ -58,7 +53,7 @@ export const conversationOrder = (pages: { items: PresentedComment[] }[]) =>
 
 const lengthProblem = (body: string) => body.length > MAX_COMMENT_LENGTH;
 
-const authorName = (author: Actor) => author.name || author.id;
+export const authorName = (author: Actor) => author.name || author.id;
 
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {
@@ -72,49 +67,86 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
   });
   const items = conversationOrder(comments.data?.pages ?? []);
   const writable = canMutate(session);
+  const thread = useRef<HTMLElement>(null);
+  const following = useRef(true);
+  const earlier = useRef<{ row: HTMLElement; offset: number } | null>(null);
+  const newest = items.at(-1)?.id;
+  const oldest = items[0]?.id;
+  function follow() {
+    following.current = true;
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }
+  // Keep the old first message in place when earlier pages arrive.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure only when the ends change
+  useLayoutEffect(() => {
+    const el = thread.current;
+    if (!el) return;
+    const anchor = earlier.current;
+    if (anchor && el.contains(anchor.row)) {
+      el.scrollTop += anchor.row.offsetTop - anchor.offset;
+      earlier.current = null;
+    } else if (following.current) el.scrollTop = el.scrollHeight;
+  }, [oldest, newest]);
+  useLayoutEffect(() => {
+    const el = thread.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const resize = new ResizeObserver(() => {
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
   return (
     <>
-      {developer ? (
-        <Row>
-          <Code>{`GET /v1/records/${recordId}/comments`}</Code>
-        </Row>
-      ) : null}
-      {comments.error ? (
-        <QueryError
-          error={comments.error}
-          title="Couldn’t load comments"
-          retry={() => void comments.refetch()}
-          retrying={comments.isFetching}
-        />
-      ) : null}
-      {comments.isPending ? <EntryLoading label="Loading comments…" /> : null}
-      {comments.hasNextPage ? (
-        <LoadMore
-          loading={comments.isFetchingNextPage}
-          onClick={() => void comments.fetchNextPage()}
-        >
-          Load earlier comments
-        </LoadMore>
-      ) : null}
-      {comments.data && !items.length ? (
-        <Empty
-          quiet
-          title="No comments yet"
-          description={
-            writable
-              ? 'Tell the team something about this record. Comments are for people; agents read them but never cite them.'
-              : 'Nobody on the team has written anything here.'
-          }
-        />
-      ) : null}
-      {items.length ? (
-        <EntryList label="Comments">
-          {items.map((c) => (
-            <CommentRow key={c.id} comment={c} />
-          ))}
-        </EntryList>
-      ) : null}
-      {writable ? <CommentBox recordId={recordId} /> : null}
+      <section
+        ref={thread}
+        aria-label="Comment thread"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: allow keyboard scrolling
+        tabIndex={0}
+        className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-3 [overflow-anchor:none] [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
+        }}
+      >
+        {developer ? (
+          <Row>
+            <Code>{`GET /v1/records/${recordId}/comments`}</Code>
+          </Row>
+        ) : null}
+        {comments.error ? (
+          <QueryError
+            error={comments.error}
+            title="Couldn’t load comments"
+            retry={() => void comments.refetch()}
+            retrying={comments.isFetching}
+          />
+        ) : null}
+        {comments.isPending ? <EntryLoading label="Loading comments…" /> : null}
+        {comments.hasNextPage ? (
+          <LoadMore
+            loading={comments.isFetchingNextPage}
+            onClick={() => {
+              const row = thread.current?.querySelector<HTMLElement>('ol > li');
+              if (row) earlier.current = { row, offset: row.offsetTop };
+              void comments.fetchNextPage();
+            }}
+          >
+            Load earlier comments
+          </LoadMore>
+        ) : null}
+        {comments.data && !items.length ? (
+          <div className="my-auto text-center text-sm text-muted-foreground">No comments yet</div>
+        ) : null}
+        {items.length ? (
+          <ol aria-label="Comments" className="flex flex-col gap-4">
+            {items.map((c) => (
+              <CommentRow key={c.id} comment={c} />
+            ))}
+          </ol>
+        ) : null}
+      </section>
+      {writable ? <CommentBox recordId={recordId} onPosted={follow} /> : null}
     </>
   );
 }
@@ -143,93 +175,102 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       setBusy(false);
     }
   }
+  const mine = sameActor(comment.author, session.actor);
   return (
-    <Entry
-      icon={UserRound}
-      title={
-        <>
-          <EntryName>{authorName(comment.author)}</EntryName>
-          {comment.editedAt ? <Muted small>edited</Muted> : null}
-        </>
-      }
-      time={<EntryTime at={comment.createdAt} />}
-      actions={
-        !editing && (allowed.edit || allowed.delete) ? (
-          <>
-            {allowed.edit ? (
-              <Button
-                variant="ghost"
-                size="iconSmall"
-                ref={editButton}
-                aria-label="Edit comment"
-                title="Edit"
-                onClick={() => setEditing(true)}
-              >
-                <Pencil size={13} />
-              </Button>
-            ) : null}
-            {allowed.delete ? (
-              <Button
-                variant="ghost"
-                size="iconSmall"
-                ref={deleteButton}
-                aria-label="Delete comment"
-                title="Delete"
-                onClick={() => setConfirm(true)}
-              >
-                <Trash2 size={13} />
-              </Button>
-            ) : null}
-          </>
-        ) : null
-      }
-      footer={
-        developer ? (
-          <>
+    <li className="group/comment flex min-w-0 items-start gap-3">
+      <span
+        aria-hidden
+        data-color={categoryColor(`actor:${comment.author.type}:${comment.author.id}`)}
+        className="category-tag mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      >
+        {initials(authorName(comment.author))}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <bdi className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+            {mine ? 'You' : authorName(comment.author)}
+          </bdi>
+          <EntryTime at={comment.createdAt} />
+          {comment.editedAt ? <span>edited</span> : null}
+          {!editing && (allowed.edit || allowed.delete) ? (
+            <span className="ms-auto inline-flex items-center [@media(hover:hover)]:opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 pointer-coarse:-my-2.5 pointer-coarse:[&_button]:size-11">
+              {allowed.edit ? (
+                <Button
+                  variant="ghost"
+                  size="iconSmall"
+                  ref={editButton}
+                  aria-label="Edit comment"
+                  title="Edit"
+                  onClick={() => setEditing(true)}
+                >
+                  <Pencil size={13} />
+                </Button>
+              ) : null}
+              {allowed.delete ? (
+                <Button
+                  variant="ghost"
+                  size="iconSmall"
+                  ref={deleteButton}
+                  aria-label="Delete comment"
+                  title="Delete"
+                  onClick={() => setConfirm(true)}
+                >
+                  <Trash2 size={13} />
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+        {developer ? (
+          <Row>
             <Code>{comment.id}</Code>
             <Code>{`${comment.author.type}:${comment.author.id}`}</Code>
-          </>
-        ) : null
-      }
-    >
-      {editing ? (
-        <EditComment
-          comment={comment}
-          onDone={() => {
-            flushSync(() => setEditing(false));
-            if (document.activeElement === document.body)
-              editButton.current?.focus({ preventScroll: true });
-          }}
-        />
-      ) : (
-        <EntryText>{comment.body}</EntryText>
-      )}
-      <Dialog
-        open={confirm}
-        onOpenChange={(open) => {
-          if (!busy) setConfirm(open);
-        }}
-        closeDisabled={busy}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          deleteButton.current?.focus({ preventScroll: true });
-        }}
-        title="Delete this comment?"
-        description="It disappears for everyone on the team. This can't be undone here."
-      >
-        <Stack>
-          {error ? <Notice error>{error}</Notice> : null}
-          <Row>
-            <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-              Delete comment
-            </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-              Keep it
-            </Button>
           </Row>
-        </Stack>
-      </Dialog>
-    </Entry>
+        ) : null}
+        {editing ? (
+          <EditComment
+            comment={comment}
+            onDone={() => {
+              flushSync(() => setEditing(false));
+              if (document.activeElement === document.body)
+                editButton.current?.focus({ preventScroll: true });
+            }}
+          />
+        ) : (
+          <p
+            dir="auto"
+            className="m-0 w-fit max-w-full whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
+          >
+            {comment.body}
+          </p>
+        )}
+        <Dialog
+          open={confirm}
+          onOpenChange={(open) => {
+            if (!busy) setConfirm(open);
+          }}
+          closeDisabled={busy}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            deleteButton.current?.focus({ preventScroll: true });
+          }}
+          title="Delete this comment?"
+          description="It disappears for everyone on the team. This can't be undone here."
+        >
+          <Stack>
+            {error ? <Notice error>{error}</Notice> : null}
+            <Row>
+              <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
+                Delete comment
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
+                Keep it
+              </Button>
+            </Row>
+          </Stack>
+        </Dialog>
+      </div>
+    </li>
   );
 }
 
@@ -251,9 +292,12 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
     try {
       await api.editComment(comment.id, { body });
       // The count is the same, so the record need not be read again.
-      await client.invalidateQueries({
-        queryKey: [session.workspace.id, 'comments', comment.record],
-      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'comments', comment.record] }),
+        client.invalidateQueries({
+          queryKey: [session.workspace.id, 'timeline', comment.record, 'activity'],
+        }),
+      ]);
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -295,6 +339,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
       <Textarea
         prose
         aria-label="Edit comment"
+        dir="auto"
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
@@ -303,7 +348,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
 }
 
 /** The box at the bottom of the list. Enter adds a line; ⌘/Ctrl+Enter posts. */
-function CommentBox({ recordId }: { recordId: string }) {
+function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => void }) {
   const { session } = useWorkspace(),
     client = useQueryClient();
   const { draft, write, clear } = useDraft<string>('comment', recordId);
@@ -320,6 +365,7 @@ function CommentBox({ recordId }: { recordId: string }) {
       // An unchanged retry uses the same idempotency key even after remounting.
       await api.addComment(recordId, { body: draft.value }, draft.revision);
       clear(draft.revision);
+      onPosted();
       await refreshComments(client, session.workspace.id, recordId);
     } catch (e) {
       setError(`Your comment was not posted: ${(e as Error).message}. Try again; it posts once.`);
@@ -334,47 +380,41 @@ function CommentBox({ recordId }: { recordId: string }) {
     }
   }
   return (
-    <EntryComposer
-      input={
-        <>
-          {error ? <Notice error>{error}</Notice> : null}
-          <Textarea
-            prose
-            aria-label="Add a comment"
-            placeholder="Add a comment…"
-            value={body}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={onKeyDown}
-          />
-        </>
-      }
-      hint={
-        body.length >= SHOW_LENGTH_FROM ? (
-          <Badge tone={tooLong ? 'error' : 'neutral'}>
-            {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
-          </Badge>
-        ) : (
-          <span className="hidden md:inline">
-            <Muted small>{SUBMIT_SHORTCUT} to post</Muted>
-          </span>
-        )
-      }
-      action={
+    <div className="shrink-0 pt-2">
+      {error ? <Notice error>{error}</Notice> : null}
+      {body.length >= SHOW_LENGTH_FROM ? (
+        <Badge tone={tooLong ? 'error' : 'neutral'}>
+          {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
+        </Badge>
+      ) : null}
+      <div className="flex items-end gap-2 rounded-xl border border-input bg-background p-1.5 focus-within:border-ring">
+        <textarea
+          className="min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground [field-sizing:content] max-h-[min(10rem,20dvh)] pointer-coarse:min-h-11 pointer-coarse:py-2.5 pointer-coarse:text-base"
+          aria-label="Add a comment"
+          dir="auto"
+          rows={1}
+          placeholder="Add a team note…"
+          value={body}
+          onChange={(e) => write(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
         <Button
-          size="small"
+          className="rounded-lg"
           variant="primary"
+          aria-label="Post comment"
+          touch
           disabled={busy || empty || tooLong}
           shortcut={SUBMIT_SHORTCUT}
           onClick={() => void post()}
         >
-          {busy ? 'Posting…' : 'Post comment'}
+          {busy ? 'Posting…' : 'Post'}
         </Button>
-      }
-    />
+      </div>
+    </div>
   );
 }
 
-/** The list, and the record, whose tab shows the count. */
+/** Refresh the conversation and record metadata. */
 function refreshComments(
   client: ReturnType<typeof useQueryClient>,
   workspaceId: string,
@@ -382,6 +422,7 @@ function refreshComments(
 ) {
   return Promise.all([
     client.invalidateQueries({ queryKey: [workspaceId, 'comments', recordId] }),
+    client.invalidateQueries({ queryKey: [workspaceId, 'timeline', recordId, 'activity'] }),
     client.invalidateQueries({ queryKey: [workspaceId, 'record'] }),
   ]);
 }

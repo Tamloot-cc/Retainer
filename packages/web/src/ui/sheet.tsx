@@ -102,7 +102,7 @@ export function Sheet({
                     {title}
                   </DialogPrimitive.Title>
                   {subtitle ? (
-                    <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
+                    <div className="mt-1 text-xs text-muted-foreground">{subtitle}</div>
                   ) : null}
                 </div>
               </div>

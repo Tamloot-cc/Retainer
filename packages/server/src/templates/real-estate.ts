@@ -7,7 +7,7 @@ const VIEWING = 'dc61b186-fb5d-40fd-9d50-941668198e60';
 export const realEstate: Template = {
   name: 'real_estate',
   extends: 'starter',
-  version: 4,
+  version: 5,
   label: 'Real estate',
   description:
     'Real-estate agents and brokers: properties for sale or rent, their owners, and viewings ' +
@@ -23,6 +23,7 @@ export const realEstate: Template = {
         labelPlural: 'Properties',
         description: 'A property for sale or rent.',
         labelField: 'name',
+        summaryFields: ['status', 'price', 'type'],
         fields: [
           {
             universalId: 'ff29647d-733d-4bfd-88aa-83276f898aff',
@@ -94,6 +95,7 @@ export const realEstate: Template = {
         labelPlural: 'Viewings',
         description: 'A visit to a property with a prospective buyer or tenant.',
         labelField: 'title',
+        summaryFields: ['status', 'date', 'property'],
         fields: [
           {
             universalId: '98c8bb77-84e9-4ea9-b406-d0806a0b939b',

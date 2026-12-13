@@ -2196,6 +2196,15 @@
                         "type": "string",
                         "minLength": 1
                       },
+                      "summaryFields": {
+                        "description": "Entity header, in reading order. Choose up to three distinct compact fields other than the label, e.g. status, dueDate, assignee. Use [] to clear.",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
                       "fields": {
                         "default": [],
                         "type": "array",
@@ -2365,6 +2374,15 @@
                   "labelField": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "summaryFields": {
+                    "description": "Entity header, in reading order. Choose up to three distinct compact fields other than the label, e.g. status, dueDate, assignee. Use [] to clear.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
                   }
                 },
                 "required": ["op", "object"],
@@ -6485,6 +6503,13 @@
                 "labelField": {
                   "type": ["string", "null"]
                 },
+                "summaryFields": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "class": {
                   "type": "string",
                   "enum": ["entity", "event", "calendar"]
@@ -6616,6 +6641,58 @@
             "to",
             "fromLabel",
             "toLabel"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "objectId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "object": {
+              "type": "string"
+            },
+            "objectLabel": {
+              "type": "string"
+            },
+            "objectClass": {
+              "type": "string",
+              "enum": ["entity", "event", "calendar"]
+            },
+            "kind": {
+              "type": "string",
+              "const": "update_object"
+            },
+            "property": {
+              "type": "string",
+              "const": "summaryFields"
+            },
+            "from": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "to": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "objectId",
+            "object",
+            "objectLabel",
+            "objectClass",
+            "kind",
+            "property",
+            "from",
+            "to"
           ]
         },
         {
@@ -7443,6 +7520,15 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "summaryFields": {
+                  "description": "Entity header, in reading order. Choose up to three distinct compact fields other than the label, e.g. status, dueDate, assignee. Use [] to clear.",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
                 "fields": {
                   "default": [],
                   "type": "array",
@@ -7612,6 +7698,15 @@
             "labelField": {
               "type": "string",
               "minLength": 1
+            },
+            "summaryFields": {
+              "description": "Entity header, in reading order. Choose up to three distinct compact fields other than the label, e.g. status, dueDate, assignee. Use [] to clear.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           },
           "required": ["op", "object"],
@@ -8758,6 +8853,13 @@
               },
               "labelField": {
                 "type": ["string", "null"]
+              },
+              "summaryFields": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "class": {
                 "type": "string",
@@ -10532,6 +10634,353 @@
       },
       "required": ["total", "values"]
     },
+    "RecordActivityPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "object": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "const": "event"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "event": {
+                    "$ref": "#/components/schemas/EventDetails"
+                  },
+                  "via": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "participant"
+                          }
+                        },
+                        "required": ["kind"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "about"
+                          }
+                        },
+                        "required": ["kind"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "field"
+                          },
+                          "field": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["kind", "field"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "rollup"
+                          },
+                          "field": {
+                            "type": "string"
+                          },
+                          "record": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["kind", "field", "record"]
+                      }
+                    ]
+                  },
+                  "job": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "name"]
+                  }
+                },
+                "required": ["id", "object", "kind", "at", "event", "via"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "allDay": {
+                    "type": "boolean"
+                  },
+                  "timeZone": {
+                    "type": ["string", "null"]
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "type": "object",
+                    "properties": {
+                      "link": {
+                        "type": "string",
+                        "enum": ["participant", "about"]
+                      },
+                      "through": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["link"]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "const": "entry"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "startsAt",
+                  "endsAt",
+                  "allDay",
+                  "timeZone",
+                  "status",
+                  "via",
+                  "kind",
+                  "at"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "field_change"
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "value": {},
+                  "status": {
+                    "type": "string",
+                    "enum": ["active", "superseded"]
+                  },
+                  "current": {
+                    "type": "boolean"
+                  },
+                  "actor": {
+                    "$ref": "#/components/schemas/Actor"
+                  },
+                  "confidence": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": ["string", "null"]
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": ["id", "type", "title", "occurredAt"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "relationReferences": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/RecordReference"
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "at",
+                  "field",
+                  "value",
+                  "status",
+                  "current",
+                  "actor",
+                  "confidence",
+                  "source"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "job"
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "job": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "name"]
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "waiting",
+                      "needs_you",
+                      "stuck",
+                      "done",
+                      "stopped",
+                      "expired"
+                    ]
+                  }
+                },
+                "required": ["kind", "id", "at", "job", "summary", "state"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "comment"
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "author": {
+                    "$ref": "#/components/schemas/Actor"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "id", "at", "author", "body"]
+              }
+            ]
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        },
+        "references": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/components/schemas/RecordReference"
+          }
+        }
+      },
+      "required": ["items", "nextCursor", "references"]
+    },
     "AttachedEventPage": {
       "type": "object",
       "properties": {
@@ -10797,6 +11246,12 @@
               "event",
               "via"
             ]
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "nextCursor": {

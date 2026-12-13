@@ -91,6 +91,7 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
   const object = (id: string) => ({ ...objects.get(id), ...objectsAfter.get(id) });
   const field = (id: string) => ({ ...fields.get(id), ...fieldsAfter.get(id) });
   const fieldName = (id: string | null) => (id ? (field(id).name ?? null) : null);
+  const summaryNames = (ids: string[]) => ids.flatMap((id) => fieldName(id) ?? []);
   const fieldLabel = (id: string | null) => (id ? (field(id).label ?? null) : null);
 
   const objectRef = (op: { objectId: string; object: string }) => {
@@ -113,17 +114,28 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
   return ops.map((op): SchemaDiffOperation => {
     switch (op.kind) {
       case 'create_object': {
-        const { labelFieldId, ...rest } = op.object;
+        const { labelFieldId, summaryFieldIds, ...rest } = op.object;
         return {
           kind: op.kind,
           object: {
             ...rest,
             labelField: fieldName(labelFieldId),
+            // Changes stored before record summaries have no list.
+            ...(summaryFieldIds?.length ? { summaryFields: summaryNames(summaryFieldIds) } : {}),
             labelFieldLabel: fieldLabel(labelFieldId),
           },
         };
       }
       case 'update_object':
+        if (op.property === 'summaryFieldIds')
+          return {
+            ...objectRef(op),
+            kind: op.kind,
+            objectId: op.objectId,
+            property: 'summaryFields',
+            from: summaryNames(op.from),
+            to: summaryNames(op.to),
+          };
         return op.property === 'labelFieldId'
           ? {
               ...op,
@@ -201,6 +213,13 @@ export function presentSchema(
     labelPlural: object.state.labelPlural,
     description: object.state.description,
     labelField: object.labelField?.name ?? null,
+    ...(object.state.summaryFieldIds.length
+      ? {
+          summaryFields: object.state.summaryFieldIds.flatMap(
+            (id) => object.activeFields.find((f) => f.universalId === id)?.name ?? [],
+          ),
+        }
+      : {}),
     owner: object.state.owner,
     isProtected: object.state.isProtected,
     class: object.state.class,

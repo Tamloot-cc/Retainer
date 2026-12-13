@@ -6,7 +6,7 @@ const APPOINTMENT = '9f1ffdb1-bdf6-46eb-af1e-1409586d26ee';
 export const clinic: Template = {
   name: 'clinic',
   extends: 'starter',
-  version: 3,
+  version: 4,
   label: 'Clinic',
   description:
     'Clinics, therapists and wellness practices: appointments with patients or clients, each ' +
@@ -22,6 +22,7 @@ export const clinic: Template = {
         labelPlural: 'Appointments',
         description: 'A scheduled visit or session.',
         labelField: 'title',
+        summaryFields: ['status', 'startsAt', 'person'],
         fields: [
           {
             universalId: '3f245e38-3f19-4c4c-a298-9f24b7b9f28d',

@@ -5,7 +5,7 @@ import type { AppEnv } from '../http/response.js';
 
 const uuid = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const record = new RegExp(
-  `^/v1/records/${uuid}(?:/(?:assertions|comments|events|calendar|facts|linked|context|timeline))?$`,
+  `^/v1/records/${uuid}(?:/(?:activity|assertions|comments|events|calendar|facts|linked|context|timeline))?$`,
 );
 const memory = /^\/v1\/records\/(me|workspace)\/(context|timeline)$/;
 const view = new RegExp(`^/v1/(?:views/${uuid}|objects/[a-z0-9_-]+/views)$`);

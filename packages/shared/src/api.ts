@@ -57,6 +57,7 @@ export type ObjectView = {
   labelPlural: string;
   description: string | null;
   labelField: string | null;
+  summaryFields?: string[];
   owner: SchemaOwner;
   /** Server behavior depends on the object: it cannot be deleted (1.1). */
   isProtected: boolean;
@@ -638,8 +639,33 @@ export type AttachedEvent = PresentedRecord & { event: EventDetails; via: Via };
  * its events name (participants, candidates, `about`, rollup sources).
  */
 export type AttachedEventPage = Page<AttachedEvent> & {
+  /** All available sources on the first unfiltered page. */
+  channels?: string[];
   references: Record<string, RecordReference>;
 };
+/** Record page activity is a view for people. Comments and job reports stay outside evidence. */
+export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'job', 'field_change', 'comment'] as const;
+export type RecordActivityKind = (typeof RECORD_ACTIVITY_KINDS)[number];
+export type ActivityJob = { id: string; name: string };
+export type RecordActivityItem =
+  | (Pick<AttachedEvent, 'id' | 'object' | 'event' | 'via'> & {
+      kind: 'event';
+      at: string;
+      job?: ActivityJob;
+    })
+  | Extract<TimelineItem, { kind: 'field_change' | 'entry' }>
+  | { kind: 'comment'; id: string; at: string; body: string; author: Actor }
+  | {
+      kind: 'job';
+      id: string;
+      at: string;
+      job: ActivityJob;
+      state: import('./jobs-api.js').JobState;
+      summary: string;
+    };
+export type RecordActivityPage = Page<RecordActivityItem> &
+  Pick<AttachedEventPage, 'channels' | 'references'>;
+
 /** `POST /v1/events` input (6.2). */
 export type LogEventInput = {
   /** The event type's API name, e.g. "conversation". */
@@ -736,6 +762,7 @@ export type SchemaDiffObject = {
   labelPlural: string;
   description: string | null;
   labelField: string | null;
+  summaryFields?: string[];
   isProtected: boolean;
   class: ObjectClass;
   owner: SchemaOwner;
@@ -796,6 +823,12 @@ export type SchemaDiffOperation =
       property: 'labelSingular' | 'labelPlural' | 'description';
       from: string | null;
       to: string | null;
+    })
+  | (DiffObjectRef & {
+      kind: 'update_object';
+      property: 'summaryFields';
+      from: string[];
+      to: string[];
     })
   | (DiffObjectRef & {
       kind: 'update_object';
@@ -869,6 +902,8 @@ export type SchemaOperation =
       labelPlural?: string;
       description?: string | null;
       labelField?: string;
+      /** Replace the entity header fields in display order. An empty array clears them. */
+      summaryFields?: string[];
     }
   | { op: 'rename_object'; object: string; nameSingular: string; namePlural: string }
   | { op: 'delete_object'; object: string }

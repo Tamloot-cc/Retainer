@@ -623,6 +623,30 @@ endpoint({
 });
 
 endpoint({
+  tag: 'Retrieval',
+  method: 'get',
+  path: '/v1/records/{id}/activity',
+  operationId: 'list-record-activity',
+  summary: 'Read the record page activity feed',
+  description:
+    'Newest first. Includes team comments and visible Job outcomes for display. Comments and Job reports cannot be cited as evidence. Calls include a Job link when the reader can open that Job.',
+  access: 'read',
+  parameters: [
+    ...pageParams(50, 200),
+    query(
+      'types',
+      'Comma-separated kinds. Choose any of event, entry, job, field_change and comment. Jobs include their linked calls.',
+    ),
+    query(
+      'channel',
+      'Only communications from this source. The first page lists available sources.',
+    ),
+    query('fields', 'Comma-separated field API names to include for record changes.'),
+    query('q', 'Find text within activity, up to 200 characters.'),
+  ],
+  response: { schema: ref('RecordActivityPage') },
+});
+endpoint({
   tag: 'Events',
   method: 'get',
   path: '/v1/records/{id}/events',
@@ -632,6 +656,8 @@ endpoint({
   parameters: [
     ...pageParams(50, 200),
     query('link', 'Filter by how the event is attached.', attachment),
+    query('channel', 'Only events from this source.'),
+    query('include', 'Use channels on the first unfiltered page to list all available sources.'),
   ],
   response: { schema: ref('AttachedEventPage') },
 });

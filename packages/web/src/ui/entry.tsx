@@ -1,14 +1,29 @@
 import type { LucideIcon } from 'lucide-react';
-import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
 // Entries: the one list style under a record's tabs. Rows divided by a line,
 // never a panel per row, so a record's memory reads as one column.
 
-export function EntryList({ label, children }: { label: string; children: ReactNode }) {
+export function EntryList({
+  label,
+  children,
+  timeline,
+}: {
+  label: string;
+  children: ReactNode;
+  timeline?: boolean;
+}) {
   return (
-    <ul aria-label={label} className="flex list-none flex-col divide-y divide-border">
+    <ul
+      aria-label={label}
+      className={cn(
+        'flex list-none flex-col divide-y divide-border',
+        timeline &&
+          '[&>li:not(:last-child)]:before:absolute [&>li:not(:last-child)]:before:top-10 [&>li:not(:last-child)]:before:-bottom-3 [&>li:not(:last-child)]:before:left-3.5 [&>li:not(:last-child)]:before:w-px [&>li:not(:last-child)]:before:bg-border',
+      )}
+    >
       {children}
     </ul>
   );
@@ -37,9 +52,9 @@ export function Entry({
 }) {
   return (
     <li className="group/entry relative flex gap-3 py-3">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground">
+      <EntryIcon>
         <Icon size={14} aria-hidden />
-      </span>
+      </EntryIcon>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
         {title || time || actions ? (
           <div className="flex min-h-7 min-w-0 items-start gap-2">
@@ -62,6 +77,20 @@ export function Entry({
         ) : null}
       </div>
     </li>
+  );
+}
+
+/** A row's icon circle. A `timeline` list draws its connecting line to this size. */
+export function EntryIcon({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground',
+        className,
+      )}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -89,8 +118,9 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
     <div className="flex min-w-0 flex-col items-start gap-0.5">
       <p
         ref={text}
+        dir="auto"
         className={cn(
-          'm-0 w-full whitespace-pre-line [overflow-wrap:anywhere]',
+          'm-0 w-fit max-w-full whitespace-pre-line [overflow-wrap:anywhere]',
           !open && clamp === 3 && 'line-clamp-3',
           !open && clamp === 4 && 'line-clamp-4',
         )}
@@ -108,11 +138,6 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
       ) : null}
     </div>
   );
-}
-
-/** A person's name as a row's title. */
-export function EntryName({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{children}</span>;
 }
 
 /** A moment in a row: the date and time, with the year only when it isn't this one. */
@@ -163,27 +188,6 @@ export function EntryDay({ children }: { children: ReactNode }) {
   return <h4 className="pt-2 text-xs font-medium text-muted-foreground">{children}</h4>;
 }
 
-/** The box to add to a list, under it: the input, then a hint and the action. */
-export function EntryComposer({
-  input,
-  hint,
-  action,
-}: {
-  input: ReactNode;
-  hint: ReactNode;
-  action: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3">
-      {input}
-      <div className="flex items-center justify-between gap-2">
-        {hint}
-        {action}
-      </div>
-    </div>
-  );
-}
-
 /** A quote from a source, set apart from what is said about it. */
 export function EntryQuote({ children }: { children: ReactNode }) {
   return (
@@ -228,49 +232,4 @@ export function LoadMore({
       </Button>
     </div>
   );
-}
-
-/**
- * What is under a row of `Tabs`. It is always tall enough to fill the screen
- * below them, so a short tab can't pull the row back down by shrinking the page
- * under it. 5.25rem is the height of the page's or sheet's header (3rem) and the
- * tab row (2.25rem).
- */
-export function TabPanel({ ref, children }: { ref?: Ref<HTMLDivElement>; children: ReactNode }) {
-  return (
-    <div ref={ref} className="flex min-h-[calc(100dvh-5.25rem)] min-w-0 flex-col gap-2 pt-1">
-      {children}
-    </div>
-  );
-}
-
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) return parent;
-  }
-  return null;
-}
-
-/**
- * Keeps sticky tabs still when the tab changes. While they are stuck, the new
- * tab starts at its top, right under them, rather than wherever the last
- * tab's scroll position lands in it. While they aren't, nothing moves.
- */
-export function useTabAnchor(tab: string) {
-  const nav = useRef<HTMLElement>(null),
-    panel = useRef<HTMLDivElement>(null);
-  const shown = useRef(tab);
-  useLayoutEffect(() => {
-    if (shown.current === tab) return;
-    shown.current = tab;
-    const row = nav.current,
-      under = panel.current;
-    if (!row || !under) return;
-    const gap = under.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
-    if (gap >= 0) return;
-    const scroller = scrollParent(row);
-    if (scroller) scroller.scrollTop += gap;
-    else window.scrollBy(0, gap);
-  }, [tab]);
-  return { nav, panel };
 }

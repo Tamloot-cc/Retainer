@@ -82,6 +82,7 @@ test('changes a text field’s format and edits its Markdown source', async ({
 
   await page.goto(`${r.url}/app/r/${record.id}`);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
   const heading = page.getByRole('heading', { name: 'Next steps' });
   await expect(heading).toBeVisible();
   await expect(page.getByText('proposal', { exact: true })).toHaveJSProperty('tagName', 'STRONG');

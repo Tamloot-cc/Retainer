@@ -32,10 +32,15 @@ test('comments on a company: posted once despite a lost response, edited, delete
   const comments = page.getByRole('list', { name: 'Comments' });
   await expect(comments.getByRole('listitem')).toHaveCount(1);
   await expect(comments).toContainText('Their procurement moves slowly.');
-  await expect(page.getByRole('button', { name: /^Comments/ })).toContainText('1');
+  await expect(page.getByRole('button', { name: /^Comments/ })).toHaveText('Comments');
 
-  // A record with comments opens on them, and an edit says so.
+  // The timeline stays the default after a comment.
   await page.goto(`${r.url}/app/r/${acme.id}`);
+  await expect(page.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.getByRole('button', { name: 'Comments', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Comments/ })).toHaveAttribute(
     'aria-current',
     'page',
@@ -107,7 +112,7 @@ test('comments on a conversation, from its page and its sheet', async ({ page, r
   await sheet.getByRole('textbox', { name: 'Add a comment' }).fill('Second thought.');
   await sheet.getByRole('button', { name: 'Post comment' }).click();
   await expect(sheet.getByRole('list', { name: 'Comments' }).getByRole('listitem')).toHaveCount(2);
-  await expect(sheet.getByRole('button', { name: /^Comments/ })).toContainText('2');
+  await expect(sheet.getByRole('button', { name: /^Comments/ })).toHaveText('Comments');
 });
 
 test('only people comment: an agent reads and is refused; others can only do what they may', async ({
@@ -157,5 +162,60 @@ test('the shortcut reference follows a record opened over the list or home feed'
     const reference = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(reference.getByText('Save field edit')).toBeVisible();
     await expect(reference.getByText('Post a comment in Comments')).toBeVisible();
+  }
+});
+
+test('comments open at the latest message and scroll independently of the composer', async ({
+  page,
+  retainer: r,
+}) => {
+  const { record } = await r.request('/objects/person/records', { values: { name: 'Maya' } });
+  for (let index = 1; index <= 52; index++) {
+    await r.request(
+      `/records/${record.id}/comments`,
+      { body: `Visit update #${index}` },
+      index % 2 ? r.keys.user : r.keys.writer,
+    );
+  }
+  await signIn(page, r.url, r.keys.user);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`${r.url}/app/r/${record.id}?tab=comments`);
+    const thread = page.getByRole('region', { name: 'Comment thread' });
+    const box = page.getByRole('textbox', { name: 'Add a comment' });
+    const tabs = page.getByRole('navigation', { name: 'Sections' });
+    await expect(thread.getByText('Visit update #52')).toBeInViewport();
+    await expect(box).toBeInViewport();
+    const positions = async () => [(await tabs.boundingBox())?.y, (await box.boundingBox())?.y];
+    const original = await positions();
+    await thread.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(thread.getByText('Visit update #52')).not.toBeInViewport();
+    const first = thread.getByText('Visit update #3', { exact: true });
+    // Compare layout pixels, the same precision as the scroll offset.
+    const firstPosition = () =>
+      first.evaluate((el) => {
+        const row = el.closest('li');
+        const viewport = el.closest('section');
+        if (!row || !viewport) throw new Error('Missing comment row');
+        return row.offsetTop - viewport.scrollTop;
+      });
+    const top = await firstPosition();
+    await thread.getByRole('button', { name: 'Load earlier comments' }).click();
+    await expect(thread.getByText('Visit update #1', { exact: true })).toBeAttached();
+    expect(await firstPosition()).toBe(top);
+    expect(await positions()).toEqual(original);
+    if (width === 390) {
+      await box.fill('New update');
+      await page.getByRole('button', { name: 'Details', exact: true }).click();
+      await expect(thread).toBeHidden();
+      await page.getByRole('button', { name: 'Activity', exact: true }).click();
+      await expect(box).toHaveValue('New update');
+      await expect(first).toBeInViewport();
+      expect(await firstPosition()).toBe(top);
+      await box.press('ControlOrMeta+Enter');
+      await expect(thread.getByText('New update')).toBeInViewport();
+    }
   }
 });

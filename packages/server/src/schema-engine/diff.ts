@@ -83,6 +83,19 @@ export function diffSchemas(current: SchemaState, desired: SchemaState): DiffOp[
       }
     }
 
+    const from = before.summaryFieldIds;
+    const to = object.summaryFieldIds;
+    if (from.join() !== to.join()) {
+      ops.push({
+        kind: 'update_object',
+        objectId,
+        object: name,
+        property: 'summaryFieldIds',
+        from,
+        to,
+      });
+    }
+
     const currentFields = new Map(before.fields.map((f) => [f.universalId, f]));
     for (const field of object.fields) {
       const previous = currentFields.get(field.universalId);

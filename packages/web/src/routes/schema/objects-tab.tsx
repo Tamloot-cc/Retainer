@@ -333,6 +333,14 @@ function ObjectDetail({
             {object.class === 'event' ? <Badge>Event</Badge> : null}
             <OwnerBadge owner={object.owner} />
             {label ? <span>Records named by {label.label}</span> : null}
+            {object.summaryFields?.length ? (
+              <span>
+                Record summary ·{' '}
+                {object.summaryFields
+                  .map((name) => object.fields.find((f) => f.name === name)?.label ?? name)
+                  .join(' · ')}
+              </span>
+            ) : null}
           </>
         }
         description={object.description}

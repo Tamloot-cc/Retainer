@@ -1870,6 +1870,13 @@
       "when": 1797165481736,
       "tag": "0266_voice_agent_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 267,
+      "version": "7",
+      "when": 1797178963613,
+      "tag": "0267_record_summary_fields",
+      "breakpoints": true
     }
   ]
 }

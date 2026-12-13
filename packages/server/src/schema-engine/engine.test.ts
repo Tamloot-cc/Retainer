@@ -1113,3 +1113,57 @@ describe('presentDiff', () => {
     ]);
   });
 });
+
+describe('entity summaries', () => {
+  it('keeps ordered identities on rename, drops retired relations and never reuses a name', () => {
+    const configured = applyValid(base, [
+      { op: 'update_object', object: 'task', summaryFields: ['person', 'status'] },
+    ]);
+    expect(isDestructive(diffSchemas(base, configured))).toBe(false);
+    const renamed = applyValid(configured, [
+      { op: 'rename_field', object: 'task', field: 'person', name: 'customer' },
+    ]);
+    expect(diffSchemas(configured, renamed).map((op) => op.kind)).toEqual(['rename_field']);
+    const changed = applyValid(renamed, [
+      { op: 'delete_field', object: 'task', field: 'customer' },
+      {
+        op: 'create_field',
+        object: 'task',
+        field: { name: 'customer', type: 'text', label: 'Customer' },
+      },
+    ]);
+    expect(presentDiff(diffSchemas(renamed, changed), changed)).toContainEqual(
+      expect.objectContaining({
+        property: 'summaryFields',
+        from: ['customer', 'status'],
+        to: ['status'],
+      }),
+    );
+  });
+
+  it('rejects unknown, duplicate, collection, label and event fields', () => {
+    for (const summaryFields of [['missing'], ['company', 'company'], ['tasks'], ['name']]) {
+      expect(
+        issuesOf(base, [{ op: 'update_object', object: 'person', summaryFields }]).length,
+      ).toBeGreaterThan(0);
+    }
+    expect(
+      issuesOf(base, [
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'visit',
+            namePlural: 'visits',
+            labelSingular: 'Visit',
+            labelPlural: 'Visits',
+            class: 'event',
+            fields: [],
+            summaryFields: ['summary'],
+          },
+        },
+      ]),
+    ).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('only available on entities') }),
+    );
+  });
+});

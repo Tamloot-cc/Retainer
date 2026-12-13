@@ -314,7 +314,7 @@ function presentQuestion(row: QuestionRow): JobQuestion {
   };
 }
 
-function jobRows(tx: Tx, caller: Caller) {
+export function jobRows(tx: Tx, caller: Caller) {
   return tx`select j.id,j.plan_id,j.version_id,v.name,v.description,v.goal,v.completion_criteria,j.focus_record_id,r.label,
       j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,

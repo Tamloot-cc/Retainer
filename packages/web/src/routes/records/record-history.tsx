@@ -34,8 +34,8 @@ export type FieldChangeItem = Extract<TimelineItem, { kind: 'field_change' }>;
  * Pages are flattened before grouping, so a day split across two pages stays
  * one group.
  */
-export function groupByDay(items: FieldChangeItem[]) {
-  const days: { day: string; date: Date; items: FieldChangeItem[] }[] = [];
+export function groupByDay<T extends { at: string }>(items: T[]) {
+  const days: { day: string; date: Date; items: T[] }[] = [];
   for (const item of items) {
     const date = new Date(item.at);
     const day = format(date, 'yyyy-MM-dd');
@@ -158,7 +158,7 @@ export function RecordHistory({
  * the current value may never have been the record's value, so it is
  * labelled and nothing says what it changed from.
  */
-function FieldChange({
+export function FieldChange({
   item,
   object,
   recordId,

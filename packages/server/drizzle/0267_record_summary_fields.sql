@@ -1,0 +1,1 @@
+ALTER TABLE "object_types" ADD COLUMN "summary_field_ids" uuid[] DEFAULT '{}' NOT NULL;

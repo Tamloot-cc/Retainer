@@ -75,7 +75,7 @@ for (const mode of [
     if (mode.name === 'mobile') {
       const label = await sheet.getByText('Job title', { exact: true }).boundingBox();
       const value = await sheet
-        .getByText('Chief Technology Officer', { exact: true })
+        .getByRole('button', { name: 'Chief Technology Officer', exact: true })
         .boundingBox();
       expect(label && value && label.y + label.height <= value.y).toBe(true);
     }
@@ -84,7 +84,7 @@ for (const mode of [
     await sheet.getByRole('button', { name: 'Edit Job title', exact: true }).click();
     await sheet.getByRole('textbox', { name: 'Job title', exact: true }).fill('Co-founder');
     await sheet.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(sheet.getByText('Co-founder', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Co-founder', exact: true })).toBeVisible();
     await sheet.getByRole('link', { name: 'Open full page' }).click();
     await expect(page.getByRole('heading', { name: 'Alex Morgan', exact: true })).toBeVisible();
     await expect(page.locator('main [data-initials="AM"]').locator('..')).toHaveAttribute(

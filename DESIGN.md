@@ -65,6 +65,11 @@
 - Put actions below explanatory text. Reserve inline actions for short
   headings, individual values and list items. Allow 12–16 px between text
   and its action group and 8 px between buttons.
+- Center dropdown chevrons vertically. Leave 8–12 px between the icon
+  and the trailing border, and at least 8 px between the label and icon.
+  Reserve that space when long labels truncate. Mirror the inset in RTL.
+  Prefer the shared picker. For native selects, check the rendered arrow
+  since text padding alone may leave it flush against the border.
 - Keep actions in a stable order and position as their state changes.
   Show progress on the action itself and prevent duplicate submissions.
 - Hide actions the user lacks permission to perform. For a temporarily
@@ -127,3 +132,48 @@
   for user-written text. Mirror directional controls with navigation.
 - Isolate names, times, dates, addresses and identifiers from surrounding
   text so they keep their order when displayed or copied.
+
+## Record pages
+
+- Show current state beside the name so people can understand the record
+  before reading its history. Use up to three short values chosen for the
+  object, in a consistent order. A task might show status, due date and
+  assignee. Skip missing values. When none are available, show the next
+  appointment or the last update. Keep the summary visible on phones.
+- Keep record actions beside the summary when space allows, below it on
+  narrow screens. Show one or two buttons directly. For larger sets, keep
+  one visible and put the rest in More, separate from merge and delete.
+  Preserve review before starting a Job, including a voice call.
+- Give activity the most space. When there’s room, align details beside
+  activity so people can read both without switching views. On narrow
+  screens, open on activity and keep details one tap away. Preserve filters,
+  drafts and reading position when switching between them.
+- Line up the header, section titles and content along the same column edges.
+  Align field values with each other. Reserve room for actions so showing
+  them on hover or focus never moves the text.
+- Use tabs for distinct tasks. Use a segmented control for mutually exclusive
+  views. When people need to read several kinds of activity together, give
+  them one chronological timeline with filters they can combine.
+- Label team comments and customer conversations clearly. Show a Job’s
+  call once, link it to its Job when permitted, and show distinct outcomes
+  separately. Keep retries and technical logs in Job details.
+- Group consecutive comments or field changes when they crowd out other
+  activity. Make groups expandable and show individual results when
+  filtering or searching. Link the next appointment to the full schedule.
+- Keep the same opening view as records gain data. Only show counts across
+  a set of tabs when each count is available, comparable and useful.
+- Switch sections in place. Keep the tab row still, give it no vertical
+  scroll of its own and keep direct links to specific views working.
+- Size the activity panel to the available viewport. Keep tabs and filters
+  visible as results scroll. Give each column one scroll area. Avoid nested
+  scroll areas inside the results.
+- In team discussions, align authors, timestamps and messages consistently.
+  Pin a single-line composer below the thread and let it grow as people
+  type. Open at the newest message. Keep the reader’s place when loading
+  older messages and follow replies only while the reader is at the bottom.
+- Show the source, time and a readable summary for each interaction.
+  Avoid repeating the record name on every row. Offer filters that
+  distinguish the actual entries. Apply them across all pages and give
+  people a visible way to clear them.
+- When someone can start a conversation, lead with the composer. Keep
+  empty-state copy short and put secondary guidance behind help.

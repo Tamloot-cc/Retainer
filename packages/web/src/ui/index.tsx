@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type Ref,
   useContext,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -56,6 +55,7 @@ export function Button({
   className,
   tooltip,
   tooltipSide,
+  tooltipSideOffset,
   shortcut,
   title,
   ...props
@@ -68,6 +68,7 @@ export function Button({
   /** Optional help. Icon sizes use the accessible label by default. */
   tooltip?: string;
   tooltipSide?: 'top' | 'bottom' | 'right';
+  tooltipSideOffset?: number;
   /** Pass null when a control temporarily has no shortcut. */
   shortcut?: string | null;
 }) {
@@ -87,7 +88,12 @@ export function Button({
     />
   );
   return hint || shortcut !== undefined ? (
-    <ActionTooltip label={hint} shortcut={shortcut} side={tooltipSide}>
+    <ActionTooltip
+      label={hint}
+      shortcut={shortcut}
+      side={tooltipSide}
+      sideOffset={tooltipSideOffset}
+    >
       {control}
     </ActionTooltip>
   ) : (
@@ -406,7 +412,8 @@ function ViewBadge() {
 /**
  * A screen: a slim top bar with breadcrumb and actions, then the content.
  * `layout="fill"` gives the content the rest of the viewport with no padding,
- * for grids that scroll on their own.
+ * for grids that scroll on their own. Record pages also keep the identity and
+ * next appointment in that same header, above the two scrolling columns.
  */
 export function Page({
   breadcrumbs,
@@ -432,17 +439,27 @@ export function Page({
   apiName?: string;
   actions?: ReactNode;
   children: ReactNode;
-} & ({ layout?: 'default'; description?: ReactNode } | { layout: 'fill'; description?: never })) {
+} & (
+  | { layout?: 'default' | 'record'; description?: ReactNode }
+  | { layout: 'fill'; description?: never }
+)) {
   const hasNavigation = useContext(NavigationContext);
-  const fill = layout === 'fill';
+  const fill = layout !== 'default';
+  const record = layout === 'record';
   return (
     <section
       className={cn(
         'flex flex-col',
+        record && '@container/record [--profile-width:clamp(22.5rem,36cqw,27rem)]',
         fill ? 'h-[var(--page-height,100dvh)]' : 'min-h-[var(--page-height,100dvh)]',
       )}
     >
-      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5">
+      <header
+        className={cn(
+          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5',
+          record ? 'min-h-16 flex-wrap gap-y-0 py-2 @[46rem]/record:flex-nowrap' : 'h-12',
+        )}
+      >
         {hasNavigation ? (
           <DialogPrimitive.Trigger asChild>
             <Button
@@ -455,34 +472,70 @@ export function Page({
             </Button>
           </DialogPrimitive.Trigger>
         ) : null}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-          {eyebrow ? (
-            <>
-              {eyebrowLink ? (
-                <Link
-                  {...eyebrowLink}
-                  className={cn(
-                    CRUMB,
-                    'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  )}
-                >
-                  {eyebrow}
-                </Link>
-              ) : (
-                <span className={CRUMB}>{eyebrow}</span>
-              )}
-              <ChevronRight
-                size={14}
-                aria-hidden
-                className="hidden shrink-0 text-muted-foreground/60 sm:inline"
-              />
-            </>
-          ) : null}
-          {icon}
-          {fill ? (
-            <h1 className="truncate font-medium">{title}</h1>
+        <div
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-1.5 text-sm',
+            record && '@max-[46rem]/record:contents',
+          )}
+        >
+          {record ? (
+            <div className="contents min-w-0 flex-1 @[46rem]/record:flex @[46rem]/record:items-center">
+              <div className="flex min-w-0 items-center gap-2.5 @max-[46rem]/record:flex-1 @[46rem]/record:w-[var(--profile-width)] @[46rem]/record:shrink-0 @[46rem]/record:pe-10">
+                <span className="hidden @[46rem]/record:flex [&>span]:size-9 [&>span]:text-sm">
+                  {avatar}
+                </span>
+                <div className="min-w-0">
+                  <h1
+                    className="line-clamp-2 text-base font-semibold [overflow-wrap:anywhere]"
+                    title={typeof title === 'string' ? title : undefined}
+                  >
+                    <bdi>{title}</bdi>
+                  </h1>
+                  {eyebrowLink ? (
+                    <Link
+                      {...eyebrowLink}
+                      className="hidden text-xs text-muted-foreground hover:text-foreground hover:underline @[46rem]/record:inline"
+                    >
+                      {eyebrow}
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+              <div className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @max-[46rem]/record:order-last @max-[46rem]/record:basis-full @max-[46rem]/record:pt-1 @[46rem]/record:flex-1 @[46rem]/record:text-sm @[46rem]/record:text-secondary-foreground">
+                {description}
+              </div>
+            </div>
           ) : (
-            (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
+            <>
+              {eyebrow ? (
+                <>
+                  {eyebrowLink ? (
+                    <Link
+                      {...eyebrowLink}
+                      className={cn(
+                        CRUMB,
+                        'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      )}
+                    >
+                      {eyebrow}
+                    </Link>
+                  ) : (
+                    <span className={CRUMB}>{eyebrow}</span>
+                  )}
+                  <ChevronRight
+                    size={14}
+                    aria-hidden
+                    className="hidden shrink-0 text-muted-foreground/60 sm:inline"
+                  />
+                </>
+              ) : null}
+              {icon}
+              {fill ? (
+                <h1 className="truncate font-medium">{title}</h1>
+              ) : (
+                (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
+              )}
+            </>
           )}
           {apiName ? <ApiName>{apiName}</ApiName> : null}
         </div>
@@ -567,7 +620,6 @@ export function Tabs({
   sticky = false,
   wrap = false,
   wrapLabels = false,
-  ref,
 }: {
   items: { value: string; label: string; count?: number; hint?: string }[];
   value: string;
@@ -575,11 +627,8 @@ export function Tabs({
   sticky?: boolean;
   wrap?: boolean;
   wrapLabels?: boolean;
-  ref?: Ref<HTMLElement>;
 }) {
-  const bar = useRef<HTMLDivElement>(null),
-    row = useRef<HTMLElement>(null);
-  useImperativeHandle(ref, () => bar.current as HTMLElement);
+  const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
     const nav = row.current;
@@ -593,9 +642,8 @@ export function Tabs({
   const current = items.find((i) => i.value === value);
   return (
     <div
-      ref={bar}
       className={cn(
-        'flex border-b border-border',
+        'flex items-center border-b border-border',
         sticky && 'sticky top-[var(--sticky-top,3rem)] z-20 bg-background',
       )}
     >
@@ -604,7 +652,7 @@ export function Tabs({
         aria-label="Sections"
         className={cn(
           'flex min-w-0 flex-1 gap-1',
-          wrap ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]',
+          wrap ? 'flex-wrap' : 'overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
         )}
       >
         {items.map((i) => (
@@ -614,7 +662,7 @@ export function Tabs({
             aria-current={value === i.value ? 'page' : undefined}
             onClick={() => onChange(i.value)}
             className={cn(
-              '-mb-px flex items-center gap-2 border-b-2 px-2.5 py-2 text-sm font-medium',
+              'flex items-center gap-2 border-b-2 px-2.5 py-2 text-sm font-medium pointer-coarse:min-h-11 focus-visible:-outline-offset-2',
               wrapLabels
                 ? 'sm:shrink-0 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-1 max-sm:py-1 max-sm:text-center max-sm:text-xs pointer-coarse:min-h-11'
                 : 'shrink-0',
@@ -973,19 +1021,16 @@ export {
 export { DragArea } from './drag.js';
 export {
   Entry,
-  EntryComposer,
   EntryDay,
+  EntryIcon,
   EntryList,
   EntryLoading,
-  EntryName,
   EntryQuote,
   EntryText,
   EntryTime,
   LoadMore,
   RelativeTime,
   relativeTime,
-  TabPanel,
-  useTabAnchor,
 } from './entry.js';
 export { type FitItem, FitList, fitCount } from './fit-list.js';
 export { ColorDot, IdentityTag, ObjectIcon, RecordAvatar } from './identity.js';

@@ -47,7 +47,18 @@ export function calendarAttachments(
   )`;
 }
 
-export function calendarReference(row: AttachedRow): CalendarEntryReference {
+/** Live entries by ID, to pair with the rank and rollup a feed already read for each. */
+export async function calendarEntriesById(tx: Tx, ids: string[]) {
+  const rows = ids.length
+    ? await tx<Omit<AttachedRow, 'stamp' | 'rank' | 'through'>[]>`
+    select r.id,e.starts_at,e.ends_at,e.status,${entryColumns(tx)}
+    from calendar_entries e join records r on r.id=e.record_id and r.deleted_at is null
+    where e.record_id=any(${ids}::uuid[])`
+    : [];
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+export function calendarReference(row: Omit<AttachedRow, 'stamp'>): CalendarEntryReference {
   return {
     id: row.id,
     title: row.title,

@@ -34,7 +34,7 @@ describe('GET /v1/schema', () => {
       id: expect.any(String),
       name: 'Acme Clinic',
       slug: 'acme-clinic',
-      templates: [{ name: 'starter', version: 3, appliedAt: expect.any(String) }],
+      templates: [{ name: 'starter', version: 4, appliedAt: expect.any(String) }],
       initialized: true,
       schemaVersion: 2,
     });
@@ -434,7 +434,7 @@ describe('templates', () => {
     ]);
     const clinic = res.body.templates.find((x: { name: string }) => x.name === 'clinic');
     expect(clinic).toMatchObject({
-      version: 3,
+      version: 4,
       applied: false,
       adds: {
         objects: expect.arrayContaining([
@@ -471,4 +471,51 @@ describe('routing', () => {
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('not_found');
   });
+});
+
+it('lets an agent configure, reorder and clear a custom entity summary through schema changes', async () => {
+  const change = async (operations: unknown[]) =>
+    t.request('/v1/schema/changes', { key: keys.agent, body: { operations } });
+  const read = async () =>
+    (await t.request('/v1/schema', { key: keys.reader })).body.objects.find(
+      (o: { nameSingular: string }) => o.nameSingular === 'invoice',
+    );
+  const created = await change([
+    {
+      op: 'create_object',
+      object: {
+        nameSingular: 'invoice',
+        namePlural: 'invoices',
+        labelSingular: 'Invoice',
+        labelPlural: 'Invoices',
+        labelField: 'title',
+        summaryFields: ['balance', 'deadline'],
+        fields: [
+          { name: 'title', label: 'Title', type: 'text' },
+          { name: 'balance', label: 'Balance', type: 'money' },
+          { name: 'deadline', label: 'Pay by', type: 'date' },
+        ],
+      },
+    },
+  ]);
+  expect(created.body.change.operations[0].object).toMatchObject({
+    summaryFields: ['balance', 'deadline'],
+  });
+  expect(created.body.change.operations[0].object).not.toHaveProperty('summaryFieldIds');
+  expect((await read()).summaryFields).toEqual(['balance', 'deadline']);
+  const update = (summaryFields: string[]) =>
+    change([{ op: 'update_object', object: 'invoice', summaryFields }]);
+  expect((await update(['deadline', 'balance', 'title', 'extra'])).status).toBe(400);
+  const result = await update(['deadline', 'balance']);
+  expect(result.body.change.operations).toEqual([
+    expect.objectContaining({
+      kind: 'update_object',
+      property: 'summaryFields',
+      from: ['balance', 'deadline'],
+      to: ['deadline', 'balance'],
+    }),
+  ]);
+  expect((await read()).summaryFields).toEqual(['deadline', 'balance']);
+  expect((await update([])).body.status).toBe('applied');
+  expect(await read()).not.toHaveProperty('summaryFields');
 });

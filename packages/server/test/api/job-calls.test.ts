@@ -28,7 +28,8 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
 import { JobReads } from '../../src/reads/jobs.js';
-import { createRecord } from '../../src/records/service.js';
+import { createRecord, withRead } from '../../src/records/service.js';
+import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
@@ -407,6 +408,32 @@ it('places a call from a run, gives the agent its goal and person, and wakes the
   expect(links).toContainEqual({ link: 'participant', record_id: person });
   expect(links.some(({ record_id }) => record_id === twin)).toBe(false);
   expect(await world.row(id)).toMatchObject({ status: 'logged', settled_for_jobs: true });
+  // A call and the run that placed it make one activity row. Access to the
+  // patient alone does not give a reader the job's identity.
+  const activity = (caller: Caller, types: ('event' | 'job')[]) =>
+    withRead(world.sql, caller, (tx, schema) =>
+      recordActivity(tx, schema, caller, person, { limit: 10, types }, true),
+    );
+  for (const types of [['event', 'job'] as const, ['job'] as const]) {
+    const page = await activity(world.owner, [...types]);
+    expect(page.items).toMatchObject([
+      {
+        kind: 'event',
+        id: one.eventId,
+        job: { id: j.jobId },
+        event: { channel: 'voice_agent', conversation: { direction: 'outbound' } },
+      },
+    ]);
+  }
+  const reader: Caller = {
+    workspaceId: world.workspaceId,
+    actor: { type: 'agent', id: 'reader' },
+    scopes: ['read'],
+  };
+  const visible = await activity(reader, ['event', 'job']);
+  expect(visible.items).toMatchObject([{ kind: 'event', id: one.eventId }]);
+  expect(visible.items[0]).not.toHaveProperty('job');
+  expect((await activity(reader, ['job'])).items).toEqual([]);
   // The delivery is claimable now, before the wait is over.
   const next = required(await world.engine.claim(world.workspaceId, j.jobId));
   const context = await world.engine.context(next.lease);

@@ -114,6 +114,8 @@ import type {
   ProfileAlias,
   ProfileContextPack,
   QueryInput,
+  RecordActivityKind,
+  RecordActivityPage,
   RecordPage,
   RetractEventResult,
   ReviewCollection,
@@ -907,14 +909,35 @@ export class RetainerClient {
     );
   }
   /**
-   * Events attached directly to a record, newest first, each with how it is
-   * attached (`via`). `link` narrows to participant, about or field.
+   * Events attached to a record, including rollups, newest first with `via`.
+   * `link` narrows to participant, about or field. `channel` filters by source.
+   * Use `include: 'channels'` on the first unfiltered page for all sources.
    */
-  recordEvents(id: string, options: PageOptions & { link?: EventAttachment } = {}) {
+  recordEvents(
+    id: string,
+    options: PageOptions & { link?: EventAttachment; channel?: string; include?: 'channels' } = {},
+  ) {
     const { signal, ...params } = options;
     return this.get<AttachedEventPage>(
       `/v1/records/${encodeURIComponent(id)}/events`,
       params,
+      signal,
+    );
+  }
+  /** People-facing activity on a record, including visible job outcomes and team comments. */
+  recordActivity(
+    id: string,
+    options: PageOptions & {
+      types?: RecordActivityKind[];
+      channel?: string;
+      fields?: string[];
+      q?: string;
+    } = {},
+  ) {
+    const { signal, types, fields, ...params } = options;
+    return this.get<RecordActivityPage>(
+      `/v1/records/${encodeURIComponent(id)}/activity`,
+      { ...params, types: types?.join(','), fields: fields?.join(',') },
       signal,
     );
   }

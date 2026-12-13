@@ -37,6 +37,7 @@ import {
   jobPrepareInput,
   jobPreviewEvidenceSchema,
   jobRecordFilter,
+  jobState,
   jobTriggerInput,
   type LinkedRecordPage,
   type LogEventResult,
@@ -55,6 +56,7 @@ import {
   type ProfileContextPack,
   RECALL_REGIONS,
   RECORDING_SOURCES,
+  type RecordActivityPage,
   type RecorderIdentityView,
   type RecorderPeopleView,
   type RecordingConfig,
@@ -442,6 +444,7 @@ const objectView = response<ObjectView>()(
     labelPlural: text,
     description: text.nullable(),
     labelField: text.nullable(),
+    summaryFields: z.array(text).max(3).optional(),
     class: z.enum(OBJECT_CLASSES),
     owner: z.enum(SCHEMA_OWNERS),
     isProtected: z.boolean(),
@@ -494,23 +497,26 @@ const eventItem = z.object({
   summary: text.nullable(),
   via,
 });
+const activityJob = z.object({ id, name: text });
+const activityEntry = calendarEntry.extend({ kind: z.literal('entry'), at: timestamp });
+const activityChange = z.object({
+  kind: z.literal('field_change'),
+  id,
+  at: timestamp,
+  field: text,
+  value: z.unknown(),
+  status: z.enum(['active', 'superseded']),
+  current: z.boolean(),
+  actor: actorSchema,
+  confidence: z.number(),
+  source: sourceReference.nullable(),
+  relationReferences: references.optional(),
+});
 const timelineItem = response<TimelineItem>()(
   z.discriminatedUnion('kind', [
-    calendarEntry.extend({ kind: z.literal('entry'), at: timestamp }),
+    activityEntry,
     eventItem.omit({ occurredAt: true }).extend({ kind: z.literal('event'), at: timestamp }),
-    z.object({
-      kind: z.literal('field_change'),
-      id,
-      at: timestamp,
-      field: text,
-      value: z.unknown(),
-      status: z.enum(['active', 'superseded']),
-      current: z.boolean(),
-      actor: actorSchema,
-      confidence: z.number(),
-      source: sourceReference.nullable(),
-      relationReferences: references.optional(),
-    }),
+    activityChange,
     z.object({
       kind: z.literal('fact'),
       id,
@@ -611,6 +617,12 @@ const diffSchema = response<SchemaDiffOperation>()(
       to: text.nullable(),
       fromLabel: text.nullable(),
       toLabel: text.nullable(),
+    }),
+    diffObject.extend({
+      kind: z.literal('update_object'),
+      property: z.literal('summaryFields'),
+      from: z.array(text).max(3),
+      to: z.array(text).max(3),
     }),
     diffObject.extend({ kind: z.literal('rename_object'), from: objectNames, to: objectNames }),
     diffObject.extend({ kind: z.enum(['deprecate_object', 'protect_object']) }),
@@ -1046,9 +1058,47 @@ const responses = {
       groups: z.array(aggregateGroup).optional(),
     }),
   ),
+  RecordActivityPage: response<RecordActivityPage>()(
+    z.object({
+      items: z.array(
+        z.discriminatedUnion('kind', [
+          z.object({
+            id,
+            object: text,
+            kind: z.literal('event'),
+            at: timestamp,
+            event: eventDetails,
+            via,
+            job: activityJob.optional(),
+          }),
+          activityEntry,
+          activityChange,
+          z.object({
+            kind: z.literal('job'),
+            id,
+            at: timestamp,
+            job: activityJob,
+            summary: text,
+            state: jobState,
+          }),
+          z.object({
+            kind: z.literal('comment'),
+            id,
+            at: timestamp,
+            author: actorSchema,
+            body: text,
+          }),
+        ]),
+      ),
+      channels: z.array(text).optional(),
+      nextCursor: text.nullable(),
+      references,
+    }),
+  ),
   AttachedEventPage: response<AttachedEventPage>()(
     z.object({
       items: z.array(record.extend({ event: eventDetails, via })),
+      channels: z.array(text).optional(),
       nextCursor: text.nullable(),
       references,
     }),

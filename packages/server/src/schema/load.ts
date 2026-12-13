@@ -11,6 +11,7 @@ type ObjectRow = {
   label_plural: string;
   description: string | null;
   label_field_id: string | null;
+  summary_field_ids: string[];
   is_protected: boolean;
   class: ObjectClass;
   owner: SchemaOwner;
@@ -42,7 +43,7 @@ export async function loadSchemaState(tx: Tx, workspaceId: string): Promise<Sche
   const [objectRows, fieldRows] = await Promise.all([
     tx<ObjectRow[]>`
       select id, universal_id, name_singular, name_plural, label_singular, label_plural,
-        description, label_field_id, is_protected, class, owner, status
+        description, label_field_id, summary_field_ids, is_protected, class, owner, status
       from object_types where workspace_id = ${workspaceId}
       order by created_at, id`,
     tx<FieldRow[]>`
@@ -87,6 +88,7 @@ export async function loadSchemaState(tx: Tx, workspaceId: string): Promise<Sche
     labelSingular: row.label_singular,
     labelPlural: row.label_plural,
     description: row.description,
+    summaryFieldIds: row.summary_field_ids,
     labelFieldId: row.label_field_id
       ? (universalIdByFieldId.get(row.label_field_id) ?? null)
       : null,

@@ -40,7 +40,8 @@ import { processJobPreview } from '../../src/jobs/previews.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { JobReads } from '../../src/reads/jobs.js';
-import { createRecord } from '../../src/records/service.js';
+import { createRecord, mergeRecord, withRead } from '../../src/records/service.js';
+import { recordActivity } from '../../src/retrieval/activity.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { routeJobGmailMessage } from '../../src/sources/job-gmail.js';
 import { applyTemplate } from '../../src/templates/apply.js';
@@ -1636,4 +1637,27 @@ it('tells each run’s story: what woke it, the actions it asked for and how it 
   ]);
   expect(await reads.job(f.caller, jobId)).toMatchObject({ state: 'done', timer: null });
   expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toHaveLength(1);
+});
+
+it('shows settled outcomes to readers of the Job and keeps them through a record merge', async () => {
+  const f = await fixture();
+  const make = await f.recordFixture();
+  const id = await make.record();
+  const jobId = await f.start('follow-up', id);
+  const run = required(await f.engine.claim(f.workspaceId, jobId));
+  const activity = (caller: Caller, recordId = id) =>
+    withRead(f.sql, caller, (tx, schema) =>
+      recordActivity(tx, schema, caller, recordId, { types: ['job'], limit: 10, q: 'done' }, true),
+    );
+  expect((await activity(f.caller)).items).toEqual([]);
+  await f.engine.settle(run.lease, report);
+  const outcome = [
+    { kind: 'job', job: { id: jobId, name: 'Proceed' }, summary: 'done', state: 'done' },
+  ];
+  expect((await activity(f.caller)).items).toMatchObject(outcome);
+  expect((await activity(f.other)).items).toEqual([]);
+  const survivor = await make.record();
+  await mergeRecord(f.sql, f.caller, survivor, { recordId: id });
+  expect((await activity(f.caller, survivor)).items).toMatchObject(outcome);
+  expect((await activity(f.other, survivor)).items).toEqual([]);
 });

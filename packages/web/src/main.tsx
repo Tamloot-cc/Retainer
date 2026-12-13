@@ -372,6 +372,7 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
     'field',
     'status',
     'fields',
+    'activity',
     'eventTypes',
     'q',
     'channel',

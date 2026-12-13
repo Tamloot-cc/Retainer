@@ -1,12 +1,15 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
+import { CalendarClock } from 'lucide-react';
+import { useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
-import { ActionGroup, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
+import { ActionGroup, Button, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
-import { RecordActions } from './actions.js';
+import { RecordActions, RecordRunButtons } from './actions.js';
 import { useMemoryNav } from './record-memory.js';
+import { RecordSummary, recordSummary } from './record-summary.js';
 import { RecordView, useRecord } from './record-view.js';
 
 export function RecordPage() {
@@ -15,6 +18,7 @@ export function RecordPage() {
   const nav = useMemoryNav();
   const navigate = useNavigate();
   const record = useRecord(id);
+  const [detailsId, setDetailsId] = useState<string>();
   if (!record.data)
     return (
       <Page title="Record">
@@ -31,10 +35,39 @@ export function RecordPage() {
       </Page>
     );
   const r = record.data;
+  const split = !r.event && !r.calendar;
+  const details = detailsId === id;
   const object = objectByName(schema, r.object);
+  const summary = recordSummary(r, object);
+  const description = summary.length ? (
+    <RecordSummary record={r} items={summary} />
+  ) : r.upcoming?.[0] ? (
+    <button
+      type="button"
+      className="inline-flex text-start items-center gap-2 rounded-sm hover:underline focus-visible:outline-ring"
+      onClick={() => {
+        setDetailsId(undefined);
+        nav.set({ tab: 'calendar', fact: undefined, fields: undefined });
+      }}
+      title="Open schedule"
+    >
+      <CalendarClock
+        size={16}
+        aria-hidden
+        className="hidden shrink-0 text-muted-foreground @[46rem]/record:block"
+      />
+      <span className="line-clamp-2 [overflow-wrap:anywhere]">
+        Next: <bdi>{r.upcoming[0].title}</bdi>,{' '}
+        <bdi className="whitespace-nowrap">{calendarDate(r.upcoming[0])}</bdi>
+      </span>
+    </button>
+  ) : (
+    `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+  );
   return (
     <Page
-      eyebrow={classLabel(objectByName(schema, r.object)) ?? r.object}
+      layout={split ? 'record' : 'default'}
+      eyebrow={classLabel(object) ?? r.object}
       eyebrowLink={
         r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
       }
@@ -50,27 +83,54 @@ export function RecordPage() {
         />
       }
       description={
-        r.upcoming?.[0]
-          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
-          : `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+        split ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="min-w-0 flex-1 basis-full @[28rem]/record:basis-56">{description}</div>
+            <RecordRunButtons key={r.id} record={r} />
+          </div>
+        ) : (
+          description
+        )
       }
       actions={
-        <RecordActions
-          record={r}
-          requestedId={id}
-          onGone={() =>
-            void navigate(
-              r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } },
-            )
-          }
-        />
+        <>
+          {split ? (
+            <Button
+              size="small"
+              touch
+              className="@[46rem]/record:hidden"
+              onClick={() => setDetailsId(details ? undefined : id)}
+            >
+              {details ? 'Activity' : 'Details'}
+            </Button>
+          ) : null}
+          <RecordActions
+            record={r}
+            requestedId={id}
+            onGone={() =>
+              void navigate(
+                r.calendar
+                  ? { to: '/calendar' }
+                  : { to: '/o/$object', params: { object: r.object } },
+              )
+            }
+          />
+        </>
       }
     >
-      <ActionGroup stack>
-        <ExtensionRecordButtons object={r.object} recordId={r.id} />
-        <JobRecordButtons object={r.object} recordId={r.id} />
-      </ActionGroup>
-      <RecordView key={r.id} record={r} requestedId={id} nav={nav} />
+      {!split ? (
+        <ActionGroup stack>
+          <ExtensionRecordButtons object={r.object} recordId={r.id} />
+          <JobRecordButtons object={r.object} recordId={r.id} />
+        </ActionGroup>
+      ) : null}
+      <RecordView
+        pagePane={split ? (details ? 'details' : 'activity') : undefined}
+        key={r.id}
+        record={r}
+        requestedId={id}
+        nav={nav}
+      />
     </Page>
   );
 }

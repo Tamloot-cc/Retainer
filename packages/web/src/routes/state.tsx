@@ -16,6 +16,8 @@ import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read
 import { Button, Notice, Stack } from '../ui/index.js';
 export type ViewSearch = {
   tab?: string;
+  /** Record activity kinds, comma-separated. */
+  activity?: string;
   /** Home feed search. */
   q?: string;
   /** Extension page, after an OAuth return: what the Connections tab says about it. */
@@ -119,8 +121,10 @@ export function useView() {
   // Stable, so it can be a dependency of memoized callbacks.
   // `replace` changes the address without a new history entry.
   const setSearch = useCallback(
-    (change: Partial<ViewSearch>, options: Pick<NavigateOptions, 'replace' | 'state'> = {}) =>
-      navigate({ search: (prev) => ({ ...prev, ...change }) as never, ...options }),
+    (
+      change: Partial<ViewSearch>,
+      options: Pick<NavigateOptions, 'replace' | 'state' | 'resetScroll'> = {},
+    ) => navigate({ search: (prev) => ({ ...prev, ...change }) as never, ...options }),
     [navigate],
   );
   return { search, setSearch };

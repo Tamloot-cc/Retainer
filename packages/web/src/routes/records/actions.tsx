@@ -4,6 +4,7 @@ import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import {
+  ChevronDown,
   Combine,
   Copy,
   ExternalLink,
@@ -16,7 +17,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useCallback, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Button,
@@ -54,6 +55,8 @@ export type RecordAction = {
   icon: LucideIcon;
   group: ActionGroup;
   destructive?: boolean;
+  extension?: boolean;
+  busy?: boolean;
   /** Opens the action's dialog, or starts the run. */
   run: () => void;
 };
@@ -80,7 +83,11 @@ export type ActionHost = {
   /** Opens a record where the surface does (its sheet); none, no Open. */
   openRecord?: (id: string) => void;
   runExtension: (button: ExtensionRecordButton, recordId: string) => void;
+  isExtensionRunning?: (button: ExtensionRecordButton, recordId: string) => boolean;
 };
+
+const extensionRunKey = (button: ExtensionRecordButton, recordId: string) =>
+  `${button.installationId}:${button.functionId}:${recordId}`;
 
 /** What the actions depend on besides the target: who is asking, and the buttons. */
 export type ActionContext = {
@@ -183,6 +190,8 @@ export function recordActions(
       actions.push({
         id: `extension:${button.installationId}:${button.functionId}`,
         label: button.label,
+        extension: true,
+        busy: host.isExtensionRunning?.(button, one.id),
         icon: Sparkles,
         group: 'run',
         run: () => host.runExtension(button, one.id),
@@ -260,9 +269,9 @@ export function RecordActionItems({ actions }: { actions: RecordAction[] }) {
     <Fragment key={list[0]?.group}>
       {i ? <MenuSeparator /> : null}
       {list.map((a) => (
-        <MenuAction key={a.id} destructive={a.destructive} onSelect={a.run}>
+        <MenuAction key={a.id} destructive={a.destructive} disabled={a.busy} onSelect={a.run}>
           <a.icon size={14} />
-          <span className="min-w-0 flex-1 truncate">{a.label}</span>
+          <bdi className="min-w-0 flex-1 wrap-anywhere">{a.label}</bdi>
         </MenuAction>
       ))}
     </Fragment>
@@ -286,29 +295,34 @@ export function useActionHost({
   const client = useQueryClient();
   const report = useReport();
   const [dialog, setDialog] = useState<HostDialog | null>(null);
-  const [runs, setRuns] = useState<{ key: string; button: ExtensionRecordButton; runId: string }[]>(
-    [],
-  );
-  const endRun = useCallback(
-    (key: string) => setRuns((list) => list.filter((x) => x.key !== key)),
-    [],
-  );
+  const [runs, setRuns] = useState<
+    { key: string; button: ExtensionRecordButton; runId?: string }[]
+  >([]);
+  const active = useRef(new Set<string>());
+  const endRun = useCallback((key: string) => {
+    active.current.delete(key);
+    setRuns((list) => list.filter((run) => run.key !== key));
+  }, []);
 
   const host = useMemo<ActionHost>(
     () => ({
       open: setDialog,
       openRecord,
+      isExtensionRunning: (button, recordId) =>
+        runs.some((run) => run.key === extensionRunKey(button, recordId)),
       runExtension: (button, recordId) => {
+        const key = extensionRunKey(button, recordId);
+        if (active.current.has(key)) return;
+        active.current.add(key);
+        setRuns((list) => [...list, { key, button }]);
         void startExtensionRun(button, recordId, report).then((id) => {
           if (id)
-            setRuns((list) => [
-              ...list,
-              { key: `${button.installationId}:${id}`, button, runId: id },
-            ]);
+            setRuns((list) => list.map((run) => (run.key === key ? { ...run, runId: id } : run)));
+          else endRun(key);
         });
       },
     }),
-    [openRecord, report],
+    [endRun, openRecord, report, runs],
   );
 
   const close = () => setDialog(null);
@@ -346,16 +360,18 @@ export function useActionHost({
       {dialog?.kind === 'jobStart' ? (
         <JobRecordStart action={dialog.action} recordIds={dialog.recordIds} onClose={close} />
       ) : null}
-      {runs.map((r) => (
-        <ExtensionRunWatch
-          key={r.key}
-          button={r.button}
-          runId={r.runId}
-          report={report}
-          onEnd={endRun}
-          runKey={r.key}
-        />
-      ))}
+      {runs.map((r) =>
+        r.runId ? (
+          <ExtensionRunWatch
+            key={r.key}
+            button={r.button}
+            runId={r.runId}
+            report={report}
+            onEnd={endRun}
+            runKey={r.key}
+          />
+        ) : null,
+      )}
     </>
   );
   return { host, element };
@@ -388,6 +404,58 @@ function RecordContextMenu({
 }
 function ContextMenuItems({ target, host }: { target: ActionTarget; host: ActionHost }) {
   return <RecordActionItems actions={useRecordActions(target, host)} />;
+}
+
+/**
+ * Keep one or two actions directly available. More share a menu so a large
+ * set of plans cannot crowd the timeline out of the record header.
+ */
+export function RecordRunButtons({ record }: { record: PresentedRecord }) {
+  const { schema } = useWorkspace();
+  const { host, element } = useActionHost({});
+  const actions = useRecordActions(
+    { records: [record], object: objectByName(schema, record.object) },
+    host,
+  ).filter((action) => action.group === 'run');
+  const visible = actions.length > 2 ? 1 : 2;
+  const more = actions.slice(visible);
+  return (
+    <>
+      {actions.length ? (
+        <div className="flex min-w-0 max-w-full items-center gap-2 @[46rem]/record:max-w-80">
+          {actions.slice(0, visible).map((action) => (
+            <Button
+              key={action.id}
+              size="small"
+              touch
+              title={action.label}
+              aria-disabled={action.busy}
+              aria-busy={action.busy}
+              className="min-w-0 aria-disabled:opacity-50"
+              onClick={action.run}
+            >
+              {action.extension ? null : <action.icon size={14} aria-hidden className="shrink-0" />}
+              <bdi className="min-w-0 truncate">{action.label}</bdi>
+            </Button>
+          ))}
+          {more.length ? (
+            <Menu
+              label="More actions"
+              align="end"
+              trigger={
+                <Button size="small" touch className="shrink-0">
+                  More <ChevronDown size={14} aria-hidden />
+                </Button>
+              }
+            >
+              <RecordActionItems actions={more} />
+            </Menu>
+          ) : null}
+        </div>
+      ) : null}
+      {element}
+    </>
+  );
 }
 
 /**

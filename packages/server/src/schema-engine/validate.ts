@@ -1,6 +1,8 @@
 import {
   type FieldType,
   HIDDEN_TYPE_IDS,
+  isCollectionRelation,
+  isInverseRelation,
   MULTI_VALUE_TYPES,
   PROFILE_TYPE_IDS,
 } from '@retainer/shared';
@@ -170,6 +172,25 @@ export function validateSchema(state: SchemaState): SchemaIssue[] {
       validateField(object, field, byUniversalId, issue);
     }
 
+    const summary = object.summaryFieldIds;
+    if (summary.length > 3 || new Set(summary).size !== summary.length)
+      issue(path, 'summaryFields must contain at most three distinct fields');
+    for (const id of summary) {
+      const field = object.fields.find((f) => f.universalId === id);
+      if (
+        field?.status !== 'active' ||
+        field.universalId === object.labelFieldId ||
+        ['json', 'files', 'multi_select', 'address'].includes(field.type) ||
+        field.settings.format === 'markdown' ||
+        isInverseRelation(field) ||
+        isCollectionRelation(field)
+      ) {
+        issue(
+          path,
+          `summaryFields must use compact, non-label fields. Cannot use "${field?.name ?? 'unknown'}"`,
+        );
+      }
+    }
     if (object.class === 'event') validateEventCore(object, issue);
     // A profile type's label is computed: the workspace's or the person's name.
     if (PROFILE_TYPE_IDS.has(object.universalId)) continue;
