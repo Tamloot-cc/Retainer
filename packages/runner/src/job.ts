@@ -12,6 +12,7 @@ import {
   type JobInvocation,
   type JobRunnerArtifact,
   type JobRuntimeContext,
+  type JobSdkProblem,
   jobActionResultSchema,
   jobEffectRequestSchema,
   jobEndingSchema,
@@ -20,7 +21,6 @@ import {
   jobReportSchema,
   jobRunnerArtifactSchema,
   jobRuntimeContextSchema,
-  type RoutineProblem,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { ApiError } from './api-error.js';
@@ -42,14 +42,14 @@ export async function checkJobPlan(
   source: string,
   description: JobSdkDescription,
   signal: AbortSignal,
-): Promise<{ problems: RoutineProblem[]; artifact?: JobRunnerArtifact }> {
+): Promise<{ problems: JobSdkProblem[]; artifact?: JobRunnerArtifact }> {
   if (Buffer.byteLength(source) > JOB_RUNTIME_LIMITS.sourceBytes)
     return {
       problems: [{ part: 'code', code: 'source_too_large', message: 'plan source exceeds 64 KiB' }],
     };
   const types = jobSdkDeclarations(description);
   const checked = await typeCheck(types, source, true, signal, 'JobContext', 'Promise<JobReport>');
-  const anyProblems: RoutineProblem[] = explicitAnyPositions(source).map(({ line, column }) => ({
+  const anyProblems: JobSdkProblem[] = explicitAnyPositions(source).map(({ line, column }) => ({
     part: 'code',
     at: `${line}:${column}`,
     code: 'explicit_any',

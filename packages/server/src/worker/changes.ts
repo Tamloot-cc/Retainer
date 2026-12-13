@@ -5,7 +5,6 @@ import { failInstallation } from '../extension-runtime/lifecycle.js';
 import { lockQueue } from '../extension-runtime/locks.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { Extensions } from '../extensions/service.js';
-import type { RoutineMaintenance } from './routines.js';
 
 /** Rows deleted per pruning transaction, so a writer waits for one batch at most. */
 export const PRUNE_BATCH = 1000;
@@ -28,9 +27,6 @@ export class ChangeMaintenance {
      * minute. Set only where no extension executor runs them.
      */
     private readonly upgrades?: Pick<Extensions, 'upgradeDue'>,
-    /** Routine matching and schedules (routines spec §6.1), with their own budget. */
-    private readonly routines?: Pick<RoutineMaintenance, 'maintain'>,
-    /** Workspace agent delivery and upkeep have a budget independent of routine matching. */
     private readonly agents?: (deadline: number) => Promise<number>,
   ) {}
   /**
@@ -77,8 +73,7 @@ export class ChangeMaintenance {
     if (!Number.isInteger(budget) || budget < 1 || budget > 240000)
       throw new Error('invalid change maintenance budget');
     const deadline = Date.now() + budget;
-    const maintenanceReserve =
-      this.routines || this.agents ? Math.min(30_000, Math.floor(budget / 3)) : 0;
+    const maintenanceReserve = this.agents ? Math.min(30_000, Math.floor(budget / 3)) : 0;
     const extensionDeadline = deadline - maintenanceReserve;
     let queued = 0,
       blocked = 0,
@@ -99,18 +94,9 @@ export class ChangeMaintenance {
     }
     if (this.agents && !this.stopped && Date.now() < deadline) {
       const remaining = Math.min(30_000, deadline - Date.now());
-      const agentBudget = this.routines ? Math.ceil(remaining / 2) : remaining;
+      const agentBudget = remaining;
       try {
         failed += await this.agents(Date.now() + agentBudget);
-      } catch {
-        failed++;
-      }
-    }
-    if (this.routines && !this.stopped && Date.now() < deadline) {
-      try {
-        const result = await this.routines.maintain(Math.min(30000, deadline - Date.now()));
-        queued += result.queued;
-        failed += result.failed;
       } catch {
         failed++;
       }
@@ -126,18 +112,11 @@ export class ChangeMaintenance {
       // Each call removes at most 1,000 rows per table; keep going while one
       // comes back full, so retention keeps up with a busy minute.
       for (;;) {
-        const [batch] = await this.discovery<
-          { calls: number; payloads: number; drafts: number; actions: number }[]
-        >`
+        const [batch] = await this.discovery<{ calls: number; payloads: number; drafts: number }[]>`
           select public.retainer_prune_model_calls() as calls,
             public.retainer_prune_model_call_payloads() as payloads,
-            public.retainer_prune_feature_build_drafts() as drafts,
-            public.retainer_prune_routine_actions() as actions`;
-        if (
-          !batch ||
-          (batch.calls < 1000 && batch.payloads < 1000 && batch.drafts < 100 && batch.actions < 100)
-        )
-          break;
+            public.retainer_prune_feature_build_drafts() as drafts`;
+        if (!batch || (batch.calls < 1000 && batch.payloads < 1000 && batch.drafts < 100)) break;
         if (this.stopped || Date.now() >= deadline) break;
       }
     } catch {

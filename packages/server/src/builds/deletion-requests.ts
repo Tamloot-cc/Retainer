@@ -84,7 +84,7 @@ export function requestDeletion(
   input: z.infer<typeof deletionRequestInput>,
   publicOrigin?: string,
 ) {
-  if (caller.run || caller.installation || caller.routine || caller.agent?.task)
+  if (caller.run || caller.installation || caller.agent?.task)
     throw forbidden('This connection cannot request a deletion');
   return withRead(sql, caller, async (tx, schema) => {
     const recordIds = [...new Set(input.recordIds)];

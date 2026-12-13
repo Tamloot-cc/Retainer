@@ -31,8 +31,6 @@ export type Caller = {
   run?: RunBinding;
   /** A standalone workspace grant; no hosted lease, installer impersonation or personal memory. */
   installation?: InstallationBinding;
-  /** A routine run's credential (routines spec §3.3); never reaches personal memory. */
-  routine?: RoutineCaller;
   /** A workspace agent turn's credential (agent spec §7.3): writes re-check the turn. */
   agent?: AgentBinding;
   /** Browser authority, or the internal reference carried by a staff chat turn. */
@@ -96,9 +94,8 @@ export type AgentBinding = {
   task?: AgentTaskParent;
 };
 
-/** Who waits for a task: a routine run, or an extension invocation's job. */
+/** Who waits for a task: a Job, or an extension invocation's job. */
 export type AgentTaskParent =
-  | { kind: 'routine'; runId: string; routineId: string | null; mode: 'run' | 'test' | 'dry' }
   | { kind: 'extension'; jobId: string; installationId: string; mode: 'run' | 'test' | 'dry' }
   | {
       kind: 'job';
@@ -145,25 +142,10 @@ export type InstallationBinding = {
   /**
    * What this request reacts to, from `Retainer-Caused-By`: feed positions
    * and tool calls (job IDs) of this installation. Its writes inherit their
-   * server-recorded cause chains, so a hosted function or routine that
+   * server-recorded cause chains, so a hosted function that
    * caused the app's write is not triggered by it again (§9.4).
    */
   causedBy?: { changes: string[]; toolCalls: string[] };
-};
-
-/** A routine run, from its signed token (routines spec §3.3). */
-export type RoutineCaller = {
-  runId: string;
-  routineId: string | null;
-  fence: string;
-  mode: 'run' | 'test' | 'dry' | 'check';
-  /** The tools the run may call: its manifest's list. */
-  tools: string[];
-  /**
-   * Set only by the server's effects path, which numbers and records each
-   * write (§6.2). A routine token on the plain REST routes can only read.
-   */
-  effect?: boolean;
 };
 
 /** The person whose private views and dashboards the caller also sees: the one an agent acts for, or the signed-in person (rule 1.4.4). */

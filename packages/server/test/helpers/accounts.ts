@@ -91,7 +91,6 @@ export function startAccountsApp(
     /** Turns the workspace agent's routes on (agent spec §6.1). */
     agent?: AppDeps['agent'];
     agentWhatsApp?: AppDeps['agentWhatsApp'];
-    routines?: AppDeps['routines'];
     jobs?: AppDeps['jobs'];
     runTokens?: AppDeps['runTokens'];
     extensionActivation?: AppDeps['extensionActivation'];
@@ -165,7 +164,6 @@ export function startAccountsApp(
     ...(options.recordings ? { recordings: options.recordings } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
     agentWhatsApp: options.agentWhatsApp,
-    ...(options.routines ? { routines: options.routines } : {}),
     ...(options.jobs ? { jobs: options.jobs } : {}),
     ...(options.extensionActivation ? { extensionActivation: options.extensionActivation } : {}),
     ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),

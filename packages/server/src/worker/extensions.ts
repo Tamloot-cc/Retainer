@@ -56,7 +56,7 @@ export class ExecutionRegistry {
       );
     return structuredClone(value);
   }
-  /** The one entry a first-party registration has, such as the routine runner. */
+  /** The one entry a first-party registration has, such as the Job runner. */
   find(registrationId: string) {
     const value = [...this.entries.values()].find(
       (entry) => entry.registrationId === registrationId,

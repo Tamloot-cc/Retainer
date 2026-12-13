@@ -18,12 +18,7 @@ let lastOrphanSweep = 0;
  * Mastra rows daily. Compatibility callers can supply legacy wait expiry.
  * The runtime role performs upkeep and the executor role discovers workspaces.
  */
-export async function maintainAgents(
-  sql: Sql,
-  discovery: Sql,
-  deadline: number,
-  expireLegacyWaits?: (workspaceId: string) => Promise<void>,
-) {
+export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number) {
   const due = await discovery<{ workspace_id: string }[]>`
     select * from retainer_agent_maintenance_due(100)`;
   for (const { workspace_id: workspace } of due) {
@@ -33,7 +28,6 @@ export async function maintainAgents(
     // it waits for that turn.
     await inWorkspace(sql, workspace, (tx) => timeOutTurns(tx));
     await expireTasks(sql, workspace);
-    await expireLegacyWaits?.(workspace);
     await inWorkspace(sql, workspace, async (tx) => {
       await tx`delete from agent_stream_tokens where expires_at <= clock_timestamp()`;
       const expired = await tx<{ id: string }[]>`
@@ -63,16 +57,15 @@ export async function maintainAgents(
   }
 }
 
-/** Extension agent tasks and chat upkeep run even when legacy routines are unavailable. */
+/** Extension agent tasks and chat upkeep run. */
 export function agentMaintenance(
   sql: Sql,
   discovery: Sql,
   dispatcher?: Pick<AgentTaskDispatcher, 'tick'>,
-  expireLegacyWaits?: (workspaceId: string) => Promise<void>,
 ) {
   return async (deadline: number) => {
     let failed = 0;
-    await maintainAgents(sql, discovery, deadline, expireLegacyWaits).catch(() => failed++);
+    await maintainAgents(sql, discovery, deadline).catch(() => failed++);
     await dispatcher?.tick(deadline).catch(() => failed++);
     return failed;
   };

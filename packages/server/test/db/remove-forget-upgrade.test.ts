@@ -89,12 +89,6 @@ it('rewrites what forget left behind and removes its tables, values and privileg
 
     await retryingDeadlocks(() => runMigrations(url));
 
-    expect(await sql`select status, code from routine_runs where id=${erasedRun}`).toEqual([
-      { status: 'stopped', code: 'run_erased' },
-    ]);
-    expect(await sql`select status from routine_runs where id=${stoppedRun}`).toEqual([
-      { status: 'stopped' },
-    ]);
     expect(await sql`select position, operation from record_changes order by position`).toEqual([
       { position: '1', operation: 'delete' },
       { position: '2', operation: 'create' },
@@ -119,15 +113,13 @@ it('rewrites what forget left behind and removes its tables, values and privileg
 
     // The schema: tables, check values and the erased identity rule are gone.
     for (const table of [
+      'routine_runs',
       'suppressions',
       'event_identity_tombstones',
       'deletion_audit_log',
       'source_participants',
     ])
       expect(await sql`select to_regclass(${table}) as t`).toEqual([{ t: null }]);
-    await expect(
-      sql`update routine_runs set status='erased' where id=${stoppedRun}`,
-    ).rejects.toThrow(/routine_runs_status/);
     await expect(sql`update record_changes set operation='forget'`).rejects.toThrow(
       /record_changes_operation/,
     );

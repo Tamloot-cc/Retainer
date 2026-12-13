@@ -9,17 +9,17 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(agent-briefing|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(agent-briefing|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/(?:jobs/bulk-reviews|triggers/preview)$`);
 const v1ReadPosts = new RegExp(
-  `^/v1/(builds|routine-actions|record-actions|deletion-requests|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
+  `^/v1/(builds|record-actions|deletion-requests|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
 );
 const v1Decisions = new RegExp(
-  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|routines/${id}/(?:versions/${id}/reject|pause|resume|archive)|extensions/${id}/(?:disable|uninstall|enable)|events/${id}/correction)$`,
+  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions/${id}/(?:disable|uninstall|enable)|events/${id}/correction)$`,
 );
 // Browser-session review routes stay outside CLI decision admission.
 const jobDecisions = new RegExp(
@@ -29,7 +29,7 @@ const unattendedJobs = new RegExp(
   `^/v1/job-plans/${id}/(?:versions/${id}/approve|jobs/bulk-reviews/${id}/start)$`,
 );
 const v1WritePosts = new RegExp(
-  `^/v1/(job-drafts|routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(job-drafts|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
 
@@ -67,19 +67,8 @@ function writeNotice(method: string, path: string) {
     case 'events':
       kind = action === 'links' ? 'Linked events' : 'Created events';
       break;
-    case 'enrollments':
-      kind = 'Stopped enrollments';
-      break;
     case 'job-drafts':
       kind = 'Prepared job plans';
-      break;
-    case 'routines':
-      kind =
-        action === 'enrollments'
-          ? 'Started enrollments'
-          : action === 'run'
-            ? 'Started routine runs'
-            : 'Proposed routines';
       break;
     default:
       throw new Error('The CLI write route needs an unattended notice.');
@@ -87,7 +76,7 @@ function writeNotice(method: string, path: string) {
   return {
     kind,
     detail: target ? `${kind}: ${target}` : kind,
-    urgent: area === 'routines' && (action === 'enrollments' || action === 'run'),
+    urgent: false,
   };
 }
 

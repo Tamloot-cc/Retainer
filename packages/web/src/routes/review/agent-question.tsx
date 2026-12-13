@@ -1,10 +1,9 @@
-import type { AgentQuestion, JobQuestion } from '@retainer/shared';
+import type { JobQuestion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { MessageSquareText } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api } from '../../api/client.js';
-import { actorLabel } from '../../provenance/index.js';
 import { Button, Notice, RecordLink, RelativeTime, Stack } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { ReviewCard, ReviewCardBody, ReviewCardHeader, ReviewIcon } from '../../ui/review.js';
@@ -16,7 +15,7 @@ export function AgentQuestionCard({
   onAnswered,
   inline = false,
 }: {
-  item: AgentQuestion | JobQuestion;
+  item: JobQuestion;
   writable: boolean;
   onAnswered: () => void;
   inline?: boolean;
@@ -54,18 +53,9 @@ export function AgentQuestionCard({
           }
           meta={
             <>
-              {'job' in item ? (
-                <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-                  {item.job.name}
-                </Link>
-              ) : (
-                <>
-                  <Link to="/routines/$id" params={{ id: item.routine.id }}>
-                    {item.routine.name}
-                  </Link>
-                  <span>Started by {actorLabel(item.startedBy)}</span>
-                </>
-              )}
+              <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
+                {item.job.name}
+              </Link>
               <RelativeTime at={item.createdAt} />
             </>
           }

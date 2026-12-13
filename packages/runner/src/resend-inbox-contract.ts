@@ -86,7 +86,7 @@ export function resendInboxManifest(build: {
     name: 'resend-inbox',
     version: build.version ?? '1.0.0',
     description:
-      'Give the workspace its own email address, <workspace>@<inbox domain>. Mail sent to it and from it is stored as Conversations every member and agent in the workspace can read, and approved Jobs and routines can send email from it. After uninstall the address keeps receiving mail, and Retainer imports it again once the extension is reinstalled.',
+      'Give the workspace its own email address, <workspace>@<inbox domain>. Mail sent to it and from it is stored as Conversations every member and agent in the workspace can read, and approved Jobs can send email from it. After uninstall the address keeps receiving mail, and Retainer imports it again once the extension is reinstalled.',
     packageDigest: build.packageDigest,
     serverRange: build.serverRange,
     runtimeVersion: 'node24',

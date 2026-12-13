@@ -151,7 +151,6 @@ function requireRecordButtonWriter(caller: Caller) {
     caller.actor.type !== 'user' ||
     caller.run ||
     caller.installation ||
-    caller.routine ||
     caller.agent ||
     (!caller.scopes.includes('admin') && !caller.scopes.includes('write'))
   )

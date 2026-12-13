@@ -11,7 +11,7 @@ sweepers, `forget`). The method is in
 | `files/` | `files.state`, `file_deletions`, references, local blob store | 2 bugs, fixed; case matrix found none |
 | `review-and-approvals/` | `field_assertions` and derived `records.data`, `cli_approvals` | 1 bug, fixed; CLI approvals hold |
 | `extension-installs/` | `extension_installations.state` and `generation`, connections, OAuth handshakes | 2 bugs, fixed |
-| `routines/` | `routines.status`, `routine_versions`, `routine_runs`, `routine_run_results` | 2 bugs, fixed; 3 suspected |
+| [`jobs/`](jobs/README.md) | Job admission, delivery, claim and settlement | See the Jobs model for results |
 | `extension-jobs/` | `extension_jobs`, attempts, leases, generation fencing, agent tasks | 4 bugs, fixed; 3 suspected |
 | `sources/` | `source_items`, `source_tasks`, `webhook_bindings` | TLC: none (each guard checked by a mutant, `Mut*`); case matrix: 1 bug, fixed |
 | `calendar-copies/` | Provider copies, redaction, scan fencing and late guest links | TLC: no invariant failures with guards; case matrix found source redaction and fencing gaps, fixed |

@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowUp, type LucideIcon, Play, Square, UserRound, X } from 'lucide-react';
+import { ArrowUp, type LucideIcon, Square, UserRound, X } from 'lucide-react';
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -13,9 +13,7 @@ import { useWorkspace } from '../../api/client.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { composing, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
-import { filterOptions } from '../../ui/picker.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { useRoutines } from '../routines/model.js';
 import { canStart, type SkillKind } from './chats-search.js';
 import {
   type DraftMention,
@@ -70,7 +68,6 @@ export function Composer({
   const text = draft?.text ?? '';
   const mentions = draft?.mentions ?? NO_MENTIONS;
   const selection = draft?.skill === undefined ? initialSkill : draft.skill;
-  const [routineSearch, setRoutineSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [caret, setCaret] = useState(0);
   const pendingCaret = useRef<number | null>(null);
@@ -80,32 +77,25 @@ export function Composer({
   const skill = selection && available.includes(selection.kind) ? selection : undefined;
   const selected = skill && CHAT_SKILLS[skill.kind];
   const binding = schema.workspaceBindings?.current?.contact;
-  const choosingRoutine = skill?.kind === 'run_routine' && !skill.routine;
-  const badgeDetail = skill?.object?.label ?? skill?.routine?.name;
+  const badgeDetail = skill?.object?.label;
   const badge = badgeDetail ? `${selected?.label} · ${badgeDetail}` : selected?.label;
-  const placeholder = choosingRoutine
-    ? 'Find a routine…'
-    : skill?.object
-      ? `Describe a view of ${skill.object.label}…`
-      : (selected?.placeholder ?? 'Ask the agent…');
-  const contactQuery =
-    binding && !choosingRoutine ? mentionQuery(text, caret, mentions) : undefined;
+  const placeholder = skill?.object
+    ? `Describe a view of ${skill.object.label}…`
+    : (selected?.placeholder ?? 'Ask the agent…');
+  const contactQuery = binding ? mentionQuery(text, caret, mentions) : undefined;
   const choosingSkill = !skill && available.length > 0 && /^\/[a-z-]*$/i.test(text);
   const picker =
     open && !busy
-      ? choosingRoutine
-        ? 'Routines'
-        : contactQuery && contactQuery.start !== dismissedMention
-          ? 'Contacts'
-          : choosingSkill
-            ? 'Skills'
-            : undefined
+      ? contactQuery && contactQuery.start !== dismissedMention
+        ? 'Contacts'
+        : choosingSkill
+          ? 'Skills'
+          : undefined
       : undefined;
   const contacts = useMentionContacts(
     binding,
     picker === 'Contacts' ? contactQuery?.query : undefined,
   );
-  const routines = useRoutines(picker === 'Routines');
   let options: ComposerOption[] = [];
   let empty = 'No matching skills';
   if (picker === 'Skills') {
@@ -129,41 +119,11 @@ export function Composer({
       pick: () => pickContact(contactQuery, contact),
     }));
     empty = contacts.empty;
-  } else if (picker === 'Routines') {
-    options = filterOptions(
-      (routines.data?.routines ?? [])
-        .filter(
-          (routine) =>
-            routine.status === 'active' && routine.activeVersion?.manifest.when.kind === 'manual',
-        )
-        .map((routine) => ({
-          value: routine.id,
-          label: routine.name,
-          detail: routine.description,
-          icon: Play,
-          pick: () => {
-            onDraft({
-              text,
-              mentions,
-              skill: { kind: 'run_routine', routine: { id: routine.id, name: routine.name } },
-            });
-            setOpen(false);
-            pendingCaret.current = caret;
-            input.current?.focus();
-          },
-        })),
-      routineSearch,
-    );
-    empty = routines.isPending
-      ? 'Loading routines…'
-      : routines.isError
-        ? 'Couldn’t load routines'
-        : 'No matching manual routines';
   }
   const current = Math.min(active, options.length - 1);
   const ActiveIcon = selected?.icon;
   const selecting = options.length > 0 || (picker === 'Contacts' && contacts.loading);
-  const canSend = !!text.trim() && !busy && !selecting && !choosingRoutine;
+  const canSend = !!text.trim() && !busy && !selecting;
 
   usePageShortcuts(
     busy
@@ -178,7 +138,7 @@ export function Composer({
   );
 
   useLayoutEffect(() => {
-    if (pendingCaret.current === null || choosingRoutine) return;
+    if (pendingCaret.current === null) return;
     input.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
   });
@@ -201,8 +161,7 @@ export function Composer({
     position = rest.length,
     items: DraftMention[] = [],
   ) {
-    setOpen(kind === 'run_routine');
-    setRoutineSearch('');
+    setOpen(false);
     setActive(0);
     replaceDraft(rest, position, items, { kind });
   }
@@ -228,10 +187,6 @@ export function Composer({
   function changeText(next: string, nextCaret: number) {
     setOpen(true);
     setActive(0);
-    if (choosingRoutine) {
-      setRoutineSearch(next);
-      return;
-    }
     const items = updateMentions(mentions, text, next, nextCaret);
     moveCaret(nextCaret, next, items);
     // A command also works in the plural: "/views ".
@@ -306,7 +261,6 @@ export function Composer({
                 aria-label={`Remove ${badge} skill`}
                 onClick={() => {
                   onDraft({ text, mentions, skill: null });
-                  if (choosingRoutine) pendingCaret.current = caret;
                   input.current?.focus();
                 }}
                 className="inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md border border-accent/25 bg-accent/10 px-2 text-xs font-medium text-accent transition-colors hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-ring"
@@ -326,12 +280,11 @@ export function Composer({
             aria-autocomplete={picker ? 'list' : undefined}
             aria-controls={picker ? listId : undefined}
             aria-activedescendant={current >= 0 ? `${listId}-${current}` : undefined}
-            value={choosingRoutine ? routineSearch : text}
+            value={text}
             rows={1}
             placeholder={placeholder}
             onChange={(e) => changeText(e.target.value, e.target.selectionStart)}
             onSelect={(e) => {
-              if (choosingRoutine) return;
               const field = e.currentTarget;
               const position =
                 field.selectionStart === field.selectionEnd ? field.selectionStart : 0;
@@ -344,22 +297,16 @@ export function Composer({
             className="max-h-48 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-2 px-2 pb-2">
-            {choosingRoutine ? (
-              <span className="ps-1.5 text-xs text-muted-foreground">
-                Choose a routine to continue
-              </span>
-            ) : (
-              <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
-                {available.length && !skill
-                  ? binding
-                    ? 'Type / for skills or @ for contacts · '
-                    : 'Type / for skills · '
-                  : binding
-                    ? 'Type @ for contacts · '
-                    : ''}
-                Shift+Enter for a new line
-              </span>
-            )}
+            <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
+              {available.length && !skill
+                ? binding
+                  ? 'Type / for skills or @ for contacts · '
+                  : 'Type / for skills · '
+                : binding
+                  ? 'Type @ for contacts · '
+                  : ''}
+              Shift+Enter for a new line
+            </span>
             {busy && onStop ? (
               <Button
                 variant="outline"

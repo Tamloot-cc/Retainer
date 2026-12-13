@@ -6,7 +6,7 @@ description: Use the Retainer CLI to manage workspace access, keys, connections,
 # Retainer CLI
 
 Use Retainer MCP for records, events, facts, and search. Use `retainer --help`
-for workspace administration, extensions, routines, and review decisions.
+for workspace administration, extensions, jobs, and review decisions.
 Install the CLI with `npm install -g @retainer/cli` if it is available from npm.
 
 Pass `--workspace <slug-or-id>` on workspace commands, or set
@@ -21,7 +21,7 @@ by `retainer use`. Use `--org` for organization commands, and keep the same
 3. When a command returns a URL with exit code 6, show it to the person. Never
    open an approval URL or click Allow yourself. Wait for the person to say
    they are done, then run `retainer wait <id>` if there is an ID. If there
-   is only a URL, read the result with `retainer routines` or `retainer
+   is only a URL, read the result with `retainer jobs` or `retainer
    extension show <id>`.
 4. Outside an explicitly authorized unattended window, discuss each decision individually. Explain the case, give your
    recommendation, and act only after the person tells you their decision.

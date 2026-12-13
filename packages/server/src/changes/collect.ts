@@ -95,8 +95,7 @@ export class ChangeCollector {
           { cause: string[]; cause_depth: number | null }[]
         >`select cause,cause_depth from extension_jobs where id=${caller.run.jobId}`
       : [];
-    // An agent task's writes keep its parent's cause chain (agent spec §7.2):
-    // a routine's like the routine's own, an extension's like its job's.
+    // An agent task's writes keep its parent's cause chain.
     const task = caller.agent?.task;
     const [taskRow] = task
       ? await tx<{ cause: string[]; cause_depth: number }[]>`
@@ -112,15 +111,11 @@ export class ChangeCollector {
         : task?.kind === 'extension' && taskRow
           ? taskRow.cause_depth
           : 0;
-    if (task?.kind === 'routine' && taskRow) {
-      chain = taskRow.cause;
-      depth = taskRow.cause_depth;
-    }
     const causedBy = caller.installation?.causedBy;
     if (!caller.run && caller.installation && causedBy) {
       // A standalone app has no server-side job; it names the changes and
       // its own tool calls it answers and inherits their chains, which only
-      // exclude installations and routines. The inherited hops are not
+      // exclude installations. The inherited hops are not
       // server-derived, so they add no depth: this write is the app's own
       // first hop.
       const changes = causedBy.changes.length
@@ -146,17 +141,6 @@ export class ChangeCollector {
         );
       chain = [...new Set([...changes, ...calls].flatMap((row) => row.cause))];
       depth = 0;
-    }
-    if (caller.routine) {
-      // A routine joins the cause chain like an installation (routines spec
-      // §6.5): its writes never trigger it again, and chains stop at 8 hops.
-      const [run] = await tx<
-        { cause: string[]; cause_depth: number }[]
-      >`select cause,cause_depth from routine_runs where id=${caller.routine.runId}`;
-      chain = run?.cause ?? [];
-      depth = (run?.cause_depth ?? 0) + 1;
-      const self = caller.routine.routineId ?? caller.routine.runId;
-      if (!chain.includes(self)) chain = [...chain, self];
     }
     if (origin && !chain.includes(origin)) chain = [...chain, origin];
     if (origin)
@@ -211,7 +195,7 @@ export class ChangeCollector {
   }
   /** The record a merge in this transaction merged away: every change it makes carries it. */
   private mergedFrom: string | null = null;
-  /** Marks this transaction's changes as made by a merge, which is not a routine trigger. */
+  /** Marks this transaction's changes as made by a merge. */
   markMerged(mergedId: string) {
     this.mergedFrom = mergedId;
   }

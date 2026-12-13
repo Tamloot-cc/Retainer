@@ -243,7 +243,7 @@ For each channel:
 
 ### 4.2 Versions and publishing
 
-The rules are the routine's ([routines.md](routines.md) §5.3):
+The rules are the routine's (routines.md (retired) §5.3):
 
 - Only a workspace admin publishes. Agents cannot publish through any tool.
 - Each publish creates a version. A conversation is pinned to the version
@@ -313,7 +313,7 @@ conversation's scope.
 
 - The builder writes one example result for each extension tool in the
   draft, and the check validates it against the tool's output schema. A
-  routine's dry run stops at a tool call ([routines.md](routines.md) §5.1).
+  routine's dry run stops at a tool call (routines.md (retired) §5.1).
   A conversation cannot stop there, so it goes on with the example, and the
   agent is told the result is simulated.
 - A preview is not recorded and logs no event. It counts toward the
@@ -658,7 +658,7 @@ polled, and may run for 120 seconds
 ### 8.5 Who the agent writes as
 
 A voice agent writes as an agent that names it, as a routine does
-([routines.md](routines.md) §6.4). Each write records the version and the
+(routines.md (retired) §6.4). Each write records the version and the
 conversation. Write rule 3 is unchanged: where a person set a value, the
 agent's value waits for review, and the action returns `pending_review`.
 
@@ -1070,7 +1070,7 @@ The implementation and hosted launch review should also cover:
 - What it adds: access to the customer's own records. The spikes' lines
   answered from knowledge and booked, and gave no account-specific access.
 - [The workspace agent](agent.md) for the runtimes' place and their
-  tokens, [Routines](routines.md) for versions, approval and authority,
+  tokens, Routines (retired) for versions, approval and authority,
   [Recording](recording.md) for the audio and the event, and
   [the WhatsApp agent channel](whatsapp-agent-channel.md) for the inbox.
 

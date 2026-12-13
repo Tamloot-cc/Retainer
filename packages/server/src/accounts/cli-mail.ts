@@ -69,12 +69,7 @@ export const remoteScreen = z.discriminatedUnion('screen', [
   }),
   z.strictObject({ screen: z.literal('job bulk-prepare'), target, review: z.uuid() }),
   z.strictObject({
-    screen: z.literal('routine approve'),
-    target,
-    version: z.union([z.uuid(), z.string().regex(/^[0-9]+$/)]).optional(),
-  }),
-  z.strictObject({
-    screen: z.enum(['review', 'build prepare', 'record delete', 'routine run', 'enrollment start']),
+    screen: z.enum(['review', 'build prepare', 'record delete']),
     target,
   }),
   z.strictObject({ screen: z.literal('record merge'), target, merged: z.uuid() }),
@@ -96,17 +91,12 @@ export function screenPath(screen: RemoteScreen, workspaceId: string, slug: stri
       return `${prefix}jobs/plans/${screen.target}?version=${screen.version}`;
     case 'job bulk-prepare':
       return `${prefix}jobs/plans/${screen.target}?bulkReview=${screen.review}`;
-    case 'routine approve':
-      return `${prefix}routines/${screen.target}${screen.version ? `?version=${screen.version}` : ''}`;
     case 'record delete':
       return `/app/deletion-requests/${workspaceId}/${screen.target}`;
     case 'record merge':
       return `/app/record-actions/${workspaceId}/${screen.target}/merge/${screen.merged}`;
     case 'build prepare':
       return `/app/builds/${workspaceId}/${screen.target}`;
-    case 'routine run':
-    case 'enrollment start':
-      return `/app/routine-actions/${workspaceId}/${screen.target}`;
     case 'review':
       return `${prefix}jobs/${screen.target}`;
   }
@@ -137,9 +127,6 @@ export async function screenExpiry(
       return expiry(
         () => tx`select expires_at from feature_build_drafts where id=${screen.target}`,
       );
-    case 'routine run':
-    case 'enrollment start':
-      return expiry(() => tx`select expires_at from routine_actions where id=${screen.target}`);
     default:
       return undefined;
   }

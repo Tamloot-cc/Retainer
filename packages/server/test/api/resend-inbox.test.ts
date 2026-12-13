@@ -310,7 +310,7 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
       if (!claimed) throw new Error('missing poll');
       await executor.execute(claimed);
     }
-    /** A tool call queued as a Job or routine would, then run. */
+    /** A tool call queued as a Job would, then run. */
     async function tool(functionId: string, input: unknown) {
       const job = await inWorkspace(app.sql, workspace.id, (tx) =>
         queue.enqueueTool(tx, workspace.id, {

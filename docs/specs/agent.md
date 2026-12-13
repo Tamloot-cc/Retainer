@@ -1,5 +1,8 @@
 # The workspace agent: spec
 
+> Historical design note. [Jobs](jobs.md) replaced Routines. The original
+> Routine APIs, enrollments and runner described below have been removed.
+
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
 chats pinned before that rollout where it describes draft handoffs.
@@ -30,7 +33,7 @@ block that fails Anthropic's history check is dropped instead of refused.
 
 Builds on [extensions-model-calls.md](extensions-model-calls.md) (the model
 proxy, and §11 there, which first described this agent) and
-[routines.md](routines.md). Mastra facts are from `@mastra/core` 1.86.0,
+routines.md (retired). Mastra facts are from `@mastra/core` 1.86.0,
 `@mastra/memory` 1.41.3, `@mastra/ai-sdk` 1.12.1 and `@mastra/pg` 1.38.0,
 read from their bundled docs, type definitions and source on 2026-11-25.
 AI SDK facts are from `@ai-sdk/anthropic` 4.0.109, read on 2026-11-26.
@@ -995,7 +998,7 @@ can still report its usage, which counts, and the answer is `stop`
   and `get_guide("routines")` when the chat pinned the routine tools,
   before drafting one. The guide is retrieved on demand. See the
   [dashboards spec](dashboards.md#5-the-agent) and
-  [routines-in-chat.md](routines-in-chat.md) §3.2.
+  routines-in-chat.md (retired) §3.2.
 
 The web chat and the saved task trace group consecutive completed calls to
 the same tool with the same outcome. Expand a group to see its calls in order.
@@ -1150,7 +1153,7 @@ of the agent's.
 | ---------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------- | ---------------------- |
 | `retainer.read`  | `search`, `query_records`, `aggregate_records`, `check_dashboard`, `list_views`, `check_view`, `get_record`, `get_context`, `get_timeline`, `describe_schema`, `get_event_content`, `get_guide` | Agent runtime, through the API     | Yes         | If listed              |
 | `retainer.write` | `upsert_record`, `upsert_records`, `log_event`, `remember`                                                                       | Same                               | Yes         | If listed              |
-| `retainer.routines` | `get_routine_capabilities`, `validate_routine`, `get_routine_job`, `preview_routine`, `get_routine_preview`, `list_routines`, `get_routine`, `list_enrollments`, `get_enrollment`. Web chats also pin `prepare_routine_run` and `prepare_enrollment` ([routines-in-chat.md](routines-in-chat.md) §3). | Same | Where routines are enabled | No |
+| `retainer.routines` | `get_routine_capabilities`, `validate_routine`, `get_routine_job`, `preview_routine`, `get_routine_preview`, `list_routines`, `get_routine`, `list_enrollments`, `get_enrollment`. Web chats also pin `prepare_routine_run` and `prepare_enrollment` (routines-in-chat.md (retired) §3). | Same | Where routines are enabled | No |
 | `web.search`     | Anthropic's `web_search_20250305`, as an AI SDK provider tool                                                  | At Anthropic                       | Yes         | If listed              |
 | `tools.<name>`   | Extension tools declared `read` (`extensions-tools.md`)                                                        | Through Retainer, as their own job | `read` only | `read` only, if listed |
 

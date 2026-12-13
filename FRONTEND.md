@@ -236,10 +236,6 @@ time with the full date on hover, and a status badge), a body (what would
 change and why), and, for people who can act, a footer holding the actions,
 with the primary one last.
 
-**Agent questions** shows open questions from enrollments. Each card names
-the record, routine, and starter. A person with write access can choose an
-option, write a reply, or supply both. Answering closes the question and
-schedules a wake-up. Questions can also be answered while a routine is paused.
 
 The inbox uses the same readable scrolling layout as Home. Current and
 proposed values have explicit labels, placed side by side on larger screens
@@ -444,7 +440,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   and actor. Object colors appear in Records, Activity and Favorites.
   Sections are set apart by space, not lines.
   Installed apps with sidebar links appear under **Apps**.
-- **Workspace** starts collapsed and expands to show Routines (when available),
+- **Workspace** starts collapsed and expands to show Jobs (when available),
   Extensions, Schema, and Agent briefing (in Agent view). The account menu
   contains **Your account** and **Workspace settings** in accounts mode.
   The **View** and **Theme** preferences use stepped controls. Cycle View with
@@ -911,32 +907,6 @@ A person's chats with the workspace agent ([agent spec](docs/specs/agent.md)
   §6.5).
 - Refusals are in plain words: another turn running or stopping, today's
   limit, the agent unavailable.
-- **A routine run's agent tasks.** A run that used `ai.agent` shows "What the
-  agent did" on its run page: each task's saved messages, read-only, in the
-  chat's layout without the moving mark, with its state and how long the
-  messages are kept (`GET /v1/routines/:id/runs/:run/agent-tasks`, for anyone
-  who may see the run). After 7 days the page says they are no longer kept; a
-  task that ended before it saved anything says so, and a call refused before
-  it got a task says why.
-
-- **A routine draft** shows the written summary and report, Retainer's
-  facts, the current eligibility count, any attached dry run and the
-  collapsed code. Opening a draft reads the existing output. **Propose**
-  saves an inactive proposal for an admin, including when the active
-  version continues to run. **Edit with the agent** opens a new chat with
-  the routine, its active revision and any pause reason.
-- **Run routine** shows the approved manual routine's version and the
-  exact records. Clicking **Run routine** queues runs as the person and
-  links to the result. If the approved version changed, prepare the action
-  again.
-
-The **Start** card appears from the `prepare_enrollment` tool result in a
-new web chat. The card shows the approved version, records, input, limits,
-and tool account. The Start action uses the person's session and the
-card's reviewed version and idempotency key. Its receipt links to the
-enrollments on `/app/routines/:id`. The routine page lists each enrollment's
-status, starter, next wake-up, and log. A person with write access can stop a
-live enrollment there.
 
 ### 5.11 Dashboards — `/app/dashboards`
 
@@ -956,7 +926,7 @@ and at `/app/builds/<workspaceId>/<draftId>` for MCP links. The link opens
 the named workspace after sign-in. The preview reads the draft by ID and
 the Keep button sends only the action. Chat history keeps older previews
 available on demand. Chats pinned before prepared builds still render
-their original dashboard, view and routine fences.
+their original dashboard and view fences.
 See [Building with agents](docs/specs/feature-builds.md).
 
 ### Not in v1

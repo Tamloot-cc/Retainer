@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { OAUTH_SCOPES, pinnedMcpAddress, ROUTINE_LIMITS } from '@retainer/shared';
+import { OAUTH_SCOPES, pinnedMcpAddress } from '@retainer/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
@@ -12,7 +12,6 @@ import {
 } from '../auth/oauth-token.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { authenticateV1 } from '../auth/v1.js';
-import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -21,12 +20,10 @@ import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { SecretBroker } from '../extension-runtime/secrets.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import { MODEL_PROXY_PATH } from '../extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
 import type { ExtensionOAuthClients } from '../extensions/oauth-clients.js';
 import { Extensions } from '../extensions/service.js';
 import type { FileStorage } from '../file-storage/contract.js';
-import { Files } from '../files/service.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
@@ -41,9 +38,6 @@ import { mountModelRoutes } from '../model/mount.js';
 import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
 import { Recordings } from '../recordings/service.js';
-import { admitsManualRoutineWork } from '../routines/manual-admission.js';
-import { RoutineRuntime } from '../routines/runtime.js';
-import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
 import { VERSION } from '../version.js';
 import { CustomerActions } from '../voice-agents/actions.js';
@@ -88,8 +82,6 @@ import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
-import { routineActionHistoryRoutes, routineActionRoutes } from './routes/routine-actions.js';
-import { routineHistoryRoutes, routineRoutes, routineRuntimeRoutes } from './routes/routines.js';
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
 import { viewRoutes } from './routes/views.js';
@@ -208,11 +200,6 @@ export type AppDeps = {
   /** RETAINER_MODEL_USAGE_SECRET: mounts the hosted `model` function's usage report. */
   modelUsageSecret?: string | undefined;
   /**
-   * Routine model calls (routines spec §4.5, §6.3). Available when this
-   * process serves the model proxy with a key, or a hosted `model` function's
-   * origin is set.
-   */
-  /**
    * The workspace agent (agent spec §6.1, §13): chats and the runtime routes.
    * Off without the runtime credential.
    */
@@ -238,14 +225,8 @@ export type AppDeps = {
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
   jobs?: (JobsApi & JobDraftTools) | undefined;
-  routines?: {
-    available?: boolean;
-    manualCutoverWorkspaces?: readonly string[];
+  execution?: {
     modelAvailable?: boolean;
-    modelOrigin?: string | undefined;
-    modelName?: string;
-    modelCallsPerDay?: number;
-    /** Starts the executor's pass after a run is queued (`RoutineConfig.wake`). */
     wake?: (() => Promise<void>) | undefined;
   };
 };
@@ -291,7 +272,6 @@ export function createApp(deps: AppDeps) {
     deps.extensionActivation,
     deps.extensionOAuthClients,
   );
-  const routinesAvailable = deps.routines?.available === true && !!deps.runTokens;
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
   const { textPreview, ...customerOptions } = deps.voiceAgents ?? {};
   const runtimeSecret = deps.agent?.runtimeSecret;
@@ -326,31 +306,19 @@ export function createApp(deps: AppDeps) {
             }),
             {
               catalog: extensions.catalog.runtime,
-              model: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
+              model: deps.execution?.modelAvailable ?? !!deps.model?.apiKey,
               agent: !!deps.jobRuntime.agentTool,
               ...(calls && { calls }),
             },
           )
         : undefined));
   const jobsAvailable = !!jobs;
-  const routineConfig = {
-    catalog: extensions.catalog.runtime,
-    manualCutoverWorkspaces: jobsAvailable ? deps.routines?.manualCutoverWorkspaces : undefined,
-    modelAvailable: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
-    // `retainer.ai.agent` needs the agent's runtime and a way to deliver task jobs.
-    agentAvailable: !!deps.agent?.runtimeSecret && (deps.agent?.tasks ?? true),
-    wake: deps.routines?.wake,
-  };
-  // What connected agents and the chat get: one MCP server, routine tools
-  // included where routines are enabled (routines-in-chat spec §3.1).
-  const routines = routinesAvailable ? new Routines(deps.sql, routineConfig) : undefined;
   const toolOptions: InProcessMcpOptions = {
     publicOrigin,
     extensionCatalog: deps.extensionCatalog,
     extensionActivation: deps.extensionActivation,
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
-    routines: routinesAvailable ? routineConfig : undefined,
     jobs,
     accounts: !!deps.accountsSecret,
   };
@@ -373,10 +341,7 @@ export function createApp(deps: AppDeps) {
             keys: !deps.accountsSecret,
             platformAdmin: !!deps.accountsSecret && deps.platformAdmin === true && !deps.restricted,
             extensionWaitMs: deps.agent.extensionWaitMs,
-            routines: routinesAvailable,
             jobs: jobsAvailable,
-            manualWorkMovedToJobs: (workspaceId) =>
-              routinesAvailable && !admitsManualRoutineWork(routineConfig, workspaceId),
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
@@ -414,7 +379,7 @@ export function createApp(deps: AppDeps) {
   customerRuntimeRoutes(
     app,
     customerConversations,
-    new CustomerActions(customerConversations, deps.routines?.wake),
+    new CustomerActions(customerConversations, deps.execution?.wake),
     new Recordings(deps.sql, deps.fileStorage, recordings),
     customerLines,
   );
@@ -434,7 +399,6 @@ export function createApp(deps: AppDeps) {
     !!(deps.agent.origin || deps.agent.upstream);
   if (!deps.accountsSecret)
     sessionRoutes(app, deps.sql, publicOrigin, {
-      routinesAvailable,
       jobsAvailable,
       agentAvailable,
     });
@@ -466,7 +430,6 @@ export function createApp(deps: AppDeps) {
   });
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
-    routinesAvailable,
     jobsAvailable,
     agentAvailable,
     restricted: deps.restricted !== undefined,
@@ -474,7 +437,7 @@ export function createApp(deps: AppDeps) {
   webReadRoutes(v1, deps.sql, jobsAvailable);
   workspaceTimeZoneRoutes(v1, deps.sql);
   if (jobs) jobRoutes(v1, jobs);
-  reviewAnswerRoutes(v1, deps.sql, routines, jobs);
+  reviewAnswerRoutes(v1, jobs);
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);
@@ -485,13 +448,7 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
-  const builds = new FeatureBuilds(
-    deps.sql,
-    !!deps.accountsSecret,
-    publicOrigin,
-    routines,
-    voiceAgents,
-  );
+  const builds = new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, voiceAgents);
   buildRoutes(v1, builds);
   voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);
@@ -520,39 +477,14 @@ export function createApp(deps: AppDeps) {
   calendarReadRoutes(v1, deps.sql);
   webhookRuntime(v1, deps.webhooks);
   if (!deps.restricted)
-    whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.routines?.wake, whatsappProvider);
+    whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.execution?.wake, whatsappProvider);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   recordingRoutes(v1, deps.sql, deps.fileStorage, recordings);
-  if (routines && deps.runTokens) {
-    routineRoutes(v1, routines);
-    routineRuntimeRoutes(
-      v1,
-      new RoutineRuntime(deps.sql, {
-        ...routineConfig,
-        tokens: deps.runTokens,
-        queue: new ExtensionQueue(deps.sql, extensions.catalog.runtime),
-        files: new Files(deps.sql, deps.fileStorage, deps.fileQuota),
-        // Relative: the runner resolves it against the API origin it reaches.
-        modelOrigin: deps.routines?.modelOrigin ?? MODEL_PROXY_PATH,
-        modelName: deps.routines?.modelName ?? 'claude-opus-5-5',
-        modelCallsPerDay: deps.routines?.modelCallsPerDay ?? ROUTINE_LIMITS.modelCallsPerDay,
-        agentTools,
-      }),
-    );
-  }
-  if (!deps.restricted || routines) {
-    const history = routines ?? new Routines(deps.sql, routineConfig);
-    const actions = new RoutineActions(deps.sql, history, !!deps.accountsSecret, publicOrigin);
-    routineActionHistoryRoutes(v1, actions, routinesAvailable);
-    routineHistoryRoutes(v1, history, routinesAvailable, agent);
-    if (routines) routineActionRoutes(v1, actions);
-  }
   // The briefing lists the tools of the same external server as /mcp.
   const mcpOptions: InProcessMcpOptions = {
     ...toolOptions,
     publicOrigin,
     buildSurface: 'mcp',
-    routineHistory: deps.restricted ? undefined : routineConfig,
   };
   agentBriefingRoutes(v1, deps.sql, mcpOptions);
   app.route('/v1', v1);

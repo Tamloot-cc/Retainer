@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOB_RUNNER_FUNCTION_ID, ROUTINE_RUNNER_FUNCTION_ID } from '@retainer/shared';
+import { JOB_RUNNER_FUNCTION_ID } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { DockerSandbox } from './docker.js';
 
@@ -29,35 +29,39 @@ it('permits a remote HTTPS API through the trusted proxy without attaching a loc
   ).not.toThrow();
 });
 
-it.each([
-  ['routine', ROUTINE_RUNNER_FUNCTION_ID],
-  ['job', JOB_RUNNER_FUNCTION_ID],
-])('requires a local API when registering the closed %s runner', (runner, functionId) => {
-  const options = {
-    socketPath: '/unused',
-    networkPrefix: 'reviewed-execution',
-    apiContainer: '',
-    apiOrigin: 'https://api.example',
-    proxyContainer: 'trusted-proxy',
-    proxyOrigin: 'http://proxy:3128',
-    bundles: [
-      {
-        id: `${runner}-runner`,
-        image: `sha256:${'c'.repeat(64)}`,
-        releaseDigest: 'a'.repeat(64),
-        functionIds: [functionId],
-        verifierFunctionIds: [],
-      },
-    ],
-  };
-  expect(() => new DockerSandbox(options)).toThrow(
-    `${runner} runner requires a local API container`,
-  );
-  expect(
-    () =>
-      new DockerSandbox({ ...options, apiContainer: 'trusted-api', apiOrigin: 'http://api:8787' }),
-  ).not.toThrow();
-});
+it.each([['job', JOB_RUNNER_FUNCTION_ID]])(
+  'requires a local API when registering the closed %s runner',
+  (runner, functionId) => {
+    const options = {
+      socketPath: '/unused',
+      networkPrefix: 'reviewed-execution',
+      apiContainer: '',
+      apiOrigin: 'https://api.example',
+      proxyContainer: 'trusted-proxy',
+      proxyOrigin: 'http://proxy:3128',
+      bundles: [
+        {
+          id: `${runner}-runner`,
+          image: `sha256:${'c'.repeat(64)}`,
+          releaseDigest: 'a'.repeat(64),
+          functionIds: [functionId],
+          verifierFunctionIds: [],
+        },
+      ],
+    };
+    expect(() => new DockerSandbox(options)).toThrow(
+      `${runner} runner requires a local API container`,
+    );
+    expect(
+      () =>
+        new DockerSandbox({
+          ...options,
+          apiContainer: 'trusted-api',
+          apiOrigin: 'http://api:8787',
+        }),
+    ).not.toThrow();
+  },
+);
 
 it('refuses old Docker engines before declaring isolated execution healthy', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'retainer-engine-'));

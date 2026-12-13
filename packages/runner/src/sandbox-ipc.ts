@@ -1,10 +1,10 @@
 /**
- * The first module of a job or routine child process. Node's
+ * The first module of a job or plan child process. Node's
  * permission model already refuses the file system beyond this directory,
  * child processes, workers and native addons; this prelude closes the rest
- * before the routine's code loads:
+ * before the plan's code loads:
  *
- * - module loading: after this file, nothing resolves but the routine itself,
+ * - module loading: after this file, nothing resolves but the plan itself,
  *   so `import('node:net')` fails however it is spelled;
  * - globals that reach out: fetch, WebSocket, EventSource,
  *   `process.getBuiltinModule` and `process.binding` are removed, and
@@ -23,11 +23,11 @@ const stdout = proc.stdout;
 const write = stdout.write.bind(stdout);
 const send = (message) => write(JSON.stringify(message) + '\n');
 
-let routineLoaded = false;
+let planLoaded = false;
 registerHooks({
   resolve(specifier, context, next) {
-    if (!routineLoaded && specifier === './routine.mjs') return next(specifier, context);
-    throw new Error('routine code cannot import modules');
+    if (!planLoaded && specifier === './plan.mjs') return next(specifier, context);
+    throw new Error('plan code cannot import modules');
   },
 });
 
@@ -98,9 +98,9 @@ const freezeClock = (timestamp) => {
   globalThis.Date = RunDate;
 };
 const loadMain = async () => {
-  const routine = await import('./routine.mjs');
-  routineLoaded = true;
-  if (typeof routine.main !== 'function') throw new Error('the routine does not export main');
-  return routine.main;
+  const plan = await import('./plan.mjs');
+  planLoaded = true;
+  if (typeof plan.main !== 'function') throw new Error('the plan does not export main');
+  return plan.main;
 };
 `;

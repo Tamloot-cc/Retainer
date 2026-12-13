@@ -265,27 +265,11 @@ it('fences transactions, pooled reconnects, stale builds and interrupted migrati
   ).toHaveLength(0);
   await db.owner`drop trigger fail_first_release on retainer_deploy.writer_leases`;
 
-  // The coordinator may have lost a tool response while a routine is
-  // waiting. Finishing the routine does not resolve the orphaned effect.
-  const [routine] = await inWorkspace(
-    old,
-    left.id,
-    (tx) => tx`
-    insert into routine_runs (workspace_id, mode, trigger_kind, status, lease_owner, lease_until)
-      values (${left.id}, 'dry', 'preview', 'running', 'writer-test', now() + interval '1 minute') returning id`,
-  );
-  const effect = await acquireWriterLease(old, 1, { effect: 'routine-tool:fixture' });
+  const effect = await acquireWriterLease(old, 1, { effect: 'job-tool:fixture' });
   expect(effect).toBeDefined();
   await expect(close()).resolves.toMatchObject({ phase: 'busy' });
-  await inWorkspace(
-    old,
-    left.id,
-    (tx) => tx`
-    update routine_runs set status = 'succeeded', lease_owner = null, lease_until = null where id = ${routine?.id}`,
-  );
-  await expect(close()).resolves.toMatchObject({ phase: 'busy' });
   await expect(status()).resolves.toMatchObject({
-    uncertainEffects: [expect.objectContaining({ id: effect, effect: 'routine-tool:fixture' })],
+    uncertainEffects: [expect.objectContaining({ id: effect, effect: 'job-tool:fixture' })],
   });
   await expect(
     ops(candidate)({

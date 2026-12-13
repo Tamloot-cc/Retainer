@@ -501,8 +501,7 @@ function decodeCursor(cursor: string | undefined): number {
  * they always count the same records.
  *
  * Lists show activity: an older event of a thread (an email's earlier
- * messages) is left out. A
- * routine acts on every live record (routines spec §4.3), so it passes
+ * messages) is left out. For every live record, pass
  * `evidence: 'source'`, which leaves out only superseded revisions.
  */
 export function matchingRecords(

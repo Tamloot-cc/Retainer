@@ -495,7 +495,6 @@ export class Jobs {
       caller.staff ||
       caller.apiKey ||
       caller.run ||
-      caller.routine ||
       caller.installation ||
       caller.recorder ||
       caller.agent?.task

@@ -114,11 +114,10 @@ export const unavailable = () =>
 /**
  * Who records, as `recordings.owner` stores it (§7): the signed-in person,
  * the person who connected an app, or `key:<actor id>` for a person's own
- * key. Agents, extensions and routines cannot record.
+ * key. Agents and extensions cannot record.
  */
 export function ownerOf(caller: Caller): string | null {
-  if (caller.staff || caller.run || caller.installation || caller.routine || caller.agent)
-    return null;
+  if (caller.staff || caller.run || caller.installation || caller.agent) return null;
   if (caller.recorder) return caller.recorder.userId;
   if (caller.userId) return caller.userId;
   if (caller.connectedBy) return caller.connectedBy;
@@ -153,7 +152,6 @@ export function isAdmin(caller: Caller): boolean {
   return (
     !caller.run &&
     !caller.installation &&
-    !caller.routine &&
     caller.scopes.includes('admin') &&
     ownerOf(caller) !== null
   );

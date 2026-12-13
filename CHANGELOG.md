@@ -8,6 +8,11 @@ include breaking changes.
 
 ### Breaking changes
 
+- **Jobs replaces Routines.** Use Jobs for new plans, schedules, and ongoing
+  work. Upgrading deletes Routine definitions, schedules, enrollments, run
+  history, and pending reviews. Migrate any work you want to keep before
+  upgrading. Existing Job plans and daily model usage carry over.
+
 - **Customer agents are now voice agents.** The REST routes move from
   `/v1/customer-agents` to `/v1/voice-agents`. The MCP tools, the MCP guide,
   the `feature` value in `prepare_build` and the SDK types and methods change

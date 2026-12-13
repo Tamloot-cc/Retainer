@@ -106,12 +106,6 @@ export function renderChunk(state: RenderState, chunk: Record<string, unknown>):
         return line(
           `Draft ${output.draftId}\nPreview in Retainer: ${output.previewUrl ?? output.previewPath}`,
         );
-      if (
-        (name === 'prepare_routine_run' || name === 'prepare_enrollment') &&
-        output?.actionId &&
-        (output.previewUrl || output.previewPath)
-      )
-        return line(`Review in Retainer: ${output.previewUrl ?? output.previewPath}`);
       const error = output && typeof output === 'object' ? output.error : undefined;
       if (name === 'prepare_job' && error?.code === 'job_draft_closed') {
         const successor = jobDraftReference.safeParse(error.details?.successor);

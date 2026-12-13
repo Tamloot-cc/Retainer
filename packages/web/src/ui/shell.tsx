@@ -135,7 +135,6 @@ type ShellProps = {
   /** Entities are listed under Records, events under Events. */
   objects: ShellObject[];
   inboxCount?: number;
-  routinesAvailable?: boolean;
   jobsAvailable?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
@@ -462,7 +461,6 @@ function Sidebar({
   favorites,
   onToggleFavorite,
   inboxCount,
-  routinesAvailable,
   jobsAvailable,
   agentAvailable,
   apps,
@@ -726,14 +724,6 @@ function Sidebar({
             <>
               {jobsAvailable ? (
                 <NavLink to="/jobs" icon={workflowAnimation} label="Jobs" onNavigate={navigate} />
-              ) : null}
-              {routinesAvailable && !jobsAvailable ? (
-                <NavLink
-                  to="/routines"
-                  icon={workflowAnimation}
-                  label="Routines"
-                  onNavigate={navigate}
-                />
               ) : null}
               <NavLink
                 to="/voice-agents"
@@ -1213,7 +1203,6 @@ function NavLink({
     | '/briefing'
     | '/activity'
     | '/extensions'
-    | '/routines'
     | '/jobs'
     | '/voice-agents'
     | '/chat'

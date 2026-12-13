@@ -9,7 +9,7 @@ import { staffAccessLost } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import { AppError } from '../errors.js';
 import { isInstallationKey, lookupInstallationKey } from '../extension-runtime/credentials.js';
-import { isRoutineToken, isRunToken, type RunTokens } from '../extension-runtime/tokens.js';
+import { isRunToken, type RunTokens } from '../extension-runtime/tokens.js';
 import { type AppEnv, errorResponse } from '../http/response.js';
 import {
   accountSessionCookie,
@@ -25,7 +25,6 @@ import {
   type OAuthSettings,
   tokenNamesAudience,
 } from './oauth-token.js';
-import { authenticateRoutine } from './routine.js';
 import { lookupKey, requireWebHeader, SESSION_COOKIE } from './session.js';
 
 const BEARER = /^Bearer\s+(\S+)$/i;
@@ -127,26 +126,20 @@ export function authenticate(sql: Sql, options: AuthOptions = {}): MiddlewareHan
           throw new AppError(401, 'unauthorized', 'installation keys require the REST resource');
         caller = isInstallationKey(key)
           ? await lookupInstallationKey(sql, key)
-          : isRoutineToken(key)
+          : isRunToken(key)
             ? options.runTokens
-              ? await authenticateRoutine(sql, options.runTokens, key, c.req.path)
+              ? await options.runTokens.authenticate(sql, key)
               : (() => {
-                  throw new AppError(401, 'unauthorized', 'routine credentials are not enabled');
+                  throw new AppError(401, 'unauthorized', 'run credentials are not enabled');
                 })()
-            : isRunToken(key)
-              ? options.runTokens
-                ? await options.runTokens.authenticate(sql, key)
-                : (() => {
-                    throw new AppError(401, 'unauthorized', 'run credentials are not enabled');
-                  })()
-              : oauth && looksLikeJwt(key)
-                ? await lookupOAuthToken(
-                    sql,
-                    key,
-                    audiences.find((entry) => tokenNamesAudience(key, entry.resource)) ?? oauth,
-                    c.req.header(WORKSPACE_HEADER),
-                  )
-                : await lookupKey(sql, key);
+            : oauth && looksLikeJwt(key)
+              ? await lookupOAuthToken(
+                  sql,
+                  key,
+                  audiences.find((entry) => tokenNamesAudience(key, entry.resource)) ?? oauth,
+                  c.req.header(WORKSPACE_HEADER),
+                )
+              : await lookupKey(sql, key);
         // A key belongs to one workspace; naming another is a client mistake.
         const named = c.req.header(WORKSPACE_HEADER);
         if (named !== undefined && named !== caller.workspaceId) {

@@ -20,8 +20,8 @@ import { AutomationRow, EditWithAgent, NewAutomation } from '../agent/automation
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { canStart } from '../agent/chats-search.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { useStartChat } from '../agent/use-start-chat.js';
 import { BuildProblems } from '../builds/preview.js';
-import { useRoutineChat } from '../routines/agent-chat.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
@@ -109,7 +109,7 @@ export function VoiceAgentPage() {
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
     onSuccess: refresh,
   });
-  const edit = useRoutineChat();
+  const edit = useStartChat();
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
     <QueryError

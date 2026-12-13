@@ -26,7 +26,6 @@ export function registerSetupTools(
   sql: Sql,
   caller: Caller,
   publicOrigin?: string,
-  manualWorkMovedToJobs = false,
 ): void {
   server.registerTool(
     'list_workspaces',
@@ -121,7 +120,7 @@ export function registerSetupTools(
       inputSchema: getGuideInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ name }) => run(caller, 'read', async () => guideText(name, manualWorkMovedToJobs)),
+    ({ name }) => run(caller, 'read', async () => guideText(name)),
   );
 
   for (const name of GUIDE_NAMES) {
@@ -138,7 +137,7 @@ export function registerSetupTools(
             content: {
               type: 'text',
               text:
-                `${guide.promptIntro} Follow this guide.\n\n${guideText(name, manualWorkMovedToJobs)}` +
+                `${guide.promptIntro} Follow this guide.\n\n${guideText(name)}` +
                 (sources ? `\n\nStart with these sources: ${sources}` : ''),
             },
           },

@@ -84,8 +84,7 @@ async function restrictedMcpRequest(request: Request): Promise<boolean> {
 export function admitRestrictedCredential(rateLimit: MiddlewareHandler<AppEnv>) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const caller = c.get('caller');
-    if (caller.installation || caller.routine || caller.run)
-      return maintenanceResponse(true, 'reads');
+    if (caller.installation || caller.run) return maintenanceResponse(true, 'reads');
     return rateLimit(c, next);
   });
 }

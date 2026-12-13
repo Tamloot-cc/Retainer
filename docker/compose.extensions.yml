@@ -22,10 +22,6 @@ services:
       # Extension model calls (docs/extensions-execution.md); unset answers 503 model_unavailable.
       RETAINER_MODEL_API_KEY: "${RETAINER_MODEL_API_KEY:-}"
       RETAINER_MODEL_UPSTREAM_ORIGIN: "${RETAINER_MODEL_UPSTREAM_ORIGIN:-}"
-      # Routine model calls (docs/extensions-execution.md, Routines).
-      RETAINER_ROUTINE_MODEL: "${RETAINER_ROUTINE_MODEL:-}"
-      RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: "${RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES:-}"
-      RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: "${RETAINER_ROUTINE_MODEL_CALLS_PER_DAY:-}"
     networks: [default, extension-control]
     healthcheck:
       test:
@@ -111,8 +107,8 @@ services:
       RETAINER_AGENT_RUNTIME_SECRET: "${RETAINER_AGENT_RUNTIME_SECRET:-}"
       RETAINER_EXTENSION_LAUNCHER_ORIGIN: http://extension-launcher:9000
       RETAINER_MODEL_ORIGIN: "${RETAINER_MODEL_ORIGIN:-}"
-      RETAINER_ROUTINE_MODEL: "${RETAINER_ROUTINE_MODEL:-}"
-      RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: "${RETAINER_ROUTINE_MODEL_CALLS_PER_DAY:-}"
+      RETAINER_JOB_MODEL: "${RETAINER_JOB_MODEL:-}"
+      RETAINER_JOB_MODEL_CALLS_PER_DAY: "${RETAINER_JOB_MODEL_CALLS_PER_DAY:-}"
       RETAINER_LAUNCHER_TOKEN: "${RETAINER_LAUNCHER_TOKEN:?set a random launcher token}"
     read_only: true
     cap_drop: [ALL]

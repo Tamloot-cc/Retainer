@@ -12,7 +12,6 @@ import {
   type JobCheckInvocation,
   type JobInvocation,
   jobCheckExecutionResultSchema,
-  type RoutineInvocation,
 } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
@@ -116,10 +115,9 @@ export class LambdaDriver implements ExecutionDriver {
     if (result.Payload.byteLength > cap) throw new Error('Lambda result exceeds size limit');
     return JSON.parse(Buffer.from(result.Payload).toString('utf8')) as unknown;
   }
-  /** An extension run, or a routine run of the routine runner bundle (routines spec §3.3). */
   async invoke(
     executable: Executable,
-    invocation: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
+    invocation: Invocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ) {
     const checking = 'kind' in invocation && invocation.kind === 'job_check';
@@ -132,9 +130,7 @@ export class LambdaDriver implements ExecutionDriver {
         ? `extension-run:${invocation.runId}`
         : invocation.kind === 'job_plan'
           ? `job-run:${invocation.runId}:${createHash('sha256').update(invocation.runToken).digest('hex')}`
-          : invocation.kind === 'routine'
-            ? `routine-run:${invocation.runId}`
-            : undefined,
+          : undefined,
       'kind' in invocation && invocation.kind === 'job_plan'
         ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
         : undefined,

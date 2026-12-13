@@ -4,7 +4,6 @@ import { serve } from '@hono/node-server';
 import { type BrowserContext, test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { checkJobPlan } from '@retainer/runner/job';
-import { executeRoutine } from '@retainer/runner/routine';
 import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
@@ -19,7 +18,6 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { jobSdkDescription } from '../src/jobs/check.js';
 import { processJobPreview } from '../src/jobs/previews.js';
 import { Jobs } from '../src/jobs/service.js';
-import { RoutineExecutor } from '../src/worker/routines.js';
 import { RUNTIME_SECRET } from '../test/helpers/agent.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
 import {
@@ -57,7 +55,6 @@ export const test = base.extend<
       /** The fake Microsoft, when it is on. */
       microsoft: FakeMicrosoft | null;
       anthropic?: FakeAnthropic;
-      runRoutines: () => Promise<{ executed: number }>;
       checkJobDrafts: (workspaceId: string) => Promise<void>;
       runJobPreview: (workspaceId: string) => Promise<boolean>;
       standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
@@ -250,7 +247,7 @@ export const test = base.extend<
           readStoreUrl: dbUrl.toString(),
         },
       }),
-      ...(runTokens && { routines: { available: true }, runTokens }),
+      ...(runTokens && { runTokens }),
       ...(catalog ? { extensionCatalog: catalog } : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     });
@@ -272,25 +269,6 @@ export const test = base.extend<
         },
       });
       if (!response.ok()) throw new Error(`sign-in failed: ${await response.text()}`);
-    }
-
-    async function runRoutines() {
-      if (!runTokens) throw new Error('Routines require the platform admin fixture');
-      const discoverySql = createSql(dbUrl.toString(), { role: 'retainer_executor', max: 1 });
-      try {
-        return await new RoutineExecutor({
-          sql: runtime,
-          discoverySql,
-          tokens: runTokens,
-          driver: { invoke: (_exe, input, signal) => executeRoutine(input, signal) },
-          executable: { releaseDigest: 'a'.repeat(64) } as never,
-          apiOrigin: url,
-          owner: 'browser-platform-admin',
-          config: { modelAvailable: false },
-        }).tick();
-      } finally {
-        await discoverySql.end();
-      }
     }
 
     async function checkJobDrafts(workspaceId: string) {
@@ -341,7 +319,6 @@ export const test = base.extend<
         signIn,
         microsoft,
         standalone,
-        runRoutines,
         checkJobDrafts,
         runJobPreview,
         ...(anthropic ? { anthropic } : {}),

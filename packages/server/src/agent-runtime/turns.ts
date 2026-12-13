@@ -331,11 +331,7 @@ export async function admitAgentTurn(tx: Tx, binding: AgentBinding): Promise<voi
   } else if (binding.task) {
     const [grant] = await tx<{ ok: boolean }[]>`
       select t.state = 'running' and t.expires_at > clock_timestamp() and (
-        (t.caller_kind = 'routine' and exists (
-          select 1 from routine_runs r join routine_run_results x on x.run_id = r.id
-          where r.id = t.routine_run_id and r.status = 'waiting'
-            and x.position = t.position and x.agent_task_id = t.session_id and x.state = 'started'))
-        or (t.caller_kind = 'extension' and exists (
+        (t.caller_kind = 'extension' and exists (
           select 1 from extension_jobs j where j.id = t.extension_job_id and j.status = 'waiting'
             and j.agent_task_id = t.session_id))
       ) as ok

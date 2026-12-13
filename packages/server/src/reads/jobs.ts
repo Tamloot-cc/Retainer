@@ -366,19 +366,6 @@ export async function jobQuestionsPage(tx: Tx, caller: Caller, { cursor, limit }
   return { ...result, items: result.items.map(presentQuestion), total: count?.total ?? 0 };
 }
 
-export async function ownsJobQuestion(sql: Sql, caller: Caller, id: string) {
-  return inWorkspace(
-    sql,
-    caller.workspaceId,
-    async (tx) => {
-      const [row] = await tx<{ found: boolean }[]>`select exists (select 1 from job_questions
-      where workspace_id=${caller.workspaceId} and id=${id}) as found`;
-      return row?.found === true;
-    },
-    member(caller) ?? undefined,
-  );
-}
-
 export async function readJobTriggers(
   tx: Tx,
   workspaceId: string,

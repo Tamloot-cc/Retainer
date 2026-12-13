@@ -45,9 +45,6 @@ export async function expectOtherCredentialDenied(
     ['POST', `/v1/review/merges/${sample}/dismiss`],
     ['POST', `/v1/schema/changes/${sample}/approve`],
     ['POST', `/v1/schema/changes/${sample}/reject`],
-    ['POST', `/v1/routines/${sample}/versions/${sample}/reject`],
-    ['POST', `/v1/routines/${sample}/pause`],
-    ['POST', `/v1/routines/${sample}/resume`],
     ['POST', `/v1/extensions/${sample}/disable`],
     ['POST', `/v1/extensions/${sample}/uninstall`],
   ];

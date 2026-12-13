@@ -71,7 +71,6 @@ async function fixture() {
   const app = startAccountsApp(db, {
     agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url, upstream: ORIGIN },
     agentWhatsApp: { provider: config, driver },
-    routines: { available: true },
   });
   const organization = await createOrganization(db.owner, { name: 'Channel tests' });
   const first = await createWorkspace(db.owner, {

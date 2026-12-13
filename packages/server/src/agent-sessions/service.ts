@@ -14,7 +14,6 @@ import {
   AGENT_TASK_ERROR_CODES,
   AGENT_TASK_LIMITS,
   GOOGLE_CALENDAR_REGISTRATION_ID,
-  type RoutineRunAgentTask,
 } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -75,7 +74,6 @@ import { requestHash } from '../idempotency.js';
 import { jobCliIdentity } from '../job-runtime/cli-access.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
-import { TASK_RETENTION } from './maintenance.js';
 import {
   CHAT_LIMITS,
   type ExtensionToolRef,
@@ -84,7 +82,6 @@ import {
   pinsJobAuthoring,
   pinsJobBatchReview,
   pinsJobs,
-  pinsRoutines,
   type RetainerToolHost,
   type RetainerToolResult,
 } from './tools.js';
@@ -120,10 +117,7 @@ export type AgentConfig = {
   platformAdmin?: boolean;
   /** How long one tool request waits for an extension job; tests shorten it. */
   extensionWaitMs?: number | undefined;
-  /** Routines are enabled: chats pin the routine tools (routines-in-chat spec §3.1). */
-  routines?: boolean | undefined;
   jobs?: boolean | undefined;
-  manualWorkMovedToJobs?: (workspaceId: string) => boolean;
 };
 
 /** A saved chat message as the read endpoint returns it. */
@@ -294,7 +288,6 @@ export class AgentSessions {
       caller,
       this.host,
       this.extensions.catalog,
-      this.config.routines,
       client === 'web' || client === 'whatsapp',
       client === 'cli' && !!caller.cli,
       this.config.jobs === true &&
@@ -302,7 +295,6 @@ export class AgentSessions {
         !caller.staff &&
         ((client === 'web' && caller.person?.check.kind === 'session') ||
           (client === 'cli' && !!jobCliIdentity(caller))),
-      this.config.manualWorkMovedToJobs?.(caller.workspaceId),
     );
     const [row] = await tx<SessionRow[]>`
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
@@ -398,54 +390,6 @@ export class AgentSessions {
     if (!this.config.readStoreUrl) throw unavailable();
     this.store ??= createMastraStore({ connectionString: this.config.readStoreUrl, max: 2 });
     return this.store;
-  }
-
-  /**
-   * The agent tasks a routine run started, with their saved messages, for the
-   * run page (§5.3). The caller has already been allowed to see the run. A
-   * task erased by retention (§5.4) is gone from the list, and the page says so.
-   */
-  async runTasks(caller: Caller, runId: string): Promise<{ tasks: RoutineRunAgentTask[] }> {
-    const rows = await inWorkspace(
-      this.sql,
-      caller.workspaceId,
-      (tx) =>
-        tx<
-          {
-            session_id: string;
-            position: number;
-            state: RoutineRunAgentTask['state'];
-            code: string | null;
-            created_at: Date;
-            finished_at: Date | null;
-            kept_until: Date | null;
-          }[]
-        >`
-        select k.session_id, k.position, k.state, k.code, k.created_at, k.finished_at,
-          case when k.finished_at is not null
-            then s.last_active_at + ${TASK_RETENTION}::interval end as kept_until
-        from agent_tasks k join agent_sessions s on s.id = k.session_id
-        where k.routine_run_id = ${runId}
-        order by k.position`,
-    );
-    if (rows.length === 0) return { tasks: [] };
-    const store = this.readStore();
-    const tasks = await Promise.all(
-      rows.map(async (row) => ({
-        sessionId: row.session_id,
-        position: row.position,
-        state: row.state,
-        code: row.code,
-        createdAt: row.created_at.toISOString(),
-        finishedAt: row.finished_at?.toISOString() ?? null,
-        keptUntil: row.kept_until?.toISOString() ?? null,
-        messages: (await readChatMessages(
-          store,
-          row.session_id,
-        )) as RoutineRunAgentTask['messages'],
-      })),
-    );
-    return { tasks };
   }
 
   /** A stream token: it can start a turn on this chat and nothing else (§7.3). */
@@ -848,7 +792,6 @@ export class AgentSessions {
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
     if (!first && session.last_date === date.day) return [];
     if (!first) return [datePart(date)];
-    const manualWorkMovedToJobs = this.config.manualWorkMovedToJobs?.(caller.workspaceId) ?? false;
     const tools = session.tools as { name: string }[];
     const schema = await getSchema(tx, session.workspace_id);
     const names = (ids: string[]) =>
@@ -863,10 +806,8 @@ export class AgentSessions {
         eventTypes: names(schema.eventTypeIds),
         date,
         client: session.client,
-        routines: pinsRoutines(tools),
         jobs: pinsJobs(tools),
         jobAuthoring: pinsJobAuthoring(tools),
-        manualWorkMovedToJobs,
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),
       }),
@@ -960,7 +901,7 @@ export class AgentSessions {
         throw error;
       }
     }
-    // A dry run's task (§7.2, `routines.md` §5.1): its writes are reported,
+    // A dry run's task: its writes are reported,
     // not made, and it calls no extension tool.
     const dry = caller.agent?.task?.mode === 'dry';
     if (dry && pinned.kind === 'extension')
@@ -1135,25 +1076,22 @@ export class AgentSessions {
         (tool) => tool.kind === 'web_search',
       );
       const searches = input.webSearches ?? (carriesSearch ? limits.webMaxUses : 0);
-      // A task's steps carry its caller (§10.3): the routine and run, or the
-      // installation and job. They outlive the task's session, which goes 7
+      // Extension task steps carry the installation and job. They outlive the task's session, which goes 7
       // days after the task (§5.4).
       const [caller] =
         session.kind === 'task'
           ? await tx<
               {
-                routine_id: string | null;
-                routine_run_id: string | null;
                 extension_job_id: string | null;
                 installation_id: string | null;
               }[]
-            >`select routine_id, routine_run_id, extension_job_id, installation_id
+            >`select extension_job_id, installation_id
               from agent_tasks where session_id = ${session.id}`
           : [];
       const inserted = await tx`
         insert into ai_usage (workspace_id, kind, attempt, model, input_tokens, output_tokens,
           cache_read_tokens, cache_write_tokens, usage, partial, agent_session_id, agent_turn_id,
-          agent_step_id, user_id, routine_id, routine_run_id, job_id, installation_id)
+          agent_step_id, user_id, job_id, installation_id)
         values (${turn.workspace_id}, 'agent', 1, ${input.model ?? AGENT_MODEL}, ${input.usage.input},
           ${input.usage.output}, ${input.usage.cacheRead}, ${input.usage.cacheWrite},
           ${tx.json({
@@ -1164,7 +1102,6 @@ export class AgentSessions {
             ...(input.finishReason ? { finish_reason: input.finishReason } : {}),
             ...(input.rawFinishReason ? { raw_finish_reason: input.rawFinishReason } : {}),
           })}, false, ${session.id}, ${turn.id}, ${input.stepId}, ${session.person_id},
-          ${caller?.routine_id ?? null}, ${caller?.routine_run_id ?? null},
           ${caller?.extension_job_id ?? null}, ${caller?.installation_id ?? null})
         on conflict (agent_session_id, agent_step_id) where kind = 'agent' do nothing
         returning id`;

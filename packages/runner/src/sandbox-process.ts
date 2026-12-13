@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export async function startSandbox(dir: string, javascript: string, prelude: string) {
-  await writeFile(join(dir, 'routine.mjs'), javascript);
+  await writeFile(join(dir, 'plan.mjs'), javascript);
   await writeFile(join(dir, 'run.mjs'), prelude);
   const child = spawn(
     process.execPath,

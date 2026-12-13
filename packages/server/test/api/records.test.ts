@@ -405,20 +405,17 @@ describe('review', () => {
       mergeSuggestions: [],
       deletionRequests: [],
       unresolvedParticipants: [],
-      agentQuestions: [],
       totals: {
         pendingAssertions: 1,
         mergeSuggestions: 0,
         deletionRequests: 0,
         unresolvedParticipants: 0,
-        agentQuestions: 0,
       },
       nextCursors: {
         pendingAssertions: null,
         mergeSuggestions: null,
         deletionRequests: null,
         unresolvedParticipants: null,
-        agentQuestions: null,
       },
     });
     const assertionId = review.body.pendingAssertions[0].id;

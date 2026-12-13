@@ -28,7 +28,7 @@ Run `retainer --help` for terminal help or `retainer --help --json` for the same
 | 7 | Denied |
 
 <Callout title="Handle browser actions in scripts">
-Exit code 6 means the browser needs your input. Open the returned URL. For login or approval, check completion with `retainer wait <id>` when an ID is present. Finish routine and extension reviews in the web app.
+Exit code 6 means the browser needs your input. Open the returned URL. For login or approval, check completion with `retainer wait <id>` when an ID is present. Finish job and extension reviews in the web app.
 </Callout>
 
 ## Workspace workflows
@@ -42,7 +42,6 @@ retainer build status <draft-id> --workspace sales
 
 Preparing a build needs no elevation. A voice agent draft requires the editor or admin role. Keep and publish it in the web app.
 
-`routine run` and `enrollment start` return review links by default. Pass one `--record <id>` per target. To execute directly, elevate in the workspace and add `--execute --expected-version <id> --idempotency-key <key>`. Retry with the same key and inputs. Enrollment also accepts JSON. Confirm in the browser for actions that need the reviewer’s connected account.
 
 Record, event, and memory writes require workspace elevation and keep CLI
 agent attribution. `record delete <id>… --reason <text>` deletes nothing

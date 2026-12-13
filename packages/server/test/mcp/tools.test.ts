@@ -6,7 +6,6 @@ import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
 import { schemaOperationSchema } from '../../src/schema-engine/operations.js';
 import { type McpTestClient, startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { ROUTINE_HISTORY_TOOLS } from '../helpers/routine-history-tools.js';
 
 /** The guides that carry the shared schema design rules. */
 const SCHEMA_GUIDE_NAMES = GUIDE_NAMES.filter((name) =>
@@ -26,14 +25,6 @@ let salesAgentKey: string;
 let salesUserKey: string;
 const clients: McpTestClient[] = [];
 
-const ROUTINE_EXECUTION_TOOLS = [
-  'get_routine_capabilities',
-  'validate_routine',
-  'preview_routine',
-  'prepare_routine_run',
-  'prepare_enrollment',
-  'propose_routine',
-];
 const JOB_GUIDE_TOOLS = [
   'list_job_plans',
   'get_job_plan',
@@ -95,7 +86,6 @@ const TOOLS = [
   'search',
   'upsert_record',
   'upsert_records',
-  ...ROUTINE_HISTORY_TOOLS,
 ].sort();
 
 async function toolsByName(client: McpTestClient) {
@@ -409,8 +399,6 @@ describe('the discover_schema guide', () => {
         ...GUIDE_NAMES,
         ...cardinalities,
         'this_quarter',
-        // The routine tools, on servers with routines, and the codes the guide names.
-        ...ROUTINE_EXECUTION_TOOLS,
         'dry_run_budget',
         'limit_reached',
         'too_soon',
@@ -436,13 +424,11 @@ describe('the discover_schema guide', () => {
               'google_calendar_create_event',
             ]
           : []),
-        ...(name === 'routines' ? ['prepare_job'] : []),
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
       const entry: Record<string, string[]> = {
         dashboards: ['check_dashboard'],
         views: ['check_view'],
-        routines: ['validate_routine', 'get_routine_run'],
         jobs: JOB_GUIDE_TOOLS,
         voice_agents: ['check_voice_agent'],
       };

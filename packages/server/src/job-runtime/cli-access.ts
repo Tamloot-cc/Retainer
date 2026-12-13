@@ -11,7 +11,6 @@ export function jobCliIdentity(caller: Caller): CliIdentity | undefined {
     caller.agent ||
     caller.apiKey ||
     caller.run ||
-    caller.routine ||
     caller.installation ||
     caller.recorder ||
     check?.kind !== 'cli' ||

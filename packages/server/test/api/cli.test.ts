@@ -32,7 +32,6 @@ beforeAll(async () => {
     jobs: createJobsApi(sql, jobs, { catalog, model: false, agent: false }),
     runTokens: tokens,
     mail: true,
-    routines: { available: true },
     fetchClientMetadata,
     agent: {
       runtimeSecret: RUNTIME_SECRET,
@@ -449,134 +448,6 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
   expect((await t.request(path)).status).toBe(200);
 });
 
-async function approvedRoutine(
-  t: Awaited<ReturnType<typeof fixture>>,
-  kind: 'manual' | 'enrollment',
-) {
-  const headers = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
-  const source = {
-    manifest: {
-      when: {
-        kind,
-        object: 'company',
-        ...(kind === 'enrollment' ? { events: ['conversation'] } : {}),
-      },
-      uses: { tools: [], model: false },
-    },
-    code: 'export async function main() {}',
-  };
-  const check = await t.request('/v1/routines/validate?wait=0', 'POST', source);
-  expect(check.status).toBe(200);
-  const { jobId, sourceId } = (await check.json()) as { jobId: string; sourceId: string };
-  await db.owner`update routine_runs set status='succeeded',finished_at=clock_timestamp(),
-    output=jsonb_build_object('valid',true,'typesFingerprint',input->>'typesFingerprint')
-    where id=${jobId} and mode='check'`;
-  const proposal = await t.request(
-    '/v1/routines',
-    'POST',
-    {
-      sourceId,
-      name: 'Review company',
-      description: 'Review the company',
-      summary: 'Reads the company',
-      report: { verdict: 'full', gaps: [] },
-    },
-    headers,
-  );
-  expect(proposal.status).toBe(201);
-  const { routineId, versionId } = (await proposal.json()) as {
-    routineId: string;
-    versionId: string;
-  };
-  expect(
-    (
-      await t.request(
-        `/v1/routines/${routineId}/versions/${versionId}/approve`,
-        'POST',
-        {},
-        headers,
-      )
-    ).status,
-  ).toBe(200);
-  const created = await t.request(
-    '/v1/objects/company/records',
-    'POST',
-    { values: { name: 'Target company' } },
-    headers,
-  );
-  const { id } = (await created.json()) as { id: string };
-  return { headers, routineId, versionId, id, recordIds: [id] };
-}
-
-it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
-  const t = await fixture();
-  const { headers, routineId, versionId, id, recordIds } = await approvedRoutine(t, 'manual');
-  const prepared = await t.request('/v1/routine-actions', 'POST', {
-    kind: 'run',
-    routineId,
-    recordIds,
-  });
-  expect(prepared.status).toBe(200);
-  const { actionId } = (await prepared.json()) as { actionId: string };
-  const review = `/v1/routine-actions/${actionId}`;
-  expect((await t.request(review)).status).toBe(403);
-  expect(await (await t.request(review, 'GET', undefined, headers)).json()).toMatchObject({
-    versionId,
-    status: 'pending',
-    records: [{ id }],
-  });
-  const other = await app.signIn({ email: 'routine-action-reviewer@example.test' });
-  await setOrganizationMember(db.owner, {
-    organization: t.workspace.organizationId ?? '',
-    email: 'routine-action-reviewer@example.test',
-    role: 'member',
-  });
-  await setWorkspaceMember(db.owner, {
-    workspace: t.workspace.id,
-    email: 'routine-action-reviewer@example.test',
-    role: 'admin',
-  });
-  const otherHeaders = { ...headers, cookie: other.cookie };
-  expect((await t.request(review, 'GET', undefined, otherHeaders)).status).toBe(404);
-  expect((await t.request(`${review}/confirm`, 'POST', {}, otherHeaders)).status).toBe(404);
-
-  const direct = `/v1/routines/${routineId}/run`;
-  expect((await t.request(direct, 'POST', { recordIds })).status).toBe(400);
-  const directHeaders = { ...t.cliHeaders, 'idempotency-key': randomUUID() };
-  const execute = () =>
-    t.request(direct, 'POST', { recordIds, expectedVersionId: versionId }, directHeaders);
-  expect(await (await execute()).json()).toMatchObject({ error: { code: 'elevation_required' } });
-  const elevation = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
-  });
-  const approval = (await elevation.json()) as { id: string };
-  expect(
-    (
-      await t.request(
-        `/account/cli/approvals/${approval.id}/decide`,
-        'POST',
-        { allow: true },
-        t.userHeaders,
-      )
-    ).status,
-  ).toBe(200);
-  const ran = await execute();
-  expect(ran.status).toBe(202);
-  const receipt = (await ran.json()) as { runs: string[] };
-  expect(await (await execute()).json()).toEqual(receipt);
-  const [run] = await db.owner`select version_id,record_id,initiated_by,initiator_user_id
-    from routine_runs where id=${receipt.runs[0] ?? ''}`;
-  expect(run).toMatchObject({
-    version_id: versionId,
-    record_id: id,
-    initiated_by: { type: 'agent' },
-    initiator_user_id: null,
-  });
-  await db.owner`update cli_approvals set expires_at=clock_timestamp()-interval '1 second' where id=${approval.id}`;
-  expect(await (await execute()).json()).toMatchObject({ error: { code: 'elevation_required' } });
-  expect((await t.request(`${review}/confirm`, 'POST', {}, headers)).status).toBe(202);
-});
-
 it('issues distinct CLI grants and fences their audiences and lifecycle', async () => {
   const t = await fixture();
   const second = await t.signIn();
@@ -940,7 +811,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
   const t = await fixture();
   const id = randomUUID();
   const org = `/account/organizations/${t.workspace.organizationId}`;
-  const routine = `/v1/routines/${id}`;
   const extension = `/v1/extensions/${id}`;
   const routes = [
     ['GET', '/account/auth/get-session'],
@@ -960,9 +830,7 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', '/v1/record-actions/confirm'],
     ['POST', `/v1/deletion-requests/${id}/approve`],
     ['POST', `/v1/deletion-requests/${id}/decline`],
-    ['POST', `/v1/routine-actions/${id}/confirm`],
     ['POST', '/v1/views'],
-    ['POST', `${routine}/versions/${id}/approve`],
     ['POST', '/v1/extensions'],
     ['POST', `${extension}/upgrade`],
     ['POST', `${extension}/configure`],
@@ -1066,25 +934,6 @@ it('queues a server-built remote screen link and rejects an unverified mailbox',
   expect(await db.owner`select id from cli_mail where recipient=${t.email}`).toHaveLength(1);
 });
 
-it('archives only the routine on the approved click and leaves failed redemption unused', async () => {
-  const t = await fixture();
-  const [a, b] = await db.owner<
-    { id: string }[]
-  >`insert into routines(workspace_id,name,description,created_by)
-    select ${t.workspace.id},name,'Test','{"type":"system","id":"test"}'::jsonb from unnest(array['First','Second']) name returning id`;
-  if (!a || !b) throw new Error('missing routine');
-  const click = (await (
-    await t.request('/account/cli/actions', 'POST', { operation: 'archive routine', id: a.id })
-  ).json()) as { id: string };
-  const path = `/account/cli/approvals/${click.id}`;
-  expect((await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(true);
-  const headers = { ...t.cliHeaders, 'x-retainer-approval': click.id };
-  expect((await t.request(`/v1/routines/${b.id}/archive`, 'POST', {}, headers)).status).toBe(409);
-  expect(
-    await (await t.request(`/v1/routines/${a.id}/archive`, 'POST', {}, headers)).json(),
-  ).toMatchObject({ routineId: a.id, status: 'archived' });
-});
-
 it('rolls back remote approvals without mail and expires emailed requests after twelve hours', async () => {
   const t = await fixture();
   const body = { workspaceId: t.workspace.id, reason: 'Review outstanding changes' };
@@ -1155,34 +1004,6 @@ async function unattendedFixture() {
   });
   return { ...t, window: id, path };
 }
-
-it.each([
-  ['manual', 'run', 'Started routine runs'],
-  ['enrollment', 'enrollments', 'Started enrollments'],
-] as const)(
-  'records one urgent notice for concurrent %s starts with the same key',
-  async (kind, route, notice) => {
-    const t = await unattendedFixture();
-    const { routineId, versionId, recordIds } = await approvedRoutine(t, kind);
-    const url = `/v1/routines/${routineId}/${route}`;
-    const headers = { ...t.cliHeaders, 'idempotency-key': randomUUID() };
-    const body = {
-      recordIds,
-      expectedVersionId: versionId,
-      ...(kind === 'enrollment' ? { input: {} } : {}),
-    };
-    const start = () => t.request(url, 'POST', body, headers);
-    const [first, replay] = await Promise.all([start(), start()]);
-    expect(first.status, await first.clone().text()).toBe(202);
-    expect(replay.status, await replay.clone().text()).toBe(202);
-    expect(await replay.json()).toEqual(await first.json());
-    expect(await db.owner`select kind,urgent from cli_notices where window_id=${t.window}`).toEqual(
-      [{ kind: notice, urgent: true }],
-    );
-    await db.owner`update cli_approvals set expires_at=now() where id=${t.window}`;
-    expect(await (await start()).json()).toMatchObject({ error: { code: 'elevation_required' } });
-  },
-);
 
 it('requires a workspace, a reason and configured email for unattended elevation', async () => {
   const t = await fixture();
@@ -1295,83 +1116,6 @@ it('records the committed outcome when an unattended schema approval becomes sta
     { kind: 'Approved schema changes', detail: expect.stringContaining(first) },
     { kind: 'Failed schema changes', detail: expect.stringContaining(stale) },
   ]);
-});
-
-it('queues urgent, digest and end-of-window mail once, with the actions that committed', async () => {
-  const t = await unattendedFixture();
-  const [routine] = await db.owner<
-    { id: string }[]
-  >`insert into routines(workspace_id,name,description,created_by) values(${t.workspace.id},'Sample','Test','{"type":"system","id":"test"}') returning id`;
-  if (!routine) throw new Error('Missing routine');
-  const failed = await t.request(`/v1/routines/${routine.id}/resume`, 'POST', {});
-  expect(failed.ok).toBe(false);
-  expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
-  const renamed = await t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', {
-    name: 'Overnight review',
-  });
-  expect(renamed.ok, await renamed.clone().text()).toBe(true);
-  const archive = await t.request(`/v1/routines/${routine.id}/archive`, 'POST', {});
-  expect(archive.ok, await archive.clone().text()).toBe(true);
-  expect((await t.request(`/v1/routines/${routine.id}/archive`, 'POST', {})).ok).toBe(true);
-  expect(
-    await db.owner`select state_changed_by->>'via' as via from routines where id=${routine.id}`,
-  ).toEqual([{ via: 'Retainer CLI, unattended' }]);
-  const sent: { subject: string; recipient: string; body: string }[] = [];
-  const worker = () =>
-    deliverMail(
-      db.connect({ role: 'retainer_control' }),
-      async (mail) => {
-        if (mail.recipient === t.email) sent.push(mail);
-      },
-      Date.now() + 2000,
-    );
-  await Promise.all([worker(), worker()]);
-  expect(sent).toMatchObject([
-    {
-      subject: expect.stringContaining('Archived routine'),
-      body: expect.stringContaining("can't be undone"),
-    },
-  ]);
-  await db.owner`update cli_windows set next_digest_at=now()-interval '1 second' where approval_id=${t.window}`;
-  await Promise.all([worker(), worker()]);
-  expect(sent[1]).toMatchObject({
-    subject: expect.stringContaining('Unattended activity'),
-    body: expect.stringContaining('workspace rename'),
-  });
-  expect((await t.request(t.path + '/end', 'POST')).status).toBe(204);
-  await Promise.all([worker(), worker()]);
-  expect(sent).toHaveLength(3);
-  expect(sent[2]?.body).toContain('Renamed workspace: 1');
-  expect(sent[2]?.body).toContain('Archived routine: 1');
-});
-
-it('rejects an unattended action after its window ends while waiting for the routine lock', async () => {
-  const t = await unattendedFixture();
-  const [routine] = await db.owner<
-    { id: string }[]
-  >`insert into routines(workspace_id,name,description,created_by) values(${t.workspace.id},'Lock test','Test','{"type":"system","id":"test"}') returning id`;
-  if (!routine) throw new Error('missing routine');
-  const held = await db.owner.reserve();
-  let attempt: Promise<Response> | undefined;
-  try {
-    await held`begin`;
-    await held`select id from routines where id=${routine.id} for update`;
-    attempt = Promise.resolve(t.request(`/v1/routines/${routine.id}/archive`, 'POST', {}));
-    await expect
-      .poll(async () => {
-        const [row] = await db.owner<
-          { waiting: boolean }[]
-        >`select exists(select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%from routines%for%update%') as waiting`;
-        return row?.waiting;
-      })
-      .toBe(true);
-    expect((await t.request(t.path + '/end', 'POST')).status).toBe(204);
-  } finally {
-    await held`rollback`;
-    held.release();
-  }
-  expect(await (await attempt)?.json()).toMatchObject({ error: { code: 'elevation_required' } });
-  expect(await db.owner`select id from cli_notices where window_id=${t.window}`).toHaveLength(0);
 });
 
 it.each(['account', 'record'] as const)(

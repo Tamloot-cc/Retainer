@@ -229,20 +229,7 @@ describe('accounts mode', () => {
   });
 });
 
-describe('routine settings', () => {
-  it('opts in only the named workspace IDs to manual cutover', () => {
-    const env = { DATABASE_URL: 'postgres://localhost/test' };
-    const workspace = '00000000-0000-4000-8000-000000000001';
-    expect(loadConfig(env).RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES).toEqual([]);
-    expect(
-      loadConfig({ ...env, RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: ` ${workspace} ` })
-        .RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES,
-    ).toEqual([workspace]);
-    expect(() =>
-      loadConfig({ ...env, RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: 'all' }),
-    ).toThrow();
-  });
-
+describe('job model settings', () => {
   it('default when unset or empty, as Compose passes them', () => {
     const env = { DATABASE_URL: 'postgres://localhost/test' };
     for (const value of [undefined, '']) {
@@ -250,14 +237,14 @@ describe('routine settings', () => {
         ...env,
         ...(value === undefined
           ? {}
-          : { RETAINER_ROUTINE_MODEL: value, RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: value }),
+          : { RETAINER_JOB_MODEL: value, RETAINER_JOB_MODEL_CALLS_PER_DAY: value }),
       });
-      expect(config.RETAINER_ROUTINE_MODEL).toBe('claude-opus-5-5');
-      expect(config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY).toBe(1000);
+      expect(config.RETAINER_JOB_MODEL).toBe('claude-opus-5-5');
+      expect(config.RETAINER_JOB_MODEL_CALLS_PER_DAY).toBe(1000);
     }
     expect(
-      loadConfig({ ...env, RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: '5' })
-        .RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
+      loadConfig({ ...env, RETAINER_JOB_MODEL_CALLS_PER_DAY: '5' })
+        .RETAINER_JOB_MODEL_CALLS_PER_DAY,
     ).toBe(5);
   });
 });

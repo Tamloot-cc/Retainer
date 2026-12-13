@@ -223,7 +223,7 @@ const configSchema = z
     ),
     /**
      * Hosted: the `executor` function's name or ARN. The API invokes it
-     * asynchronously after queuing a routine run, so a pressed button starts
+     * asynchronously after queuing an extension job, so a pressed button starts
      * within seconds instead of at the next minute's pass (Retainer#147).
      */
     RETAINER_EXECUTOR_FUNCTION: z.preprocess(
@@ -406,27 +406,14 @@ const configSchema = z
       .positive()
       .max(1099511627776)
       .default(10737418240),
-    /** Hosted routine model credentials. The API signs; the proxy and usage route verify. */
-    RETAINER_ROUTINE_MODEL_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
-    RETAINER_ROUTINE_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
-    /** Workspace IDs whose new manual runs and enrollment starts have moved to Jobs. */
-    RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: z
-      .string()
-      .default('')
-      .transform((value) =>
-        value
-          .split(',')
-          .map((id) => id.trim().toLowerCase())
-          .filter(Boolean),
-      )
-      .pipe(z.array(z.uuid())),
-    /** The one model routine code calls (routines spec §4.5). */
-    RETAINER_ROUTINE_MODEL: z.preprocess(
+    /** Hosted notes setup model credentials. The API signs; the proxy and usage route verify. */
+    RETAINER_NOTES_SETUP_MODEL_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    RETAINER_JOB_MODEL: z.preprocess(
       emptyToUndefined,
       z.string().min(1).max(200).default('claude-opus-5-5'),
     ),
-    /** Routine model calls per workspace per UTC day, dry runs included (§6.3); dry runs stop at half. */
-    RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: z.preprocess(
+    RETAINER_JOB_MODEL_CALLS_PER_DAY: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(0).max(1000000).default(1000),
     ),

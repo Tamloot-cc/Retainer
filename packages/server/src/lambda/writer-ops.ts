@@ -83,9 +83,7 @@ async function unsettled(sql: Connection) {
     select
       exists (select 1 from retainer_deploy.writer_leases where effect is not null or until > clock_timestamp()) or
       exists (select 1 from public.extension_jobs where status = 'running'
-        and (run_until is null or lease_until is null or greatest(run_until, lease_until) > clock_timestamp())) or
-      exists (select 1 from public.routine_runs where status = 'running'
-        and (lease_until is null or lease_until > clock_timestamp()))
+        and (run_until is null or lease_until is null or greatest(run_until, lease_until) > clock_timestamp()))
       as busy`;
   return row?.busy !== false;
 }

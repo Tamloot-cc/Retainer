@@ -49,10 +49,8 @@ describe('the chat context', () => {
       eventTypes: [],
       date,
     };
-    for (const routines of [false, true]) {
-      const text = chatContext({ ...base, client: 'web', routines });
-      expect(text).toContain('before drafting one or suggesting ideas for one.');
-    }
+    const text = chatContext({ ...base, client: 'web' });
+    expect(text).toContain('before drafting one or suggesting ideas for one.');
     expect(chatContext({ ...base, client: 'cli' })).not.toContain('suggesting ideas');
   });
 

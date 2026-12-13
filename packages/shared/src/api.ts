@@ -25,8 +25,6 @@ export type Session = {
    * created with "This agent works for me".
    */
   person: boolean;
-  /** Present when this deployment can execute Routines. */
-  routinesAvailable?: true;
   /** Present when this deployment can execute Jobs. */
   jobsAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
@@ -440,29 +438,18 @@ export type DeletionDecision = {
   status: Exclude<DeletionRequestStatus, 'pending'>;
   deletedRecordIds: string[];
 };
-export type AgentQuestion = {
-  id: string;
-  enrollmentId: string;
-  routine: { id: string; name: string };
-  record: { id: string; label: string | null };
-  startedBy: Actor;
-  question: string;
-  options: string[];
-  createdAt: string;
-};
 export type ReviewCollection =
   | 'pendingAssertions'
   | 'unresolvedParticipants'
   | 'mergeSuggestions'
   | 'deletionRequests'
-  | 'agentQuestions'
   | 'jobQuestions';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
   deletionRequests: DeletionRequest[];
-  agentQuestions: AgentQuestion[];
+
   jobQuestions?: JobQuestion[];
   totals: Record<Exclude<ReviewCollection, 'jobQuestions'>, number> & { jobQuestions?: number };
   nextCursors: Record<Exclude<ReviewCollection, 'jobQuestions'>, string | null> & {

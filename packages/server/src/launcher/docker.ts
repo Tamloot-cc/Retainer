@@ -21,9 +21,6 @@ import {
   jobCheckExecutionResultSchema,
   jobCheckInvocationSchema,
   jobInvocationSchema,
-  ROUTINE_RUNNER_FUNCTION_ID,
-  type RoutineInvocation,
-  routineInvocationSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
 
@@ -244,8 +241,6 @@ export class DockerSandbox {
     for (const input of options.bundles) {
       const bundle = bundleSchema.parse(input);
       if (this.bundles.has(bundle.id)) throw new Error('duplicate bundle');
-      if (!options.apiContainer && bundle.functionIds.includes(ROUTINE_RUNNER_FUNCTION_ID))
-        throw new Error('the routine runner requires a local API container');
       if (!options.apiContainer && bundle.functionIds.includes(JOB_RUNNER_FUNCTION_ID))
         throw new Error('the job runner requires a local API container');
       const ids = [...bundle.functionIds, ...bundle.verifierFunctionIds];
@@ -313,10 +308,10 @@ export class DockerSandbox {
   }
   async run(
     bundleId: string,
-    input: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
+    input: Invocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ): Promise<ExecutionResult> {
-    // A routine run is closed (routines spec §3.3): its network reaches the
+    // A Job run is closed: its network reaches the
     // API and nothing else, with no egress proxy.
     const kind = (input as { kind?: unknown }).kind;
     const invocation =
@@ -324,9 +319,7 @@ export class DockerSandbox {
         ? jobCheckInvocationSchema.parse(input)
         : kind === 'job_plan'
           ? jobInvocationSchema.parse(input)
-          : kind === 'routine'
-            ? routineInvocationSchema.parse(input)
-            : decodeInvocation(JSON.stringify(input));
+          : decodeInvocation(JSON.stringify(input));
     const origin = new URL(invocation.apiOrigin);
     if (
       origin.origin !== new URL(this.options.apiOrigin).origin ||
@@ -353,12 +346,7 @@ export class DockerSandbox {
   }
   private async launch(
     bundleId: string,
-    invocation:
-      | Invocation
-      | VerificationInvocation
-      | RoutineInvocation
-      | JobInvocation
-      | JobCheckInvocation,
+    invocation: Invocation | VerificationInvocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
     verifying: boolean,
   ) {
@@ -366,13 +354,8 @@ export class DockerSandbox {
     const jobPlan = 'kind' in invocation && invocation.kind === 'job_plan';
     const jobCheck = 'kind' in invocation && invocation.kind === 'job_check';
     const disconnected = verifying || jobCheck;
-    const closed = jobPlan || jobCheck || ('kind' in invocation && invocation.kind === 'routine');
-    const functionId =
-      'functionId' in invocation
-        ? invocation.functionId
-        : jobPlan || jobCheck
-          ? JOB_RUNNER_FUNCTION_ID
-          : ROUTINE_RUNNER_FUNCTION_ID;
+    const closed = jobPlan || jobCheck;
+    const functionId = 'functionId' in invocation ? invocation.functionId : JOB_RUNNER_FUNCTION_ID;
     if (
       !bundle ||
       bundle.releaseDigest !== invocation.releaseDigest ||

@@ -188,7 +188,7 @@ an enabled trigger.
    revoked OAuth grants, another OAuth app, and incorrect workspace or owner.
    Verify that failed writes roll back the review and candidate together and
    that opening a review is read-only.
-4. Verify that older Chat cards, legacy routine history, and existing bulk
+4. Verify that older Jobs chat cards and existing bulk
    review links still open. Publish and verify the CLI command surface before
    calling terminal authoring available to users. Update the CLI, SDK, MCP,
    and REST references along with implementation.
