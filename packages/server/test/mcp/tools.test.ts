@@ -579,7 +579,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(4);
+    expect(realEstate.version).toBe(5);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');
@@ -601,8 +601,11 @@ describe('describe_schema, list_templates and apply_template', () => {
     const after = await fresh.call('describe_schema');
     expect(after.body.workspace.initialized).toBe(true);
     expect(after.body.workspace.schemaVersion).toBeGreaterThan(before.body.workspace.schemaVersion);
-    expect(after.body.objects.map((o: { nameSingular: string }) => o.nameSingular)).toContain(
-      'viewing',
+    expect(after.body.objects).toContainEqual(
+      expect.objectContaining({
+        nameSingular: 'viewing',
+        summaryFields: ['status', 'date', 'property'],
+      }),
     );
   });
 
