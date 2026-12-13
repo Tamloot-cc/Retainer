@@ -618,9 +618,17 @@ export class CustomerActions {
           (job?.status === 'queued' || job?.status === 'running' || job?.status === 'waiting')
         )
           return null;
+        // Read after taking the action's row. A call that ends in a mailbox clears that
+        // row and sets its outcome in one transaction (forgetMailbox): if it was first,
+        // the outcome shows here, and if it comes second, it clears what is written now.
+        const [mailbox] = await tx`select 1 from customer_conversations
+          where id = ${id} and outcome = 'voicemail'`;
         const result: CustomerActionResult =
           job?.status === 'succeeded'
-            ? { outcome: 'done', output: filterOutputs(action, job.output) }
+            ? {
+                outcome: 'done',
+                ...(!mailbox && { output: filterOutputs(action, job.output) }),
+              }
             : { outcome: 'unknown' };
         await tx`update customer_action_calls set result = ${tx.json(jsonValue(result))}
           where conversation_id = ${id} and key = ${key}`;
