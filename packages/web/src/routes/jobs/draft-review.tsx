@@ -17,7 +17,7 @@ import {
   preparedDetails,
 } from './approval.js';
 import { jobsKey, useJobWords } from './model.js';
-import { rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
+import { count, rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
 import { JobTriggers, TriggerMatches } from './triggers.js';
 
@@ -66,7 +66,7 @@ export function StoredJobDraftCard({
 
 function sweepSummary(source: JobTriggerSource) {
   return source.kind === 'schedule' && source.records
-    ? `${scheduleText(source.cron)} · up to ${source.records.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} jobs`
+    ? `${scheduleText(source.cron)} · up to ${count(source.records.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS, 'job')}`
     : undefined;
 }
 

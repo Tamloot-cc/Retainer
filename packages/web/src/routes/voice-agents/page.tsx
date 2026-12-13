@@ -23,9 +23,8 @@ import { DraftCard } from '../agent/draft-card.js';
 import { BuildProblems } from '../builds/preview.js';
 import { useRoutineChat } from '../routines/agent-chat.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
-import { CustomerPreview, VoiceDefinition } from './preview.js';
+import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
-const key = (workspace: string) => [workspace, 'voice-agents'];
 function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
   return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
@@ -35,7 +34,7 @@ export function VoiceAgentsPage() {
   const { session } = useWorkspace();
   const inChat = canStart('voice_agent', session);
   const agents = useQuery({
-    queryKey: key(session.workspace.id),
+    queryKey: voiceAgentsKey(session.workspace.id),
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgents(context.signal)),
   });
   const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
@@ -53,33 +52,31 @@ export function VoiceAgentsPage() {
         ) : null}
         {agents.isPending ? (
           <Loading>Loading voice agents…</Loading>
-        ) : data ? (
-          data.agents.length ? (
-            <ul
-              aria-label="Voice agents"
-              className="divide-y divide-border rounded-xl border border-border"
-            >
-              {data.agents.map((agent) => (
-                <li key={agent.id}>
-                  <AutomationRow
-                    name={agent.name}
-                    target={{ to: '/voice-agents/$id', params: { id: agent.id } }}
-                  >
-                    <Status agent={agent} />
-                  </AutomationRow>
-                </li>
-              ))}
-            </ul>
-          ) : !agents.error ? (
-            <Empty
-              title="No voice agents yet"
-              description={
-                inChat
-                  ? 'Start in chat. Describe how the agent should help your customers.'
-                  : undefined
-              }
-            />
-          ) : null
+        ) : data?.agents.length ? (
+          <ul
+            aria-label="Voice agents"
+            className="divide-y divide-border rounded-xl border border-border"
+          >
+            {data.agents.map((agent) => (
+              <li key={agent.id}>
+                <AutomationRow
+                  name={agent.name}
+                  target={{ to: '/voice-agents/$id', params: { id: agent.id } }}
+                >
+                  <Status agent={agent} />
+                </AutomationRow>
+              </li>
+            ))}
+          </ul>
+        ) : agents.isSuccess ? (
+          <Empty
+            title="No voice agents yet"
+            description={
+              inChat
+                ? 'Start in chat. Describe how the agent should help your customers.'
+                : undefined
+            }
+          />
         ) : null}
       </Stack>
     </Page>
@@ -98,7 +95,7 @@ export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const agentKey = key(session.workspace.id);
+  const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
@@ -369,7 +366,7 @@ function Conversations({ id }: { id: string }) {
   const { session } = useWorkspace();
   const query = useInfiniteQuery({
     ...byCursor,
-    queryKey: [...key(session.workspace.id), id, 'conversations'],
+    queryKey: [...voiceAgentsKey(session.workspace.id), id, 'conversations'],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.customerConversations(

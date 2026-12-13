@@ -33,6 +33,13 @@ type JobApprovalDetails = {
   sendNoun?: string | null;
 };
 
+function inputText(value: unknown) {
+  if (value === null) return 'No value';
+  if (typeof value === 'string') return value || 'Empty text';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return JSON.stringify(value, null, 2);
+}
+
 /** The approval details shared by single and batch Start cards. */
 export function preparedDetails(prepared: Omit<PreparedJob, 'focus'>) {
   return {
@@ -220,15 +227,7 @@ export function JobApproval({
                 <Fragment key={key}>
                   <dt>{fieldLabel(key)}</dt>
                   <dd dir="auto" className="whitespace-pre-wrap">
-                    {typeof value === 'string'
-                      ? value || 'Empty text'
-                      : typeof value === 'boolean'
-                        ? value
-                          ? 'Yes'
-                          : 'No'
-                        : value === null
-                          ? 'No value'
-                          : JSON.stringify(value, null, 2)}
+                    {inputText(value)}
                   </dd>
                 </Fragment>
               ))}

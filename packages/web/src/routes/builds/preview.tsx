@@ -18,7 +18,7 @@ import { ProposalApprovalNote, RoutineDraftContent } from '../routines/chat-bloc
 import { routinesKey } from '../routines/model.js';
 import { proposalText } from '../routines/routine-draft.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
-import { CustomerPreview, VoiceDefinition } from '../voice-agents/preview.js';
+import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, string> = {
   pin: 'Pin',
@@ -79,7 +79,7 @@ function KeptBuild({
   // An agent page can be cached from before this proposal existed.
   // Read publication state under the receipt's own key.
   const voice = useQuery({
-    queryKey: [session.workspace.id, 'voice-agents', savedId, 'kept', receipt.revision],
+    queryKey: [...voiceAgentsKey(session.workspace.id), savedId, 'kept', receipt.revision],
     queryFn: ({ signal }) => api.voiceAgent(savedId ?? '', signal),
     enabled: feature === 'voice_agent' && !!savedId && !!receipt.revision,
   });
@@ -88,23 +88,17 @@ function KeptBuild({
     voice.data.agent.active_version_id &&
     !voice.data.proposals.some((p) => p.id === receipt.revision);
   const proposal = routine.data?.versions.find((version) => version.id === receipt.revision);
-  const status =
-    currentDraft !== receipt.draftId
-      ? 'Another revision was kept.'
-      : receipt.action === 'propose'
-        ? proposal
-          ? proposalText(proposal.state)
-          : feature === 'voice_agent'
-            ? published
-              ? 'Agent published'
-              : 'Proposal saved'
-            : 'Proposed for admin approval.'
-        : receipt.action === 'pin'
-          ? 'Pinned'
-          : 'Saved';
+  function statusText() {
+    if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
+    if (receipt.action === 'pin') return 'Pinned';
+    if (receipt.action !== 'propose') return 'Saved';
+    if (proposal) return proposalText(proposal.state);
+    if (feature !== 'voice_agent') return 'Proposed for admin approval.';
+    return published ? 'Agent published' : 'Proposal saved';
+  }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <span role="status">{status}</span>
+      <span role="status">{statusText()}</span>
       {savedId && feature === 'dashboard' && (
         <Link to="/dashboards/$id" params={{ id: savedId }}>
           Open dashboard
@@ -193,13 +187,13 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
         client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) }),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] }),
+        client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
       ]);
     },
     onError: (_, action) => {
       void query.refetch();
       if (action === 'publish')
-        void client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] });
+        void client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) });
     },
   });
   const data = query.data;
@@ -269,49 +263,62 @@ export function BuildPreview({
                 Open
               </Link>
             )}
-            {actions.map((action) => (
-              <Button
-                key={action}
-                size={data?.feature === 'voice_agent' ? 'default' : 'small'}
-                variant={canPublish || action === 'save_as_new' ? 'outline' : 'primary'}
-                disabled={keep.isPending}
-                aria-describedby={[
-                  heading,
-                  sharesWithWorkspace ? audience : null,
-                  action === 'update' && targetName ? target : null,
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => keep.mutate(action)}
-              >
-                {data?.feature === 'voice_agent'
-                  ? keep.isPending && keep.variables === 'propose'
-                    ? 'Saving…'
-                    : canPublish
-                      ? 'Save proposal'
-                      : 'Propose for approval'
-                  : action === 'update' && targetName
+            {data?.feature === 'voice_agent' ? (
+              <>
+                {actions.includes('propose') && (
+                  <Button
+                    variant={canPublish ? 'outline' : 'primary'}
+                    disabled={keep.isPending}
+                    aria-describedby={heading}
+                    onClick={() => keep.mutate('propose')}
+                  >
+                    {keep.isPending && keep.variables === 'propose'
+                      ? 'Saving…'
+                      : canPublish
+                        ? 'Save proposal'
+                        : 'Propose for approval'}
+                  </Button>
+                )}
+                {canPublish && (
+                  <Button
+                    variant="primary"
+                    disabled={keep.isPending}
+                    aria-describedby={heading}
+                    onClick={() => keep.mutate('publish')}
+                  >
+                    {keep.isPending && keep.variables === 'publish'
+                      ? 'Publishing…'
+                      : data.target
+                        ? 'Publish update'
+                        : 'Publish agent'}
+                  </Button>
+                )}
+              </>
+            ) : (
+              actions.map((action) => (
+                <Button
+                  key={action}
+                  size="small"
+                  variant={action === 'save_as_new' ? 'outline' : 'primary'}
+                  disabled={keep.isPending}
+                  aria-describedby={[
+                    heading,
+                    sharesWithWorkspace ? audience : null,
+                    action === 'update' && targetName ? target : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => keep.mutate(action)}
+                >
+                  {action === 'update' && targetName
                     ? data?.feature === 'dashboard'
                       ? 'Update dashboard'
                       : 'Update view'
                     : action === 'propose' && data?.target
                       ? 'Propose new version'
                       : labels[action]}
-              </Button>
-            ))}
-            {canPublish && (
-              <Button
-                variant="primary"
-                disabled={keep.isPending}
-                aria-describedby={heading}
-                onClick={() => keep.mutate('publish')}
-              >
-                {keep.isPending && keep.variables === 'publish'
-                  ? 'Publishing…'
-                  : data.target
-                    ? 'Publish update'
-                    : 'Publish agent'}
-              </Button>
+                </Button>
+              ))
             )}
           </>
         )

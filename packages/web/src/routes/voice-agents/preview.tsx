@@ -11,6 +11,8 @@ import { Instructions, ReviewFields } from '../agent/automation.js';
 import { useDraft } from '../draft.js';
 import { browserCustomerCall } from './audio.js';
 
+export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
+
 export function VoiceDefinition({
   definition,
   disclosure,
@@ -29,6 +31,12 @@ export function VoiceDefinition({
       ['Can change or call', disclosure.change],
       ['Accounts', disclosure.accounts],
     ] as const);
+  const settings = [
+    ['Outbound', voice.outboundGreeting],
+    ['Voice', voice.voice],
+    ['Speaking style', voice.style],
+    ['Writing style', definition.text.style],
+  ] as const;
   return (
     <>
       <ReviewFields>
@@ -48,29 +56,13 @@ export function VoiceDefinition({
         <ReviewFields>
           <dt>Greeting</dt>
           <dd dir="auto">{voice.greeting}</dd>
-          {voice.outboundGreeting && (
-            <>
-              <dt>Outbound</dt>
-              <dd dir="auto">{voice.outboundGreeting}</dd>
-            </>
-          )}
-          {voice.voice && (
-            <>
-              <dt>Voice</dt>
-              <dd dir="auto">{voice.voice}</dd>
-            </>
-          )}
-          {voice.style && (
-            <>
-              <dt>Speaking style</dt>
-              <dd dir="auto">{voice.style}</dd>
-            </>
-          )}
-          {definition.text.style && (
-            <>
-              <dt>Writing style</dt>
-              <dd dir="auto">{definition.text.style}</dd>
-            </>
+          {settings.map(([label, value]) =>
+            value ? (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd dir="auto">{value}</dd>
+              </Fragment>
+            ) : null,
           )}
           {knowledge && (
             <>
@@ -140,7 +132,7 @@ export function CustomerPreview({
 }) {
   const { session } = useWorkspace();
   const agents = useQuery({
-    queryKey: [session.workspace.id, 'voice-agents'],
+    queryKey: voiceAgentsKey(session.workspace.id),
     queryFn: ({ signal }) => api.voiceAgents(signal),
     staleTime: 60000,
   });
@@ -223,12 +215,14 @@ export function CustomerPreview({
       clear(revision);
     },
   });
-  const choose = (value: boolean) => {
-    setIdentify(value);
+  // Another customer starts a new test, so nothing from the last one carries over.
+  const changeCustomer = (next: { identify: boolean; number: string }) => {
+    setIdentify(next.identify);
+    setNumber(next.number);
     reply.reset();
     call.reset();
     setConnected(null);
-    if (draft) write({ text, identify: value, number });
+    if (draft) write({ text, ...next });
     setHistory([]);
     setConversationId(undefined);
     setTrace([]);
@@ -261,7 +255,7 @@ export function CustomerPreview({
             <Checkbox
               label="Use a number on a record"
               checked={identify}
-              onChange={(event) => choose(event.target.checked)}
+              onChange={(event) => changeCustomer({ identify: event.target.checked, number })}
             />
             {identify && (
               <label htmlFor={phoneId} className="block space-y-1">
@@ -274,16 +268,7 @@ export function CustomerPreview({
                   dir="ltr"
                   placeholder="+12025550123"
                   value={number}
-                  onChange={(event) => {
-                    setNumber(event.target.value);
-                    reply.reset();
-                    call.reset();
-                    setConnected(null);
-                    if (draft) write({ text, identify, number: event.target.value });
-                    setHistory([]);
-                    setConversationId(undefined);
-                    setTrace([]);
-                  }}
+                  onChange={(event) => changeCustomer({ identify, number: event.target.value })}
                 />
                 {!identityReady && number && <span>Use + followed by 8 to 15 digits.</span>}
               </label>
