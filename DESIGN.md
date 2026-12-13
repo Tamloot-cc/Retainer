@@ -135,9 +135,14 @@
 
 ## Record pages
 
-- Lead with what happened and what comes next. Keep the record’s current
-  values within reach. On narrow screens, give people a shortcut past long
-  lists of fields.
+- Show the name and next appointment or last update in one compact header.
+  Give activity the most space. When there’s room, align details beside
+  activity so people can read both without switching views. On narrow
+  screens, open on activity and keep details one tap away. Preserve filters,
+  drafts and reading position when switching between them.
+- Line up the header, section titles and content along the same column edges.
+  Align field values with each other. Reserve room for actions so showing
+  them on hover or focus never moves the text.
 - Use tabs for distinct tasks. Put alternate views of the same activity
   together. Keep team discussion distinct from customer communication,
   scheduled appointments and the audit trail.
@@ -146,12 +151,15 @@
 - Switch sections in place. Keep the tab row still, give it no vertical
   scroll of its own and keep direct links to specific views working.
 - Size the activity panel to the available viewport. Keep tabs and filters
-  visible as results scroll. Let the page scroll past the panel at its edges.
-- In conversations, pin the composer below the scrollable thread. Open
-  at the newest message. Keep the reader’s place when loading older messages
-  and follow new replies only while the reader is at the bottom.
+  visible as results scroll. Give each column one scroll area. Avoid nested
+  scroll areas inside the results.
+- In team discussions, align authors, timestamps and messages consistently.
+  Pin a single-line composer below the thread and let it grow as people
+  type. Open at the newest message. Keep the reader’s place when loading
+  older messages and follow replies only while the reader is at the bottom.
 - Show the source, time and a readable summary for each interaction.
-  Offer filters that distinguish the actual entries. Apply them across
-  all pages and give people a visible way to clear them.
+  Avoid repeating the record name on every row. Offer filters that
+  distinguish the actual entries. Apply them across all pages and give
+  people a visible way to clear them.
 - When someone can start a conversation, lead with the composer. Keep
   empty-state copy short and put secondary guidance behind help.

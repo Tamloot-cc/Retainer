@@ -5,16 +5,16 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { categoryColor } from '../../ui/colors.js';
+import { initials } from '../../ui/identity.js';
 import {
   Badge,
   Button,
   Code,
   Dialog,
-  EntryComposer,
   EntryLoading,
   EntryTime,
   LoadMore,
-  Muted,
   Notice,
   PropertyEditor,
   Row,
@@ -27,7 +27,6 @@ import {
   SAVE_OR_SUBMIT_SHORTCUT,
   SUBMIT_SHORTCUT,
 } from '../../ui/keyboard.js';
-import { Bubble, Message, MessageContent } from '../../ui/message.js';
 import { useDeveloper } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { byCursor, QueryError } from '../state.js';
@@ -178,91 +177,99 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
   }
   const mine = sameActor(comment.author, session.actor);
   return (
-    <li className="group/comment">
-      <Message align={mine ? 'end' : 'start'}>
-        <MessageContent className="gap-1">
-          <div className="flex max-w-full flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <bdi className="font-medium text-foreground [overflow-wrap:anywhere]">
-              {mine ? 'You' : authorName(comment.author)}
-            </bdi>
-            <EntryTime at={comment.createdAt} />
-            {comment.editedAt ? <span>edited</span> : null}
-            {!editing && (allowed.edit || allowed.delete) ? (
-              <span className="inline-flex [@media(hover:hover)]:opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 pointer-coarse:[&_button]:size-11">
-                {allowed.edit ? (
-                  <Button
-                    variant="ghost"
-                    size="iconSmall"
-                    ref={editButton}
-                    aria-label="Edit comment"
-                    title="Edit"
-                    onClick={() => setEditing(true)}
-                  >
-                    <Pencil size={13} />
-                  </Button>
-                ) : null}
-                {allowed.delete ? (
-                  <Button
-                    variant="ghost"
-                    size="iconSmall"
-                    ref={deleteButton}
-                    aria-label="Delete comment"
-                    title="Delete"
-                    onClick={() => setConfirm(true)}
-                  >
-                    <Trash2 size={13} />
-                  </Button>
-                ) : null}
-              </span>
-            ) : null}
-          </div>
-          {developer ? (
-            <Row>
-              <Code>{comment.id}</Code>
-              <Code>{`${comment.author.type}:${comment.author.id}`}</Code>
-            </Row>
+    <li className="group/comment flex min-w-0 items-start gap-3">
+      <span
+        aria-hidden
+        data-color={categoryColor(`actor:${comment.author.type}:${comment.author.id}`)}
+        className="category-tag mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      >
+        {initials(authorName(comment.author))}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <bdi className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+            {mine ? 'You' : authorName(comment.author)}
+          </bdi>
+          <EntryTime at={comment.createdAt} />
+          {comment.editedAt ? <span>edited</span> : null}
+          {!editing && (allowed.edit || allowed.delete) ? (
+            <span className="ms-auto inline-flex items-center [@media(hover:hover)]:opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 pointer-coarse:-my-2.5 pointer-coarse:[&_button]:size-11">
+              {allowed.edit ? (
+                <Button
+                  variant="ghost"
+                  size="iconSmall"
+                  ref={editButton}
+                  aria-label="Edit comment"
+                  title="Edit"
+                  onClick={() => setEditing(true)}
+                >
+                  <Pencil size={13} />
+                </Button>
+              ) : null}
+              {allowed.delete ? (
+                <Button
+                  variant="ghost"
+                  size="iconSmall"
+                  ref={deleteButton}
+                  aria-label="Delete comment"
+                  title="Delete"
+                  onClick={() => setConfirm(true)}
+                >
+                  <Trash2 size={13} />
+                </Button>
+              ) : null}
+            </span>
           ) : null}
-          {editing ? (
-            <EditComment
-              comment={comment}
-              onDone={() => {
-                flushSync(() => setEditing(false));
-                if (document.activeElement === document.body)
-                  editButton.current?.focus({ preventScroll: true });
-              }}
-            />
-          ) : (
-            <Bubble className={mine ? 'rounded-ee-sm bg-accent/10' : 'rounded-es-sm'}>
-              {comment.body}
-            </Bubble>
-          )}
-          <Dialog
-            open={confirm}
-            onOpenChange={(open) => {
-              if (!busy) setConfirm(open);
+        </div>
+        {developer ? (
+          <Row>
+            <Code>{comment.id}</Code>
+            <Code>{`${comment.author.type}:${comment.author.id}`}</Code>
+          </Row>
+        ) : null}
+        {editing ? (
+          <EditComment
+            comment={comment}
+            onDone={() => {
+              flushSync(() => setEditing(false));
+              if (document.activeElement === document.body)
+                editButton.current?.focus({ preventScroll: true });
             }}
-            closeDisabled={busy}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              deleteButton.current?.focus({ preventScroll: true });
-            }}
-            title="Delete this comment?"
-            description="It disappears for everyone on the team. This can't be undone here."
+          />
+        ) : (
+          <p
+            dir="auto"
+            className="m-0 w-fit max-w-full whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]"
           >
-            <Stack>
-              {error ? <Notice error>{error}</Notice> : null}
-              <Row>
-                <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-                  Delete comment
-                </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-                  Keep it
-                </Button>
-              </Row>
-            </Stack>
-          </Dialog>
-        </MessageContent>
-      </Message>
+            {comment.body}
+          </p>
+        )}
+        <Dialog
+          open={confirm}
+          onOpenChange={(open) => {
+            if (!busy) setConfirm(open);
+          }}
+          closeDisabled={busy}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            deleteButton.current?.focus({ preventScroll: true });
+          }}
+          title="Delete this comment?"
+          description="It disappears for everyone on the team. This can't be undone here."
+        >
+          <Stack>
+            {error ? <Notice error>{error}</Notice> : null}
+            <Row>
+              <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
+                Delete comment
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
+                Keep it
+              </Button>
+            </Row>
+          </Stack>
+        </Dialog>
+      </div>
     </li>
   );
 }
@@ -370,45 +377,37 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
     }
   }
   return (
-    <EntryComposer
-      input={
-        <>
-          {error ? <Notice error>{error}</Notice> : null}
-          <Textarea
-            prose
-            aria-label="Add a comment"
-            dir="auto"
-            rows={1}
-            placeholder="Leave a note for your team…"
-            value={body}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={onKeyDown}
-          />
-        </>
-      }
-      hint={
-        body.length >= SHOW_LENGTH_FROM ? (
-          <Badge tone={tooLong ? 'error' : 'neutral'}>
-            {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
-          </Badge>
-        ) : (
-          <span className="hidden md:inline">
-            <Muted small>{SUBMIT_SHORTCUT} to post</Muted>
-          </span>
-        )
-      }
-      action={
+    <div className="shrink-0 pt-2">
+      {error ? <Notice error>{error}</Notice> : null}
+      {body.length >= SHOW_LENGTH_FROM ? (
+        <Badge tone={tooLong ? 'error' : 'neutral'}>
+          {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
+        </Badge>
+      ) : null}
+      <div className="flex items-end gap-2 rounded-xl border border-input bg-background p-1.5 focus-within:border-ring">
+        <textarea
+          className="min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground [field-sizing:content] max-h-[min(10rem,20dvh)] pointer-coarse:min-h-11 pointer-coarse:py-2.5 pointer-coarse:text-base"
+          aria-label="Add a comment"
+          dir="auto"
+          rows={1}
+          placeholder="Add a team note…"
+          value={body}
+          onChange={(e) => write(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
         <Button
-          size="small"
+          className="rounded-lg"
           variant="primary"
+          aria-label="Post comment"
+          touch
           disabled={busy || empty || tooLong}
           shortcut={SUBMIT_SHORTCUT}
           onClick={() => void post()}
         >
-          {busy ? 'Posting…' : 'Post comment'}
+          {busy ? 'Posting…' : 'Post'}
         </Button>
-      }
-    />
+      </div>
+    </div>
   );
 }
 

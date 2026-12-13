@@ -1,6 +1,8 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
+import { CalendarClock } from 'lucide-react';
+import { useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
-import { ActionGroup, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
+import { ActionGroup, Button, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
@@ -15,6 +17,7 @@ export function RecordPage() {
   const nav = useMemoryNav();
   const navigate = useNavigate();
   const record = useRecord(id);
+  const [detailsId, setDetailsId] = useState<string>();
   if (!record.data)
     return (
       <Page title="Record">
@@ -31,10 +34,13 @@ export function RecordPage() {
       </Page>
     );
   const r = record.data;
+  const split = !r.event && !r.calendar;
+  const details = detailsId === id;
   const object = objectByName(schema, r.object);
   return (
     <Page
-      eyebrow={classLabel(objectByName(schema, r.object)) ?? r.object}
+      layout={split ? 'record' : 'default'}
+      eyebrow={classLabel(object) ?? r.object}
       eyebrowLink={
         r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
       }
@@ -50,27 +56,58 @@ export function RecordPage() {
         />
       }
       description={
-        r.upcoming?.[0]
-          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
-          : `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+        r.upcoming?.[0] ? (
+          <span className="inline-flex items-center gap-2">
+            <CalendarClock
+              size={16}
+              aria-hidden
+              className="hidden shrink-0 text-muted-foreground @[46rem]/record:block"
+            />
+            <span>
+              Next: <bdi>{r.upcoming[0].title}</bdi>, <bdi>{calendarDate(r.upcoming[0])}</bdi>
+            </span>
+          </span>
+        ) : (
+          `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+        )
       }
       actions={
-        <RecordActions
-          record={r}
-          requestedId={id}
-          onGone={() =>
-            void navigate(
-              r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } },
-            )
-          }
-        />
+        <>
+          {split ? (
+            <Button
+              size="small"
+              touch
+              className="@[46rem]/record:hidden"
+              onClick={() => setDetailsId(details ? undefined : id)}
+            >
+              {details ? 'Activity' : 'Details'}
+            </Button>
+          ) : null}
+          <RecordActions
+            record={r}
+            requestedId={id}
+            onGone={() =>
+              void navigate(
+                r.calendar
+                  ? { to: '/calendar' }
+                  : { to: '/o/$object', params: { object: r.object } },
+              )
+            }
+          />
+        </>
       }
     >
-      <ActionGroup stack>
+      <ActionGroup stack className={split ? 'border-b border-border px-4 py-2' : undefined}>
         <ExtensionRecordButtons object={r.object} recordId={r.id} />
         <JobRecordButtons object={r.object} recordId={r.id} />
       </ActionGroup>
-      <RecordView key={r.id} record={r} requestedId={id} nav={nav} />
+      <RecordView
+        pagePane={split ? (details ? 'details' : 'activity') : undefined}
+        key={r.id}
+        record={r}
+        requestedId={id}
+        nav={nav}
+      />
     </Page>
   );
 }

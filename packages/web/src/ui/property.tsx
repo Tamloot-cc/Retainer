@@ -77,7 +77,7 @@ export function Property({
         'group/property grid items-start gap-x-3 rounded-md px-2 py-1',
         editor
           ? 'grid-cols-1 gap-y-1.5 py-2'
-          : 'grid-cols-1 @sm/properties:grid-cols-[minmax(5rem,7rem)_minmax(0,1fr)] @lg/properties:grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)]',
+          : 'grid-cols-1 @sm/properties:grid-cols-[minmax(5rem,7rem)_minmax(0,1fr)] @lg/properties:grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] @[46rem]/record:pointer-fine:grid-cols-[30%_minmax(0,1fr)] @[46rem]/record:pointer-fine:gap-x-1',
       )}
     >
       <dt
@@ -85,7 +85,7 @@ export function Property({
           'text-sm text-secondary-foreground',
           editor
             ? 'truncate'
-            : 'px-2 [overflow-wrap:anywhere] @sm/properties:truncate @sm/properties:px-0 @sm/properties:py-1.5',
+            : 'px-2 [overflow-wrap:anywhere] @sm/properties:truncate @sm/properties:px-0 @sm/properties:py-1.5 @[46rem]/record:pointer-fine:px-0 @[46rem]/record:pointer-fine:py-1.5 @[46rem]/record:pointer-fine:text-muted-foreground @[46rem]/record:pointer-fine:whitespace-normal',
         )}
       >
         <DescriptionTooltip description={description}>

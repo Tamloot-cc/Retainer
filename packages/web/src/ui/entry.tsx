@@ -106,7 +106,7 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
         ref={text}
         dir="auto"
         className={cn(
-          'm-0 w-full whitespace-pre-line [overflow-wrap:anywhere]',
+          'm-0 w-fit max-w-full whitespace-pre-line [overflow-wrap:anywhere]',
           !open && clamp === 3 && 'line-clamp-3',
           !open && clamp === 4 && 'line-clamp-4',
         )}
@@ -177,27 +177,6 @@ export function RelativeTime({ at }: { at: string }) {
 /** A day's heading in a list that runs by day. */
 export function EntryDay({ children }: { children: ReactNode }) {
   return <h4 className="pt-2 text-xs font-medium text-muted-foreground">{children}</h4>;
-}
-
-/** The box to add to a list, under it: the input, then a hint and the action. */
-export function EntryComposer({
-  input,
-  hint,
-  action,
-}: {
-  input: ReactNode;
-  hint: ReactNode;
-  action: ReactNode;
-}) {
-  return (
-    <div className="mt-2 flex shrink-0 flex-col gap-1 rounded-xl border border-input bg-background p-2 focus-within:border-ring [&_textarea]:min-h-11 [&_textarea]:border-0 [&_textarea]:p-1.5 [&_textarea:focus]:ring-0 [&_textarea]:[field-sizing:content] [&_textarea]:max-h-[min(10rem,20dvh)]">
-      {input}
-      <div className="flex items-center justify-end gap-2 pointer-coarse:[&_button]:min-h-11">
-        {hint}
-        {action}
-      </div>
-    </div>
-  );
 }
 
 /** A quote from a source, set apart from what is said about it. */

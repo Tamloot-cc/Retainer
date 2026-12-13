@@ -208,6 +208,12 @@ test('comments open at the latest message and scroll independently of the compos
     expect(await positions()).toEqual(original);
     if (width === 390) {
       await box.fill('New update');
+      await page.getByRole('button', { name: 'Details', exact: true }).click();
+      await expect(thread).toBeHidden();
+      await page.getByRole('button', { name: 'Activity', exact: true }).click();
+      await expect(box).toHaveValue('New update');
+      await expect(first).toBeInViewport();
+      expect(await firstPosition()).toBe(top);
       await box.press('ControlOrMeta+Enter');
       await expect(thread.getByText('New update')).toBeInViewport();
     }

@@ -527,7 +527,10 @@ test.describe('touch and mixed direction', () => {
       'page',
     );
     await expect(page.getByText('Bring the Acme proposal.')).toBeInViewport();
-    await expect(page.getByRole('heading', { name: 'Fields', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Fields', exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(page.getByText('Bring the Acme proposal.')).toBeInViewport();
     await capture(page, 'record-comments');
     await page.goto(`${r.url}/app/r/${record.id}?tab=history`);
     await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
@@ -539,20 +542,18 @@ test.describe('touch and mixed direction', () => {
     await capture(page, 'record-history');
 
     await page.goto(`${r.url}/app/r/${record.id}`);
-    const fields = page.getByRole('heading', { name: 'Fields', exact: true });
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await expect(sections).toBeInViewport();
+    const top = (await sections.boundingBox())?.y;
     const history = page.getByRole('button', { name: 'History', exact: true });
-    await history.scrollIntoViewIfNeeded();
     await history.click();
-    const aboveTabs = async () => {
-      const [fieldBox, tabBox] = await Promise.all([fields.boundingBox(), history.boundingBox()]);
-      return !!fieldBox && !!tabBox && fieldBox.y < tabBox.y;
-    };
-    expect(await aboveTabs()).toBe(true);
+    await expect(history).toHaveAttribute('aria-current', 'page');
+    expect((await sections.boundingBox())?.y).toBe(top);
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await mainLink(page, 'Home').click();
     await page.goBack();
     await expect(history).toHaveAttribute('aria-current', 'page');
-    expect(await aboveTabs()).toBe(true);
+    expect((await sections.boundingBox())?.y).toBe(top);
   });
 });
 

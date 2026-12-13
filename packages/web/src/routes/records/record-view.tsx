@@ -208,11 +208,13 @@ export function RecordView({
   record: r,
   requestedId,
   readOnly = false,
+  pagePane,
   nav,
 }: {
   record: PresentedRecord;
   requestedId: string;
   readOnly?: boolean;
+  pagePane?: 'details' | 'activity';
   nav: MemoryNav;
 }) {
   const { session, schema } = useWorkspace(),
@@ -249,27 +251,33 @@ export function RecordView({
       {r.id !== requestedId ? (
         <Notice>This record was merged. You’re viewing the surviving record.</Notice>
       ) : null}
-      <div className="@container">
-        <div
-          className={
-            entity
-              ? 'grid grid-cols-1 gap-5 @[54rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)] @[54rem]:gap-9'
-              : 'flex flex-col gap-5'
-          }
-        >
-          {entity && !nav.first ? (
-            <button
-              type="button"
-              className="justify-self-start text-sm text-accent hover:underline pointer-coarse:min-h-11 @[54rem]:hidden"
-              onClick={() => {
-                timeline.current?.scrollIntoView();
-                timeline.current?.focus({ preventScroll: true });
-              }}
-            >
-              Jump to activity ↓
-            </button>
-          ) : null}
-          <div className="flex min-w-0 flex-col gap-5">
+      <div
+        className={
+          pagePane
+            ? 'grid min-h-0 flex-1 grid-cols-1 grid-rows-1 @[46rem]/record:grid-cols-[var(--profile-width)_minmax(0,1fr)]'
+            : '@container'
+        }
+      >
+        {!pagePane && entity && !nav.first ? (
+          <button
+            type="button"
+            className="mb-4 text-sm text-accent hover:underline pointer-coarse:min-h-11"
+            onClick={() => {
+              timeline.current?.scrollIntoView();
+              timeline.current?.focus({ preventScroll: true });
+            }}
+          >
+            Jump to activity ↓
+          </button>
+        ) : null}
+        <div className={pagePane ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
+          <div
+            className={
+              pagePane
+                ? `${pagePane === 'details' ? 'flex' : 'hidden'} min-w-0 flex-col gap-4 overflow-y-auto px-4 pb-5 [scrollbar-width:thin] @[46rem]/record:flex @[46rem]/record:border-e @[46rem]/record:border-border @[46rem]/record:px-5 [&>section>h3]:min-h-11 [&>section>h3]:border-b [&>section>h3]:border-border [&>section>h3]:text-sm [&>section>h3]:font-medium [&>section>h3]:text-foreground`
+                : 'flex min-w-0 flex-col gap-5'
+            }
+          >
             <DeveloperFacts record={r} object={object} />
             {r.event ? (
               <Section title="Event">
@@ -298,6 +306,9 @@ export function RecordView({
                 <PropertyList>
                   {inverse.map((f) => {
                     const Display = fields[f.type].Display;
+                    const value = r.fields[f.name];
+                    const related = Array.isArray(value) ? value.slice(0, 5) : [];
+                    const linkedObject = f.settings.targetObject && f.settings.inverseField;
                     return (
                       <Property
                         key={f.name}
@@ -305,16 +316,10 @@ export function RecordView({
                         apiName={apiName(f.name)}
                         descriptionLine={agentDescription(f.description)}
                       >
-                        <Stack>
-                          <Display
-                            field={f}
-                            value={
-                              Array.isArray(r.fields[f.name])
-                                ? (r.fields[f.name] as string[]).slice(0, 5)
-                                : []
-                            }
-                            references={r.relationReferences}
-                          />
+                        <div className="flex flex-col items-start gap-1">
+                          {related.length || !linkedObject ? (
+                            <Display field={f} value={related} references={r.relationReferences} />
+                          ) : null}
                           {f.settings.targetObject && f.settings.inverseField ? (
                             <ObjectLink
                               object={f.settings.targetObject}
@@ -323,10 +328,10 @@ export function RecordView({
                                 [f.settings.inverseField]: pointsAt(f, rid),
                               })}
                             >
-                              View related records
+                              View all {f.label.toLowerCase()}
                             </ObjectLink>
                           ) : null}
-                        </Stack>
+                        </div>
                       </Property>
                     );
                   })}
@@ -346,18 +351,20 @@ export function RecordView({
                 </PropertyList>
               </Section>
             ) : null}
-            {!r.event && !r.calendar ? <RecordJobs recordId={r.id} /> : null}
+            {entity ? <RecordJobs recordId={r.id} /> : null}
           </div>
           <div
             ref={timeline}
             tabIndex={-1}
             className={
-              nav.first
-                ? 'order-first min-w-0 scroll-mt-12 outline-none @[54rem]:order-last'
-                : 'min-w-0 scroll-mt-12 outline-none'
+              pagePane
+                ? `${pagePane === 'activity' ? 'block' : 'hidden'} min-w-0 min-h-0 @[46rem]/record:block`
+                : nav.first
+                  ? 'order-first min-w-0 scroll-mt-12 outline-none'
+                  : 'min-w-0 scroll-mt-12 outline-none'
             }
           >
-            <MemoryTabs record={r} nav={nav} />
+            <MemoryTabs record={r} nav={nav} fill={!!pagePane} />
           </div>
         </div>
       </div>

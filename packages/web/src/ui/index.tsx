@@ -406,7 +406,8 @@ function ViewBadge() {
 /**
  * A screen: a slim top bar with breadcrumb and actions, then the content.
  * `layout="fill"` gives the content the rest of the viewport with no padding,
- * for grids that scroll on their own.
+ * for grids that scroll on their own. Record pages also keep the identity and
+ * next appointment in that same header, above the two scrolling columns.
  */
 export function Page({
   breadcrumbs,
@@ -432,17 +433,27 @@ export function Page({
   apiName?: string;
   actions?: ReactNode;
   children: ReactNode;
-} & ({ layout?: 'default'; description?: ReactNode } | { layout: 'fill'; description?: never })) {
+} & (
+  | { layout?: 'default' | 'record'; description?: ReactNode }
+  | { layout: 'fill'; description?: never }
+)) {
   const hasNavigation = useContext(NavigationContext);
-  const fill = layout === 'fill';
+  const fill = layout !== 'default';
+  const record = layout === 'record';
   return (
     <section
       className={cn(
         'flex flex-col',
+        record && '@container/record [--profile-width:clamp(22.5rem,36cqw,27rem)]',
         fill ? 'h-[var(--page-height,100dvh)]' : 'min-h-[var(--page-height,100dvh)]',
       )}
     >
-      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5">
+      <header
+        className={cn(
+          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5',
+          record ? 'min-h-16 py-2' : 'h-12',
+        )}
+      >
         {hasNavigation ? (
           <DialogPrimitive.Trigger asChild>
             <Button
@@ -456,7 +467,7 @@ export function Page({
           </DialogPrimitive.Trigger>
         ) : null}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-          {eyebrow ? (
+          {!record && eyebrow ? (
             <>
               {eyebrowLink ? (
                 <Link
@@ -478,8 +489,34 @@ export function Page({
               />
             </>
           ) : null}
-          {icon}
-          {fill ? (
+          {record ? (
+            <div className="flex min-w-0 flex-1 flex-col @[46rem]/record:flex-row @[46rem]/record:items-center">
+              <div className="flex min-w-0 items-center gap-2.5 @[46rem]/record:w-[var(--profile-width)] @[46rem]/record:shrink-0 @[46rem]/record:pe-10">
+                <span className="hidden @[46rem]/record:flex [&>span]:size-9 [&>span]:text-sm">
+                  {avatar}
+                </span>
+                <div className="min-w-0">
+                  <h1 className="truncate text-base font-semibold">
+                    <bdi>{title}</bdi>
+                  </h1>
+                  {eyebrowLink ? (
+                    <Link
+                      {...eyebrowLink}
+                      className="hidden text-xs text-muted-foreground hover:text-foreground hover:underline @[46rem]/record:inline"
+                    >
+                      {eyebrow}
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+              <div className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @[46rem]/record:text-sm @[46rem]/record:text-secondary-foreground">
+                {description}
+              </div>
+            </div>
+          ) : (
+            icon
+          )}
+          {record ? null : fill ? (
             <h1 className="truncate font-medium">{title}</h1>
           ) : (
             (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
@@ -973,7 +1010,6 @@ export {
 export { DragArea } from './drag.js';
 export {
   Entry,
-  EntryComposer,
   EntryDay,
   EntryList,
   EntryLoading,

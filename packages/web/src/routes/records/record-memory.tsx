@@ -20,6 +20,7 @@ import {
   PencilLine,
   Phone,
   Undo2,
+  Video,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -179,7 +180,15 @@ const views = [
 ] as const;
 
 /** The tabbed bottom of a record or event: its comments and memory. */
-export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: MemoryNav }) {
+export function MemoryTabs({
+  record,
+  nav,
+  fill = false,
+}: {
+  record: PresentedRecord;
+  nav: MemoryNav;
+  fill?: boolean;
+}) {
   const { schema } = useWorkspace(),
     developer = useDeveloper(),
     agent = useAgentView();
@@ -205,29 +214,38 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
   const object = objectByName(schema, record.object);
   const rid = record.id;
   return (
-    <div className="flex h-[clamp(18rem,calc(100dvh-12rem),48rem)] min-w-0 flex-col rounded-xl border border-border px-3 pb-3 [overflow-anchor:none] @[54rem]:sticky @[54rem]:top-16">
+    <div
+      className={
+        fill
+          ? '@container flex h-full min-w-0 flex-col px-3 pb-3 [overflow-anchor:none] @[46rem]/record:px-5 @[46rem]/record:pb-4 [&>div:has(>nav)]:min-h-11 [&_nav>button]:min-h-[43px]'
+          : '@container flex h-[clamp(18rem,calc(100dvh-12rem),48rem)] min-w-0 flex-col rounded-xl border border-border px-3 pb-3 [overflow-anchor:none]'
+      }
+    >
       <Tabs wrapLabels={!developer && !agent} value={section} items={tabs} onChange={select} />
 
       {section === 'events' ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 py-2">
-          <fieldset className="inline-flex rounded-lg bg-muted p-1" aria-label="Timeline view">
+        <div className="flex shrink-0 items-center gap-2 py-2.5 @max-[21rem]:flex-wrap">
+          <fieldset
+            className="inline-flex shrink-0 rounded-lg bg-muted p-0.5"
+            aria-label="Timeline view"
+          >
             {views.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 aria-current={tab === key ? 'page' : undefined}
                 onClick={() => select(key)}
-                className="rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
+                className="rounded-md px-2 @sm:px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm pointer-coarse:min-h-11"
               >
                 {label}
               </button>
             ))}
           </fieldset>
           {tab === 'events' && (sources.length > 1 || channel) ? (
-            <span className="relative ms-auto min-w-0 max-w-full">
+            <span className="relative ms-auto min-w-0 max-w-full basis-[8.75rem] @max-[21rem]:basis-full">
               <select
                 aria-label="Filter by source"
-                className="block max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
+                className="block w-full min-w-0 max-w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 py-1.5 text-xs pointer-coarse:min-h-11 forced-colors:appearance-auto"
                 value={channel}
                 onChange={(e) => setChannel(e.target.value)}
               >
@@ -255,7 +273,7 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
           aria-label="Record activity"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling for long lists
           tabIndex={0}
-          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden [&>section:first-child]:pt-3 [&>div:first-child>section:first-child]:pt-3 [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
         >
           {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
           {tab === 'events' ? (
@@ -534,63 +552,78 @@ function ActivityPanel({
       ) : null}
       {items.length ? (
         <EntryList label="Events" timeline>
-          {items.map((e) => (
-            <Entry
-              key={e.id}
-              icon={
-                e.event.conversation?.channel === 'text'
-                  ? MessageCircle
-                  : e.event.channel === 'voice_agent'
-                    ? Phone
-                    : ['gmail', 'email'].includes(e.event.channel ?? '')
-                      ? Mail
-                      : CalendarClock
-              }
-              title={
-                <>
-                  <Badge>
-                    {e.event.channel ? sourceLabel(e.event.channel) : objectLabel(schema, e.object)}
-                  </Badge>
-                  {e.event.conversation ? (
-                    <Muted small>
-                      {e.event.conversation.direction}{' '}
-                      {e.event.conversation.channel === 'voice' ? 'call' : 'chat'}
-                    </Muted>
+          {items.map((e) => {
+            const event = e.event;
+            const source = event.channel?.toLowerCase();
+            const Icon =
+              event.conversation?.channel === 'text' || source === 'whatsapp' || source === 'sms'
+                ? MessageCircle
+                : source === 'voice_agent' || source === 'phone'
+                  ? Phone
+                  : source === 'gmail' || source === 'email'
+                    ? Mail
+                    : source === 'zoom' || source === 'meet'
+                      ? Video
+                      : CalendarClock;
+            const others = event.participants.matched.filter((p) => p.recordId !== record.id);
+            return (
+              <li key={e.id} className="relative flex gap-3 py-3">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                  <Icon size={14} aria-hidden />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+                  <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
+                      <bdi className="font-medium">
+                        {event.channel ? sourceLabel(event.channel) : objectLabel(schema, e.object)}
+                      </bdi>
+                      {event.conversation ? (
+                        <span>
+                          {event.conversation.direction}{' '}
+                          {event.conversation.channel === 'voice' ? 'call' : 'chat'}
+                        </span>
+                      ) : null}
+                      {e.via.kind === 'participant' ? (
+                        <span className="before:me-2 before:content-['·']">Participant</span>
+                      ) : (
+                        <ViaLabel
+                          via={e.via}
+                          eventObject={objectByName(schema, e.object)}
+                          recordObject={object}
+                          references={references}
+                        />
+                      )}
+                    </div>
+                    <EntryTime at={event.occurredAt} />
+                  </div>
+                  <div className="font-medium">
+                    <EventLink id={e.id} title>
+                      <bdi>{eventTitle(event)}</bdi>
+                    </EventLink>
+                  </div>
+                  {event.summary ? <EntryText clamp={3}>{event.summary}</EntryText> : null}
+                  {others.length || event.participants.unmatched.length ? (
+                    <Row>
+                      {others.map((p) => (
+                        <CandidateRecord key={p.id} id={p.recordId} references={references} />
+                      ))}
+                      {event.participants.unmatched.map((p) => (
+                        <Badge key={p.id}>
+                          {p.handle || 'Unknown'} · {REASONS[p.reason] ?? p.reason}
+                        </Badge>
+                      ))}
+                    </Row>
                   ) : null}
-                  <EventLink id={e.id} title>
-                    <bdi>{eventTitle(e.event)}</bdi>
-                  </EventLink>
-                </>
-              }
-              time={<EntryTime at={e.event.occurredAt} />}
-              footer={
-                <>
-                  <ViaLabel
-                    via={e.via}
-                    eventObject={objectByName(schema, e.object)}
-                    recordObject={object}
-                    references={references}
-                  />
-                  {e.event.participants.matched.map((p) => (
-                    <CandidateRecord key={p.id} id={p.recordId} references={references} />
-                  ))}
-                  {e.event.participants.unmatched.map((p) => (
-                    <Badge key={p.id}>
-                      {p.handle || 'Unknown'} · {REASONS[p.reason] ?? p.reason}
-                    </Badge>
-                  ))}
-                </>
-              }
-            >
-              {e.event.summary ? <EntryText clamp={3}>{e.event.summary}</EntryText> : null}
-              {developer ? (
-                <Stack gap="small">
-                  <Code>via {JSON.stringify(e.via)}</Code>
-                  <Code>externalId {JSON.stringify(e.event.externalId)}</Code>
-                </Stack>
-              ) : null}
-            </Entry>
-          ))}
+                  {developer ? (
+                    <Stack gap="small">
+                      <Code>via {JSON.stringify(e.via)}</Code>
+                      <Code>externalId {JSON.stringify(event.externalId)}</Code>
+                    </Stack>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </EntryList>
       ) : null}
       {events.hasNextPage ? (

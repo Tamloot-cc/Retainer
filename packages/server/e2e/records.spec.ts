@@ -624,9 +624,8 @@ test('record timeline filters sources and keeps section navigation stationary', 
     const sections = page.getByRole('navigation', { name: 'Sections' });
     const events = page.getByRole('list', { name: 'Events' });
     await expect(events.getByRole('listitem')).toHaveCount(2);
-    if (width === 390) await page.getByRole('button', { name: /Jump to activity/ }).click();
+    await expect(events).toBeInViewport();
     await expect(sections).toBeInViewport();
-    await page.screenshot({ path: `/tmp/rs-${width}.png` });
     const filter = page.getByRole('combobox', { name: 'Filter by source' });
     const inset = await filter.evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -638,11 +637,22 @@ test('record timeline filters sources and keeps section navigation stationary', 
     await filter.selectOption('gmail');
     await expect(events.getByRole('listitem')).toHaveCount(1);
     await expect(events).toContainText('Consultation follow-up');
+    const fields = page.getByRole('heading', { name: 'Fields', exact: true });
+    if (width === 390) {
+      await page.getByRole('button', { name: 'Details', exact: true }).click();
+      await expect(fields).toBeInViewport();
+      await expect(events).toBeHidden();
+      await page.getByRole('button', { name: 'Activity', exact: true }).click();
+      await expect(filter).toHaveValue('gmail');
+      await expect(events).toBeInViewport();
+    } else {
+      await expect(fields).toBeInViewport();
+      expect((await fields.boundingBox())?.y).toBe((await sections.boundingBox())?.y);
+    }
     expect(await sections.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     const top = (await sections.boundingBox())?.y;
     await sections.getByRole('button', { name: 'Comments' }).click();
     await expect(page.getByText('No comments yet')).toBeVisible();
-    await page.screenshot({ path: `/tmp/rs-c${width}.png` });
     expect((await sections.boundingBox())?.y).toBe(top);
   }
 });
