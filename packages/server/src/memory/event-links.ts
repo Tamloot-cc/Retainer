@@ -282,6 +282,14 @@ type EventColumnsRow = {
 };
 
 /**
+ * A voice agent action's outcome, for a `customer_action_calls` row `a` and its
+ * extension job `j`. A slow tool may finish after the agent was told `unknown`.
+ * Null when no result came back.
+ */
+export const customerActionOutcome = (tx: Tx) =>
+  tx`case when j.status = 'succeeded' then 'done' else a.result->>'outcome' end`;
+
+/**
  * The built-in columns and links of event records, for a page of them, in
  * one read of each table and one shared candidate lookup.
  */
@@ -306,8 +314,7 @@ export async function eventDetails(
           'line',c.line_id,'channel',c.channel,'direction',c.direction,'durationMs',
           (extract(epoch from c.ended_at - coalesce(c.started_at,c.created_at)) * 1000)::bigint,
           'messages',c.turns,'outcome',c.outcome,'actions',coalesce((
-            select json_agg(json_build_object('name',a.name,'outcome',coalesce(
-              case when j.status='succeeded' then 'done' end,a.result->>'outcome','unknown'))
+            select json_agg(json_build_object('name',a.name,'outcome',coalesce(${customerActionOutcome(tx)},'unknown'))
               order by a.created_at,a.key)
             from customer_action_calls a left join extension_jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
             where a.workspace_id=c.workspace_id and a.conversation_id=c.id),'[]'::json))

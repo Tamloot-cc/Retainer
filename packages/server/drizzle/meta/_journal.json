@@ -1863,6 +1863,13 @@
       "when": 1797155299410,
       "tag": "0265_retire_routines",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1797165481736,
+      "tag": "0266_voice_agent_briefs",
+      "breakpoints": true
     }
   ]
 }

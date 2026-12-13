@@ -302,7 +302,8 @@ and published by an admin. `voiceAgents` and `voiceAgent(id)` read
 them. An admin client can `publishVoiceAgent(id, proposalId)`,
 `pauseVoiceAgent(id, paused)`, and add or remove public web links with
 `addCustomerWebLink` and `removeCustomerWebLink`. `customerConversations({ agentId })`
-lists their conversations, newest first.
+lists their conversations, newest first, and `customerConversation(id)` reads
+one with what the agent knew, said and did.
 
 ## Review and merge
 

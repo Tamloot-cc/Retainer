@@ -270,7 +270,7 @@ in it what the workspace should not keep.
 `voice_agent_versions`. A kept build creates a row in
 `voice_agent_proposals` for an admin to publish.
 `customer_conversations` pins the version and stores the channel, scope,
-limits and result. `customer_action_calls` stores each action's idempotency
+limits, the brief the agent was given, and the result with a call's trace. `customer_action_calls` stores each action's idempotency
 key and its outcome against that conversation. Published conversations use
 the `voice_agent` event channel and the conversation ID as the external
 identity. Previews log no event and simulate writes and extension tools.
@@ -1073,7 +1073,9 @@ previews.
 
 For a voice agent, a verified ingress supplies the caller's number.
 Retainer matches the version's phone fields and follows its declared entity
-relations one hop. A conversation keeps up to 50 scoped records and passes
+relations one hop. When a person contacts the agent, it follows them once more
+from linked records of the matched record's own type, so a parent's number
+reaches their child's appointments. A conversation keeps up to 50 scoped records and passes
 only the configured fields and bounded recent context to the runtime. Action
 routes resolve handles against that scope. A successful published create
 action adds its new record and returns a handle for the rest of the

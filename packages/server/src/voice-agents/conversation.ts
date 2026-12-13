@@ -33,7 +33,7 @@ import {
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import { requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
-import { discardCallAudio, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
+import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -198,7 +198,7 @@ export class CustomerConversations {
     const admission = mintAdmission(caller.workspaceId, id);
     await tx`update customer_conversations set status = 'ringing', admission_hash = ${admission.hash},
       admission_expires_at = now() + interval '60 seconds', deadline = now() + interval '180 seconds',
-      token_hash = null, finish = null, ended_at = null, outcome = null, turns = turns + 1
+      token_hash = null, finish = null, brief = null, ended_at = null, outcome = null, turns = turns + 1
       where id = ${id} and status = 'ended'`;
     return {
       id,
@@ -393,13 +393,18 @@ export class CustomerConversations {
       const timeZone = await workspaceZone(tx, row.workspace_id);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
+      let scope = row.scope;
       const prepared = await tx
         .savepoint(async (savepoint) => {
           const bounded = savepoint as unknown as Tx;
           if (row.channel === 'voice') await bounded`set local statement_timeout = '250ms'`;
-          const scope =
-            row.scope ??
-            (await resolveScope(bounded, row.workspace_id, schema, definition, row.caller_number));
+          scope ??= await resolveScope(
+            bounded,
+            row.workspace_id,
+            schema,
+            definition,
+            row.caller_number,
+          );
           const brief = await prepareBrief(
             bounded,
             schema,
@@ -415,11 +420,11 @@ export class CustomerConversations {
             if (text) await bounded`set local statement_timeout = default`;
             else await bounded`set local statement_timeout = '800ms'`;
           }
-          return { scope, brief };
+          return { brief, matches: scope.filter(({ matched }) => matched).length };
         })
         .catch((error: unknown) => {
           if (row.channel !== 'voice' || (error as { code?: string }).code !== '57014') throw error;
-          return { scope: row.scope, brief: '[]' };
+          return { brief: '[]', matches: null };
         });
       const line = isLineText(row) ? await lineJob(tx, row) : undefined;
       const history =
@@ -447,6 +452,7 @@ export class CustomerConversations {
         definition,
         tools,
         row.channel,
+        { number: row.caller_number, matches: prepared.matches },
         prepared.brief,
         history,
         row.deadline,
@@ -469,7 +475,8 @@ export class CustomerConversations {
         set status = 'open', admission_hash = null, deadline = ${row.deadline},
           provider_call_sid = coalesce(provider_call_sid, ${callSid ?? null}),
           started_at = ${line ? tx`coalesce(started_at, clock_timestamp())` : tx`clock_timestamp()`},
-          token_hash = ${token.hash}, scope = ${prepared.scope && tx.json(jsonValue(prepared.scope))}
+          token_hash = ${token.hash}, scope = ${scope && tx.json(jsonValue(scope))},
+          brief = ${line?.task === 'close' ? tx`brief` : tx.json(JSON.parse(prepared.brief))}
         where id = ${id} and status = 'ringing' and least(deadline,admission_expires_at) > clock_timestamp()
         returning id`;
       if (!claimed) throw customerUnauthorized();
@@ -540,20 +547,44 @@ export class CustomerConversations {
         // Twilio heard a mailbox, whatever the runtime made of it. No audio is kept.
         if (row.direction === 'outbound') {
           if (row.hangup_reason === 'machine') result = { ...result, outcome: 'voicemail' };
-          if (result.outcome === 'voicemail') await discardCallAudio(tx, id);
+          if (result.outcome === 'voicemail') await forgetMailbox(tx, id);
           if (isUnanswered(result.outcome) || (result.outcome === 'failed' && !result.summary))
             result = {
               ...result,
               summary: unansweredSummary(result.outcome, row.goal ?? ''),
-              ...(result.outcome === 'voicemail' && { transcript: [] }),
+            };
+          if (result.outcome === 'voicemail')
+            result = {
+              ...result,
+              transcript: [],
+              // The backend model may have repeated what it heard.
+              ...(result.trace && {
+                trace: result.trace.map((entry) =>
+                  entry.type === 'handoff' ? { ...entry, text: '' } : entry,
+                ),
+              }),
             };
         }
+        const { definition } = await conversationVersion(tx, row);
+        // The lookup was too slow for the greeting. The event still finds its person.
+        const scope =
+          row.scope ??
+          (row.preview_by || row.direction === 'outbound'
+            ? null
+            : await resolveScope(
+                tx,
+                row.workspace_id,
+                await getSchema(tx, row.workspace_id),
+                definition,
+                row.caller_number,
+              ));
         const textHistory =
           row.preview_by && row.channel === 'text'
             ? [...row.text_history, ...result.transcript].slice(-24)
             : row.text_history;
         const [ended] = await tx<ConversationRow[]>`update customer_conversations
-        set status = 'ended', ended_at = now(), text_history = ${tx.json(jsonValue(textHistory))}, finish = ${tx.json(jsonValue(result))}, outcome = ${result.outcome}
+        set status = 'ended', ended_at = now(), text_history = ${tx.json(jsonValue(textHistory))}, finish = ${tx.json(jsonValue(result))}, outcome = ${result.outcome},
+          scope = ${scope && tx.json(jsonValue(scope))}
         where id = ${id} and status = 'open' returning *`;
         if (!ended) throw customerUnauthorized();
         await recordUsage(tx, row, result.usage, {
@@ -570,7 +601,6 @@ export class CustomerConversations {
               }
             : { replies: 1 }),
         });
-        const { definition } = await conversationVersion(tx, ended);
         const eventId =
           ended.preview_by ||
           (result.outcome !== 'voicemail' && (await callRecordingLogsEvent(tx, id)))

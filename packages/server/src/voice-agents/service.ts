@@ -9,6 +9,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
+import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
@@ -442,12 +443,13 @@ export class VoiceAgents {
         : [];
       const actions = items.length
         ? await tx<{ conversation_id: string; outcome: string; count: number }[]>`
-          select conversation_id, coalesce(result->>'outcome', 'pending') as outcome,
+          select a.conversation_id, coalesce(${customerActionOutcome(tx)}, 'pending') as outcome,
             count(*)::int as count
-          from customer_action_calls
-          where workspace_id = ${caller.workspaceId}
-            and conversation_id = any(${items.map(({ id }) => id)}::uuid[])
-          group by conversation_id, outcome`
+          from customer_action_calls a
+          left join extension_jobs j on j.workspace_id = a.workspace_id and j.id = a.job_id
+          where a.workspace_id = ${caller.workspaceId}
+            and a.conversation_id = any(${items.map(({ id }) => id)}::uuid[])
+          group by 1, 2`
         : [];
       return {
         conversations: items.map(({ stamp: _, ...row }) => {

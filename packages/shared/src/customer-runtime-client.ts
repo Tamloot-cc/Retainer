@@ -7,6 +7,12 @@ import type {
   CustomerSession,
 } from './voice-agents.js';
 
+export class CustomerRuntimeError extends Error {
+  constructor(readonly status: number) {
+    super(`Customer runtime API returned ${status}`);
+  }
+}
+
 export class CustomerRuntimeApi {
   constructor(
     private readonly origin: string,
@@ -29,7 +35,7 @@ export class CustomerRuntimeApi {
       body: JSON.stringify(body),
       signal: signal ?? AbortSignal.timeout(15_000),
     });
-    if (!response.ok) throw new Error(`Customer runtime API returned ${response.status}`);
+    if (!response.ok) throw new CustomerRuntimeError(response.status);
     return (await response.json()) as T;
   }
 

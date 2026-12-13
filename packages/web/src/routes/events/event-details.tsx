@@ -44,6 +44,7 @@ import {
   useDebounced,
   useRecordLabel,
 } from '../state.js';
+import { ConversationTrace } from '../voice-agents/conversation-trace.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
 
 export const REASONS: Record<UnmatchedReason, string> = {
@@ -267,7 +268,17 @@ export function EventDetailsView({
       {event.channel === 'whatsapp' ? (
         <WhatsAppReply key={`${session.workspace.id}:${id}`} eventId={id} />
       ) : null}
-      {event.conversation && <CustomerEventActions id={id} event={event} />}
+      {event.conversation && (
+        <>
+          <CustomerEventActions id={id} event={event} />
+          <ConversationTrace
+            id={event.conversation.id}
+            transcriptShown={
+              event.recording ? event.recording.transcript === 'ready' : event.content === true
+            }
+          />
+        </>
+      )}
       <PropertyList>
         <Property label="Occurred" apiName={apiName('occurredAt')}>
           <EventTime at={event.occurredAt} />

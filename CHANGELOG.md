@@ -31,6 +31,20 @@ Twilio number, WhatsApp sender and TwiML app at
 saved views, Jobs and integrations that filter events on the `customer_agent`
 channel.
 
+### Added
+
+- **See why a voice agent's conversation went as it did.** Each conversation
+  keeps what the agent knew, every action with its result, and a call's trace.
+  Read one with `GET /v1/customer-conversations/:id`, `customerConversation(id)`
+  in the SDK or the `get_voice_conversation` MCP tool.
+- **Voice agents know who is calling.** The agent is told the customer's
+  number and whether it matches a record, and a matching number is enough to
+  share that customer's own information. A parent's number also reaches their
+  children's records, such as appointments. A conversation is linked to the
+  one contact its number matches.
+- **Voice agents can use the address on file.** An extension tool's text input
+  can take a record's primary email address or phone number.
+
 ## 2.0.0
 
 ### Breaking changes

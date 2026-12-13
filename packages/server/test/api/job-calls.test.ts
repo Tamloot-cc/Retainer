@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { InputSchema } from '@retainer/extension';
 import { checkJobPlan } from '@retainer/runner/job';
 import {
   type CustomerFinish,
@@ -32,6 +33,7 @@ import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { readCustomerConversation } from '../../src/voice-agents/detail.js';
 import {
   type CustomerDialer,
   CustomerSendRefused,
@@ -40,7 +42,8 @@ import {
 } from '../../src/voice-agents/service.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
+import { extensionFixture } from '../helpers/extensions.js';
 
 const db = useTestDatabase({ perTestPools: true });
 // The clinic's number and the deployment's minutes are shared by the whole database.
@@ -378,6 +381,8 @@ it('places a call from a run, gives the agent its goal and person, and wakes the
   });
   expect(claim.session.instructions).toContain('Book the first visit next week.');
   expect(claim.session.instructions).toContain('Person to ask for: "Dana"');
+  expect(claim.session.instructions).toContain('confirm that you are speaking with that person');
+  expect(claim.session.instructions).not.toContain('is enough to share');
   // Someone else with the same number is not in the call's scope.
   expect(claim.session.instructions).not.toContain('Twin');
   expect((await world.row(id)).scope.map((entry: { id: string }) => entry.id)).toEqual([person]);
@@ -457,11 +462,33 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   const person = await world.person('Dana', dana);
   const j = await job(world, person);
   await place(world, j.lease, person);
-  const { done, claim } = await answer(world);
+  const { done, claim } = await answer(world, {
+    trace: [
+      {
+        type: 'handoff',
+        id: 'work-1',
+        at: '2026-12-13T09:00:00.000Z',
+        state: 'completed',
+        text: 'Dana is away until Sunday.',
+      },
+      {
+        type: 'action',
+        key: 'heard',
+        name: 'take_message',
+        at: '2026-12-13T09:00:00.000Z',
+        outcome: 'done',
+      },
+    ],
+  });
+  expect(claim.session.instructions).toContain(`You called the customer at ${dana}.`);
   expect((await world.hook('detection', { CallSid: callSid, AnsweredBy: 'human' })).status).toBe(
     204,
   );
   expect(world.dialer.end).not.toHaveBeenCalled();
+  // The agent wrote down what the mailbox said before anyone knew it was one.
+  await db.owner`insert into customer_action_calls(workspace_id,conversation_id,key,name,input,effect,result)
+    select workspace_id,id,'heard','take_message','{"message":"Dana is away until Sunday"}','create',
+      '{"outcome":"done","output":{"echo":"away until Sunday"}}' from customer_conversations where direction='outbound'`;
   // Part of the greeting was already uploaded.
   const { id: call } = await world.row();
   await db.owner`insert into recordings(id,workspace_id,owner,actor,client_recording_id,source,media_type,storage_id,started_at)
@@ -483,14 +510,144 @@ it('hangs up on a mailbox while it rings or talks, and reports voicemail', async
   expect(
     await new CustomerActions(world.conversations).run(stream.id, claim.token, 'end', 'late', {}),
   ).toEqual({ outcome: 'refused', reason: 'The call is ending' });
+  expect((await world.row()).brief).not.toEqual(null);
   // What the runtime makes of the greeting it heard does not matter.
   await done();
+  const { brief, finish } = await world.row();
+  expect(brief).toBeNull();
+  expect(finish).toMatchObject({ outcome: 'voicemail', transcript: [] });
+  expect(finish.trace).toEqual([
+    expect.objectContaining({ type: 'handoff', id: 'work-1', state: 'completed', text: '' }),
+    expect.objectContaining({ type: 'action', key: 'heard', outcome: 'done' }),
+  ]);
+  expect(await db.owner`select input,result from customer_action_calls`).toEqual([
+    { input: {}, result: { outcome: 'done' } },
+  ]);
+  const stored = await db.owner`select to_jsonb(c)::text as row from customer_conversations c
+    union all select to_jsonb(a)::text from customer_action_calls a
+    union all select to_jsonb(r)::text from records r`;
+  expect(stored.filter(({ row }) => row.includes('away'))).toEqual([]);
   const [sent] = await deliveries(j.jobId);
   expect(sent?.payload).toMatchObject({ outcome: 'voicemail' });
   expect(sent?.payload.summary).toContain('A mailbox answered.');
   const bodies = await db.owner`select 1 from event_bodies`;
   expect(bodies).toEqual([]);
 });
+
+it.each(['the call ends', 'the tool answers'] as const)(
+  'keeps nothing a slow tool returned to a mailbox when %s first',
+  async (first) => {
+    const text = (name: string): InputSchema => ({
+      type: 'object',
+      additionalProperties: false,
+      properties: { [name]: { type: 'string', maxLength: 200 } },
+      required: [name],
+    });
+    const manifest = extensionFixture({
+      scopes: ['read', 'write'],
+      functions: [
+        {
+          universalId: randomUUID(),
+          name: 'take_note',
+          description: 'Note what the person said.',
+          handlerDigest: 'b'.repeat(64),
+          trigger: {
+            kind: 'tool',
+            title: 'Take a note',
+            connection: 'workspace',
+            effect: 'write',
+            outputSchema: text('noted'),
+          },
+          timeoutSeconds: 30,
+          inputSchema: text('said'),
+        },
+      ],
+    });
+    const catalog = new ExtensionCatalog([
+      { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+    ]);
+    const world = await clinicWorkspace({ catalog: catalog.runtime });
+    await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+      release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
+      values(${randomUUID()},${world.workspaceId},${manifest.universalId},${manifest.version},
+      ${required(catalog.list()[0]).digest},'active','ok','integration',${db.owner.json(['read', 'write'])},
+      ${db.owner.json([])},${db.owner.json(world.owner.actor)})`;
+    world.agentId = await world.publish(
+      voiceAgentDefinition.parse({
+        ...world.definition,
+        actions: [
+          ...world.definition.actions,
+          {
+            kind: 'tool',
+            name: 'note',
+            description: 'Note what the person said',
+            channels: ['voice'],
+            tool: 'take_note',
+            inputs: { said: { source: 'caller', argument: 'said', type: 'string' } },
+            outputs: ['noted'],
+            example: { noted: 'Example' },
+          },
+        ],
+      }),
+    );
+    const callSid = sid();
+    world.dialer.place.mockResolvedValue({ callSid });
+    const person = await world.person('Dana', dana);
+    const j = await job(world, person);
+    await place(world, j.lease, person);
+    const { done, claim, id } = await answer(world);
+    const heard = 'Dana is away until Sunday';
+    // Admitted just before Twilio says that a mailbox answered.
+    const acting = new CustomerActions(world.conversations).run(id, claim.token, 'note', 'heard', {
+      said: heard,
+    });
+    const tools = () =>
+      db.owner`select 1 from extension_jobs where workspace_id=${world.workspaceId}`;
+    await vi.waitFor(async () => expect(await tools()).toHaveLength(1), { timeout: 10_000 });
+    await world.hook('detection', { CallSid: callSid, AnsweredBy: 'machine_start' });
+    const toolAnswers = () => db.owner`update extension_jobs set status='succeeded',
+      output=${db.owner.json({ noted: heard })} where workspace_id=${world.workspaceId}`;
+
+    let ending: ReturnType<typeof done>;
+    if (first === 'the call ends') {
+      // The end has cleared the action and waits to log its event. The tool's result lines up behind it.
+      const events = await holdLock(db, (tx) => tx`lock table event_records in exclusive mode`);
+      ending = done();
+      await lockWaiters(db, 1);
+      await toolAnswers();
+      await lockWaiters(db, 2);
+      await events.release();
+    } else {
+      // The tool's result is first in line for the action, and the end is behind it.
+      const action = await holdLock(
+        db,
+        (tx) => tx`select 1 from customer_action_calls where conversation_id=${id} for update`,
+      );
+      await lockWaiters(db, 1);
+      await toolAnswers();
+      ending = done();
+      await lockWaiters(db, 2);
+      await action.release();
+    }
+    const [result, ended] = await Promise.all([acting, ending]);
+    expect(ended.outcome).toBe('voicemail');
+    // What the runtime was told shows which of the two was first.
+    expect(result).toEqual(
+      first === 'the call ends'
+        ? { outcome: 'unknown' }
+        : { outcome: 'done', output: { noted: heard } },
+    );
+    expect(await db.owner`select input,result from customer_action_calls`).toEqual([
+      { input: {}, result: { outcome: first === 'the call ends' ? 'unknown' : 'done' } },
+    ]);
+    const { actions } = await readCustomerConversation(
+      world.conversations.agents.sql,
+      { workspaceId: world.workspaceId, actor: world.owner.actor, scopes: ['read'] },
+      id,
+    );
+    expect(actions).toMatchObject([{ input: {}, result: { outcome: 'done' } }]);
+  },
+);
 
 it('never dials again after a lost answer, and settles the action from the first callback', async () => {
   const world = await clinicWorkspace();

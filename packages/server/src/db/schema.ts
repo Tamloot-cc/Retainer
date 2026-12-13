@@ -3203,6 +3203,9 @@ export const aiUsage = pgTable(
     uniqueIndex('ai_usage_agent_step_uq')
       .on(t.agentSessionId, t.agentStepId)
       .where(sql`${t.kind} = 'agent'`),
+    index('ai_usage_conversation_idx')
+      .on(t.workspaceId, t.customerConversationId)
+      .where(sql`${t.customerConversationId} is not null`),
     check(
       'ai_usage_tokens',
       sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.cacheReadTokens} >= 0 and ${t.cacheWriteTokens} >= 0`,
@@ -4695,6 +4698,8 @@ export const customerConversations = pgTable(
     deadline: timestamptz('deadline').notNull(),
     model: jsonb('model').notNull(),
     scope: jsonb('scope'),
+    /** What the agent was told about the customer at its latest claim (voice agents spec §7). */
+    brief: jsonb('brief'),
     textHistory: jsonb('text_history').notNull().default([]),
     turns: integer('turns').notNull().default(0),
     slots: jsonb('slots').notNull().default({}),

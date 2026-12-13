@@ -1,5 +1,6 @@
 import { customerAction } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { callerValue } from './actions.js';
 import { customerTool } from './definition.js';
 
 describe('customer action tool parameters', () => {
@@ -50,5 +51,39 @@ describe('customer action tool parameters', () => {
     const pattern = new RegExp(phone?.pattern ?? '');
     expect(pattern.test('+972501234567')).toBe(true);
     expect(pattern.test('0501234567')).toBe(false);
+  });
+
+  it.each([
+    {
+      type: 'date' as const,
+      good: ['2026-12-13'],
+      bad: ['יום ראשון, 13 בדצמבר', '13/12/2026', '2026-12-13T09:30:00Z'],
+    },
+    {
+      type: 'datetime' as const,
+      good: ['2026-12-13T09:30:00+02:00', '2026-12-13T07:30:00Z'],
+      bad: ['יום ראשון, 13 בדצמבר', '2026-12-13', '2026-12-13T09:30:00'],
+    },
+  ])('tells the model the $type format the server accepts', ({ type, good, bad }) => {
+    const binding = { source: 'caller', argument: 'when', type } as const;
+    const action = customerAction.parse({
+      kind: 'create',
+      name: 'save_time',
+      description: 'Save when to call back',
+      channels: ['voice'],
+      object: '11111111-1111-4111-8111-111111111111',
+      values: { when: binding },
+    });
+    const when = customerTool(action, {}).parameters.properties.when;
+    const example = when?.description?.match(/such as (\S+)\.$/)?.[1];
+    for (const value of [example, ...good]) expect(callerValue(binding, value)).toBe(value);
+    for (const value of bad) expect(() => callerValue(binding, value)).toThrow(/^Give /);
+    if (type === 'date') {
+      const pattern = new RegExp(when?.pattern ?? '');
+      expect(good.every((value) => pattern.test(value))).toBe(true);
+      expect(bad.some((value) => pattern.test(value))).toBe(false);
+      // The pattern cannot tell a day that does not exist. The server does.
+      expect(() => callerValue(binding, '2026-02-31')).toThrow('Give a real date');
+    }
   });
 });

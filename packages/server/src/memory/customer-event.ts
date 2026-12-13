@@ -95,9 +95,22 @@ export async function logCustomerEvent(
     if (entry.matched) matched.add(id);
     if (entry.createdContact) createdContacts.add(id);
   }
+  // One contact holds the number, so it took part even if no action touched it.
+  // When several do, only an action shows which one it was.
+  const bindings = await readWorkspaceBindings(tx, workspace);
+  const contacts =
+    bindings && row.direction === 'inbound'
+      ? await tx<{ id: string }[]>`select distinct r.id from records source
+          join records r on r.workspace_id = source.workspace_id
+            and r.id = coalesce(source.merged_into_id, source.id)
+          where source.workspace_id = ${workspace} and r.deleted_at is null
+            and r.object_type_id = ${bindings.contact.object}
+            and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
+            and source.id = any(${(row.scope ?? []).flatMap(({ id, matched }) => (matched ? [id] : []))}::uuid[])`
+      : [];
+  const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
   const participants = matched.size ? matched : createdContacts;
-  const recordId =
-    call?.called ?? (participants.size === 1 ? participants.values().next().value : undefined);
+  const recordId = call?.called ?? only(contacts.map(({ id }) => id)) ?? only([...participants]);
   const occurredAt = row.started_at ?? row.created_at;
   const medium = row.channel === 'voice' ? 'call' : 'message';
   const fields = mediumFields(object, medium);
@@ -147,9 +160,8 @@ export async function logCustomerEvent(
   const [recording] = await tx`select id from recordings
     where id = ${row.id} and source = 'call' and event_id is null for update`;
   if (recording) {
-    const [settings, bindings, readOnly] = await Promise.all([
+    const [settings, readOnly] = await Promise.all([
       readNotesSettings(tx),
-      readWorkspaceBindings(tx, workspace),
       readOnlyFieldsFor(tx, { workspaceId: workspace }),
     ]);
     const field = configuredNotesField(schema, settings, object.id, bindings, readOnly);

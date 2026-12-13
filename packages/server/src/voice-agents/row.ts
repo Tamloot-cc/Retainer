@@ -3,6 +3,7 @@ import type {
   CustomerChannel,
   CustomerFinish,
   CustomerModel,
+  CustomerOutcome,
   CustomerTranscript,
   VoiceAgentDefinition,
 } from '@retainer/shared';
@@ -42,12 +43,14 @@ export type ConversationRow = {
   deadline: Date;
   model: CustomerModel;
   scope: CustomerScope | null;
+  brief: unknown[] | null;
   slots: Record<string, Slot>;
   text_history: CustomerTranscript;
   turns: number;
   started_at: Date | null;
   ended_at: Date | null;
   finish: CustomerFinish | null;
+  outcome: CustomerOutcome | null;
   event_id: string | null;
   created_at: Date;
 };
