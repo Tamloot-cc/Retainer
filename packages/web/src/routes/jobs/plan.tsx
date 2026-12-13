@@ -24,7 +24,7 @@ import {
 } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { useRoutineChat } from '../routines/agent-chat.js';
+import { useStartChat } from '../agent/use-start-chat.js';
 import { byCursor, QueryError } from '../state.js';
 import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
@@ -50,7 +50,7 @@ export function JobPlanPage() {
   });
   const plan = query.data;
   const navigate = useNavigate();
-  const edit = useRoutineChat();
+  const edit = useStartChat();
   const base =
     plan?.kind === 'shared' &&
     plan.canEdit &&

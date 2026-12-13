@@ -40,8 +40,6 @@ function describeAction(approval: CliBrowserApproval) {
   switch (action.operation) {
     case 'archive job plan':
       return `Archive job plan “${field('name')}” (${field('id')}) in ${targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded.`;
-    case 'archive routine':
-      return `Archive routine “${field('name')}” (${field('id')}) in ${targetName}. Its runs stop. This cannot be undone.`;
     case 'enable extension':
       return `Enable extension “${field('name')}” (${field('id')}) in ${targetName} and restore its access.`;
     case 'delete workspace':

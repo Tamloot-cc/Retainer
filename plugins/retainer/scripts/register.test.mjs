@@ -343,7 +343,7 @@ describe('the spinner', () => {
     assert.equal(activity('mcp__plugin_retainer_retainer__log_event'), 'logging');
     assert.equal(activity('mcp__plugin_retainer_retainer__upsert_records'), 'saving');
     assert.equal(activity('mcp__plugin_retainer_retainer__remember'), 'remembering');
-    assert.equal(activity('mcp__plugin_retainer_retainer__propose_routine'), 'working');
+    assert.equal(activity('mcp__plugin_retainer_retainer__prepare_job'), 'working');
     assert.equal(activity('mcp__retainer__search'), 'searching');
   });
 

@@ -559,7 +559,6 @@ const reviewCollection = <T extends z.ZodType>(value: T) =>
     unresolvedParticipants: value,
     mergeSuggestions: value,
     deletionRequests: value,
-    agentQuestions: value,
     jobQuestions: value.optional(),
   });
 const linkedRecord = z.object({
@@ -840,7 +839,6 @@ const responses = {
       actor: actorSchema,
       scopes: z.array(z.enum(['read', 'write', 'schema:write', 'admin'])),
       person: z.boolean(),
-      routinesAvailable: z.literal(true).optional(),
       jobsAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
     }),
@@ -1087,18 +1085,6 @@ const responses = {
       unresolvedParticipants: z.array(unresolvedParticipant),
       mergeSuggestions: z.array(mergeSuggestion),
       deletionRequests: z.array(deletionRequest),
-      agentQuestions: z.array(
-        z.object({
-          id,
-          enrollmentId: id,
-          routine: z.object({ id, name: text }),
-          record: z.object({ id, label: text.nullable() }),
-          startedBy: actorSchema,
-          question: text,
-          options: z.array(text),
-          createdAt: timestamp,
-        }),
-      ),
       jobQuestions: z
         .array(
           z.object({

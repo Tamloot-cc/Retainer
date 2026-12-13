@@ -8,7 +8,6 @@ import { AppError } from '../errors.js';
 import { connectionMeasures } from '../extensions/measures.js';
 import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
-import { routineRetirementReadiness } from '../routine-runtime/retirement.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
 import { purgeAfter, purgeDeletedWorkspaces, restoreWorkspace } from '../workspaces/deletion.js';
 import {
@@ -63,9 +62,6 @@ Jobs
                                            Remove an archived or never-approved plan for good,
                                            with its versions, drafts, triggers and jobs
 
-Legacy routines
-  retainer-ops routine retirement-readiness --workspace <slug|id>
-                                           List database blockers before retiring the routine runner
 
 Customer phone numbers (set up the number and webhook in Twilio first)
   retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
@@ -408,24 +404,6 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
           result,
         );
         return 0;
-      }
-      case 'routine retirement-readiness': {
-        const { id, slug } = await getWorkspace(io.sql, required(values.workspace, 'workspace'));
-        const readiness = await routineRetirementReadiness(io.sql, id);
-        const blockers = Object.entries(readiness.blockers)
-          .filter(([, count]) => count > 0)
-          .map(
-            ([kind, count]) =>
-              `  ${kind.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}: ${count}`,
-          );
-        print(
-          [
-            `Legacy routine retirement blockers for ${slug} (${id})${readiness.ready ? ': none' : ':'}`,
-            ...blockers,
-          ].join('\n'),
-          { workspace: { id, slug }, ...readiness },
-        );
-        return readiness.ready ? 0 : 1;
       }
       case 'number assign': {
         const assigned = await assignCustomerNumber(io.sql, {

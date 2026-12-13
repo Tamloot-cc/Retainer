@@ -1,9 +1,4 @@
-import {
-  JOB_RUNNER_FUNCTION_ID,
-  JOB_RUNNER_REGISTRATION_ID,
-  ROUTINE_RUNNER_FUNCTION_ID,
-  ROUTINE_RUNNER_REGISTRATION_ID,
-} from '@retainer/shared';
+import { JOB_RUNNER_FUNCTION_ID, JOB_RUNNER_REGISTRATION_ID } from '@retainer/shared';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
@@ -33,10 +28,8 @@ export async function lambdaRuntimeCompatible(
     const executable = registry.lookup(entry.registrationId, entry.releaseDigest, entry.functionId);
     // First-party runners have pinned identities and report job-mode health.
     if (
-      (executable.registrationId === ROUTINE_RUNNER_REGISTRATION_ID &&
-        executable.functionId === ROUTINE_RUNNER_FUNCTION_ID) ||
-      (executable.registrationId === JOB_RUNNER_REGISTRATION_ID &&
-        executable.functionId === JOB_RUNNER_FUNCTION_ID)
+      executable.registrationId === JOB_RUNNER_REGISTRATION_ID &&
+      executable.functionId === JOB_RUNNER_FUNCTION_ID
     ) {
       const prior = targets.get(executable.driverTarget);
       if (prior && (prior.mode !== 'job' || prior.digest !== executable.releaseDigest))

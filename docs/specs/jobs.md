@@ -3,13 +3,13 @@
 Status: **proposed** 2026-12-08, **built in part** by 2026-12-09. The engine,
 the agent call, the REST and SDK surface, the web screens, the CLI and MCP
 controls, Calendar and extension tools, and drafting in chat have merged
-(#346 to #353, §16). Legacy routines still run standing work (§16). This
+(#346 to #353, §16). This
 spec stays design-level. It fixes the parts and how work moves between them.
 The columns, routes and sandbox SDK are in
 [jobs-contract.md](jobs-contract.md). The lifecycle is model-checked in
 [`docs/tla/jobs`](../tla/jobs/README.md). Authoring across Chat, MCP and CLI
 is proposed in [jobs-authoring.md](jobs-authoring.md), and the legacy cutover
-is in [jobs-legacy-cutover.md](jobs-legacy-cutover.md).
+is in jobs-legacy-cutover.md (retired).
 
 Revised the same day after a critical review of the first draft. It found
 five gaps. Their fixes are in §4.1 (a one-off job), §5 (three routing rules
@@ -43,20 +43,9 @@ It comes from the design discussion on
 at <https://claude.ai/artifact/H76iXaqXYUCDb2BFvP6Myj>, tracked in
 `artifacts/jobs/retainer-jobs.html`.
 
-It replaces these as one feature, step by step:
-
-- [routines.md](routines.md): a routine becomes a plan with a trigger.
-- [routine-enrollments.md](routine-enrollments.md): an enrollment becomes a
-  job.
-- [agent.md](agent.md) §9: an agent task becomes the agent call that a
-  plan's code makes. The chat stays as it is.
-- The agent-first routines proposal in #342.
 
 [voice-agents.md](voice-agents.md) is not changed by this version (§15).
 
-Existing routine and enrollment records stay available. Jobs are introduced
-alongside them, with legacy execution retained for standing and in-progress
-work during the [cutover](jobs-legacy-cutover.md).
 
 What does not change: Retainer's core calls no model, every write carries an
 actor taken from the credential, code runs in the closed sandbox, and the
@@ -111,8 +100,6 @@ Decided with the product owner on 2026-12-08:
 - **A run can schedule the job's next look itself** (§7).
 - **A member's one-off job may send without an admin's approval** (§4.1).
 - **A merged record keeps its job, and a deleted record stops it** (§8).
-- **Built beside routines.** Keep legacy execution until its remaining work
-  settles and its callers have verified replacements (§16).
 - **Deferred:** voice agents, and privacy and hidden instructions. They
   must not shape this version.
 
@@ -329,8 +316,7 @@ transition in the record write transaction using its previous and resulting
 values. Persist its occurrence ID and the matching approved plan version
 there. Dispatch may drain those occurrences later. Two transitions that
 happen before dispatch must produce two jobs even if the record has since
-changed again. The routines matcher coalesces by record and cannot supply
-this guarantee. An event that starts jobs is captured the same way: one
+changed again. An event that starts jobs is captured the same way: one
 occurrence for each linked record of the trigger's focus object, carrying
 the event's ID. The dispatcher then starts the job as for a record change.
 
@@ -485,8 +471,7 @@ The cases behind the rules:
   reopen the job, but it reaches the plan's event triggers, which can start
   a new one (§5.2).
 
-Enrollments worked this way, and their states were checked with TLA+
-(`docs/tla/routines`). Jobs have their own model in
+The Jobs state machine is modeled in
 [`docs/tla/jobs`](../tla/jobs/README.md). It includes the upgrade's two
 transitions at claim: a stop by rule and a move to the active version. TLC
 explored 22,778,649 states with no violation, and seventeen mutations of the
@@ -747,7 +732,7 @@ compiled against them when it is checked. The full contract is in
 - **The run waits while the agent works.** The call returns when the
   agent's turn ends, so the code reads top to bottom, with no parking and
   no replay. How long it may last is a limit on the plan version: 120
-  seconds by default and 600 at most, where a routine run had 300. The
+  seconds by default and 600 at most, with a separate limit for each action. The
   earlier design parked the run and replayed it from the top, which is where
   `diverged` runs came from.
 - **If the worker dies while the run waits,** reuse a completed answer for the same
@@ -1110,10 +1095,6 @@ the sweep (§5.3). What it leaves out on purpose is in
 
 ## 16. Delivery
 
-Jobs are built beside routines. Preserve legacy history and receipts, let
-admitted work settle, and keep extension-owned agent tasks available. Move
-new manual starts only for workspaces with verified replacements. Standing
-legacy work follows the [cutover checks](jobs-legacy-cutover.md).
 
 The design proposed three PRs. The work landed as eight, all on 2026-12-09.
 The first merge held the contents of both proposed PRs 1 and 2, including the
@@ -1139,17 +1120,6 @@ survives Stop, and a scoped agent visit reuses its durable answer
 (`job-runtime.test.ts`). No single test runs "a task moves to Done" through
 to the sent email, so that "done when" check is not recorded as met.
 
-The legacy runner is still deployed. It runs standing schedules and record
-triggers, admitted runs and enrollments, and their answers. New manual
-starts switch to Jobs per workspace through
-`RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES`. Standing work moves only after
-the readiness check in the cutover document passes.
-
-Reused as they are, from below the routine layer: the sandbox and runner
-package, extension tools, the agent runtime's turn and the type check.
-Record-change triggers did not reuse the routine matcher or the change feed's
-coalescing. The change collector now captures each qualifying transition in
-the record's own write (§5.1).
 
 The [Jobs upgrade](jobs-upgrade.md) is delivered in two PRs (its §20). The
 first holds the server and the runner: the sweep and `job_sweeps`, filters
@@ -1192,8 +1162,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 
 Not built: saving a one-off as a shared plan, authoring from MCP and the CLI
 (one-off drafts need the web chat), webhook triggers, voice agents, the
-streak display, and the upgrade's screens. The legacy routine runner is also
-still running (§16).
+streak display, and the upgrade's screens.
 
 Where the upgrade's build differs from [jobs-upgrade.md](jobs-upgrade.md)
 §7 to §12. Its §22 lists the same choices from the upgrade's side:

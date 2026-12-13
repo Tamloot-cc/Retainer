@@ -7,13 +7,7 @@ import {
   type VerifiedModelToken,
 } from '../extension-runtime/tokens.js';
 import { readCapped } from '../http/request.js';
-import {
-  allowedPath,
-  MODEL_ID,
-  refusedBeta,
-  refusedBody,
-  refusedRoutineBody,
-} from './allowlist.js';
+import { allowedPath, MODEL_ID, refusedBeta, refusedBody, refusedScopedBody } from './allowlist.js';
 import { type CapturePolicy, captureFor } from './capture.js';
 import type { ModelTrace, RecordTrace } from './trace.js';
 import { providerErrorCode, UsageMeter, type UsageReport } from './usage.js';
@@ -116,7 +110,7 @@ export function createModelProxy(options: ModelProxyOptions) {
       return anthropicError(
         404,
         'not_found_error',
-        `${request.method} ${path} is not available with ${claims.kind === 'routine' ? "a routine's" : claims.kind === 'job' ? "a job's" : 'a recording notes'} model token`,
+        `${request.method} ${path} is not available with ${claims.kind === 'job' ? "a job's" : 'a recording notes'} model token`,
       );
     const beta = refusedBeta(request.headers.get('anthropic-beta'));
     if (beta) return anthropicError(beta.status, beta.type, beta.message);
@@ -140,7 +134,7 @@ export function createModelProxy(options: ModelProxyOptions) {
       }
       const refused = refusedBody(parsed);
       if (refused) return anthropicError(refused.status, refused.type, refused.message);
-      const narrowed = claims.kind !== 'model' ? refusedRoutineBody(parsed, claims) : undefined;
+      const narrowed = claims.kind !== 'model' ? refusedScopedBody(parsed, claims) : undefined;
       if (narrowed) return anthropicError(narrowed.status, narrowed.type, narrowed.message);
       const message = parsed as { stream?: unknown; model?: unknown };
       streamed = message.stream === true;

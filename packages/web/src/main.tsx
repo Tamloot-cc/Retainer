@@ -268,7 +268,6 @@ function Layout() {
             key={preferenceScope}
             preferenceScope={preferenceScope}
             workspace={session.workspace.name}
-            routinesAvailable={session.routinesAvailable === true}
             jobsAvailable={session.jobsAvailable === true}
             agentAvailable={session.agentAvailable === true}
             user={{
@@ -360,7 +359,6 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
   for (const key of [
     'tab',
     'cursor',
-    'agentQuestionsCursor',
     'filter',
     'sort',
     'assertion',
@@ -400,11 +398,6 @@ const rootRoute = createRootRoute({
     </Page>
   ),
   errorComponent: RouteError,
-});
-const routinesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/routines',
-  component: Outlet,
 });
 
 const jobsRoute = createRoute({
@@ -504,14 +497,6 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: '/routine-actions/$workspaceId/$actionId',
-    component: lazyRouteComponent(
-      () => import('./routes/routines/action-review.js'),
-      'RoutineActionReviewPage',
-    ),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
     path: '/',
     beforeLoad: ({ search }) => {
       if (
@@ -522,7 +507,6 @@ const routeTree = rootRoute.addChildren([
           'mergeSuggestions',
           'deletionRequests',
           'unresolvedParticipants',
-          'agentQuestions',
           'jobQuestions',
         ].includes(search.tab ?? '')
       ) {
@@ -648,23 +632,6 @@ const routeTree = rootRoute.addChildren([
     path: '/voice-agents/$id',
     component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),
-  routinesRoute.addChildren([
-    createRoute({
-      getParentRoute: () => routinesRoute,
-      path: '/',
-      component: lazyRouteComponent(() => import('./routes/routines/list.js'), 'RoutinesPage'),
-    }),
-    createRoute({
-      getParentRoute: () => routinesRoute,
-      path: '$id',
-      component: lazyRouteComponent(() => import('./routes/routines/detail.js'), 'RoutinePage'),
-    }),
-    createRoute({
-      getParentRoute: () => routinesRoute,
-      path: '$id/runs/$run',
-      component: lazyRouteComponent(() => import('./routes/routines/run.js'), 'RoutineRunPage'),
-    }),
-  ]),
   jobsRoute.addChildren([
     createRoute({
       getParentRoute: () => jobsRoute,
@@ -953,7 +920,7 @@ const LazyCliApproval = lazy(() =>
   })),
 );
 const WORKSPACE_REVIEW_PATH =
-  /^\/app(?:\/staff)?(\/(?:builds|routine-actions|record-actions|deletion-requests)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
+  /^\/app(?:\/staff)?(\/(?:builds|record-actions|deletion-requests)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
   loadModule('WorkspaceAccountPage', () => import('./accounts/your-account.js')).then((m) => ({

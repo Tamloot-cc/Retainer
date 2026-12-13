@@ -30,8 +30,9 @@ describe('Review inbox explanations', () => {
     const onChange = vi.fn();
     render(
       <ReviewCategories
+        jobsAvailable
         value="pendingAssertions"
-        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1, agentQuestions: 1 }}
+        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1, jobQuestions: 1 }}
         onChange={onChange}
       />,
     );
@@ -44,8 +45,8 @@ describe('Review inbox explanations', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Structure changes (0)' }));
     expect(onChange).toHaveBeenCalledWith('schema');
     expect(screen.getByRole('button', { name: 'Participant issues' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Agent questions (1)' }));
-    expect(onChange).toHaveBeenCalledWith('agentQuestions');
+    await userEvent.click(screen.getByRole('button', { name: 'Questions (1)' }));
+    expect(onChange).toHaveBeenCalledWith('jobQuestions');
   });
   it('distinguishes a proposed value from the value the record currently holds', () => {
     render(<ReviewComparison current="CTO" proposed="CEO" />);

@@ -1341,8 +1341,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
 }
 
 /**
- * The bar's actions for the selected rows: a "Run routine" menu when there
- * are routine buttons, then Change and Danger as buttons.
+ * Actions for the selected rows.
  */
 function SelectionActions({
   actions,

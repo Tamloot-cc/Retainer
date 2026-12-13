@@ -1,5 +1,8 @@
 # Building in the chat: dashboards, views, routines and voice agents
 
+> Historical design note. [Jobs](jobs.md) replaced Routines. The original
+> Routine APIs, enrollments and runner described below have been removed.
+
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
 chats pinned before that rollout where it describes draft handoffs.
@@ -7,8 +10,8 @@ chats pinned before that rollout where it describes draft handoffs.
 Status: **decided**, 2026-11-27. A short shared design, not a build spec.
 Each feature's own spec says how it does each step:
 [dashboards.md](dashboards.md) (shipped), [views.md](views.md) (shipped)
-and [routines.md](routines.md), built in the chat as
-[routines-in-chat.md](routines-in-chat.md) says (shipped; §5.1 here).
+and routines.md (retired), built in the chat as
+routines-in-chat.md (retired) says (shipped; §5.1 here).
 Each feature page's **New** button opens a chat that explains the steps
 and preselects the feature's skill (§5.2).
 
@@ -163,7 +166,7 @@ change when the chat builds routines:
   called the model through the proxy, is gone; the chat's agent builds.
 
 How the `retainer-routine` fence and the card work in detail is in
-[routines-in-chat.md](routines-in-chat.md), including the daily model cap:
+routines-in-chat.md (retired), including the daily model cap:
 dry runs stop at half of it, so a long chat cannot use up what live
 routines need.
 

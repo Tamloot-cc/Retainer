@@ -307,7 +307,7 @@ export function normalizeFieldValue(field: ValueField, value: unknown): unknown 
 
 /**
  * How a write may set a field: whether a create must set it, and whether it
- * takes null. Every write's validation and the routine SDK's generated types
+ * takes null. Every write's validation and the Job SDK's generated types
  * both read these, so the two cannot disagree.
  */
 export function writeRules(field: ValueField): { required: boolean; acceptsNull: boolean } {

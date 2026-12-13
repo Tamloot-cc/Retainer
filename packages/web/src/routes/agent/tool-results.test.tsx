@@ -35,7 +35,7 @@ describe('chat tool-result cards', () => {
         }),
         result('prepare_build', {
           ok: true,
-          feature: 'routine',
+          feature: 'voice_agent',
           draftId: 'draft-3',
           title: 'Follow up',
         }),
@@ -50,29 +50,7 @@ describe('chat tool-result cards', () => {
     expect(toolCards(message)).toEqual([
       { type: 'build', feature: 'dashboard', draftId: 'draft-1', title: 'Dashboard' },
       { type: 'build', feature: 'view', draftId: 'draft-2', title: 'Pipeline' },
-      { type: 'build', feature: 'routine', draftId: 'draft-3', title: 'Follow up' },
+      { type: 'build', feature: 'voice_agent', draftId: 'draft-3', title: 'Follow up' },
     ]);
-  });
-
-  it('takes only an approved version and its explicit target records from the run tool result', () => {
-    const action = {
-      routineId: 'routine-1',
-      versionId: 'version-2',
-      versionNumber: 2,
-      actionId: 'action-1',
-      name: 'Follow up',
-      summary: 'Read the current stage.',
-      expiresAt: '2026-11-30T00:00:00.000Z',
-      records: [{ id: 'record-1', label: 'Acme' }],
-    };
-    const message = {
-      id: 'assistant',
-      role: 'assistant',
-      parts: [
-        result('prepare_routine_run', { ...action, records: [] }),
-        result('prepare_routine_run', action),
-      ],
-    } as ChatMessage;
-    expect(toolCards(message)).toEqual([{ type: 'run', action }]);
   });
 });

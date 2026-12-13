@@ -1,12 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { RoutineExecutor } from '../../src/worker/routines.js';
+import { installedTools } from '../../src/extensions/tools.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { bindingStamp, extensionFixture } from '../helpers/extensions.js';
@@ -15,8 +14,7 @@ import { testRunTokens } from '../helpers/model.js';
 /**
  * A standalone app with a hosted tool (extensions spec 8, 9.4), against real
  * Postgres: its own key writes the tool's generated secret, the tool is ready
- * only with a live credential and that secret, a routine calls it, and the
- * app's write citing the tool call carries the routine in its cause chain.
+ * only with a live credential and that secret.
  * The app's contributed fields are installation-owned.
  */
 const db = useTestDatabase(),
@@ -163,7 +161,6 @@ async function setup(execution: 'standalone' | 'hosted' = 'standalone') {
     extensionActivation: new Set([release.digest]),
     extensionSecrets: broker,
     runTokens: tokens,
-    routines: { available: true, modelAvailable: false },
   });
   const { workspace, keys } = await app.setupWorkspace(
     { name: `Standalone tools ${randomUUID()}` },
@@ -237,13 +234,13 @@ async function setup(execution: 'standalone' | 'hosted' = 'standalone') {
   };
   const readSecret = (key: string) =>
     app.request(`/v1/extensions/${installationId}/runtime/secrets/toolKey`, { key });
-  const toolStatus = async () => {
-    const capabilities = await app.request('/v1/routines/capabilities', { key: keys.admin });
-    expect(capabilities.status, JSON.stringify(capabilities.body)).toBe(200);
-    return (capabilities.body.tools as { name: string; status: string }[]).find(
-      (tool) => tool.name === 'find_slots',
-    )?.status;
-  };
+  const toolStatus = async () =>
+    inWorkspace(
+      app.sql,
+      workspace.id,
+      async (tx) =>
+        (await installedTools(tx, catalog.runtime)).find((t) => t.name === 'find_slots')?.status,
+    );
   return {
     app,
     catalog,
@@ -313,105 +310,6 @@ describe('standalone app with a hosted tool', () => {
     const results = await Promise.all([s.writeSecret(key, 1), s.writeSecret(key, 1)]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(results.find((r) => r.status === 409)?.body.error.details).toEqual({ revision: 2 });
-  });
-
-  it('carries a routine through its tool call into the write that cites it', async () => {
-    const s = await setup();
-    const { key } = await s.issue();
-    expect((await s.writeSecret(key, null)).status).toBe(200);
-    const executor = new RoutineExecutor({
-      sql: s.app.sql,
-      discoverySql: db.connect({ role: 'retainer_executor', max: 1 }),
-      tokens,
-      driver: {
-        invoke: (_e, invocation, signal) =>
-          executeRoutine(invocation, signal, s.app.inProcessFetch),
-      },
-      executable: { releaseDigest: 'a'.repeat(64) } as never,
-      apiOrigin: 'http://retainer.test/',
-      owner: 'test-executor',
-      config: { catalog: s.catalog.runtime, modelAvailable: false },
-    });
-    const source = {
-      manifest: {
-        when: { kind: 'manual', object: 'company', label: 'Find times' },
-        uses: { tools: ['find_slots'], model: false },
-      },
-      code: `export async function main({ retainer }: RoutineContext<'company'>) {
-  return await retainer.tools.find_slots({});
-}
-`,
-    };
-    const validated = await s.app.request('/v1/routines/validate', {
-      key: s.keys.admin,
-      body: source,
-    });
-    expect(validated.body.problems).toEqual([]);
-    await executor.tick();
-    const proposed = await s.app.request('/v1/routines', {
-      key: s.keys.admin,
-      body: {
-        ...source,
-        name: 'Find times',
-        description: 'Finds open times.',
-        summary: 'Finds open times.',
-        report: { verdict: 'full', gaps: [] },
-      },
-    });
-    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
-    const { routineId, versionId } = proposed.body;
-    await s.app.request(`/v1/routines/${routineId}/versions/${versionId}/approve`, {
-      key: s.keys.admin,
-      body: {},
-    });
-    const company = await s.app.request('/v1/objects/company/records', {
-      key: s.keys.admin,
-      body: { values: { name: 'Acme' } },
-    });
-    const pressed = await s.app.request(`/v1/routines/${routineId}/run`, {
-      key: s.keys.admin,
-      body: { recordIds: [company.body.id] },
-    });
-    expect(pressed.status, JSON.stringify(pressed.body)).toBe(202);
-    const claimed = await executor.claim(s.workspace, pressed.body.runs[0]);
-    if (!claimed) throw new Error('run not claimed');
-    const runToken = await tokens.issueRoutine(
-      s.workspace,
-      { runId: claimed.runId, routineId, fence: claimed.fence, mode: 'run', tools: claimed.tools },
-      new Date(Date.now() + 60000),
-    );
-    const called = await s.app.request('/v1/routines/runtime/effects', {
-      key: runToken,
-      body: { position: 1, operation: 'tool', args: { name: 'find_slots', input: {} } },
-    });
-    expect(called.status, JSON.stringify(called.body)).toBe(200);
-    const callId = called.body.tool.callId as string;
-
-    // The tool's function hands the call ID to the app; the app's write names it.
-    const bindings = await s.stamp(key);
-    const write = (causes: string[]) =>
-      s.app.request('/v1/objects/order/records', {
-        key,
-        headers: { 'Retainer-Caused-By': causes.join(', ') },
-        body: { values: { orderId: randomUUID(), title: 'Intro call' }, bindings },
-      });
-    const written = await write([callId]);
-    expect(written.status, JSON.stringify(written.body)).toBe(201);
-    const [change] = await db.owner<{ cause: string[]; cause_depth: number }[]>`
-      select cause,cause_depth from record_changes where record_id=${written.body.id}`;
-    expect(change?.cause).toEqual(expect.arrayContaining([routineId, s.installationId]));
-    expect(change?.cause_depth).toBe(1);
-
-    // A call that is not this app's retained tool call: write without it.
-    expect((await write([randomUUID()])).body.error?.code).toBe('cause_expired');
-    expect((await write(Array.from({ length: 9 }, () => callId))).status).toBe(400);
-    // Only the app's own credential may name causes.
-    const asAdmin = await s.app.request('/v1/objects/company/records', {
-      key: s.keys.admin,
-      headers: { 'Retainer-Caused-By': callId },
-      body: { values: { name: 'Globex' } },
-    });
-    expect(asAdmin.status).toBe(400);
   });
 });
 

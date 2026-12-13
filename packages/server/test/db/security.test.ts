@@ -338,7 +338,6 @@ describe('SECURITY DEFINER functions', () => {
     retainer_prune_model_call_payloads: 'retainer_executor',
     // Removes expired standalone definitions and receipts in bounded batches.
     retainer_prune_feature_build_drafts: 'retainer_executor',
-    retainer_prune_routine_actions: 'retainer_executor',
     retainer_lookup_api_key: RUNTIME_ROLE,
     retainer_lookup_extension_key: RUNTIME_ROLE,
     retainer_bootstrap_oauth_reference: null,
@@ -349,12 +348,7 @@ describe('SECURITY DEFINER functions', () => {
     // App sign-in finds the workspace, then checks membership as usual.
     retainer_extension_installation_workspace: 'retainer_control',
     retainer_retire_extension_secrets: RUNTIME_ROLE,
-    retainer_routine_changes_due: 'retainer_executor',
-    retainer_routine_enrollments_due: 'retainer_executor',
-    retainer_routine_retention_due: 'retainer_executor',
-    retainer_routine_runs_due: 'retainer_executor',
     retainer_jobs_due: 'retainer_executor',
-    retainer_routine_schedules_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
     // Validate a signed browser session's internal reference, and lock an active grant for a write.
     retainer_platform_admin_session: RUNTIME_ROLE,

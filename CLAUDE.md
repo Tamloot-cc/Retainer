@@ -21,9 +21,9 @@ rules.
   (`DATABASE_URL` required; fresh cloned database per test).
 - `pnpm dev` runs the server with `RETAINER_ROLE=all` from `.env`.
 - `pnpm test:docker` runs the Docker tests (extension sandbox; extensions,
-  routines, file storage and recording in Compose). CI runs them during
+  jobs, file storage and recording in Compose). CI runs them during
   releases. Run them before pushing a change to `docker/`, the extension
-  runtime, routines, file storage or recording.
+  runtime, jobs, file storage or recording.
 
 ## Worktrees
 
@@ -58,10 +58,9 @@ See `ARCHITECTURE.md` section 11 for the test layers and CI.
   `object_types` or `fields` directly.
 - Retainer's core (writes, conflict resolution, search, consolidation) stays
   deterministic and calls no model or embedding provider. Agents decide what
-  to write; the server validates, stores and retrieves. Extensions, routines
-  (including a routine's dry run) and the transcription and notes from recordings may
+  to write; the server validates, stores and retrieves. Extensions, jobs and the transcription and notes from recordings may
   call one, through the model proxy (`docs/specs/extensions-model-calls.md`,
-  `docs/specs/routines.md`, `docs/specs/recording.md` §6,
+  `docs/specs/jobs.md`, `docs/specs/recording.md` §6,
   `docs/specs/recording-notes.md` §6).
 - No embeddings or semantic search: search is Postgres full-text only.
 - Server folders import only from their own layer and those below it

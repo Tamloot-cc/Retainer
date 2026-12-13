@@ -4,8 +4,7 @@ Proposed for PR 1 of [Jobs](jobs.md). This document defines the database,
 HTTP and sandbox interfaces for the first engine. PR 1 ships the fixed-step
 path, including a typed model call and a Gmail send for “email me a summary
 when a task moves to Done.” PR 2 adds the blocking agent call and the Start
-card on the same admission and effect contracts. Existing routines,
-enrollments and agent tasks stay in service during both PRs.
+card on the same admission and effect contracts.
 
 [Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) proposes the
 shared preparation and browser review flow for new plans and revisions.
@@ -130,8 +129,6 @@ timers and starts write their inbox rows in their originating transaction.
   It may require one field key and one `enteredValue` for a scalar field.
   Match `before != enteredValue && after == enteredValue` against the committed
   change, with the field's normalized value and an explicit absent value.
-  Current `record_changes` carries changed keys and links, and the routine
-  matcher consults current records. Extend
   [`ChangeCollector`](../../packages/server/src/changes/collect.ts) to compare
   its existing before and after snapshots and insert `job_trigger_occurrences`
   in the CRM write transaction before acquiring the change counter. Match
@@ -158,7 +155,7 @@ timers and starts write their inbox rows in their originating transaction.
 - `schedule` without `records` is occurrence-only and has no focus. Use
   five-field cron and
   the workspace IANA time zone via
-  [the routine cron helpers](../../packages/server/src/routines/cron.ts).
+  [the Job cron helpers](../../packages/server/src/job-runtime/cron.ts).
   Store the unjittered tick and its due time separately. Choose a stable
   0–59 second offset from trigger ID and tick. Select only the latest elapsed
   tick after an outage, and wait for that tick's due time if necessary. A
@@ -266,7 +263,7 @@ Carry the inbox sources' cause IDs and maximum depth into the batch. CRM
 writes and queued tools inherit that cause, append the plan ID and increment
 depth. Filter a plan's own cause before starting or waking it and stop at
 the existing eight-hop ceiling. Keep the plan ID distinct from installation
-IDs. Reuse the routine matcher and the [change collector's cause path](../../packages/server/src/changes/collect.ts)
+IDs. Use the [change collector's cause path](../../packages/server/src/changes/collect.ts)
 as the reference for adding the job caller.
 
 A reply, event, answer, note or `action_retry` delivery, and a `start` that
@@ -327,8 +324,8 @@ closes unclaimed final work after the same window measured from when it
 became due. Clip each attempt's `effects_until` to the applicable cutoff and
 lease minus reporting grace. The executor can settle through the lease while
 its fence is current. Stop and expiry supersede a report in that grace
-period. See [routine runner limits](../../packages/shared/src/routines.ts)
-and [lease admission](../../packages/server/src/routine-runtime/admission.ts).
+period. See [Job runtime limits](../../packages/shared/src/job-runtime.ts)
+and [lease admission](../../packages/server/src/job-runtime/engine.ts).
 
 ### Locking and workers
 
@@ -345,9 +342,7 @@ Merge/delete must invoke the jobs lifecycle in the same record transaction.
 Schema and extension admission must precede the job lock. The change counter
 remains the last lock in a record write. Feed consumers read it without
 taking its lock. Gmail import holds the exclusive schema lock while it takes
-the mailbox thread lock and writes evidence, as described in §8. Use
-[`moveEnrollments` and `stopDeletedEnrollments`](../../packages/server/src/routine-runtime/enrollment-lifecycle.ts)
-as placement references, and add low-level jobs hooks at the corresponding
+the mailbox thread lock and writes evidence, as described in §8. Invoke lifecycle hooks at both
 [merge](../../packages/server/src/records/merge.ts) and
 [delete](../../packages/server/src/records/write.ts) sites.
 
@@ -355,8 +350,7 @@ Use bounded `SKIP LOCKED` claims, a per-workspace claim lock for the
 concurrency cap (`RETAINER_JOBS_CONCURRENCY` live leases, 1 to 32, four by
 default), and rotate across due workspaces. Candidates order by `urgent_at`
 first, then by when their work became due. The jobs executor needs adapters
-in the same Compose and Lambda
-entry points as routines, with a minute-scale due pass for timers and
+in Compose and Lambda, with a minute-scale due pass for timers and
 schedules. Code, model calls, agent calls and provider I/O all execute
 outside database transactions. Claim/recovery, Stop, retry, timer, expiry,
 delivery and settlement must agree on the same job lock and fence. The worker
@@ -444,9 +438,7 @@ same fence. An extension queue item carries the parent action and fence.
 It must check the same gate immediately before external dispatch, even if
 its own extension lease remains valid. PR 2 binds the nested agent turn to
 the parent job, batch, action and fence, with the same checks on every tool
-call. The existing routine task's `waiting` parent check cannot be used for
-a job turn because the job's sandbox is still running. See
-[routine authentication](../../packages/server/src/auth/routine.ts),
+call. See [Job task admission](../../packages/server/src/agent-runtime/job-tasks.ts),
 [tool queue admission](../../packages/server/src/extension-runtime/queue.ts)
 and [agent turn admission](../../packages/server/src/agent-runtime/turns.ts).
 
@@ -620,7 +612,7 @@ carries `liveJobs`, the live jobs that will continue on the version once it
 is approved. Keep `answerAgentQuestion` as the client entry point
 for answers. Use explicit mandatory idempotency keys on submission methods,
 following the existing
-[routine route](../../packages/server/src/api/routes/routines.ts) and
+[Jobs routes](../../packages/server/src/api/routes/jobs.ts) and
 [`RetainerClient`](../../packages/sdk/src/index.ts) patterns.
 
 First-party Retainer CLI decisions use the existing workspace elevation.
@@ -659,7 +651,7 @@ and polling rechecks the connection and version access.
 The launcher receives compiled code and a leased invocation. It returns the
 report to the executor over its private invocation channel, which owns
 settlement. Reuse the isolated subprocess, IPC, typed model proxy and
-compiler in [`packages/runner`](../../packages/runner/src/routine.ts).
+compiler in [`packages/runner`](../../packages/runner/src/job.ts).
 Add a jobs prelude and runner entry point with explicit intents and a fresh
 sandbox each attempt.
 Generate sandbox SDK types from shared contracts and the allowed workspace
@@ -797,12 +789,10 @@ establishes whether Gmail accepted the message.
   sandbox and a controlled model/Gmail adapter. Assert a reopen and second
   move to Done each have their own receipt. Change the active version before
   draining and assert each occurrence keeps its captured version. Verify durable due work in
-  Compose and Lambda executor paths, with no routine scheduler dependency.
+  Compose and Lambda executor paths.
 - Before PR 1, model admission, stable batches, fence loss, Stop, expiry
   and the clear-inbox rule in the jobs TLA+ model called for by
-  [Jobs §16](jobs.md#16-delivery). Use
-  [the enrollment model](../tla/routines/RoutineEnrollment.tla) as a reference
-  for overlapping deliveries and test the competing transitions with
+  [Jobs §16](jobs.md#16-delivery). Test competing transitions with
   concurrent Postgres operations during implementation.
 
 ## 8. Phase 1 server seams
@@ -816,15 +806,12 @@ Product routes pass the authenticated `Caller`.
 | Owner | Files and responsibilities |
 | --- | --- |
 | `jobs/contract` | `job-runtime/{types,delivery,state,engine,authority,actions}.ts`, `jobs/service.ts`, and the Jobs tables, migrations and database invariants. Owns captured-occurrence dispatch, receipt and inbox admission and schedule advancement in `jobs/sources.ts`. |
-| `jobs/model` | `changes/collect.ts`, record merge/delete call sites, `sources/gmail.ts` and `sources/job-gmail.ts`, Gmail observations and `routines/job-schedule.ts` with the time-zone hook. Owns source qualification, schedule calendar math and ingress fixtures. The calendar helpers are called by `jobs/sources.ts`. |
+| `jobs/model` | `changes/collect.ts`, record merge/delete call sites, `sources/gmail.ts` and `sources/job-gmail.ts`, Gmail observations and `job-runtime/schedule.ts` with the time-zone hook. Owns source qualification, schedule calendar math and ingress fixtures. The calendar helpers are called by `jobs/sources.ts`. |
 | Runtime lane | Runner, worker driver and execution loop, lease transport and the provider/action broker. The broker reserves thread ownership through `claimJobThread`. |
 | Product lane | `packages/shared/src/jobs-api.ts`, the public REST/MCP/chat/UI adapters and `packages/sdk`. Shared sandbox and transport contracts live separately in `packages/shared/src/job-runtime.ts`. |
 
 Keep `agent_tasks` for the extension and Jobs agent callers and
-`routine_model_days` for the shared workspace model quota used by Jobs.
-Keep stored routine and enrollment history available through the runtime
-handoff. Agree on the no-new-claims boundary and how to verify the drain
-before changing the legacy workers' claim or retention behavior.
+`job_model_days` for the workspace model quota used by Jobs.
 
 ### Capture, routing and record lifecycle
 
@@ -911,7 +898,7 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
   the latest elapsed UTC tick, uses the trigger ID for `sourceScope` and its
   unjittered ISO timestamp for `sourceId`, then commits the receipt, inbox
   and next tick together. A sweep's tick inserts its `job_sweeps` row
-  instead. `routines/job-schedule.ts` in the model lane exports
+  instead. `job-runtime/schedule.ts` in the model lane exports
   `jobScheduleDueAt(triggerId: string, tick: Date): Date`,
   `latestJobScheduleTick(cron: string, zone: string, first: Date, now: Date): Date`
   and `rescheduleJobsInZone(tx: Tx, workspaceId: string, zone: string): Promise<void>`.

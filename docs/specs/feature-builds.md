@@ -1,5 +1,8 @@
 # Building with agents in chat and over MCP
 
+> Historical design note. [Jobs](jobs.md) replaced Routines. The original
+> Routine APIs, enrollments and runner described below have been removed.
+
 Status: **implemented**, 2026-11-29. This contract covers new web chats
 and eligible MCP connections. The [workspace capabilities contract](workspace-capabilities.md)
 extends the same service to REST, the SDK, and new CLI chats. [Chat builds](chat-builds.md) describes the
@@ -12,7 +15,7 @@ earlier draft handoff for chats with their original pinned tools.
 | [Chat builds](chat-builds.md) §§2–5.1 and §6 (MCP) | Building starts in chat or over MCP. The shared service replaces feature-specific draft handoffs and keep calls. The **New** starters and suggestions in §5.2 carry forward. |
 | [Dashboards](dashboards.md) §§5.1–5.3, 6.3, 8.1 and 8.3 | The agent sends a complete program, edits identify a target and revision, and chat renders after preparation. Keep uses the dashboard's save validation. |
 | [Views](views.md) §§5.1–5.3 and 6.3 | Prepared drafts replace new view fences. **Open** uses a draft ID instead of settings in the URL. |
-| [Routines in chat](routines-in-chat.md) §§3.1, 4–6 and 8 | Checked sources and dry runs feed the same build draft as the other features. The keep receipt replaces matching a fence against prior proposals. Routine approval and dry-run limits still apply. |
+| Routines in chat (retired) §§3.1, 4–6 and 8 | Checked sources and dry runs feed the same build draft as the other features. The keep receipt replaces matching a fence against prior proposals. Routine approval and dry-run limits still apply. |
 | [Agent](agent.md) §§6.6 and 8.1 | Update the first-message context and tool groups for build-capable chats. Tool lists stay fixed for a chat's lifetime (§8.3). |
 
 At rollout, update [FRONTEND.md](../../FRONTEND.md) and the
@@ -59,7 +62,7 @@ such as a dashboard statement, a view setting, or a routine manifest path.
 | Routine | Checked `sourceId`, name, description, summary, report, optional flow, and optional preview reference. Check the source, target, report, and current type-check eligibility using the routines service. | Show Retainer's facts, current eligibility count, and the existing dry-run result when available. | Create an inactive proposal for a new routine or a new version. Approval is a separate action on the Routines page. |
 
 The first features are [Dashboards](dashboards.md), [Views](views.md), and
-[Routines](routines.md). A future feature joins the explicit set of supported
+Routines (retired). A future feature joins the explicit set of supported
 kinds once it has these pieces. The build contract uses feature-specific input
 schemas. Saved instances keep their existing domain tables, permissions, and
 routes. A build draft is separate from a saved instance.
@@ -179,13 +182,13 @@ Use the same tool-result rendering in the transcript for the **Run routine**
 card. Its result names an existing routine version and target records. Its
 button calls the existing manual-run endpoint with the person's credential.
 The invocation contract is in
-[Routines in chat §3.4](routines-in-chat.md#34-running-a-manual-routine-from-chat).
+Routines in chat §3.4 (retired).
 
 The same transcript rendering shows the **Start** card for
 `prepare_enrollment`. The approved version, records, input, limits, and tool
 account come from Retainer's prepared result. The button calls the routine
 enrollment endpoint with the person's session.
-[Routine enrollments §7](routine-enrollments.md#7-starting-from-the-chat)
+Routine enrollments §7 (retired)
 defines the action.
 
 ### Review page and lifetime

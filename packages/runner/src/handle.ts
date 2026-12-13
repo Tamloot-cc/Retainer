@@ -10,13 +10,11 @@ import {
   JOB_RUNTIME_LIMITS,
   jobCheckInvocationSchema,
   jobInvocationSchema,
-  routineInvocationSchema,
 } from '@retainer/shared';
 import { checkJobPlan, executeJobPlan } from './job.js';
 import { previewJobPlan } from './job-preview.js';
 import { settle } from './outcome.js';
 import { execute } from './registry.js';
-import { executeRoutine } from './routine.js';
 import { verifyWebhook } from './webhooks.js';
 
 export type RunnerMode = 'job' | 'verify' | 'both';
@@ -84,22 +82,6 @@ export async function handle(
       if (remaining <= 0 || remaining > JOB_RUNTIME_LIMITS.maxRunSeconds * 1000)
         return { status: 'failed', code: 'invalid_deadline' };
       return await executeJobPlan(job, AbortSignal.timeout(remaining));
-    }
-    if ((event as { kind?: string })?.kind === 'routine') {
-      if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
-      const routine = routineInvocationSchema.parse(event);
-      if (!releaseDigest || routine.releaseDigest !== releaseDigest)
-        return { status: 'failed', code: 'incompatible_runtime' };
-      const remaining = new Date(routine.deadline).getTime() - Date.now();
-      if (remaining <= 0 || remaining > 300000)
-        return { status: 'failed', code: 'invalid_deadline' };
-      const controller = new AbortController(),
-        timer = setTimeout(() => controller.abort(), remaining);
-      try {
-        return await executeRoutine(routine, controller.signal);
-      } finally {
-        clearTimeout(timer);
-      }
     }
     const verifying = (event as { kind?: string })?.kind === 'webhook';
     if ((verifying && mode === 'job') || (!verifying && mode === 'verify'))

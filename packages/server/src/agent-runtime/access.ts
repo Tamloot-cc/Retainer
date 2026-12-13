@@ -48,14 +48,14 @@ export type AgentOwner = { owner: string; personId: string | null; name: string 
 /**
  * The access and owner a caller may open and use chats with: a person's
  * session, the CLI login, or in key mode an API key. Machine credentials
- * (extension runs, installations, routines, apps connected over OAuth) get none,
+ * (extension runs, installations, apps connected over OAuth) get none,
  * and API keys only in key mode (`keys`), where nobody signs in.
  */
 export function agentAccessOf(
   caller: Caller,
   options: { keys: boolean },
 ): (AgentOwner & { access: AgentAccess }) | undefined {
-  if (caller.run || caller.installation || caller.routine || caller.agent) return undefined;
+  if (caller.run || caller.installation || caller.agent) return undefined;
   if (caller.cli) {
     return {
       access: { kind: 'cli', userId: caller.cli.userId, loginId: caller.cli.loginId },
@@ -201,23 +201,18 @@ export async function agentCaller(
 }
 
 type TaskGrantRow = {
-  caller_kind: 'routine' | 'extension' | 'job';
-  routine_run_id: string | null;
-  routine_id: string | null;
+  caller_kind: 'extension' | 'job';
   extension_job_id: string | null;
   installation_id: string | null;
   mode: 'run' | 'test' | 'dry';
   state: string;
   tool_groups: string[];
-  routine_label: string | null;
-  version_number: number | null;
   granted_actor: 'agent' | 'integration' | null;
   granted_scopes: ('read' | 'write')[] | null;
 };
 
 /**
- * A task's caller (spec §7.2): a task from a routine writes as the agent
- * naming the routine, one from an extension as that installation's actor.
+ * Job tasks inherit the approved grant. Extension tasks use the installation actor.
  * Writes need `retainer.write` and a caller mode that writes (`run`, `test`);
  * an extension's are also capped by its installation's grant. No personal
  * memory. Its binding carries the parent, for the cause chain and the grant.
@@ -229,13 +224,10 @@ async function taskCaller(
   binding?: AgentBinding,
 ): Promise<Caller> {
   const [task] = await sql<TaskGrantRow[]>`
-    select t.caller_kind, t.routine_run_id, t.routine_id, t.extension_job_id, t.installation_id,
-      t.mode, t.state, t.tool_groups, coalesce(v.name, rt.name) as routine_label, v.number as version_number,
+    select t.caller_kind, t.extension_job_id, t.installation_id,
+      t.mode, t.state, t.tool_groups,
       i.granted_actor, i.granted_scopes
     from agent_tasks t
-    left join routine_runs r on r.id = t.routine_run_id
-    left join routines rt on rt.id = t.routine_id
-    left join routine_versions v on v.id = r.version_id
     left join extension_installations i on i.id = t.installation_id
     where t.session_id = ${sessionId}`;
   if (task?.state !== 'running') throw accessLost();
@@ -253,39 +245,19 @@ async function taskCaller(
   }
   const writes =
     task.tool_groups.includes('retainer.write') && (task.mode === 'run' || task.mode === 'test');
-  const parent =
-    task.caller_kind === 'routine'
-      ? {
-          kind: 'routine' as const,
-          runId: task.routine_run_id as string,
-          routineId: task.routine_id,
-          mode: task.mode,
-        }
-      : {
-          kind: 'extension' as const,
-          jobId: task.extension_job_id as string,
-          installationId: task.installation_id as string,
-          mode: task.mode,
-        };
-  const actor: Actor =
-    task.caller_kind === 'routine'
-      ? {
-          type: 'agent',
-          id: task.routine_id ?? (task.routine_run_id as string),
-          name: `${task.routine_label ?? 'Routine'} (routine agent${task.version_number ? `, version ${task.version_number}` : ''}${task.mode === 'test' ? ', test' : ''})`,
-        }
-      : {
-          type: task.granted_actor ?? 'agent',
-          id: task.installation_id as string,
-        };
-  const scopes: ApiKeyScope[] =
-    task.caller_kind === 'extension'
-      ? (['read', 'write'] as const).filter(
-          (scope) => (task.granted_scopes ?? []).includes(scope) && (scope === 'read' || writes),
-        )
-      : writes
-        ? ['read', 'write']
-        : ['read'];
+  const parent = {
+    kind: 'extension' as const,
+    jobId: task.extension_job_id as string,
+    installationId: task.installation_id as string,
+    mode: task.mode,
+  };
+  const actor: Actor = {
+    type: task.granted_actor ?? 'agent',
+    id: task.installation_id as string,
+  };
+  const scopes: ApiKeyScope[] = (['read', 'write'] as const).filter(
+    (scope) => (task.granted_scopes ?? []).includes(scope) && (scope === 'read' || writes),
+  );
   return {
     workspaceId,
     actor,

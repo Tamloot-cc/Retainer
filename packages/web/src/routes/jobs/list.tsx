@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { EntryList } from '../../ui/entry.js';
-import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
+import { Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
 import { AutomationRow, NewAutomation } from '../agent/automation.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
@@ -65,22 +65,7 @@ export function JobsPage() {
     !oneOffJobs.length;
   const inChat = canStart('job', session);
   return (
-    <Page
-      title="Jobs"
-      actions={
-        <>
-          {session.routinesAvailable ? (
-            <Button asChild variant="outline" touch>
-              <Link to="/routines" aria-label="Existing routines">
-                <span className="max-[360px]:hidden">Existing routines</span>
-                <span className="min-[361px]:hidden">Routines</span>
-              </Link>
-            </Button>
-          ) : null}
-          {inChat && <NewAutomation kind="job" />}
-        </>
-      }
-    >
+    <Page title="Jobs" actions={inChat && <NewAutomation kind="job" />}>
       <Stack>
         {empty ? (
           <Empty

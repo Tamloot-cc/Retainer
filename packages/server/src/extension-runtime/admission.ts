@@ -6,7 +6,6 @@ import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCalendarCopyReceipt, admitExtensionJob } from '../job-runtime/extension-tools.js';
-import { admitRoutine } from '../routine-runtime/admission.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 
 /** Called after the schema lock, before idempotency or record locks. */
@@ -211,7 +210,6 @@ export async function admitCaller(
 ) {
   await admitStaff(tx, caller, write);
   if (caller.run) await admitRun(tx, caller.workspaceId, caller.run, write, purpose);
-  if (caller.routine) await admitRoutine(tx, caller.workspaceId, caller.routine, { write });
   if (caller.installation)
     await admitInstallation(tx, caller.workspaceId, caller.installation, write);
   if (caller.agent) {

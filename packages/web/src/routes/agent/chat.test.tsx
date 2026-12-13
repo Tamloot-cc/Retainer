@@ -2,7 +2,6 @@ import type {
   JobPlanDetail,
   JobPlanVersion,
   PresentedRecord,
-  RoutineView,
   SchemaDescription,
   Session,
 } from '@retainer/shared';
@@ -868,24 +867,16 @@ describe('ChatsPage', () => {
 
 describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   const companies = { nameSingular: 'company', namePlural: 'companies', labelPlural: 'Companies' };
-  it('routes a saved routine drafting link into Jobs when available', async () => {
-    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    router.search = { new: 'routine' };
-    show(<ChatsPage />, { session: { jobsAvailable: true, routinesAvailable: true } });
-    expect(await screen.findByRole('button', { name: 'Remove Job skill' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Remove Routine skill' })).toBeNull();
-  });
 
   it.each([
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],
-    ['routine', {}, /an admin approves it before anything runs/, 'Routine'],
     ['voice_agent', {}, /Try the draft in a test call/, 'Voice agent'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
-    show(<ChatsPage />, { session: { routinesAvailable: true }, objects: [companies] });
+    show(<ChatsPage />, { session: {}, objects: [companies] });
     if (kind === 'voice_agent') {
       expect(await screen.findByRole('heading', { name: 'New voice agent' })).toBeTruthy();
       expect(screen.queryByText('No chats yet')).toBeNull();
@@ -932,7 +923,6 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   });
 
   it.each([
-    ['routines off', { new: 'routine' }, {}],
     ['no write', { new: 'dashboard' }, { scopes: ['read'] }],
     ['an unknown object', { new: 'view', object: 'deal' }, {}],
   ] as const)('shows the plain index for %s', async (_, search, session) => {
@@ -947,12 +937,12 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 describe('Composer skills', () => {
   it('filters skills and selects one with the keyboard without sending', async () => {
     const create = startChat('chat-skill');
-    show(<ChatsPage />, { session: { routinesAvailable: true } });
+    show(<ChatsPage />, { session: { jobsAvailable: true } });
     const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     const user = userEvent.setup();
     await user.type(box, '/');
     const list = screen.getByRole('listbox', { name: 'Skills' });
-    expect(within(list).getAllByRole('option')).toHaveLength(6);
+    expect(within(list).getAllByRole('option')).toHaveLength(4);
     await user.keyboard('da');
     expect(
       within(list)
@@ -1011,7 +1001,7 @@ describe('Composer skills', () => {
   });
 });
 
-describe('Composer contacts and manual routines', () => {
+describe('Composer contacts', () => {
   const bindings = {
     contact: {
       object: { id: 'patients-type', name: 'patient' },
@@ -1088,51 +1078,5 @@ describe('Composer contacts and manual routines', () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(firstMessages.get('chat-at-text')).toBe('Remind @sales to send the new pricing deck');
     firstMessages.delete('chat-at-text');
-  });
-
-  it('asks for an approved manual routine before composing its request', async () => {
-    const create = startChat('chat-manual');
-    const routine = (id: string, name: string, status: string, kind: string) =>
-      ({
-        id,
-        name,
-        status,
-        description: '',
-        activeVersion: { manifest: { when: { kind } } },
-      }) as RoutineView;
-    const list = vi.spyOn(api, 'routines').mockResolvedValue({
-      timeZone: 'UTC',
-      routines: [
-        routine('manual-1', 'Update score', 'active', 'manual'),
-        routine('manual-2', 'Review patient', 'active', 'manual'),
-        routine('manual-3', 'Review outreach', 'paused', 'manual'),
-        routine('schedule', 'Review daily', 'active', 'schedule'),
-      ],
-    });
-    show(<ChatsPage />, { bindings, session: { routinesAvailable: true } });
-    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
-    const user = userEvent.setup();
-    expect(list).not.toHaveBeenCalled();
-    await user.type(box, 'Use only Dana{Home}/run-routine ');
-    const picker = await screen.findByRole('listbox', { name: 'Routines' });
-    expect(await within(picker).findAllByRole('option')).toHaveLength(2);
-    await user.keyboard('review');
-    expect(
-      within(picker)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['Review patient']);
-    await user.keyboard('{Enter}');
-    expect(
-      screen.getByRole('button', { name: 'Remove Run routine · Review patient skill' }),
-    ).toBeTruthy();
-    expect(box.value).toBe('Use only Dana');
-    expect(create).not.toHaveBeenCalled();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    expect(firstMessages.get('chat-manual')).toBe(
-      'Use only Dana\n\nPrepare a manual routine run for me to review. Use "Review patient" (routine ID: manual-2).',
-    );
-    firstMessages.delete('chat-manual');
   });
 });

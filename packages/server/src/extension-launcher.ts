@@ -1,11 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeInvocation, decodeVerification } from '@retainer/extension';
-import {
-  jobCheckInvocationSchema,
-  jobInvocationSchema,
-  routineInvocationSchema,
-} from '@retainer/shared';
+import { jobCheckInvocationSchema, jobInvocationSchema } from '@retainer/shared';
 import { z } from 'zod';
 import { bundleSchema, DockerSandbox } from './launcher/docker.js';
 
@@ -110,9 +106,7 @@ const server = createServer(async (req, res) => {
             ? jobCheckInvocationSchema.parse(parsed.invocation)
             : kind === 'job_plan'
               ? jobInvocationSchema.parse(parsed.invocation)
-              : kind === 'routine'
-                ? routineInvocationSchema.parse(parsed.invocation)
-                : decodeInvocation(JSON.stringify(parsed.invocation)),
+              : decodeInvocation(JSON.stringify(parsed.invocation)),
           controller.signal,
         );
     if (res.writableEnded || res.destroyed) return;

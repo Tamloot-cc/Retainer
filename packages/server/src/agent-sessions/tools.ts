@@ -1,6 +1,5 @@
 import {
   type PinnedTool,
-  RETAINER_ROUTINE_TOOL_NAMES,
   RETAINER_TOOL_NAMES,
   TOOL_NAME,
   type ToolAnswer,
@@ -38,8 +37,7 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
 
 /**
  * The tools a new session pins, in order (agent spec §8.3): Retainer's
- * read and write tools as MCP defines them, its routine tools where the
- * server has routines (routines-in-chat spec §3.1), web search with its
+ * read and write tools as MCP defines them, web search with its
  * constant `max_uses`, then the workspace's extension tools declared `read`,
  * sorted by name. Every tool the caller could use is pinned, write tools
  * included even for a chat that starts read-only: access is checked when a
@@ -72,21 +70,15 @@ export async function pinnedTools(
   caller: Caller,
   host: RetainerToolHost,
   catalog: RuntimeCatalog | undefined,
-  routines = false,
   web = false,
   cli = false,
   jobs = false,
-  manualWorkMovedToJobs = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
-    ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
     ...(web || cli ? CHAT_BUILD_TOOLS : []),
     ...(jobs ? JOB_AUTHORING_TOOLS : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
-    ...((web || cli) && routines && !manualWorkMovedToJobs
-      ? ['prepare_routine_run', 'prepare_enrollment']
-      : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',
@@ -128,10 +120,6 @@ export async function pinnedTools(
   }
   return { tools, extensionTools };
 }
-
-/** Whether a session's pinned tools include the routine group (routines-in-chat spec §3.2). */
-export const pinsRoutines = (tools: readonly { name: string }[]) =>
-  tools.some((tool) => (RETAINER_ROUTINE_TOOL_NAMES as readonly string[]).includes(tool.name));
 
 /** Steps, tokens and calls a chat turn may use (agent spec §10.1). */
 export const CHAT_LIMITS = {

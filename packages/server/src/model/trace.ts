@@ -50,10 +50,10 @@ export async function recordTrace(sql: Sql, claims: ModelClaims, report: ModelTr
         if (!live) return;
       }
       await tx`insert into model_calls
-        (workspace_id,id,owner_kind,owner_id,attempt,routine_id,release_digest,function_id,
+        (workspace_id,id,owner_kind,owner_id,attempt,release_digest,function_id,
           provider,requested_model,started_at,outcome,finished_at,duration_ms,returned_model,provider_request_id,http_status,code)
         values (${claims.workspaceId},${report.id},${owner.kind},
-          ${owner.id},${claims.attempt},${claims.kind === 'routine' ? claims.routineId : null},
+          ${owner.id},${claims.attempt},
           ${claims.kind === 'model' ? claims.releaseDigest : null},${claims.kind === 'model' ? claims.functionId : null},
           'anthropic',${claims.kind === 'model' ? report.requestedModel : claims.model},${report.startedAt},${report.outcome},
           ${terminal?.finishedAt ?? null},${terminal?.durationMs ?? null},${terminal?.returnedModel ?? null},

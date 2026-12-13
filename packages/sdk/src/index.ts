@@ -24,12 +24,8 @@ import type {
   CalendarSourceMode,
   CreateDashboard,
   DashboardSummary,
-  EnrollmentDetail,
-  EnrollmentInput,
-  EnrollmentView,
   MemberCalendarSources,
   OrganizationRole,
-  PreparedEnrollment,
   SavedDashboard,
   UpdateDashboard,
   WorkspaceRole,
@@ -122,18 +118,6 @@ import type {
   RetractEventResult,
   ReviewCollection,
   ReviewQueue,
-  RoutineButton,
-  RoutineCapabilities,
-  RoutineCheckResult,
-  RoutineDetail,
-  RoutineDraft,
-  RoutineFlowStep,
-  RoutinePreview,
-  RoutineProblem,
-  RoutineReport,
-  RoutineRunAgentTask,
-  RoutineRunView,
-  RoutineView,
   SavedView,
   SchemaChange,
   SchemaChangeResult,
@@ -250,7 +234,7 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
-export type FeatureBuildKind = 'dashboard' | 'view' | 'routine' | 'voice_agent';
+export type FeatureBuildKind = 'dashboard' | 'view' | 'voice_agent';
 export type CustomerDisclosure = {
   match: string[];
   hear: string[];
@@ -368,20 +352,6 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       definition: import('@retainer/shared').VoiceAgentDefinition;
       target?: { id: string; expectedVersionId: string | null };
     }
-  | {
-      feature: 'routine';
-      definition: {
-        sourceId: string;
-        previewId?: string | null;
-        accountOwner?: string;
-        name: string;
-        description: string;
-        summary: string;
-        report: RoutineReport;
-        flow?: RoutineFlowStep[];
-      };
-      target?: { id: string; expectedVersionId: string | null };
-    }
 );
 export type PrepareBuildResult =
   | { ok: false; problems: FeatureBuildProblem[] }
@@ -399,48 +369,11 @@ export type PrepareBuildResult =
         count?: number;
         queries?: unknown[];
         warnings?: FeatureBuildProblem[];
-        dryRun?: 'not_attached' | 'unavailable' | 'pending' | 'failed' | 'complete';
       };
     };
 export type BuildStatus =
   | { status: 'pending' | 'expired' }
   | { status: 'kept'; receipt: FeatureBuildReceipt };
-export type PreparedRoutineRun = {
-  actionId: string;
-  expiresAt: string;
-  routineId: string;
-  versionId: string;
-  versionNumber: number;
-  name: string;
-  summary: string;
-  records: { id: string; label: string | null }[];
-};
-type RoutineActionLink = {
-  previewPath: string;
-  previewUrl?: string;
-  reviewAccess?: string;
-};
-type RoutineActionEffects = {
-  tools: (PreparedEnrollment['tools'][number] & { accountOwner?: { id: string; name: string } })[];
-};
-export type PreparedManualAction = PreparedRoutineRun &
-  RoutineActionLink &
-  RoutineActionEffects & { kind: 'run' };
-export type PreparedEnrollmentAction = Omit<PreparedEnrollment, 'tools'> &
-  RoutineActionLink &
-  RoutineActionEffects & { kind: 'enrollment' };
-export type RoutineActionReceipt = { runs: string[] } | { enrollments: string[] };
-export type RoutineActionReview = (
-  | Omit<PreparedManualAction, keyof RoutineActionLink>
-  | Omit<PreparedEnrollmentAction, keyof RoutineActionLink>
-) & {
-  status: 'pending' | 'expired' | 'confirmed';
-  receipt: RoutineActionReceipt | null;
-  canConfirm: boolean;
-  manualWorkMovedToJobs?: true;
-  runtimeUnavailable?: true;
-  reviewer: string;
-};
 
 export type FeatureBuildReview = {
   feature: FeatureBuildKind;
@@ -456,16 +389,6 @@ export type FeatureBuildReview = {
   program?: string;
   voiceAgent?: import('@retainer/shared').VoiceAgentDefinition;
   disclosure?: CustomerDisclosure;
-  routine?: {
-    sourceId: string;
-    name: string;
-    description: string;
-    summary: string;
-    report: RoutineReport;
-    flow?: RoutineFlowStep[];
-    previewId?: string | null;
-    checked: RoutineDraft;
-  };
   view?: {
     preview: SavedView;
     count?: number;
@@ -2328,77 +2251,6 @@ export class RetainerClient {
     );
   }
 
-  // Routines (routines spec §5, §6).
-  routineCapabilities(signal?: AbortSignal) {
-    return this.get<RoutineCapabilities>('/v1/routines/capabilities', {}, signal);
-  }
-  /** Checks a routine; `wait` seconds for the sandbox's type-check before answering with a job. */
-  validateRoutine(input: { manifest: unknown; code: string }, wait = 15) {
-    return this.post<RoutineCheckResult>(`/v1/routines/validate?wait=${wait}`, input);
-  }
-  previewRoutine(
-    input: ({ manifest: unknown; code: string } | { sourceId: string }) & {
-      sampleInput?: EnrollmentInput;
-    },
-  ) {
-    return this.post<{
-      valid: boolean;
-      problems: RoutineProblem[];
-      sourceId?: string;
-      /** Null when nothing matched recently: there is nothing to dry-run or poll. */
-      previewId?: string | null;
-      /** Eligible records after the condition, or one run for a schedule without an object. */
-      matched?: number;
-      done?: boolean;
-    }>('/v1/routines/preview', input);
-  }
-  routinePreview(previewId: string, signal?: AbortSignal) {
-    return this.get<RoutinePreview>(
-      `/v1/routines/previews/${encodeURIComponent(previewId)}`,
-      {},
-      signal,
-    );
-  }
-  routineJob(jobId: string, signal?: AbortSignal) {
-    return this.get<RoutineRunView & Partial<RoutineCheckResult>>(
-      `/v1/routines/jobs/${encodeURIComponent(jobId)}`,
-      {},
-      signal,
-    );
-  }
-  /** What a chat's routine draft card shows (routines-in-chat spec §4.1). It only reads. */
-  routineDraft(
-    sourceId: string,
-    options: { preview?: string | null; routine?: string } = {},
-    signal?: AbortSignal,
-  ) {
-    return this.get<RoutineDraft>(
-      `/v1/routines/drafts/${encodeURIComponent(sourceId)}`,
-      { preview: options.preview ?? undefined, routine: options.routine },
-      signal,
-    );
-  }
-  proposeRoutine(
-    input: ({ manifest: unknown; code: string } | { sourceId: string }) & {
-      name: string;
-      description: string;
-      summary: string;
-      report: RoutineReport;
-      routineId?: string;
-      /** The builder's flow chart of the code, kept with the version. */
-      flow?: RoutineFlowStep[];
-    },
-    build?: BuildContext,
-  ) {
-    return this.post<{ routineId: string; versionId: string; number: number }>('/v1/routines', {
-      ...input,
-      build,
-    });
-  }
-  routines(signal?: AbortSignal) {
-    return this.get<{ timeZone: string; routines: RoutineView[] }>('/v1/routines', {}, signal);
-  }
-  /** Opens a chat with the workspace agent (docs/specs/agent.md §6.1). */
   dashboards(chatId?: string, signal?: AbortSignal) {
     return this.get<{ dashboards: DashboardSummary[] }>('/v1/dashboards', { chatId }, signal);
   }
@@ -2453,154 +2305,11 @@ export class RetainerClient {
       signal,
     );
   }
-  routine(id: string, signal?: AbortSignal) {
-    return this.get<RoutineDetail>(`/v1/routines/${encodeURIComponent(id)}`, {}, signal);
-  }
-  routineRun(id: string, runId: string, signal?: AbortSignal) {
-    return this.get<RoutineRunView>(
-      `/v1/routines/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`,
-      {},
-      signal,
-    );
-  }
-  /** The agent tasks a run started, with their saved messages (agent spec §5.3). */
-  routineRunAgentTasks(id: string, runId: string, signal?: AbortSignal) {
-    return this.get<{ tasks: RoutineRunAgentTask[] }>(
-      `/v1/routines/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/agent-tasks`,
-      {},
-      signal,
-    );
-  }
-  decideRoutineVersion(id: string, versionId: string, decision: 'approve' | 'reject') {
-    return this.post<{
-      routineId: string;
-      versionId: string;
-      state?: string;
-      status?: string;
-      discardedRuns?: number;
-    }>(
-      `/v1/routines/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/${decision}`,
-      {},
-    );
-  }
-  /** Runs a version once for real, on one record, as the admin who asks. */
-  testRoutine(id: string, versionId: string, recordId: string | null) {
-    return this.post<{ runId: string }>(
-      `/v1/routines/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/test`,
-      { recordId },
-    );
-  }
-  setRoutineState(id: string, action: 'pause' | 'resume' | 'archive') {
-    return this.post<{ routineId: string; status: RoutineView['status'] }>(
-      `/v1/routines/${encodeURIComponent(id)}/${action}`,
-      {},
-    );
-  }
-  releaseHeldRuns(id: string, action: 'run' | 'discard') {
-    return this.post<{ routineId: string; queued?: number; discarded?: number }>(
-      `/v1/routines/${encodeURIComponent(id)}/held`,
-      {
-        action,
-      },
-    );
-  }
-  /** Runs an active schedule routine's tick now; its regular schedule is unchanged. */
-  runRoutineNow(id: string) {
-    return this.post<{ routineId: string; queued: number; held?: number; matched?: number }>(
-      `/v1/routines/${encodeURIComponent(id)}/run-now`,
-      {},
-    );
-  }
-  prepareRoutineRun(routineId: string, recordIds: string[]) {
-    return this.post<PreparedManualAction>('/v1/routine-actions', {
-      kind: 'run',
-      routineId,
-      recordIds,
-    });
-  }
-  prepareEnrollment(routineId: string, recordIds: string[], input: EnrollmentInput) {
-    return this.post<PreparedEnrollmentAction>('/v1/routine-actions', {
-      kind: 'enrollment',
-      routineId,
-      recordIds,
-      input,
-    });
-  }
-  routineAction(actionId: string, signal?: AbortSignal) {
-    return this.get<RoutineActionReview>(
-      `/v1/routine-actions/${encodeURIComponent(actionId)}`,
-      {},
-      signal,
-    );
-  }
-  confirmRoutineAction(actionId: string) {
-    return this.post<RoutineActionReceipt>(
-      `/v1/routine-actions/${encodeURIComponent(actionId)}/confirm`,
-      {},
-    );
-  }
-  runRoutine(
-    id: string,
-    recordIds: string[],
-    reviewed?: { expectedVersionId: string; actionId: string },
-  ) {
-    return this.post<{ runs: string[] }>(
-      `/v1/routines/${encodeURIComponent(id)}/run`,
-      {
-        recordIds,
-        expectedVersionId: reviewed?.expectedVersionId,
-      },
-      undefined,
-      reviewed?.actionId,
-    );
-  }
-  startEnrollment(
-    routineId: string,
-    input: { recordIds: string[]; input: EnrollmentInput; expectedVersionId?: string },
-    actionId?: string,
-  ) {
-    return this.post<{ enrollments: string[] }>(
-      `/v1/routines/${encodeURIComponent(routineId)}/enrollments`,
-      input,
-      undefined,
-      actionId,
-    );
-  }
-  enrollmentStartReceipt(actionId: string, signal?: AbortSignal) {
-    return this.get<{ started: boolean }>(
-      `/v1/enrollments/starts/${encodeURIComponent(actionId)}`,
-      {},
-      signal,
-    );
-  }
-  routineEnrollments(routineId: string, signal?: AbortSignal) {
-    return this.get<{ enrollments: EnrollmentView[] }>(
-      `/v1/routines/${encodeURIComponent(routineId)}/enrollments`,
-      {},
-      signal,
-    );
-  }
-  recordEnrollments(recordId: string, signal?: AbortSignal) {
-    return this.get<{ enrollments: EnrollmentView[] }>(
-      '/v1/enrollments',
-      { record: recordId },
-      signal,
-    );
-  }
-  enrollment(id: string, signal?: AbortSignal) {
-    return this.get<EnrollmentDetail>(`/v1/enrollments/${encodeURIComponent(id)}`, {}, signal);
-  }
-  stopEnrollment(id: string) {
-    return this.post<EnrollmentDetail>(`/v1/enrollments/${encodeURIComponent(id)}/stop`, {});
-  }
   answerAgentQuestion(id: string, answer: { text?: string; option?: string }) {
     return this.post<{ id: string; status: 'answered' }>(
       `/v1/review/requests/${encodeURIComponent(id)}/answer`,
       answer,
     );
-  }
-  routineButtons(object: string, signal?: AbortSignal) {
-    return this.get<{ buttons: RoutineButton[] }>('/v1/routines/buttons', { object }, signal);
   }
   extensionAiConsent(signal?: AbortSignal) {
     return this.get<{ enabled: boolean | null }>('/v1/workspace/extension-ai', {}, signal);
@@ -2752,10 +2461,7 @@ export class RetainerAccountClient extends RetainerClient {
   ) {
     return this.send<{ url: string }>('POST', '/account/cli/remote-links', { screen, reason });
   }
-  requestAction(
-    operation: 'archive job plan' | 'archive routine' | 'enable extension',
-    id: string,
-  ) {
+  requestAction(operation: 'archive job plan' | 'enable extension', id: string) {
     return this.send<CliApprovalRequest>('POST', '/account/cli/actions', { operation, id });
   }
   startElevation(input: {

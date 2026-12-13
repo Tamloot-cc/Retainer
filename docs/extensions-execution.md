@@ -119,22 +119,13 @@ On disconnect, the self-hosted proxy aborts the upstream request and records `pa
 - `RETAINER_MODEL_UPSTREAM_ORIGIN`: where the proxy forwards requests.
   Defaults to `https://api.anthropic.com/`.
 
-## Routines
+## Job model calls
 
-Routine code runs in the routine runner, a first-party bundle of the runner
-image ([routines.md](specs/routines.md) §3.3, §11.4). Add its entry from
-`artifacts/extensions/routine-runner/executables.json` to
-`RETAINER_EXTENSION_EXECUTABLES`, and its bundle from `metadata.json` (bundle
-`routine-runner`) to the launcher's `RETAINER_EXTENSION_BUNDLES`. Compose
-requires a local API container for the routine bundle. The launcher puts
-only that API on the run network. Inside the runner, the routine code has no
-credentials or environment of its own. A server without the runner entry
-omits Routines from its web, REST and MCP interfaces.
 
-- `RETAINER_ROUTINE_MODEL`: the one model routine code and the builder call.
+- `RETAINER_JOB_MODEL`: the model for job actions.
   Defaults to `claude-opus-5-5`.
-- `RETAINER_ROUTINE_MODEL_CALLS_PER_DAY`: routine model calls per workspace
-  per UTC day, the builder and dry runs included. Defaults to 1000.
+- `RETAINER_JOB_MODEL_CALLS_PER_DAY`: job model calls per workspace
+  per UTC day. Defaults to 1000.
 - `RETAINER_MODEL_USAGE_SECRET`: hosted service only, set on the `model` and
   `extensions` functions. It mounts the internal usage route the `model`
   function reports to; self-hosting writes usage directly.
@@ -181,14 +172,9 @@ Review, and the schedule controls. Install the repository's Playwright
 Chromium first. The acceptance build uses the committed Git tree and the
 runner artifacts generated for that commit.
 
-Existing routines and enrollments keep their schedules, runtime, and history.
-Keep the routine runner registered wherever they still need to execute.
 Jobs use their action ledger for Gmail, Google Calendar, and runnable
 installed-extension tools whose contracts and account bindings were approved
-for the pinned plan version. Existing legacy work continues on its current
-runtime through the [routine cutover](specs/jobs-legacy-cutover.md).
-Extension-owned agent tasks use change maintenance and can continue even on
-a server configured without the routine runner.
+for the pinned plan version.
 
 ## Lifecycle and recovery
 

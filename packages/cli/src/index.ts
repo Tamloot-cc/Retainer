@@ -11,12 +11,7 @@ import {
   RetainerAccountClient,
   RetainerApiError,
 } from '@retainer/sdk';
-import {
-  enrollmentInputSchema,
-  jobState,
-  jobTriggerPreviewInput,
-  pinnedMcpAddress,
-} from '@retainer/shared';
+import { jobState, jobTriggerPreviewInput, pinnedMcpAddress } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
 import {
@@ -47,32 +42,23 @@ const noArguments = new Set([
   'review',
   'schema-changes',
   'extensions',
-  'routines',
   'jobs',
   'job-plans',
   'job-plan prepare',
   'job capabilities',
   'build prepare',
-  'enrollment list',
   'schema',
   'dashboards',
   'events query',
   'event log',
   'records delete-impact',
-  'routine capabilities',
-  'routine validate',
-  'routine preview',
-  'routine propose',
 ]);
 const twoArguments = new Set([
   'role',
-  'routine run-show',
   'record merge',
   'job-plan preview',
   'job-plan approve',
   'job-plan withdraw',
-  'routine approve',
-  'routine reject',
 ]);
 const fileCommands = new Set([
   'job bulk-prepare',
@@ -89,9 +75,6 @@ const fileCommands = new Set([
   'event correct',
   'event link',
   'memory remember',
-  'routine validate',
-  'routine preview',
-  'routine propose',
 ]);
 
 const idempotentJobs = new Set(['job note', 'job-plan run-now']);
@@ -122,12 +105,7 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
   if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
-  if (
-    options.remote &&
-    !options.execute &&
-    ['build prepare', 'routine run', 'enrollment start'].includes(command)
-  )
-    required(options.reason, '--reason');
+  if (options.remote && command === 'build prepare') required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
     throw new Usage('--draft requires job-plan show --for-edit.');
   if (options['for-edit'] && command !== 'job-plan show')
@@ -146,23 +124,6 @@ function validateArguments(command: string, args: string[], options: Options) {
     throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
     throw new Usage('Give at least one --record <id>.');
-  if (
-    command === 'enrollment list' &&
-    Number(!!options.routine) + (options.record?.length ?? 0) !== 1
-  )
-    throw new Usage('Give one --routine or --record.');
-  if (options.execute && command !== 'routine run' && command !== 'enrollment start')
-    throw new Usage('--execute applies to routine run and enrollment start.');
-  if (command === 'routine run' || command === 'enrollment start') {
-    if (!options.record?.length) throw new Usage('Give at least one --record <id>.');
-    if (command === 'enrollment start') required(options.file, '--file <path|->');
-    if (options.execute) {
-      required(options['expected-version'], '--expected-version <id>');
-      required(options['idempotency-key'], '--idempotency-key <key>');
-    } else if (options['expected-version'] || options['idempotency-key']) {
-      throw new Usage('Version and idempotency options require --execute.');
-    }
-  }
   if (command === 'key create' && !['read', 'write', 'schema'].includes(options.access ?? ''))
     throw new Usage('Choose --access read, write or schema.');
 }
@@ -191,8 +152,6 @@ function parse(argv: string[]) {
       message: { type: 'string' },
       file: { type: 'string' },
       record: { type: 'string', multiple: true },
-      routine: { type: 'string' },
-      execute: { type: 'boolean' },
       plan: { type: 'string' },
       'for-edit': { type: 'boolean' },
       draft: { type: 'string' },
@@ -423,10 +382,9 @@ async function getReview(ctx: CommandContext, id?: string) {
         if (!(error instanceof RetainerApiError) || error.status !== 404) throw error;
       }
     };
-    const [assertion, schemaChange, routine, extension, deletionRequest] = await Promise.all([
+    const [assertion, schemaChange, extension, deletionRequest] = await Promise.all([
       tryRead(() => api.assertion(id ?? '')),
       tryRead(() => api.schemaChange(id ?? '')),
-      tryRead(() => api.routine(id ?? '')),
       tryRead(() => api.extension(id ?? '')),
       tryRead(() => api.deletionRequest(id ?? '')),
     ]);
@@ -442,8 +400,7 @@ async function getReview(ctx: CommandContext, id?: string) {
             })
           : new URL(deletionRequest.reviewPath, ctx.server).toString(),
       };
-    if (schemaChange || routine || extension)
-      return { workspace, schemaChange, routine, extension };
+    if (schemaChange || extension) return { workspace, schemaChange, extension };
     // null once a list ends: asking again without a cursor would restart it.
     let mergeCursor: string | null | undefined;
     let questionCursor: string | null | undefined;
@@ -478,20 +435,15 @@ async function getReview(ctx: CommandContext, id?: string) {
     workspaces: await Promise.all(
       workspaces.map(async (workspace) => {
         const api = await ctx.client(workspace);
-        const [inbox, schemaChanges, routines, extensions] = await Promise.all([
+        const [inbox, schemaChanges, extensions] = await Promise.all([
           inboxPages(api),
           proposedChanges(api),
-          api.routines().catch((error: unknown) => {
-            if (error instanceof RetainerApiError && error.status === 404) return { routines: [] };
-            throw error;
-          }),
           api.extensions(),
         ]);
         return {
           workspace,
           inbox,
           schemaChanges,
-          routines: routines.routines.filter((routine) => routine.proposals > 0),
           extensions: extensions.installations,
           ...(inbox.jobQuestions ? { jobPlansUrl: ctx.workspacePage(workspace, 'jobs') } : {}),
         };
@@ -698,7 +650,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
   const jobVersion = () => required(args[1], '<version>');
   const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
-  const routinePath = () => ctx.workspacePage(workspace, `routines/${encodeURIComponent(first())}`);
   switch (command) {
     case 'schema':
       return wrap(await api.schema());
@@ -879,10 +830,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return options.approval || unattended
         ? wrap(await api.enableExtension(first()))
         : waiting(await api.requestAction('enable extension', first()));
-    case 'routine archive':
-      return options.approval || unattended
-        ? wrap(await api.setRoutineState(first(), 'archive'))
-        : waiting(await api.requestAction('archive routine', first()));
     case 'extension disable':
       return wrap(await api.disableExtension(first()));
     case 'extension remove':
@@ -1033,95 +980,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return options.approval || unattended
         ? wrap(await api.archiveJobPlan(first()))
         : waiting(await api.requestAction('archive job plan', first()));
-    case 'routines':
-      return wrap(await api.routines());
-    case 'routine capabilities':
-      return wrap(await api.routineCapabilities());
-    case 'routine validate':
-      return wrap(await api.validateRoutine(await readInput(), 0));
-    case 'routine check-status':
-      return wrap(await api.routineJob(first()));
-    case 'routine preview':
-      return wrap(await api.previewRoutine(await readInput()));
-    case 'routine preview-status':
-      return wrap(await api.routinePreview(first()));
-    case 'routine propose':
-      return wrap(await api.proposeRoutine(await readInput()));
-    case 'routine show':
-      return wrap(await api.routine(first()));
-    case 'routine run-show':
-      return wrap(await api.routineRun(first(), required(args[1], '<run>')));
-    case 'routine run':
-    case 'enrollment start': {
-      const recordIds = options.record ?? [];
-      const reviewed = options.execute
-        ? {
-            expectedVersionId: required(options['expected-version'], '--expected-version <id>'),
-            actionId: required(options['idempotency-key'], '--idempotency-key <key>'),
-          }
-        : undefined;
-      if (command === 'routine run') {
-        if (reviewed) return wrap(await api.runRoutine(first(), recordIds, reviewed));
-        const preview = await api.prepareRoutineRun(first(), recordIds);
-        return previewOrLink(preview, { screen: command, target: preview.actionId });
-      }
-      const parsed = enrollmentInputSchema.safeParse(await readInput());
-      if (!parsed.success) throw new Usage('Give enrollment input as a JSON object.');
-      if (reviewed)
-        return wrap(
-          await api.startEnrollment(
-            first(),
-            { recordIds, input: parsed.data, expectedVersionId: reviewed.expectedVersionId },
-            reviewed.actionId,
-          ),
-        );
-      const preview = await api.prepareEnrollment(first(), recordIds, parsed.data);
-      return previewOrLink(preview, { screen: command, target: preview.actionId });
-    }
-    case 'enrollment list':
-      return wrap(
-        options.routine
-          ? await api.routineEnrollments(options.routine)
-          : await api.recordEnrollments(required(options.record?.[0], '--record <id>')),
-      );
-    case 'enrollment show':
-      return wrap(await api.enrollment(first()));
-    case 'enrollment stop':
-      return wrap(await api.stopEnrollment(first()));
-    case 'routine approve': {
-      const version = required(args[1], 'the version');
-      return waiting({
-        url: await screenLink(
-          command,
-          first(),
-          `${routinePath()}?version=${encodeURIComponent(version)}`,
-          { version },
-        ),
-      });
-    }
-    case 'routine reject': {
-      const requested = required(args[1], 'the version');
-      const version = /^\d+$/.test(requested)
-        ? (await api.routine(first())).versions.find((v) => v.number === Number(requested))?.id
-        : requested;
-      return wrap(
-        await api.decideRoutineVersion(
-          first(),
-          required(version, 'a version available for review'),
-          'reject',
-        ),
-      );
-    }
-    case 'routine pause':
-      return wrap(await api.setRoutineState(first(), 'pause'));
-    case 'routine resume':
-      try {
-        return wrap(await api.setRoutineState(first(), 'resume'));
-      } catch (error) {
-        if (error instanceof RetainerApiError && error.code === 'approval_required')
-          return waiting({ url: await screenLink('routine approve', first(), routinePath()) });
-        throw error;
-      }
     default:
       throw new Usage('Use retainer --help to choose a command.');
   }

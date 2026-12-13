@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { executeRoutine } from '@retainer/runner/routine';
 import { voiceAgentDefinition } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
@@ -10,7 +9,6 @@ import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
-import { RoutineExecutor } from '../../src/worker/routines.js';
 import { restoreWorkspace } from '../../src/workspaces/deletion.js';
 import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
@@ -36,7 +34,6 @@ const db = useTestDatabase();
 const staffDirectory = '/account/platform-admin/workspaces';
 const staffEnter = '/account/platform-admin/enter';
 let app: AccountsTestApp;
-let executor: RoutineExecutor;
 const emptyObject = { type: 'object', additionalProperties: false } as const;
 const memberTool = extensionFixture({
   connection: 'member',
@@ -87,24 +84,8 @@ beforeAll(async () => {
     fetchClientMetadata,
     agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url, upstream: 'http://agent.test' },
     runTokens: tokens,
-    routines: { available: true },
     extensionCatalog: catalog,
     extensionActivation: new Set(catalog.list().map((release) => release.digest)),
-  });
-  executor = new RoutineExecutor({
-    sql: db.connect({ role: 'retainer_app' }),
-    discoverySql: db.connect({ role: 'retainer_executor', max: 1 }),
-    tokens,
-    driver: {
-      invoke: (_executable, input, signal) =>
-        executeRoutine(input, signal, (url, init) =>
-          Promise.resolve(app.api.fetch(new Request(url, init))),
-        ),
-    },
-    executable: { releaseDigest: 'a'.repeat(64) } as never,
-    apiOrigin: ORIGIN,
-    owner: 'test-platform-admin',
-    config: { modelAvailable: false, catalog: catalog.runtime },
   });
 });
 
@@ -345,37 +326,6 @@ async function chat(operator: Awaited<ReturnType<typeof staff>>, workspaceId: st
   };
 }
 
-const source = (kind: 'manual' | 'enrollment', tools: string[] = []) => ({
-  manifest: {
-    when: { kind, object: 'company', label: 'Follow up' },
-    uses: { tools, model: false },
-    ...(kind === 'enrollment' ? { limits: { runs: 8, days: 12 } } : {}),
-  },
-  code: 'export async function main() { return "completed"; }',
-});
-const definition = (sourceId: string) => ({
-  sourceId,
-  name: 'Follow-up',
-  description: 'Follow up on companies',
-  summary: 'Reports a completed follow-up.',
-  report: { verdict: 'full', gaps: [] },
-});
-
-async function propose(
-  operator: Awaited<ReturnType<typeof staff>>,
-  workspaceId: string,
-  kind: 'manual' | 'enrollment' = 'manual',
-) {
-  const checked = await body<{ sourceId: string }>(
-    await operator.call(workspaceId, '/v1/routines/validate', 'POST', source(kind)),
-  );
-  await executor.tick();
-  return body<{ routineId: string; versionId: string }>(
-    await operator.call(workspaceId, '/v1/routines', 'POST', definition(checked.sourceId)),
-    201,
-  );
-}
-
 async function company(
   operator: Awaited<ReturnType<typeof staff>>,
   workspaceId: string,
@@ -438,101 +388,6 @@ it('uses the originating staff session for voice-agent preview claims and later 
     code: 'platform_access_lost',
   });
 });
-
-for (const order of ['writes first', 'revocation first'] as const) {
-  it(`serializes real routine approvals and queued agent writes when ${order}`, async () => {
-    const target = await workspace(`Race ${order}`);
-    const operator = await staff();
-    await enter(operator.cookie, target.id);
-    const record = await company(operator, target.id, 'Follow up with Acme');
-    const { routineId, versionId } = await propose(operator, target.id);
-    const agent = await chat(operator, target.id);
-    const approve = () =>
-      operator.call(target.id, `/v1/routines/${routineId}/versions/${versionId}/approve`, 'POST');
-    const write = () =>
-      agent.tool('upsert_record', {
-        object: 'company',
-        id: record,
-        values: { name: 'Queued agent edit' },
-      });
-    let approval: Promise<Response> | undefined;
-    let mutation: Promise<Response> | undefined;
-    let revoked: Promise<unknown> | undefined;
-    const blocker =
-      order === 'writes first'
-        ? await holdLock(db, async (tx) => {
-            await tx`select id from routines where id=${routineId} for update`;
-            await tx`select id from records where id=${record} for update`;
-          })
-        : await holdLock(db, (tx) => tx`lock table platform_admin_audit in share mode`);
-    try {
-      if (order === 'revocation first') {
-        revoked = grantChange('revoke', operator.userId);
-        await lockWaiters(db, 1);
-      }
-      approval = approve();
-      mutation = write();
-      await lockWaiters(db, order === 'writes first' ? 2 : 3);
-      if (order === 'writes first') {
-        revoked = grantChange('revoke', operator.userId);
-        await lockWaiters(db, 3);
-      }
-    } finally {
-      await blocker.release();
-    }
-    if (!revoked || !approval || !mutation)
-      throw new Error('The competing operations did not start');
-    await revoked;
-    const accepted = order === 'writes first';
-    expect(await body(await approval, accepted ? 200 : 404)).toMatchObject(
-      accepted ? { versionId } : { error: { code: 'platform_access_lost' } },
-    );
-    expect(await body(await mutation)).toMatchObject(
-      accepted ? { ok: true } : { ok: false, error: { code: 'platform_access_lost' } },
-    );
-    expect(
-      await db.owner`select state, approved_by from routine_versions where id=${versionId}`,
-    ).toEqual([
-      accepted
-        ? {
-            state: 'approved',
-            approved_by: expect.objectContaining({ type: 'user', id: operator.userId }),
-          }
-        : { state: 'proposed', approved_by: null },
-    ]);
-    const assertions =
-      await db.owner`select actor from field_assertions where record_id=${record} and value='"Queued agent edit"'`;
-    expect(assertions).toEqual(
-      accepted ? [{ actor: expect.objectContaining({ type: 'agent' }) }] : [],
-    );
-    expect((await operator.call(target.id, '/v1/me')).status).toBe(404);
-    const next = await grantChange('grant', operator.userId);
-    expect(next.grantId).not.toEqual(operator.grantId);
-    expect((await agent.claim()).status).toBe(404);
-    expect(await body(await write())).toMatchObject({
-      ok: false,
-      error: { code: 'platform_access_lost' },
-    });
-    if (accepted && next.grantId) {
-      await enter(operator.cookie, target.id);
-      const { runs } = await body<{ runs: string[] }>(
-        await app.v1(`/v1/routines/${routineId}/run`, {
-          cookie: operator.cookie,
-          workspace: target.id,
-          staffGrant: next.grantId,
-          method: 'POST',
-          body: { recordIds: [record], expectedVersionId: versionId },
-        }),
-        202,
-      );
-      await grantChange('revoke', operator.userId);
-      await executor.tick();
-      expect(await db.owner`select status from routine_runs where id=${runs[0] ?? ''}`).toEqual([
-        { status: 'succeeded' },
-      ]);
-    }
-  });
-}
 
 function extensionRequests(operator: Awaited<ReturnType<typeof staff>>, workspaceId: string) {
   const control = createExtensionControlApp({
@@ -614,36 +469,11 @@ for (const first of ['retry', 'revocation'] as const) {
   });
 }
 
-it('starts a shared enrollment and refuses personal connections and resources by direct ID', async () => {
-  const target = await workspace('Enrollment lab');
+it('refuses personal connections and resources by direct ID', async () => {
+  const target = await workspace('Privacy lab');
   const operator = await staff();
   await enter(operator.cookie, target.id);
-  const record = await company(operator, target.id, 'Enrollment company');
-  const { routineId, versionId } = await propose(operator, target.id, 'enrollment');
-  await body(
-    await operator.call(
-      target.id,
-      `/v1/routines/${routineId}/versions/${versionId}/approve`,
-      'POST',
-    ),
-  );
-  const { enrollments } = await body<{ enrollments: string[] }>(
-    await operator.call(target.id, `/v1/routines/${routineId}/enrollments`, 'POST', {
-      recordIds: [record],
-      input: {},
-    }),
-    202,
-  );
-  await executor.tick();
-  expect(
-    await db.owner`select started_by, starter_user_id from routine_enrollments where id=${enrollments[0] ?? ''}`,
-  ).toEqual([
-    {
-      started_by: expect.objectContaining({ id: operator.userId, type: 'user' }),
-      starter_user_id: null,
-    },
-  ]);
-
+  const record = await company(operator, target.id, 'Privacy company');
   const extensionCall = extensionRequests(operator, target.id);
   const installed = await installFixture(extensionCall);
   const [job] = await db.owner<{ id: string }[]>`
@@ -652,36 +482,6 @@ it('starts a shared enrollment and refuses personal connections and resources by
   const setup = await queue.claim(target.id, job?.id ?? '', 'platform-fixture');
   if (!setup) throw new Error('Missing extension setup job');
   await queue.complete(setup, { status: 'succeeded' });
-
-  const privateSource = source('manual', ['read_personal_inbox']);
-  const { sourceId, problems } = await body<{ sourceId: string; problems: unknown[] }>(
-    await operator.call(target.id, '/v1/routines/validate', 'POST', privateSource),
-  );
-  expect(problems).toEqual([]);
-  await executor.tick();
-  const memberRoutine = await body<{ routineId: string; versionId: string }>(
-    await operator.call(target.id, '/v1/routines', 'POST', definition(sourceId)),
-    201,
-  );
-  const path = `/v1/routines/${memberRoutine.routineId}`;
-  await body(
-    await operator.call(target.id, `${path}/versions/${memberRoutine.versionId}/approve`, 'POST'),
-  );
-  for (const action of [`${path}/run`, `${path}/versions/${memberRoutine.versionId}/test`])
-    expect(
-      await body(
-        await operator.call(
-          target.id,
-          action,
-          'POST',
-          action.endsWith('/test') ? { recordId: record } : { recordIds: [record] },
-        ),
-        409,
-      ),
-    ).toMatchObject({ error: { code: 'tool_not_connected' } });
-  expect(
-    await db.owner`select 1 from routine_runs where routine_id=${memberRoutine.routineId}`,
-  ).toHaveLength(0);
 
   const operatorEmail = 'dual-role@example.test';
   const member = await app.signIn({ email: operatorEmail, name: 'Dual role' });
@@ -770,8 +570,6 @@ it('starts a shared enrollment and refuses personal connections and resources by
   const staffChat = await chat(operator, target.id);
   expect((await ordinary(`/v1/agent/chats/${staffChat.id}`)).status).toBe(404);
   expect((await managing(`/v1/agent/chats/${staffChat.id}`)).status).toBe(404);
-  expect((await ordinary(`/v1/routines/drafts/${sourceId}`)).status).toBe(404);
-  expect((await managing(`/v1/routines/drafts/${sourceId}`)).status).toBe(404);
   expect(
     (
       await operator.call(target.id, `/v1/extensions/${installed.id}/connections`, 'POST', {
@@ -816,24 +614,6 @@ it('starts a shared enrollment and refuses personal connections and resources by
   const memberReconnect = await queue.claim(target.id, reconnect.id, 'staff-test-personal');
   if (!memberReconnect) throw new Error('Missing member reconnect lease');
   await queue.complete(memberReconnect, { status: 'succeeded' });
-  const previewInput = source('enrollment', ['read_personal_inbox']);
-  const dryRuns = () => db.owner`select id, initiator_user_id from routine_runs
-    where workspace_id=${target.id} and mode='dry' order by id`;
-  const beforePreview = await dryRuns();
-  expect(
-    await body(await managing('/v1/routines/preview', 'POST', previewInput), 409),
-  ).toMatchObject({ error: { code: 'tool_not_connected' } });
-  expect(await dryRuns()).toEqual(beforePreview);
-  const preview = await body<{ runs: string[] }>(
-    await ordinary('/v1/routines/preview', 'POST', previewInput),
-  );
-  expect(preview.runs).not.toHaveLength(0);
-  expect(await dryRuns()).toEqual([
-    ...beforePreview,
-    ...preview.runs
-      .map((id) => ({ id, initiator_user_id: member.userId }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
-  ]);
 
   await body(
     await extensionCall(`/v1/extensions/${installed.id}/settings`, 'PATCH', {

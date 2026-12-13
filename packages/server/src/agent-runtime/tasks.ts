@@ -9,7 +9,6 @@ import { cancelTask, cancelTurn, lockRunningTurn } from '../db/agent-cancellatio
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { lockRoutineTaskParent, settleRoutineTaskAnswer } from '../routine-runtime/agent-tasks.js';
 import {
   completeJobAgentAction,
   type JobAgentParent,
@@ -23,8 +22,7 @@ import { GRACE_MS, lockSession, TURN_MS } from './turns.js';
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,
  * input and an answer shape. A task is a `task` session plus its row in
  * `agent_tasks`, which is also its job queue. Its caller parks while it
- * runs (§9.2): a routine run as `waiting`, an extension invocation as a
- * waiting job. Completion stores the answer where the caller finds it and
+ * runs (§9.2). Completion stores the answer where the caller finds it and
  * wakes the caller once, in one transaction.
  */
 
@@ -51,7 +49,6 @@ export const TASK_LIMITS = {
 
 /** Who waits for a task's answer. */
 export type TaskParent =
-  | { kind: 'routine'; runId: string; routineId: string | null; position: number }
   | { kind: 'extension'; jobId: string; installationId: string }
   | JobAgentParent;
 
@@ -60,9 +57,6 @@ export type TaskRow = {
   workspace_id: string;
   task_key: string;
   caller_kind: TaskParent['kind'];
-  routine_run_id: string | null;
-  routine_id: string | null;
-  position: number | null;
   extension_job_id: string | null;
   installation_id: string | null;
   mode: 'run' | 'test' | 'dry';
@@ -136,7 +130,7 @@ export type CreateTask = {
   parent: TaskParent;
   mode: 'run' | 'test' | 'dry';
   request: AgentTaskRequest;
-  /** The session's owner: `routine:<id>` or `installation:<id>`. */
+  /** The session's owner: `installation:<id>`. */
   owner: string;
   /** The session's pinned tools and base system prompt, from `agent-sessions` (§8.1). */
   tools: unknown[];
@@ -182,12 +176,10 @@ export async function createTask(
       ? tx`,${parent.actionId},${parent.runId},${parent.fence}::bigint,${parent.dispatchNonce}`
       : tx``;
   const inserted = await tx`
-    insert into agent_tasks (session_id, workspace_id, task_key, caller_kind, routine_run_id, routine_id,
-      position, extension_job_id, installation_id, mode, state, tool_groups, output_schema, input,
+    insert into agent_tasks (session_id, workspace_id, task_key, caller_kind,
+      extension_job_id, installation_id, mode, state, tool_groups, output_schema, input,
       cause, cause_depth, expires_at${jobColumns})
     values (${sessionId}, ${workspaceId}, ${input.key}, ${parent.kind},
-      ${parent.kind === 'routine' ? parent.runId : null}, ${parent.kind === 'routine' ? parent.routineId : null},
-      ${parent.kind === 'routine' ? parent.position : null},
       ${parent.kind === 'extension' ? parent.jobId : null},
       ${parent.kind === 'extension' ? parent.installationId : null},
       ${input.mode}, ${input.state}, ${tx.json(input.request.tools)},
@@ -275,8 +267,7 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
 
 /**
  * Takes the locks a task's caller changes under, in their order, before any
- * session, turn or task row: a routine run's row, which pausing locks before
- * it cancels the task and its turn; and an extension's lock shared, under
+ * session, turn or task row: the Job parent or the shared extension lock, under
  * which control transitions cancel jobs and then their tasks. Every path that
  * can end a task takes these first, or the two deadlock. Returns the task's
  * workspace, or null when there is no such task.
@@ -285,12 +276,11 @@ async function lockTaskCaller(tx: Tx, sessionId: string) {
   const [owner] = await tx<
     {
       workspace_id: string;
-      routine_run_id: string | null;
       registration_id: string | null;
       caller_kind: TaskParent['kind'];
     }[]
   >`
-    select t.workspace_id, t.routine_run_id, i.registration_id,t.caller_kind from agent_tasks t
+    select t.workspace_id, i.registration_id,t.caller_kind from agent_tasks t
     left join extension_jobs j on j.id = t.extension_job_id
     left join extension_installations i on i.id = j.installation_id
     where t.session_id = ${sessionId}`;
@@ -300,7 +290,6 @@ async function lockTaskCaller(tx: Tx, sessionId: string) {
     if (!parent) return null;
     await lockJobAgentParent(tx, parent);
   }
-  if (owner.routine_run_id) await lockRoutineTaskParent(tx, owner.routine_run_id);
   if (owner.registration_id)
     await lockExtension(tx, owner.workspace_id, owner.registration_id, true);
   return owner.workspace_id;
@@ -321,8 +310,6 @@ export async function lockTaskForEnding<T extends Record<string, unknown>>(
  * Ends a task, once (§9.2, step 3): its answer or error code goes where its
  * caller finds it, and the caller is woken once, in this transaction.
  *
- * - A routine: the answer is stored on the waiting effect, and the run,
- *   still parked on exactly this task, is queued to replay from the top.
  * - An extension: the waiting invocation's job succeeds and one fenced
  *   child job is queued, which calls the function again with the answer.
  *
@@ -343,8 +330,6 @@ export async function completeTask(tx: Tx, sessionId: string, result: TaskResult
   if (task.caller_kind === 'job') {
     const parent = await readJobAgentParent(tx, sessionId);
     if (parent) await completeJobAgentAction(tx, parent, result);
-  } else if (task.caller_kind === 'routine' && task.routine_run_id && task.position !== null) {
-    await settleRoutineTaskAnswer(tx, task.routine_run_id, task.position, sessionId, result);
   } else if (task.caller_kind === 'extension' && task.extension_job_id) {
     const [parent] = await tx<
       {
@@ -384,7 +369,7 @@ export async function completeTask(tx: Tx, sessionId: string, result: TaskResult
   }
   // An extension's answer stays on the task for the child job to read.
   await tx`update agent_tasks set state = ${result.status}, code = ${code}, input = null,
-    answer = ${answer === null || !delivered || task.caller_kind === 'routine' ? null : tx.json(answer)},
+    answer = ${answer === null || !delivered ? null : tx.json(answer)},
     job_token_hash = null, lease_until = null, finished_at = clock_timestamp()
     where session_id = ${sessionId}`;
   return true;

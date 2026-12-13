@@ -44,16 +44,21 @@ function apiHandler() {
       throw error;
     }
   });
-  return createApiHandler(config, sql, {}, false, {
-    rateLimit: async (c, next) => {
-      try {
-        return await limiter(c, next);
-      } catch (error) {
-        log.error(error);
-        return maintenanceResponse(false, 'reads');
-      }
+  return createApiHandler(
+    config,
+    sql,
+    {},
+    {
+      rateLimit: async (c, next) => {
+        try {
+          return await limiter(c, next);
+        } catch (error) {
+          log.error(error);
+          return maintenanceResponse(false, 'reads');
+        }
+      },
     },
-  });
+  );
 }
 
 function controlHandler() {

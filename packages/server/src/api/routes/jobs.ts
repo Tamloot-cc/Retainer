@@ -1,5 +1,4 @@
 import {
-  enrollmentAnswerSchema,
   type JobActionView,
   type JobAuthoringInput,
   type JobBulkPrepareInput,
@@ -37,6 +36,7 @@ import {
   type JobTriggerPreview,
   type JobTriggerSource,
   type JobView,
+  jobAnswerSchema,
   jobApproveInput,
   jobAuthoringInput,
   jobBulkPrepareInput,
@@ -66,12 +66,9 @@ import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
-import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
 import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { ownsJobQuestion } from '../../reads/jobs.js';
-import type { Routines } from '../../routines/service.js';
 
 type Pagination = { limit: number; cursor?: string };
 type JobListQuery = Pagination & {
@@ -207,7 +204,7 @@ export interface JobsApi {
   answer(
     caller: Caller,
     questionId: string,
-    answer: z.infer<typeof enrollmentAnswerSchema>,
+    answer: z.infer<typeof jobAnswerSchema>,
   ): Promise<unknown>;
   retryAction(
     caller: Caller,
@@ -218,23 +215,13 @@ export interface JobsApi {
   ): Promise<{ actionId: string }>;
 }
 
-export function reviewAnswerRoutes(
-  app: Hono<AppEnv>,
-  sql: Sql,
-  routines?: Routines,
-  jobs?: JobsApi,
-) {
-  if (!routines && !jobs) return;
+export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/review/requests/:id/answer', requireScope('write'), async (c) => {
     const caller = c.get('caller');
     const id = idParam(c);
-    const input = await readBody(c, enrollmentAnswerSchema, maxDeliveryBody);
-    if (jobs && (!routines || (await ownsJobQuestion(sql, caller, id)))) {
-      await jobs.answer(caller, id, input);
-      return c.json({ id, status: 'answered' as const });
-    }
-    if (!routines) throw new AppError(404, 'not_found', 'review request not found');
-    return c.json(await routines.enrollments.answer(caller, id, input));
+    const input = await readBody(c, jobAnswerSchema, maxDeliveryBody);
+    await jobs.answer(caller, id, input);
+    return c.json({ id, status: 'answered' as const });
   });
 }
 

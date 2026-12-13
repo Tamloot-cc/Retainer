@@ -1,8 +1,4 @@
-import {
-  type JobSdkDescription,
-  jsonSchemaTypeScript,
-  routineFieldTypeScript,
-} from '@retainer/shared';
+import { type JobSdkDescription, jobFieldTypeScript, jsonSchemaTypeScript } from '@retainer/shared';
 
 export type { JobSdkDescription } from '@retainer/shared';
 
@@ -130,13 +126,13 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
     const values = `JobValues${index}`;
     const read = object.schema.fields.map(
       (field) =>
-        `${JSON.stringify(field.key)}: ${routineFieldTypeScript(field)}${field.nullable || field.type === 'files' || field.type === 'relation' ? ' | null' : ''}`,
+        `${JSON.stringify(field.key)}: ${jobFieldTypeScript(field)}${field.nullable || field.type === 'files' || field.type === 'relation' ? ' | null' : ''}`,
     );
     const write = object.schema.fields
       .filter((field) => !field.readOnly)
       .map(
         (field) =>
-          `${JSON.stringify(field.key)}${field.required ? '' : '?'}: ${routineFieldTypeScript(field)}${field.acceptsNull && field.type !== 'json' ? ' | null' : ''}`,
+          `${JSON.stringify(field.key)}${field.required ? '' : '?'}: ${jobFieldTypeScript(field)}${field.acceptsNull && field.type !== 'json' ? ' | null' : ''}`,
       );
     aliases.push(
       `type ${record} = ${object.schema.isEvent ? 'EventFields' : object.calendar ? 'CalendarFields' : 'RecordFields'} & { ${read.join('; ')} };`,

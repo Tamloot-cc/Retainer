@@ -35,7 +35,6 @@ function shell(
     agent?: boolean;
     jobs?: boolean;
     preferenceScope?: string;
-    routines?: boolean;
     apps?: ShellApp[];
     recorder?: ShellRecorder;
     viewLevel?: ViewLevel;
@@ -49,7 +48,6 @@ function shell(
       preferenceScope={options.preferenceScope ?? 'acme-dana'}
       agentAvailable={options.agent}
       jobsAvailable={options.jobs}
-      routinesAvailable={options.routines}
       recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
       {...(options.accounts
@@ -217,18 +215,17 @@ describe('the sidebar', () => {
   });
 
   it('gathers the pages that set the workspace up in the Workspace group', () => {
-    shell(false, { accounts: true, routines: true });
+    shell(false, { accounts: true });
     const workspace = openWorkspaceSection();
     expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Routines',
       'Voice agents',
       'Extensions',
       'Schema',
     ]);
   });
 
-  it('uses Jobs as the automation entry when both runtimes are enabled', () => {
-    shell(false, { accounts: true, routines: true, jobs: true });
+  it('uses Jobs as the automation entry when enabled', () => {
+    shell(false, { accounts: true, jobs: true });
     const workspace = openWorkspaceSection();
     expect(workspace.getByRole('link', { name: 'Jobs' })).toBeTruthy();
     expect(workspace.queryByRole('link', { name: 'Routines' })).toBeNull();

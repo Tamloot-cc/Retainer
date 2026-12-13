@@ -58,7 +58,6 @@ const READ_TOOLS = new Set([
   'get_build_status',
   'list_dashboards',
   'get_dashboard',
-  'prepare_routine_run',
   'list_views',
   'check_view',
   'get_guide',
@@ -233,8 +232,6 @@ export function toolLine(part: ToolPart): string {
         : 'Preparing draft';
     case 'get_build_status':
       return toolFinished(part) ? 'Checked draft status' : 'Checking draft status';
-    case 'prepare_routine_run':
-      return toolFinished(part) ? 'Prepared routine run' : 'Preparing routine run';
     case 'check_dashboard':
       return verb('Checking the dashboard', 'Checked the dashboard');
     case 'get_record':
@@ -356,7 +353,7 @@ export function stepsSummary(parts: ChatPart[]): string {
   let saved = 0;
   for (const part of tools) {
     const name = toolName(part);
-    // A routine's dry run answers writes without making them.
+    // A dry run answers writes without making them.
     if (toolFinished(part) && dryRun(part)) {
       wouldSave = true;
       continue;

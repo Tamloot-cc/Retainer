@@ -21,7 +21,7 @@ export async function cancelTurn(tx: Tx, sessionId: string): Promise<boolean> {
 
 /** Cancels a task whose caller stopped waiting (§9.2): its running turn is fenced too. */
 export async function cancelTask(tx: Tx, sessionId: string, code = 'cancelled') {
-  // The caller already owns the routine run or extension lock. Take the
+  // The caller already owns the Job or extension lock. Take the
   // session and turn before changing the task, as claim and completion do.
   await tx`select id from agent_sessions where id = ${sessionId} for update`;
   await lockRunningTurn(tx, sessionId);
@@ -30,13 +30,4 @@ export async function cancelTask(tx: Tx, sessionId: string, code = 'cancelled') 
     where session_id = ${sessionId} and state in ('staged', 'queued', 'running') returning session_id`;
   if (ended.length > 0) await cancelTurn(tx, sessionId);
   return ended.length > 0;
-}
-
-/** Cancels the tasks of routine runs that stopped waiting: cancelled, paused or expired. */
-export async function cancelRunTasks(tx: Tx, runIds: string[], code = 'cancelled') {
-  if (runIds.length === 0) return;
-  const tasks = await tx<{ session_id: string }[]>`
-    select session_id from agent_tasks where routine_run_id = any(${runIds}::uuid[])
-      and state in ('staged', 'queued', 'running')`;
-  for (const { session_id } of tasks) await cancelTask(tx, session_id, code);
 }

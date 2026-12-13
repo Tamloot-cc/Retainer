@@ -14,9 +14,6 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
-import { ProposalApprovalNote, RoutineDraftContent } from '../routines/chat-block.js';
-import { routinesKey } from '../routines/model.js';
-import { proposalText } from '../routines/routine-draft.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
 import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from '../voice-agents/preview.js';
 
@@ -71,11 +68,6 @@ function KeptBuild({
     queryFn: ({ signal }) => api.view(savedId ?? '', signal),
     enabled: feature === 'view' && !!savedId,
   });
-  const routine = useQuery({
-    queryKey: [...routinesKey(session.workspace.id), 'build-kept', savedId],
-    queryFn: ({ signal }) => api.routine(savedId ?? '', signal),
-    enabled: feature === 'routine' && !!savedId,
-  });
   // An agent page can be cached from before this proposal existed.
   // Read publication state under the receipt's own key.
   const voice = useQuery({
@@ -87,12 +79,10 @@ function KeptBuild({
     voice.isSuccess &&
     voice.data.agent.active_version_id &&
     !voice.data.proposals.some((p) => p.id === receipt.revision);
-  const proposal = routine.data?.versions.find((version) => version.id === receipt.revision);
   function statusText() {
     if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
     if (receipt.action === 'pin') return 'Pinned';
     if (receipt.action !== 'propose') return 'Saved';
-    if (proposal) return proposalText(proposal.state);
     if (feature !== 'voice_agent') return 'Proposed for admin approval.';
     return published ? 'Agent published' : 'Proposal saved';
   }
@@ -111,13 +101,6 @@ function KeptBuild({
           params={{ id: savedId }}
         >
           Open voice agent
-        </Link>
-      )}
-      {savedId && feature === 'routine' && (
-        <Link to="/routines/$id" params={{ id: savedId }}>
-          {canMutate(session, 'admin') && (!proposal || proposal.state === 'proposed')
-            ? 'Review and approve'
-            : 'Open routine'}
         </Link>
       )}
       {savedId && view.data && (
@@ -148,23 +131,13 @@ export function BuildPreview({
   const client = useQueryClient();
   const heading = useId();
   const [opened, setOpened] = useState(false);
-  const enabled = !historical || feature === 'routine' || opened;
+  const enabled = !historical || opened;
   const queryKey = [session.workspace.id, 'build', draftId];
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.featureBuild(draftId, signal),
     enabled,
     retry: false,
-    refetchInterval: ({ state: { data, error } }) => {
-      const preview = data?.routine?.checked.preview;
-      return !historical &&
-        !error &&
-        data?.status === 'pending' &&
-        preview?.available &&
-        !preview.done
-        ? 2_000
-        : false;
-    },
   });
   const keep = useMutation({
     mutationFn: async (action: FeatureBuildAction | 'publish') => {
@@ -186,7 +159,6 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
-        client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
       ]);
     },
@@ -197,13 +169,8 @@ export function BuildPreview({
     },
   });
   const data = query.data;
-  const preview = data?.routine?.checked.preview;
-  const pollError =
-    query.error && data?.status === 'pending' && preview?.available && !preview.done
-      ? query.error.message
-      : undefined;
   useDraftPreview(
-    data?.feature === 'voice_agent' ? 'routine' : (data?.feature ?? 'dashboard'),
+    data?.feature ?? 'dashboard',
     chatId ? { chatId, draftKey: `${draftId}:0:0` } : undefined,
     enabled && data?.status === 'pending' && data.feature !== 'voice_agent',
     !!data?.problems?.length || !!data?.warnings?.length,
@@ -230,7 +197,6 @@ export function BuildPreview({
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
       actionDetails={
         <>
-          {actions.includes('propose') && data?.feature === 'routine' && <ProposalApprovalNote />}
           {canPublish && data.target && (
             <Muted small>
               Publishing replaces the current version and resumes the agent if paused.
@@ -328,7 +294,7 @@ export function BuildPreview({
         id={heading}
         dir="auto"
         className={
-          (data?.feature ?? feature) === 'routine' || (data?.feature ?? feature) === 'voice_agent'
+          (data?.feature ?? feature) === 'voice_agent'
             ? 'text-base font-semibold [overflow-wrap:anywhere]'
             : 'text-sm font-medium wrap-anywhere'
         }
@@ -339,7 +305,7 @@ export function BuildPreview({
         <Button size="small" onClick={() => setOpened(true)} aria-describedby={heading}>
           Open preview
         </Button>
-      ) : query.error && !pollError ? (
+      ) : query.error ? (
         <Notice error>{query.error.message}</Notice>
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Loading preview…</p>
@@ -360,7 +326,7 @@ export function BuildPreview({
                 New version of <bdi>{data.target.name}</bdi>
               </Muted>
             )}
-          {data.target?.name && data.feature !== 'routine' && data.feature !== 'voice_agent' && (
+          {data.target?.name && data.feature !== 'voice_agent' && (
             <p className="text-xs text-muted-foreground">
               {data.target.name} ·{' '}
               {data.target.visibility &&
@@ -386,22 +352,6 @@ export function BuildPreview({
               {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
                 <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
               )}
-            </>
-          )}
-          {data.routine && (
-            <>
-              {data.target?.name && data.target.name !== data.title && (
-                <Muted small>New version of {data.target.name}</Muted>
-              )}
-              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                {data.routine.description}
-              </p>
-              <RoutineDraftContent
-                checked={data.routine.checked}
-                definition={data.routine}
-                pollError={pollError}
-                prepared
-              />
             </>
           )}
         </>

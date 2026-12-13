@@ -66,7 +66,6 @@ it('produces one complete machine-readable help document in a buffered shell', a
           target: expect.stringContaining('web app'),
         }),
         expect.objectContaining({ command: 'job-plan preview-status' }),
-        expect.objectContaining({ command: 'enrollment show' }),
         expect.objectContaining({
           command: 'workspace delete',
           target: expect.stringContaining('click'),
@@ -75,9 +74,7 @@ it('produces one complete machine-readable help document in a buffered shell', a
     },
   });
   const names = result.data.commands.map(({ command }: { command: string }) => command);
-  expect(names).toEqual(
-    expect.arrayContaining(['enrollment start', 'routine archive', 'extension enable']),
-  );
+  expect(names).toEqual(expect.arrayContaining(['job-plan prepare', 'extension enable']));
   expect(result.data.usage).toContain('--remote --reason');
 });
 
@@ -95,6 +92,19 @@ it('reports wrong usage and a missing login without a prompt', async () => {
       error: 'not_logged_in',
       next: expect.stringContaining('retainer login'),
     },
+  });
+});
+
+it('requires the reason for remote builds and rejects the retired execution flag', async () => {
+  await expect(command('build', 'prepare', '--remote', '--file', '-')).resolves.toMatchObject({
+    code: 2,
+    data: { error: 'invalid_usage', message: expect.stringContaining('--reason') },
+  });
+  await expect(
+    command('build', 'prepare', '--remote', '--file', '-', '--execute'),
+  ).resolves.toMatchObject({
+    code: 2,
+    data: { error: 'invalid_usage', message: expect.stringContaining('--execute') },
   });
 });
 

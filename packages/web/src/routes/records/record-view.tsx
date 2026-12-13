@@ -45,7 +45,6 @@ import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
-import { RoutineButtons } from '../routines/record-buttons.js';
 import {
   classLabel,
   failedToLoad,
@@ -176,7 +175,6 @@ export function RecordSheet({
       {r && !readOnly ? (
         <ActionGroup stack>
           <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
-          <RoutineButtons object={r.object} recordId={r.id} />
           <JobRecordButtons object={r.object} recordId={r.id} />
         </ActionGroup>
       ) : null}

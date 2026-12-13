@@ -8,7 +8,6 @@ import {
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { log } from '../log.js';
 import { ChangeMaintenance } from '../worker/changes.js';
-import { RoutineMaintenance } from '../worker/routines.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
@@ -30,13 +29,11 @@ export async function createChangeMaintenanceHandler(config: Config) {
     },
     services.activation,
   );
-  // Routine matching and schedules run here too, with their own budget (routines spec §11.3).
   const worker = new ChangeMaintenance(
       sql,
       discovery,
       queue,
       undefined,
-      new RoutineMaintenance(sql, discovery, services.routinesAvailable),
       configuredAgentMaintenance(config, sql, discovery),
     ),
     deployLock = createRuntimeSql(config, { max: 1, keepConnections: true });

@@ -4,11 +4,11 @@
 
 In **Review inbox**, compare the proposed value with the current one and check its source if available. Choose **Accept** or **Reject**. If a newer value takes precedence, the inbox tells you which value stays current.
 
-Review also collects schema proposals, possible duplicates, unresolved event participants, and routine questions. In a merge, your selected record survives and inherits relevant history. An admin decides on schema proposals.
+Review also collects schema proposals, possible duplicates, unresolved event participants, and job questions. In a merge, your selected record survives and inherits relevant history. An admin decides on schema proposals.
 
 ## Confirm what an agent prepared
 
-Agents prepare dashboards, views, routines, voice agents, routine runs, merges, and deletes for browser confirmation. The review link shows the change and affected records. Work waits for your confirmation. Admins approve routines on **Routines** and publish voice agents from their pages.
+Agents prepare dashboards, views, voice agents, jobs, merges, and deletes for browser confirmation. The review link shows the change and affected records. Work waits for your confirmation. Admins publish voice agents from their pages.
 
 ## Manage people and agents
 
