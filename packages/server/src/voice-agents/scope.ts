@@ -230,12 +230,13 @@ export async function prepareBrief(
       : [],
   ]);
   const data = new Map(records.map((row) => [row.id, row.data]));
-  const entries = scope.flatMap(({ id, handle, object, linkedTo, created, example }) => {
+  const entries = scope.flatMap(({ id, handle, object, matched, linkedTo, created, example }) => {
     const values = example ?? data.get(id);
     if (!values) return [];
     return [
       {
         record: handle,
+        matched: matched || undefined,
         type: schema.objectsById.get(object)?.name,
         linkedTo,
         created,
@@ -267,9 +268,10 @@ export async function prepareBrief(
       : [];
   });
   // Handles take precedence over field values and history when the brief is full.
-  const handles = entries.map(({ record, type, linkedTo, created, example }) => ({
+  const handles = entries.map(({ record, type, matched, linkedTo, created, example }) => ({
     record,
-    type: type?.slice(0, 40),
+    type: cut(type ?? '', 40) || undefined,
+    matched,
     linkedTo,
     created,
     example,

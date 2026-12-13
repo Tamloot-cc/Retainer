@@ -381,6 +381,8 @@ it('places a call from a run, gives the agent its goal and person, and wakes the
   });
   expect(claim.session.instructions).toContain('Book the first visit next week.');
   expect(claim.session.instructions).toContain('Person to ask for: "Dana"');
+  expect(claim.session.instructions).toContain('confirm that you are speaking with that person');
+  expect(claim.session.instructions).not.toContain('is enough to share');
   // Someone else with the same number is not in the call's scope.
   expect(claim.session.instructions).not.toContain('Twin');
   expect((await world.row(id)).scope.map((entry: { id: string }) => entry.id)).toEqual([person]);

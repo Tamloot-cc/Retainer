@@ -777,6 +777,7 @@ type BriefEntry = {
   record?: string;
   type?: string;
   linkedTo?: string[];
+  matched?: boolean;
   fields?: Record<string, unknown>;
 };
 const briefOf = (instructions: string): BriefEntry[] =>
@@ -819,6 +820,7 @@ it('reaches the appointments of a caller’s children, says whose each is, and s
   });
   expect(brief[0]?.record).toBe('r1');
   expect(value('r1')).toBe('Mother');
+  expect(brief.filter((entry) => entry.matched).map((entry) => entry.record)).toEqual(['r1']);
   const visit = brief.find(({ fields }) => fields?.title === 'Adam visit')?.record;
   expect(
     await f.actions.run(open.id, claim.token, 'appointment', 'read', { record: visit }),

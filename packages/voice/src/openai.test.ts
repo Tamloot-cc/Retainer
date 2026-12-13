@@ -250,6 +250,7 @@ it('reviews a call outside the conversation', async () => {
   const review = { state: 'over', summary: 'Booked.' };
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     Response.json({
+      status: 'completed',
       output: [{ content: [{ text: JSON.stringify(review) }] }],
       usage: { input_tokens: 4, output_tokens: 2 },
     }),
@@ -266,11 +267,12 @@ it('reviews a call outside the conversation', async () => {
 });
 
 it('tells the summary which messages are known to be saved', async () => {
-  const request = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async () =>
-      Response.json({ output: [{ content: [{ text: '{"state":"over","summary":""}' }] }] }),
-    );
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      status: 'completed',
+      output: [{ content: [{ text: '{"state":"over","summary":""}' }] }],
+    }),
+  );
   const { model } = fixture();
   const asked = () => JSON.parse(String(request.mock.lastCall?.[1]?.body));
   await model.review([], AbortSignal.timeout(1000));
@@ -287,7 +289,7 @@ it('asks for a promised message with only the message actions', async () => {
   const request = vi.spyOn(globalThis, 'fetch');
   const reply = (output: object[]) =>
     request.mockResolvedValueOnce(
-      Response.json({ output, usage: { input_tokens: 4, output_tokens: 2 } }),
+      Response.json({ status: 'completed', output, usage: { input_tokens: 4, output_tokens: 2 } }),
     );
   const { model } = fixture();
   const transcript = [{ role: 'customer' as const, text: 'Yes', at: new Date().toISOString() }];
@@ -303,7 +305,7 @@ it('asks for a promised message with only the message actions', async () => {
   expect(body).toMatchObject({
     store: false,
     tool_choice: 'required',
-    tools: [{ name: 'note' }, { name: 'nothing_promised' }],
+    tools: [{ name: 'note' }, { name: 'nothing-promised' }],
   });
   expect(body.tools).toHaveLength(2);
   expect(body.instructions).toContain('Answer customer questions.');
@@ -313,12 +315,23 @@ it('asks for a promised message with only the message actions', async () => {
     actions: ran,
     transcript: [{ role: 'customer', text: 'Yes' }],
   });
-  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  reply([{ ...call, name: 'nothing-promised', arguments: '{}' }]);
   expect(await promised()).toEqual(usage);
   reply([{ ...call, name: 'book' }]);
-  expect(await promised()).toEqual(usage);
+  await expect(promised()).rejects.toThrow();
+  for (const output of [
+    [],
+    [call, call],
+    [{ ...call, arguments: '{' }],
+    [{ type: 'message', content: [{ type: 'refusal' }] }],
+  ]) {
+    reply(output);
+    await expect(promised()).rejects.toThrow();
+  }
+  request.mockResolvedValueOnce(Response.json({ status: 'incomplete', output: [call] }));
+  await expect(promised()).rejects.toThrow();
   const saved = { name: 'note', input: { text: 'Call' }, result: { outcome: 'unknown' as const } };
-  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  reply([{ ...call, name: 'nothing-promised', arguments: '{}' }]);
   await model.promised(transcript, [saved], AbortSignal.timeout(1000));
   const after = JSON.parse(String(request.mock.lastCall?.[1]?.body));
   expect(after.instructions).toContain('worse than a missed one');
@@ -329,7 +342,7 @@ it('asks for a promised message with only the message actions', async () => {
     at: new Date().toISOString(),
     text: `${n} ${'\u05d0'.repeat(500)}`,
   }));
-  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  reply([{ ...call, name: 'nothing-promised', arguments: '{}' }]);
   await model.promised(long, [saved], AbortSignal.timeout(1000));
   const cut = JSON.parse(JSON.parse(String(request.mock.lastCall?.[1]?.body)).input);
   expect(cut.saved).toEqual([saved]);
@@ -337,4 +350,28 @@ it('asks for a promised message with only the message actions', async () => {
   expect(cut.transcript.at(-1).text).toMatch(/^199 /);
   request.mockResolvedValueOnce(new Response(null, { status: 500 }));
   await expect(promised()).rejects.toThrow();
+});
+
+it('stops when Live rejects delegation settings after startup', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { emit, receive } = fixture();
+  receive({ type: 'error', error: { code: 'responses_validation_failed' } });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({ type: 'lost' });
+});
+
+it('does not turn broken arguments into a valid hang-up', () => {
+  const { emit, receive } = fixture();
+  receive({
+    type: 'response.event',
+    delegation_id: 'task',
+    event: {
+      type: 'response.output_item.done',
+      item: { type: 'function_call', name: 'hang_up', call_id: 'bad', arguments: '{' },
+    },
+  });
+  receive({ type: 'response.event', delegation_id: 'task', event: { type: 'response.completed' } });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({
+    type: 'actions',
+    actions: [{ id: 'bad', name: 'hang_up', handoff: 'task', input: {}, invalidArguments: true }],
+  });
 });

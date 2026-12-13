@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   type CustomerActionResult,
   type CustomerFinish,
@@ -14,6 +15,7 @@ export type VoiceAction = {
   input: Record<string, unknown>;
   /** The hand-off that asked for it. */
   handoff?: string;
+  invalidArguments?: boolean;
 };
 
 export type VoiceEvent =
@@ -256,8 +258,19 @@ export async function openCustomerCall({
         const { action, ...used } = await live.promised(lines(), ran, signal);
         addUsage(used);
         if (!action) return tries > 0 || unknown();
-        if (outbound && reviewed && (await within(reviewed, left()))?.state === 'mailbox')
-          return false;
+        if (outbound) {
+          const classification = reviewed && (await within(reviewed, left()));
+          if (!classification) return true;
+          if (classification.state === 'mailbox') return false;
+        }
+        if (left() <= 0) return true;
+        // A new function call ID would bypass API idempotency for an identical message.
+        if (
+          messagesThat('done', 'pending_review', 'unknown').some(
+            ({ name, input }) => name === action.name && isDeepStrictEqual(input, action.input),
+          )
+        )
+          return unknown();
         if ((await runAction(action, true)).outcome !== 'refused') return unknown();
       }
     } catch {
@@ -318,7 +331,7 @@ export async function openCustomerCall({
       drained = true;
       let outcome = forced ?? (heard ? 'answered' : 'abandoned');
       // Even at the greeting deadline, classify the last words before keeping audio.
-      const checkMailbox = silentOutbound && heard && outcome === 'failed';
+      const checkMailbox = outbound && heard && outcome === 'failed';
       const reviewed = outcome === 'answered' || checkMailbox ? review() : undefined;
       const saving = heard && spoke && outcome !== 'voicemail' ? savePromised(reviewed) : undefined;
       let result = await reviewed;
@@ -326,11 +339,12 @@ export async function openCustomerCall({
       // The agent may have told the customer it was saved, and the first summary believed it.
       if ((await saving) && outcome === 'answered') {
         result = await review(messagesThat('done', 'pending_review'));
+        if (outbound && result?.state === 'mailbox') outcome = 'voicemail';
       }
       const summary = outcome === 'answered' ? (result?.summary ?? '').slice(0, 1000) : '';
       // A mailbox heard no conversation, so no audio of it is kept.
       if (outcome !== 'voicemail') await recording?.seal().catch(() => undefined);
-      const said = newest(lines(), TRANSCRIPT_BYTES);
+      const said = outcome === 'voicemail' ? [] : newest(lines(), TRANSCRIPT_BYTES);
       const did = trace.map((entry) =>
         entry.type === 'handoff' ? { ...entry, text: entry.text.trim().slice(0, 4000) } : entry,
       );
@@ -339,7 +353,7 @@ export async function openCustomerCall({
         outcome,
         summary,
         transcript: said,
-        trace: newest(did.slice(-300), left),
+        trace: outcome === 'voicemail' ? [] : newest(did.slice(-300), left),
         usage,
       };
       await api
@@ -414,6 +428,8 @@ export async function openCustomerCall({
       run.result = result;
       return result;
     };
+    if (action.invalidArguments)
+      return ended({ outcome: 'refused', reason: 'Supply the arguments as a JSON object.' });
     if (!tool || (ending && !afterCall)) return ended({ outcome: tool?.end ? 'done' : 'refused' });
     if (tool.voicemail) {
       void finish('voicemail');
@@ -462,7 +478,9 @@ export async function openCustomerCall({
     if (last && !answered && startMs - last.endMs < PAUSE_MS) {
       last.text += text;
       last.endMs = endMs;
-    } else if (transcript.length < 250)
+    } else {
+      // Keep the last exchange for the promise check even on a long call.
+      if (transcript.length === 250) transcript.shift();
       transcript.push({
         role,
         text,
@@ -470,6 +488,7 @@ export async function openCustomerCall({
         endMs,
         at: new Date(startedAt + startMs).toISOString(),
       });
+    }
   };
 
   const addHandOff = ({ id, state, text }: Extract<VoiceEvent, { type: 'handoff' }>) => {

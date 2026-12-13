@@ -13,7 +13,8 @@ import {
 const BACKEND_MODEL = 'gpt-6-luna';
 const DRAIN_MS = 2000;
 /** What the check for a promised message calls when there was none. */
-const NOTHING = 'nothing_promised';
+// Retainer action names cannot contain a hyphen.
+const NOTHING = 'nothing-promised';
 /** Retainer refuses a date as people say it, which is how the instructions have it. */
 const DATES =
   'In an action, write a date as YYYY-MM-DD, and a date with a time as ISO 8601 with its UTC offset.';
@@ -44,21 +45,15 @@ type ServerEvent = {
 };
 
 function readAction({ type, call_id, name, arguments: json }: Item): VoiceAction | undefined {
-  if (type !== 'function_call' || !call_id || !name) return;
+  if (type !== 'function_call' || !call_id || !name || !json) return;
   let input: unknown;
   try {
-    input = JSON.parse(json || '{}');
+    input = JSON.parse(json);
   } catch {
-    // Checked below: the API refuses input that does not fit the action.
+    return;
   }
-  return {
-    id: call_id,
-    name,
-    input:
-      input && typeof input === 'object' && !Array.isArray(input)
-        ? (input as Record<string, unknown>)
-        : {},
-  };
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+  return { id: call_id, name, input: input as Record<string, unknown> };
 }
 const functions = (tools: CustomerTool[]) =>
   tools.map(({ name, description, parameters }) => ({
@@ -109,7 +104,7 @@ export function connectOpenAI(
     'Your actions run in the backend. Delegate to it only to run one of these:',
     ...session.tools.map(({ name, description }) => `- ${name}: ${description}`),
     'Never delegate to think or to look up what you already know. When you delegate, you may say a few words such as "one moment, I\'m checking" in that same turn. Only then: never say it when you are thinking or answering from what you know.',
-    'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call.',
+    'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call. For pending_review, say only that it was sent for review.',
     end &&
       `The line stays open until ${end} runs. As soon as the conversation is over, or the other person says goodbye, say one short goodbye and delegate ${end} in that same turn.`,
     voicemail &&
@@ -158,14 +153,21 @@ export function connectOpenAI(
         handOff(id, 'open', text);
         break;
       case 'response.output_item.done': {
-        const action = item && readAction(item);
-        if (action)
-          asked.set(id, [...(asked.get(id) ?? []), { ...action, ...(id && { handoff: id }) }]);
+        if (item?.type !== 'function_call') break;
+        if (!item.call_id || !item.name) return lost();
+        // Return a refusal for invalid JSON so the backend can correct it on the same call.
+        const action = readAction(item) ?? {
+          id: item.call_id,
+          name: item.name,
+          input: {},
+          invalidArguments: true,
+        };
+        asked.set(id, [...(asked.get(id) ?? []), { ...action, ...(id && { handoff: id }) }]);
         break;
       }
       case 'response.completed': {
         if (response?.usage) emit({ type: 'usage', ...readUsage(response.usage) });
-        // Results are accepted only once the response that asked for them is complete.
+        // Wait for success before executing side effects, even though Live accepts early results.
         const actions = asked.get(id);
         asked.delete(id);
         if (actions) emit({ type: 'actions', actions });
@@ -218,7 +220,8 @@ export function connectOpenAI(
             'GPT-Live rejected a request',
             typeof code === 'string' && /^[a-z0-9_]{1,80}$/.test(code) ? code : 'unknown',
           );
-          if (!ready || type === 'server_error') lost();
+          // Live can reject the tool configuration asynchronously after session.started.
+          if (!ready || type === 'server_error' || code === 'responses_validation_failed') lost();
           break;
         }
       }
@@ -286,7 +289,12 @@ async function ask(key: string, body: object, signal: AbortSignal) {
     signal,
   });
   if (!response.ok) throw new Error('The backend model failed');
-  const { output, usage } = (await response.json()) as { output?: Item[]; usage?: Usage };
+  const { status, output, usage } = (await response.json()) as {
+    status: string;
+    output?: Item[];
+    usage?: Usage;
+  };
+  if (status !== 'completed') throw new Error('The backend response did not complete');
   return { output: output ?? [], ...readUsage(usage) };
 }
 /** A very long call loses its start, never what else the model is given. */
@@ -403,9 +411,13 @@ async function promised(
     },
     signal,
   );
-  const action = output.map(readAction).find((action) => action);
+  const calls = output.filter((item) => item.type === 'function_call');
+  const action = calls.length === 1 && calls[0] && readAction(calls[0]);
+  // A refusal or unusable response is not evidence that nothing was promised.
+  if (!action || (action.name !== NOTHING && !tools.some(({ name }) => name === action.name)))
+    throw new Error('Missing or invalid callback decision');
   return {
-    ...(action && tools.some(({ name }) => name === action.name) && { action }),
+    ...(action.name !== NOTHING && { action }),
     ...usage,
   };
 }

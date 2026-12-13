@@ -400,9 +400,11 @@ never run the action, or lose the line first. So the runtime asks the backend
 model (§6.1) to read the transcript and the actions that ran:
 
 - It runs after hang-up, beside the summary, when both sides spoke, the
-  session has a message action (§5.1) and none was saved. It also runs when
-  the voice model drops mid-call. A message action whose outcome is
-  `unknown` may have been saved, so it stops the check.
+  session has a message action (§5.1), and even when the voice model drops
+  mid-call. The model sees earlier messages, including those with an
+  `unknown` outcome, so it can pick up a distinct second request. The runtime
+  blocks an exact repeat of the same action and arguments unless refused.
+  Recognizing paraphrases still depends on the model.
 - The model picks one message action, or none when the customer declined, or
   was only asked and never answered. It writes what the customer said and
   invents nothing: when a detail is missing, the message says so.
@@ -411,7 +413,8 @@ model (§6.1) to read the transcript and the actions that ran:
   once more. Nothing else is retried.
 - If the message still was not saved, the summary of an answered call is
   written again and says that staff must take care of it.
-- Nothing is saved for a mailbox.
+- On outbound calls the runtime waits for a review that rules out a mailbox
+  before saving. If the review fails or runs out of time, it skips the write.
 - The API refuses actions after the deadline. So a call that can take a
   message ends up to 8 seconds before it, which leaves time to save one.
 
@@ -584,7 +587,8 @@ product owner accepts this, so that a patient who calls is recognized. So:
   (§14).
 
 **The brief** is built from the scope when the runtime claims a call or text
-turn. It gives each record a handle, the handles of the records it was
+turn. It marks the records matching the number (`matched`) and gives each
+record a handle, the handles of the records it was
 reached from (`linkedTo`), the fields the version lists, and the recent
 events on those records with their dates and summaries. `linkedTo` tells one
 child's appointment from another's. Events include earlier conversations

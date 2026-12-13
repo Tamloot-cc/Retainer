@@ -859,3 +859,78 @@ it('checks nothing once the time is up, and says so to the summary', async () =>
   expect(model.review.mock.calls.map(([, , saved]) => saved).slice(-2)).toEqual([undefined, []]);
   expect(finished()).toMatchObject({ outcome: 'answered', trace: [] });
 });
+
+it.each(['done', 'pending_review', 'unknown'])(
+  'blocks an identical post-call message after %s even under a new ID',
+  async (outcome) => {
+    const { api, model, speak, words, act, call } = await fixture({ message: true });
+    api.action.mockResolvedValue({ outcome });
+    await speak();
+    await words('customer', 'Call me', 0, 900);
+    await act('message');
+    model.promised.mockResolvedValue({ ...promise, action: { ...callback, input: {} } });
+    await call?.stop();
+    expect(api.action).toHaveBeenCalledOnce();
+  },
+);
+
+it('keeps the final promise beyond 250 lines', async () => {
+  const { model, speak, words, call, finished } = await fixture({ message: true });
+  await speak();
+  for (let i = 0; i < 250; i++)
+    await words(i % 2 ? 'customer' : 'agent', String(i), i * 2000, i * 2000 + 900);
+  await words('agent', 'We will call you.', 500000, 500900);
+  await call?.stop();
+  expect(finished().transcript).toHaveLength(250);
+  expect(model.promised.mock.calls[0]?.[0].at(-1)?.text).toBe('We will call you.');
+});
+
+it('does not save while mailbox classification is unresolved at the write deadline', async () => {
+  const { api, model, speak, words, call, finished } = await fixture({
+    message: true,
+    outbound: true,
+  });
+  let resolve!: (v: CallReview) => void;
+  model.review.mockReturnValue(
+    new Promise((r) => {
+      resolve = r;
+    }),
+  );
+  model.promised.mockResolvedValue(promise);
+  await speak();
+  await words('customer', 'Leave a message', 0, 900);
+  const stopped = call?.stop();
+  await vi.advanceTimersByTimeAsync(119000);
+  resolve(mailbox);
+  await stopped;
+  expect(api.action).not.toHaveBeenCalled();
+  expect(finished()).toMatchObject({ outcome: 'voicemail', trace: [], transcript: [] });
+});
+
+it('checks for a mailbox on an outbound model disconnect after speech', async () => {
+  const { api, model, speak, words, event, recording, finished } = await fixture({
+    message: true,
+    outbound: true,
+  });
+  model.review.mockResolvedValue(mailbox);
+  model.promised.mockResolvedValue(promise);
+  await speak();
+  await words('customer', 'Leave a message', 0, 900);
+  await event({ type: 'lost' });
+  expect(api.action).not.toHaveBeenCalled();
+  expect(recording.seal).not.toHaveBeenCalled();
+  expect(finished()).toMatchObject({ outcome: 'voicemail', transcript: [], trace: [] });
+});
+
+it('refuses malformed arguments without ending the call', async () => {
+  const { event, model, transport, call } = await fixture();
+  await event({
+    type: 'actions',
+    actions: [{ id: 'bad', name: 'end', input: {}, invalidArguments: true }],
+  });
+  expect(transport.close).not.toHaveBeenCalled();
+  expect(model.results).toHaveBeenCalledWith([
+    { id: 'bad', result: expect.objectContaining({ outcome: 'refused' }) },
+  ]);
+  await call?.stop();
+});
