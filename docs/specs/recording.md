@@ -164,7 +164,7 @@ the three below and `recording_settings` (§18).
 | `attempt_id`                | The current request to the speech provider (§6.2)            |
 | `event_id`                  | The event it became                                          |
 
-A [customer agent](customer-agents.md#10-the-result) records a call as a
+A [voice agent](voice-agents.md#10-the-result) records a call as a
 two-channel WAV using the same upload and seal workflow. For Twilio,
 the runtime captures the inbound Media Stream for one channel and the
 audio it plays to the caller for the other. The conversation supplies the
@@ -762,7 +762,7 @@ Recordings that stay private for good are not in this spec.
 - **Settings → Recording.** On or off with the notice (§6.3), the event type
   recordings become (§7), and how long audio is kept (§11). The workspace
   destination is read-only here. AI notes settings control enablement,
-  customer-agent overrides, guest creation and instructions.
+  voice-agent overrides, guest creation and instructions.
 - **Record.** A button that records the microphone, for a meeting in a room,
   and **Upload audio**. Both use the parts API; parts wait in IndexedDB until
   they are sent, so a closed tab loses nothing that was recorded. Before it

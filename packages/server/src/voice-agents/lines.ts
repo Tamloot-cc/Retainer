@@ -4,8 +4,6 @@ import type {
   CustomerLineReply,
   CustomerTranscript,
 } from '@retainer/shared';
-import { mintAdmission } from '../customer-agent-runtime/credentials.js';
-import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import {
   inWorkspace,
@@ -17,6 +15,8 @@ import {
 import { AppError } from '../errors.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
+import { mintAdmission } from '../voice-agent-runtime/credentials.js';
+import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import {
   type ConversationRow,
   conversationVersion,
@@ -28,13 +28,13 @@ import {
 } from './row.js';
 import { customerNumber } from './scope.js';
 import {
-  type CustomerAgentOptions,
-  type CustomerAgents,
   type CustomerLineDriver,
   type CustomerMessageSender,
   CustomerSendRefused,
   loadAgent,
   loadCustomerVersion,
+  type VoiceAgentOptions,
+  type VoiceAgents,
 } from './service.js';
 import { twilioWhatsAppSender } from './twilio.js';
 
@@ -42,7 +42,7 @@ export { CustomerSendRefused } from './service.js';
 
 /** What the webhook and the reply route need from the API's conversations. */
 type LineApi = {
-  agents: Pick<CustomerAgents, 'invalidVersion'>;
+  agents: Pick<VoiceAgents, 'invalidVersion'>;
   withToken<T>(
     id: string,
     token: string,
@@ -143,14 +143,14 @@ export async function lineJob(tx: Tx, row: ConversationRow): Promise<CustomerLin
 }
 
 /**
- * WhatsApp messages to a customer agent's number (spec §5.4). The webhook
+ * WhatsApp messages to a voice agent's number (spec §5.4). The webhook
  * stores each message once, then the inbox answers one sender's messages in
  * order. Each answer and each close is one job of the agent runtime.
  */
 export class CustomerLines {
   constructor(
     private readonly sql: Sql,
-    private readonly options: Pick<CustomerAgentOptions, 'text' | 'limits' | 'twilio'>,
+    private readonly options: Pick<VoiceAgentOptions, 'text' | 'limits' | 'twilio'>,
     deps: { send?: CustomerMessageSender | undefined; driver?: CustomerLineDriver | undefined },
     /** The API's conversations, for the webhook and the runtime's reply. */
     private readonly conversations?: LineApi,
@@ -209,7 +209,7 @@ export class CustomerLines {
         if (seen) return { workspace, conversation: seen.conversation_id };
         const [line] = await tx<{ id: string; agent_id: string }[]>`
           select l.id, l.agent_id from customer_numbers n
-          join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+          join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
           where n.number = ${to} and n.provider = 'twilio' and n.whatsapp
             and n.unassigned_at is null and l.detached_at is null`;
         if (!line) return null;
@@ -242,7 +242,7 @@ export class CustomerLines {
             await loadCustomerVersion(tx, version),
           );
           if (invalid) {
-            await tx`update customer_agents set pause_reason = ${invalid}, updated_at = now()
+            await tx`update voice_agents set pause_reason = ${invalid}, updated_at = now()
               where id = ${agent.id}`;
             open = false;
           }
@@ -489,7 +489,7 @@ export class CustomerLines {
           (select max(received_at) from customer_messages x where x.conversation_id = c.id) as last
         from customer_messages m
         join customer_conversations c on c.workspace_id = m.workspace_id and c.id = m.conversation_id
-        join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
+        join voice_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
         join customer_numbers n on n.workspace_id = l.workspace_id and n.id = l.number_id
         where m.conversation_id = ${id} and m.status in ('reply_ready','sending','processing','queued')
         order by m.received_at, m.id limit 1 for update of m skip locked`;

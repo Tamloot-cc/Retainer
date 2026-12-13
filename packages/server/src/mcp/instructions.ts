@@ -10,7 +10,7 @@ get_guide("discover_schema") and follow it: it walks you through exploring
 your user's data, proposing a schema and applying it once they agree.
 If the workspace is initialized and workspaceBindings.current is null, use the
 existing schema. Read get_guide("discover_schema") when the user wants to bind
-it for recording and customer agents.
+it for recording and voice agents.
 
 Find records with search (keywords across records, events and facts) or
 query_records (exact filters on one object). Events (conversations and any

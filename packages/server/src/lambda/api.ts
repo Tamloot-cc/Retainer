@@ -75,7 +75,7 @@ export function createApiHandler(
     rateLimit: { limit: rateLimitPerMinute(config) },
     clientIp: (c) => clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET),
     agent: agentApiConfig(config),
-    customerAgents: hostedCustomerAgents(config),
+    voiceAgents: hostedVoiceAgents(config),
     agentWhatsApp: whatsAppChannelConfig(
       config,
       hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
@@ -130,7 +130,7 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
  * Hosted, Twilio sends and Turnstile checks leave the VPC through the egress
  * function, and typed previews reach the agent runtime by invoking it.
  */
-function hostedCustomerAgents(config: Config) {
+function hostedVoiceAgents(config: Config) {
   const egress = hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION);
   const options = customerApiConfig(config, egress?.verify);
   return {

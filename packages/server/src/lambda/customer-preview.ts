@@ -1,4 +1,4 @@
-import type { CustomerPreviewRunner } from '../customer-agents/service.js';
+import type { CustomerPreviewRunner } from '../voice-agents/service.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /** The API's own deadline is shorter; this only bounds a stuck invoke. */

@@ -8,8 +8,8 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Find records | `query_records`, `aggregate_records`, `search`, `get_record`, `get_context`, `list_comments` |
 | Read events and memory | `query_records` with object `event`, `get_event_content`, `get_timeline`, `list_facts` |
 | Read the calendar | `get_calendar` |
-| Inspect saved features | `list_views`, `get_view`, `list_dashboards`, `get_dashboard`, `get_customer_agent` |
-| Prepare a dashboard, view, customer agent, or routine | `check_view`, `check_dashboard`, `get_customer_agent_capabilities`, `check_customer_agent`, `prepare_build`, `get_build_status` |
+| Inspect saved features | `list_views`, `get_view`, `list_dashboards`, `get_dashboard`, `get_voice_agent` |
+| Prepare a dashboard, view, voice agent, or routine | `check_view`, `check_dashboard`, `get_voice_agent_capabilities`, `check_voice_agent`, `prepare_build`, `get_build_status` |
 | Write and check a routine | `get_routine_capabilities`, `validate_routine`, `preview_routine`, `get_routine_preview`, `propose_routine` |
 | Inspect routine activity | `list_routines`, `get_routine`, `get_routine_run`, `get_routine_job`, `list_enrollments`, `get_enrollment` |
 | Prepare approved routine work | `prepare_routine_run`, `prepare_enrollment` |

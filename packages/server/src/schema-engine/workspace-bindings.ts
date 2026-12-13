@@ -201,7 +201,7 @@ async function agentsLosingNotes(
   if (oldType?.universalId === conversation) return [];
   const agents = await tx<{ id: string; name: string }[]>`
     select a.id, v.definition->>'name' as name
-    from customer_agents a join customer_agent_versions v
+    from voice_agents a join voice_agent_versions v
       on v.workspace_id = a.workspace_id and v.id = a.active_version_id
     join object_types o on o.workspace_id = a.workspace_id
       and v.definition->>'event' in (o.id::text, o.universal_id::text)
@@ -234,7 +234,7 @@ export async function reviewWorkspaceBindings(
     diff: {
       from: saved && namedSaved(current, saved),
       to: resolved.names,
-      affectedCustomerAgents: saved
+      affectedVoiceAgents: saved
         ? await agentsLosingNotes(tx, workspaceId, desired, saved, conversation, readOnly)
         : [],
     },

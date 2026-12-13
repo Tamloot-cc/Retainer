@@ -53,9 +53,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
-/** A customer agent's public web link (spec §9): no sign-in, a browser check, a talk button. */
+/** A voice agent's public web link (spec §9): no sign-in, a browser check, a talk button. */
 export function PublicCall({ slug }: { slug: string }) {
-  const base = `/customer-agents/lines/${encodeURIComponent(slug)}`;
+  const base = `/voice-agents/lines/${encodeURIComponent(slug)}`;
   const [line, setLine] = useState<{ name: string; siteKey: string }>();
   const [error, setError] = useState<string>();
   const [token, setToken] = useState<string>();

@@ -407,9 +407,9 @@ a routine that lists a `member` tool uses one member's connection, its
 A routine's dry run calls no tools, and its test run does not call `send`
 tools (routines.md §5.1), so a test never emails anyone.
 
-### 8.3 Customer agents
+### 8.3 Voice agents
 
-A customer agent's Calendar action pins a consenting member and their
+A voice agent's Calendar action pins a consenting member and their
 connected Calendar account, as a routine does. The member proposes the
 grant with their own account. An admin can publish that proposal. The
 server checks the account and connection again before an action runs and

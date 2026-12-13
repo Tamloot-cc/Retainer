@@ -49,7 +49,7 @@ const JOB_GUIDE_TOOLS = [
 const TOOLS = [
   'aggregate_records',
   'apply_template',
-  'check_customer_agent',
+  'check_voice_agent',
   'check_dashboard',
   'check_view',
   'correct_synced_event',
@@ -61,8 +61,8 @@ const TOOLS = [
   'get_calendar',
   'get_change',
   'get_context',
-  'get_customer_agent',
-  'get_customer_agent_capabilities',
+  'get_voice_agent',
+  'get_voice_agent_capabilities',
   'get_dashboard',
   'get_event_content',
   'get_extension',
@@ -415,7 +415,7 @@ describe('the discover_schema guide', () => {
         'limit_reached',
         'too_soon',
         'not_possible',
-        'customer_agent',
+        'voice_agent',
         'find_times',
         ...(name === 'jobs'
           ? [
@@ -444,7 +444,7 @@ describe('the discover_schema guide', () => {
         views: ['check_view'],
         routines: ['validate_routine', 'get_routine_run'],
         jobs: JOB_GUIDE_TOOLS,
-        customer_agents: ['check_customer_agent'],
+        voice_agents: ['check_voice_agent'],
       };
       expect([...named]).toEqual(expect.arrayContaining(entry[name] ?? ['log_event']));
       expect([...named].filter((word) => !known.has(word))).toEqual([]);
@@ -1462,7 +1462,7 @@ describe('events are records (6.2, 7.1)', () => {
     const reserved = await agent.call('log_event', {
       ...base,
       type: 'conversation',
-      channel: 'customer_agent',
+      channel: 'voice_agent',
     });
     expect(reserved.isError).toBe(true);
     expect(JSON.stringify(reserved.body)).toContain('reserved');

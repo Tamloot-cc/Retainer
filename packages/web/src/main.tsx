@@ -640,19 +640,13 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: '/customer-agents',
-    component: lazyRouteComponent(
-      () => import('./routes/customer-agents/page.js'),
-      'CustomerAgentsPage',
-    ),
+    path: '/voice-agents',
+    component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentsPage'),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: '/customer-agents/$id',
-    component: lazyRouteComponent(
-      () => import('./routes/customer-agents/page.js'),
-      'CustomerAgentPage',
-    ),
+    path: '/voice-agents/$id',
+    component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),
   routinesRoute.addChildren([
     createRoute({
@@ -1173,10 +1167,10 @@ function App() {
   );
 }
 
-/** A customer agent's public web link needs no session (customer agents spec §9). */
+/** A voice agent's public web link needs no session (voice agents spec §9). */
 const publicCall = /^\/app\/call\/([A-Za-z0-9]{16,64})\/?$/.exec(window.location.pathname)?.[1];
 const PublicCall = lazy(() =>
-  import('./routes/customer-agents/public-call.js').then((m) => ({ default: m.PublicCall })),
+  import('./routes/voice-agents/public-call.js').then((m) => ({ default: m.PublicCall })),
 );
 
 const container = document.getElementById('root');

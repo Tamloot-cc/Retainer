@@ -11,13 +11,13 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { CustomerDisclosurePanel, CustomerPreview } from '../customer-agents/preview.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ProposalApprovalNote, RoutineDraftContent } from '../routines/chat-block.js';
 import { routinesKey } from '../routines/model.js';
 import { proposalText } from '../routines/routine-draft.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
+import { CustomerDisclosurePanel, CustomerPreview } from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, string> = {
   pin: 'Pin',
@@ -94,9 +94,9 @@ function KeptBuild({
           Open dashboard
         </Link>
       )}
-      {savedId && feature === 'customer_agent' && (
-        <Link to="/customer-agents/$id" params={{ id: savedId }}>
-          Open customer agent
+      {savedId && feature === 'voice_agent' && (
+        <Link to="/voice-agents/$id" params={{ id: savedId }}>
+          Open voice agent
         </Link>
       )}
       {savedId && feature === 'routine' && (
@@ -158,7 +158,7 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
         client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) }),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'customer-agents'] }),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] }),
       ]);
     },
     onError: () => void query.refetch(),
@@ -170,9 +170,9 @@ export function BuildPreview({
       ? query.error.message
       : undefined;
   useDraftPreview(
-    data?.feature === 'customer_agent' ? 'routine' : (data?.feature ?? 'dashboard'),
+    data?.feature === 'voice_agent' ? 'routine' : (data?.feature ?? 'dashboard'),
     chatId ? { chatId, draftKey: `${draftId}:0:0` } : undefined,
-    enabled && data?.status === 'pending' && data.feature !== 'customer_agent',
+    enabled && data?.status === 'pending' && data.feature !== 'voice_agent',
     !!data?.problems?.length || !!data?.warnings?.length,
   );
   const view = data?.view;
@@ -288,12 +288,12 @@ export function BuildPreview({
           {data.program && <DashboardView program={data.program} />}
           <BuildProblems warning problems={data.warnings ?? []} />
           {view && openable && <ViewBuildPreview {...view} />}
-          {data.customerAgent && (
+          {data.voiceAgent && (
             <>
-              <p className="whitespace-pre-wrap text-sm">{data.customerAgent.instructions}</p>
+              <p className="whitespace-pre-wrap text-sm">{data.voiceAgent.instructions}</p>
               {data.disclosure && <CustomerDisclosurePanel disclosure={data.disclosure} />}
               {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
-                <CustomerPreview id={draftId} definition={data.customerAgent} />
+                <CustomerPreview id={draftId} definition={data.voiceAgent} />
               )}
             </>
           )}

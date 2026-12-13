@@ -2,7 +2,6 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { type BuildSurface, canBuild } from '../builds/service.js';
 import type { Caller } from '../caller.js';
-import { CustomerAgents } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
 import { Extensions } from '../extensions/service.js';
@@ -12,6 +11,7 @@ import type { RoutineConfig } from '../routines/capabilities.js';
 import { admitsManualRoutineWork } from '../routines/manual-admission.js';
 import { Routines } from '../routines/service.js';
 import { VERSION } from '../version.js';
+import { VoiceAgents } from '../voice-agents/service.js';
 import { SERVER_ICON } from './icon.js';
 import { connectionInstructions } from './instructions.js';
 import { registerBuildTools } from './tools/builds.js';
@@ -87,7 +87,7 @@ export function createMcpServer(
       !!options.accounts,
       options.publicOrigin,
       routines,
-      new CustomerAgents(sql, {
+      new VoiceAgents(sql, {
         accounts: !!options.accounts,
         catalog: extensions.catalog.runtime,
       }),

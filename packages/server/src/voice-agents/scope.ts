@@ -1,7 +1,7 @@
 import {
-  type CustomerAgentDefinition,
   type CustomerTranscript,
   customerPhone,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
@@ -32,7 +32,7 @@ export async function resolveScope(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   number: string | null,
 ): Promise<CustomerScope> {
   if (!number || definition.records.match.length === 0) return [];
@@ -56,7 +56,7 @@ async function linkedScope(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   roots: ReturnType<Tx>,
 ): Promise<CustomerScope> {
   const edges = definition.records.links.flatMap((id) => relationEdge(schema, id) ?? []);
@@ -90,7 +90,7 @@ export async function callableNumbers(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   record: string,
 ) {
   const fields = definition.records.match.flatMap((id) => activeField(schema, id)?.field.id ?? []);
@@ -109,7 +109,7 @@ export async function scopeOfCall(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   called: string,
   focus: string | null,
 ): Promise<CustomerScope> {
@@ -147,7 +147,7 @@ const boundedValue = (value: unknown) =>
 export async function prepareBrief(
   tx: Tx,
   schema: CompiledSchema,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   scope: CustomerScope,
   number: string | null,
   agent: string | null,
@@ -172,7 +172,7 @@ export async function prepareBrief(
             exists (select 1 from event_links l where l.event_id = e.record_id
               and l.record_id = any(${recordIds}::uuid[])
               and ${notMergedInto(tx`l.record_id`)})
-            or (${agent}::uuid is not null and ${number}::text is not null and e.channel = 'customer_agent'
+            or (${agent}::uuid is not null and ${number}::text is not null and e.channel = 'voice_agent'
               and exists (select 1 from customer_conversations c where c.event_id = e.record_id
                 and c.agent_id = ${agent} and c.caller_number = ${number})))
           order by e.occurred_at desc, e.record_id limit 8`

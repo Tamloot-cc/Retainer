@@ -1,4 +1,4 @@
-# Building in the chat: dashboards, views, routines and customer agents
+# Building in the chat: dashboards, views, routines and voice agents
 
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
@@ -18,7 +18,7 @@ carry forward. The sections below describe the earlier handoff.
 
 ## 1. The pattern
 
-People describe dashboards, views, routines and customer agents to the
+People describe dashboards, views, routines and voice agents to the
 workspace agent. Each goes through the same five steps:
 
 1. **Describe.** The person says what they want, in the chat, in plain
@@ -31,7 +31,7 @@ workspace agent. Each goes through the same five steps:
    with the viewer's access.
 5. **Keep.** The person keeps it with a button on the card. What keeping
    means grows with the risk: a dashboard is pinned, a view is saved, a
-   routine is proposed and approved, and a customer agent is proposed and
+   routine is proposed and approved, and a voice agent is proposed and
    published by an admin.
 
 The agent never keeps anything itself. A change after keeping goes back
@@ -81,12 +81,12 @@ routine model cap (`routines.md` §6.3). So the agent runs it once, while
 drafting, and the card shows that stored result. Opening the card never
 starts a dry run.
 
-**Customer agents.** Read `get_guide("customer_agents")` and use
-`check_customer_agent` on the draft. `prepare_build` shows a card with
+**Voice agents.** Read `get_guide("voice_agents")` and use
+`check_voice_agent` on the draft. `prepare_build` shows a card with
 **Talk to it**, **Chat with it** and **Propose**. The saved proposal waits
-for admin publication. The Customer agents page starts a new chat from
-**New customer agent** and opens an existing agent with **Edit with the
-agent**. See [the customer agent spec](customer-agents.md#43-building-one-in-the-chat).
+for admin publication. The Voice agents page starts a new chat from
+**New voice agent** and opens an existing agent with **Edit with the
+agent**. See [the voice agent spec](voice-agents.md#43-building-one-in-the-chat).
 
 ## 4. Shared rules
 
@@ -183,7 +183,7 @@ the person has `write`; routines also need `routinesAvailable`:
 | Dashboards, empty          | its **Open chat** link           | `/chat?new=dashboard`          |
 | An object page, views menu | **New view with the agent** item | `/chat?new=view&object=<name>` |
 | Routines                   | **New routine** button           | `/chat?new=routine`            |
-| Customer agents            | **New customer agent** button    | `/chat?new=customer_agent`     |
+| Voice agents               | **New voice agent** button       | `/chat?new=voice_agent`        |
 
 `<name>` is the object's `nameSingular`, as the view bar's API calls use;
 the chat shows its `labelPlural`. The views menu keeps **New view…**, the
@@ -203,7 +203,7 @@ list as it was. In place of the general intro and suggestions it shows:
   the record type. The person writes what they want to build.
 
 Typing `/` at the start of the composer opens a picker for `/dashboard`,
-`/view`, `/routine`, `/customer-agent`, `/enrollment`, and `/run-routine`. The picker
+`/view`, `/routine`, `/voice-agent`, `/enrollment`, and `/run-routine`. The picker
 uses the same permissions and routine availability as the feature entries.
 A skill applies to one message. Sending a new draft creates a web chat and
 hands over the request as its first message, with the skill instruction and

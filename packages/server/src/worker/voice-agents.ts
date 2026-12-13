@@ -1,21 +1,21 @@
 import type { CustomerFinish } from '@retainer/shared';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { type Config, customerApiConfig } from '../config.js';
-import {
-  type ConversationRow,
-  callRecordingLogsEvent,
-  conversationVersion,
-  customerActor,
-} from '../customer-agents/conversation.js';
-import { CustomerLines } from '../customer-agents/lines.js';
-import { endOutboundCall } from '../customer-agents/outbound.js';
-import { CUSTOMER_TEXT_MODEL, type CustomerMessageSender } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared } from '../db/tx.js';
 import { log as serverLog } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { logCallRecording } from '../recordings/customer-call.js';
 import { transcriptBody } from '../recordings/log.js';
+import {
+  type ConversationRow,
+  callRecordingLogsEvent,
+  conversationVersion,
+  customerActor,
+} from '../voice-agents/conversation.js';
+import { CustomerLines } from '../voice-agents/lines.js';
+import { endOutboundCall } from '../voice-agents/outbound.js';
+import { CUSTOMER_TEXT_MODEL, type CustomerMessageSender } from '../voice-agents/service.js';
 
 /**
  * WhatsApp maintenance. A process with the agent runtime and Twilio moves
@@ -34,13 +34,9 @@ export function customerWorkerLines(config: Config, sql: Sql, send?: CustomerMes
   );
 }
 
-export async function sweepCustomerAgents(
-  sql: Sql,
-  stopped?: () => boolean,
-  lines?: CustomerLines,
-) {
+export async function sweepVoiceAgents(sql: Sql, stopped?: () => boolean, lines?: CustomerLines) {
   const workspaces = await sql<{ workspace_id: string }[]>`
-    select workspace_id from retainer_customer_agents_due(100)`;
+    select workspace_id from retainer_voice_agents_due(100)`;
   // Expired web-link start counts (links.ts), whether or not member WhatsApp runs.
   await sql`delete from agent_whatsapp_rates where key like 'customer-web:%' and resets_at <= now()`;
   for (const { workspace_id: workspace } of workspaces) {

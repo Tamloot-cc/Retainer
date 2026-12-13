@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { type CustomerAgentDefinition, customerAgentDefinition } from '@retainer/shared';
+import { type VoiceAgentDefinition, voiceAgentDefinition } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
 import type { Caller } from '../../src/caller.js';
-import { CustomerActions } from '../../src/customer-agents/actions.js';
-import { CustomerConversations } from '../../src/customer-agents/conversation.js';
-import { type CustomerScope, prepareBrief } from '../../src/customer-agents/scope.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
@@ -20,9 +16,13 @@ import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
-import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { CustomerActions } from '../../src/voice-agents/actions.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { type CustomerScope, prepareBrief } from '../../src/voice-agents/scope.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
+import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { bookingActions } from '../helpers/customer-booking.js';
 import {
@@ -35,27 +35,27 @@ import {
 import { sha256, startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase({ perTestPools: true });
-const secret = 'customer-agent-tests-voice-secret';
+const secret = 'voice-agent-tests-voice-secret';
 const voice = {
   secret,
   origin: 'https://voice.example.test',
   model: { provider: 'fake', model: 'voice' },
 };
 const text = {
-  secret: 'customer-agent-tests-text-secret',
+  secret: 'voice-agent-tests-text-secret',
   model: { provider: 'fake', model: 'text' },
 };
 
 const apiOrigin = 'https://retainer.example.test';
 const twilio = { accountSid: `AC${'a'.repeat(32)}`, authToken: 'synthetic-twilio-auth-token' };
-const inboundPath = '/customer-agents/hooks/twilio/call';
+const inboundPath = '/voice-agents/hooks/twilio/call';
 
 async function fixture(
   fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage'],
   {
     clinic,
     ...options
-  }: Partial<Pick<ConstructorParameters<typeof CustomerAgents>[1], 'voice' | 'limits'>> & {
+  }: Partial<Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits'>> & {
     clinic?: boolean;
   } = {},
   database = db,
@@ -63,7 +63,7 @@ async function fixture(
   const t = startTestApp(database, {
     ...(fileStorage && { fileStorage, recordings: { ...recordingOptions(), notes: true } }),
     publicOrigin: apiOrigin,
-    customerAgents: { voice, text, twilio, speechAvailable: !!fileStorage, ...options },
+    voiceAgents: { voice, text, twilio, speechAvailable: !!fileStorage, ...options },
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace, keys } = await t.setupWorkspace(
@@ -74,7 +74,7 @@ async function fixture(
     },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
-  const agents = new CustomerAgents(t.sql, {
+  const agents = new VoiceAgents(t.sql, {
     accounts: false,
     speechAvailable: !!fileStorage,
     catalog: new ExtensionCatalog().runtime,
@@ -138,9 +138,9 @@ async function fixture(
     ],
     handOver: 'callback',
   };
-  const draft = customerAgentDefinition.parse(base);
+  const draft = voiceAgentDefinition.parse(base);
   const propose = (
-    definition: CustomerAgentDefinition,
+    definition: VoiceAgentDefinition,
     target?: { id: string; expectedVersionId: string | null },
   ) =>
     inWorkspace(t.sql, workspace.id, async (tx) => {
@@ -179,9 +179,9 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
   const f = await fixture();
   const prepared = await f.request('/v1/builds', {
     key: f.keys.editor,
-    body: { feature: 'customer_agent', definition: f.draft },
+    body: { feature: 'voice_agent', definition: f.draft },
   });
-  expect(prepared.body).toMatchObject({ ok: true, feature: 'customer_agent' });
+  expect(prepared.body).toMatchObject({ ok: true, feature: 'voice_agent' });
   const headers = { cookie: `retainer_session=${f.keys.editor}`, 'x-retainer-client': 'web' };
   const path = `/v1/builds/${prepared.body.draftId}`;
   const browser = await f.request('/auth/session', { body: { key: f.keys.editor } });
@@ -191,7 +191,7 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
     body: { action: 'propose' },
   });
   expect(keep.status, JSON.stringify(keep.body)).toBe(200);
-  const publish = `/v1/customer-agents/${keep.body.savedId}/publish`;
+  const publish = `/v1/voice-agents/${keep.body.savedId}/publish`;
   expect(
     (await f.request(publish, { key: f.keys.editor, body: { proposalId: keep.body.revision } }))
       .status,
@@ -210,7 +210,7 @@ it('keeps a published legacy agent available while requiring bindings for the ne
     { ...f.draft, instructions: 'Ask the customer whether they need a callback.' },
     { id: published.id, expectedVersionId: published.versionId },
   );
-  const rejected = await f.request(`/v1/customer-agents/${published.id}/publish`, {
+  const rejected = await f.request(`/v1/voice-agents/${published.id}/publish`, {
     key: f.keys.admin,
     body: { proposalId: proposal.updatedAt },
   });
@@ -312,7 +312,7 @@ it('serializes claim and finish, and pins a conversation during publication', as
     channel: 'voice',
     outcome: finished[0]?.outcome,
   });
-  expect((await f.request('/v1/customer-agents', { key: claim.token })).status).toBe(401);
+  expect((await f.request('/v1/voice-agents', { key: claim.token })).status).toBe(401);
 });
 
 it('matches multiple records, exposes only listed outputs, and handles agent-rank updates', async () => {
@@ -363,7 +363,7 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
   const { create, book, rename, draft } = await bookingDraft(f);
   const mcp = await f.mcpClient(f.keys.admin);
   try {
-    expect((await mcp.call('check_customer_agent', { draft })).body).toMatchObject({
+    expect((await mcp.call('check_voice_agent', { draft })).body).toMatchObject({
       valid: true,
       problems: [],
     });
@@ -461,7 +461,7 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
         id: agent.id,
         name: draft.name,
         type: 'agent',
-        via: `customer_agent:${agent.versionId}:${open.id}`,
+        via: `voice_agent:${agent.versionId}:${open.id}`,
       },
     },
   ]);
@@ -652,7 +652,7 @@ it.each([
 
 it('reserves the last voice slot once and counts typed previews without writing or logging', async () => {
   const f = await fixture();
-  const agents = new CustomerAgents(f.sql, {
+  const agents = new VoiceAgents(f.sql, {
     ...f.agents.options,
     limits: { simultaneousCalls: 1 },
   });
@@ -692,7 +692,7 @@ it.each(['answered', 'abandoned', 'missed', 'failed'] as const)(
     });
     const event = await f.request(`/v1/events/${result.eventId}`, { key: f.keys.admin });
     expect(event.body.event).toMatchObject({
-      channel: 'customer_agent',
+      channel: 'voice_agent',
       externalId: open.id,
       conversation: { outcome },
     });
@@ -799,7 +799,7 @@ it('offers workspace defaults while a published agent keeps its own event and em
     },
   });
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
-  expect(changed.body.change.workspaceBindingsDiff.affectedCustomerAgents).toEqual([
+  expect(changed.body.change.workspaceBindingsDiff.affectedVoiceAgents).toEqual([
     { id: published.id, name: f.draft.name },
   ]);
   const after = await f.agents.capabilities(f.admin);
@@ -828,7 +828,7 @@ it('recovers an expired open conversation once across maintenance passes', async
   const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
   await f.conversations.claim(open.id, open.admission, secret);
   await db.owner`update customer_conversations set deadline=now()-interval '2 minutes' where id=${open.id}`;
-  await Promise.all([sweepCustomerAgents(f.sql), sweepCustomerAgents(f.sql)]);
+  await Promise.all([sweepVoiceAgents(f.sql), sweepVoiceAgents(f.sql)]);
   const rows = await db.owner<{ outcome: string; event_id: string }[]>`
     select outcome,event_id from customer_conversations where id=${open.id}`;
   expect(rows).toEqual([{ outcome: 'failed', event_id: expect.any(String) }]);
@@ -867,7 +867,7 @@ it('stops retrying and pauses the active version when its event type is removed'
     { outcome: 'answered', eventId: null },
     { outcome: 'answered', eventId: null },
   ]);
-  await sweepCustomerAgents(f.sql);
+  await sweepVoiceAgents(f.sql);
   const rows =
     await db.owner`select status, event_id from customer_conversations where id=${open.id}`;
   expect(rows).toEqual([{ status: 'log_failed', event_id: null }]);
@@ -930,7 +930,7 @@ it('streams a call recording and writes notes to the agent’s event type withou
     const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
     const claim = await f.conversations.claim(open.id, open.admission, secret);
     expect(claim.session.recording).toBe(true);
-    const base = `/v1/customer-agents/runtime/conversations/${open.id}`;
+    const base = `/v1/voice-agents/runtime/conversations/${open.id}`;
     const payload = Buffer.alloc(4800 * 4 + 44);
     payload.write('RIFF');
     payload.writeUInt32LE(payload.length - 8, 4);
@@ -1024,7 +1024,7 @@ it('streams a call recording and writes notes to the agent’s event type withou
     });
     const event = await f.request(`/v1/events/${recording?.event_id}`, { key: f.keys.admin });
     expect(event.body.event).toMatchObject({
-      channel: 'customer_agent',
+      channel: 'voice_agent',
       externalId: open.id,
       summary: 'They asked about hours.',
       recording: { id: open.id, notesStatus: 'ready' },
@@ -1423,7 +1423,7 @@ describe('inbound phone calls', () => {
     await f.agents.pause(f.admin, id, true);
     expect(await (await dial(f)).text()).not.toContain('<Stream');
     await f.agents.pause(f.admin, id, false);
-    const offline = startTestApp(phoneDb, { publicOrigin: apiOrigin, customerAgents: { twilio } });
+    const offline = startTestApp(phoneDb, { publicOrigin: apiOrigin, voiceAgents: { twilio } });
     expect(await (await dial({ ...f, app: offline.app })).text()).not.toContain('<Stream');
     const missed = await phoneDb.owner`select outcome, event_id from customer_conversations`;
     expect(missed).toHaveLength(2);

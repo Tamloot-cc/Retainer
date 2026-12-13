@@ -1,8 +1,8 @@
-import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {
@@ -24,7 +24,7 @@ export function listCustomerNumbers(sql: Sql) {
     select n.number, n.workspace_id, w.name as workspace, l.agent_id, n.whatsapp
     from customer_numbers n
     join workspaces w on w.id = n.workspace_id
-    join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+    join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
     where n.provider = 'twilio' and n.unassigned_at is null and l.detached_at is null
     order by n.number`;
 }
@@ -42,7 +42,7 @@ export async function assignCustomerNumber(
 ) {
   const number = phoneNumber(input.number);
   if (input.hosted && !number.startsWith('+972'))
-    throw new AppError(400, 'invalid_phone', 'Hosted customer agents require an Israeli number');
+    throw new AppError(400, 'invalid_phone', 'Hosted voice agents require an Israeli number');
   if (!/^PN[a-fA-F0-9]{32}$/.test(input.providerId))
     throw new AppError(400, 'invalid_request', 'Use the incoming phone number SID from Twilio');
   const providerId = `PN${input.providerId.slice(2).toLowerCase()}`;
@@ -57,10 +57,10 @@ export async function assignCustomerNumber(
         and deletion_scheduled_at is null for share`;
     if (!workspace) throw notFound('workspace');
     const [agent] = await tx<{ id: string; name: string }[]>`
-      select id, name from customer_agents
+      select id, name from voice_agents
       where workspace_id = ${workspace.id} and id = ${input.agent} and active_version_id is not null
       for share`;
-    if (!agent) throw notFound('published customer agent in that workspace');
+    if (!agent) throw notFound('published voice agent in that workspace');
     if (input.confirmWorkspace !== workspace.id) {
       throw new AppError(
         400,
@@ -74,7 +74,7 @@ export async function assignCustomerNumber(
     >`
       select n.number, n.workspace_id, n.provider_id, l.agent_id
       from customer_numbers n
-      left join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+      left join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
         and l.detached_at is null
       where n.unassigned_at is null
         and (n.number = ${number} or (n.provider = 'twilio' and n.provider_id = ${providerId}))
@@ -98,7 +98,7 @@ export async function assignCustomerNumber(
       (workspace_id, number, provider, provider_id, assigned_by)
       values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(OPERATOR)}) returning id`;
     if (!row) throw new Error('Number insertion returned no id');
-    await tx`insert into customer_agent_lines (workspace_id, agent_id, number_id)
+    await tx`insert into voice_agent_lines (workspace_id, agent_id, number_id)
       values (${workspace.id}, ${agent.id}, ${row.id})`;
     return { number, workspace, agent };
   });
@@ -114,7 +114,7 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
       where number = ${number} and provider = 'twilio' and unassigned_at is null
       returning id, workspace_id`;
     if (removed)
-      await tx`update customer_agent_lines set detached_at = now()
+      await tx`update voice_agent_lines set detached_at = now()
       where workspace_id = ${removed.workspace_id} and number_id = ${removed.id} and detached_at is null`;
     return { number, unassigned: !!removed };
   });

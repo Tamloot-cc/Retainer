@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
-import { customerOutcome } from './customer-agents.js';
 import { reviewAnswerOptionSchema } from './enrollments.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
+import { customerOutcome } from './voice-agents.js';
 
 export const JOB_SDK_VERSION = 2 as const;
 export const JOB_RUNNER_REGISTRATION_ID = 'dc276a55-8145-4ad8-a366-71c668e539f1';
@@ -329,7 +329,7 @@ export const jobSdkDescriptionSchema = z.strictObject({
   agent: z.boolean().optional(),
   /** `retainer.calendar.get`: availability and meetings, as `get_calendar` reads them. */
   calendar: z.boolean().optional(),
-  /** `retainer.calls.place`: a customer agent phones a person. */
+  /** `retainer.calls.place`: a voice agent phones a person. */
   calls: z.boolean().optional(),
 });
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;

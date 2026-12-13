@@ -1,8 +1,8 @@
 import {
   type Actor,
-  type CustomerAgentDefinition,
   type CustomerFinish,
   EVENT_CONTENT_MAX,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
@@ -13,7 +13,7 @@ import { configuredNotesField, readNotesSettings } from '../recordings/notes-set
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
-import { CUSTOMER_AGENT_CHANNEL, logEvent, mediumFields } from './events.js';
+import { logEvent, mediumFields, VOICE_AGENT_CHANNEL } from './events.js';
 
 export type CustomerEventRow = CallForJobs & {
   agent_id: string | null;
@@ -33,7 +33,7 @@ export function transcriptText(transcript: CustomerFinish['transcript']) {
 export async function logCustomerEvent(
   tx: Tx,
   row: CustomerEventRow,
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   actor: Actor,
   bodyOverride?: string,
   skipBody = false,
@@ -47,7 +47,7 @@ export async function logCustomerEvent(
   const cannotLog = async () => {
     await tx`update customer_conversations set status = 'log_failed'
       where id = ${row.id} and status = 'ended'`;
-    await tx`update customer_agents set pause_reason = 'schema_changed', updated_at = now()
+    await tx`update voice_agents set pause_reason = 'schema_changed', updated_at = now()
       where id = ${row.agent_id} and active_version_id = ${row.version_id} and pause_reason is null`;
     await deliverJobCall(tx, row, { ...finish, eventId: null });
     return null;
@@ -113,7 +113,7 @@ export async function logCustomerEvent(
       },
       {
         type: object.name,
-        channel: CUSTOMER_AGENT_CHANNEL,
+        channel: VOICE_AGENT_CHANNEL,
         externalId: row.id,
         title: definition.name,
         summary: finish.summary,

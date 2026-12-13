@@ -24,7 +24,7 @@ type ServerEvent = {
 };
 
 /**
- * A GPT-Live conversation (customer agents spec §6.1). The model listens while
+ * A GPT-Live conversation (voice agents spec §6.1). The model listens while
  * it speaks, decides when to answer, and sends its audio in real time, silence
  * included. Actions run in a backend model the conversation hands them to.
  */

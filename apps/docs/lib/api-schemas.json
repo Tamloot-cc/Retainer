@@ -3794,7 +3794,7 @@
               "const": true
             },
             "calls": {
-              "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
+              "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published voice agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
               "type": "object",
               "properties": {
                 "agentId": {
@@ -4473,7 +4473,7 @@
                   "const": true
                 },
                 "calls": {
-                  "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published customer agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
+                  "description": "Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published voice agent that speaks, and the workspace number it calls from. Leave it out otherwise.",
                   "type": "object",
                   "properties": {
                     "agentId": {
@@ -8190,7 +8190,7 @@
               "required": ["contact", "conversation"],
               "additionalProperties": false
             },
-            "affectedCustomerAgents": {
+            "affectedVoiceAgents": {
               "type": "array",
               "items": {
                 "type": "object",
@@ -8208,7 +8208,7 @@
               }
             }
           },
-          "required": ["from", "to", "affectedCustomerAgents"]
+          "required": ["from", "to", "affectedVoiceAgents"]
         },
         "issues": {
           "type": "array",

@@ -1,13 +1,13 @@
 import type { Sql } from '../db/client.js';
 import type { JobRules } from '../job-runtime/types.js';
 import { OutboundCalls } from './outbound.js';
-import type { CustomerAgents } from './service.js';
+import type { VoiceAgents } from './service.js';
 import { twilioDialer } from './twilio.js';
 
 /** Calls for this deployment, or undefined until it has a voice runtime, a dialer and public origins. */
 export function outboundCalls(
   sql: Sql,
-  agents: CustomerAgents,
+  agents: VoiceAgents,
   publicOrigin: string | undefined,
   rules: JobRules,
 ) {

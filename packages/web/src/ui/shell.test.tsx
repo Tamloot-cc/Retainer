@@ -221,7 +221,7 @@ describe('the sidebar', () => {
     const workspace = openWorkspaceSection();
     expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Routines',
-      'Customer agents',
+      'Voice agents',
       'Extensions',
       'Schema',
     ]);
@@ -238,7 +238,7 @@ describe('the sidebar', () => {
     shell(false);
     const workspace = openWorkspaceSection();
     expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Customer agents',
+      'Voice agents',
       'Extensions',
       'Schema',
     ]);

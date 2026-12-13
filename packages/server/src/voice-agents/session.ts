@@ -1,10 +1,10 @@
 import type {
-  CustomerAgentDefinition,
   CustomerChannel,
   CustomerModel,
   CustomerSession,
   CustomerTool,
   CustomerTranscript,
+  VoiceAgentDefinition,
 } from '@retainer/shared';
 import { type CustomerContracts, customerTool } from './definition.js';
 import { timeContext } from './times.js';
@@ -37,7 +37,7 @@ const voicemailTool: CustomerTool = {
 };
 
 export function compileCustomerSession(
-  definition: CustomerAgentDefinition,
+  definition: VoiceAgentDefinition,
   contracts: CustomerContracts,
   channel: CustomerChannel,
   brief: string,

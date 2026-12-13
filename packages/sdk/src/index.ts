@@ -250,7 +250,7 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
-export type FeatureBuildKind = 'dashboard' | 'view' | 'routine' | 'customer_agent';
+export type FeatureBuildKind = 'dashboard' | 'view' | 'routine' | 'voice_agent';
 export type CustomerDisclosure = {
   match: string[];
   hear: string[];
@@ -259,29 +259,29 @@ export type CustomerDisclosure = {
   /** Jobs can have this agent call people. */
   calls?: boolean;
 };
-export type CustomerAgentItem = {
+export type VoiceAgentItem = {
   id: string;
   name: string;
   active_version_id: string | null;
   pause_reason: string | null;
 };
-export type CustomerAgentList = {
-  agents: CustomerAgentItem[];
+export type VoiceAgentList = {
+  agents: VoiceAgentItem[];
   availability: { voice: boolean; text: boolean };
 };
 export type CustomerWebLink = { id: string; slug: string; created_at: string };
-export type CustomerAgentDetail = {
-  agent: CustomerAgentItem;
+export type VoiceAgentDetail = {
+  agent: VoiceAgentItem;
   phoneNumbers: string[];
   /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
   whatsappNumbers: string[];
   webLinks: CustomerWebLink[];
   /** Whether this deployment can serve web links (a voice runtime and Turnstile). */
   webLinksAvailable: boolean;
-  versions: Array<{ id: string; definition: import('@retainer/shared').CustomerAgentDefinition }>;
+  versions: Array<{ id: string; definition: import('@retainer/shared').VoiceAgentDefinition }>;
   proposals: Array<{
     id: string;
-    definition: import('@retainer/shared').CustomerAgentDefinition;
+    definition: import('@retainer/shared').VoiceAgentDefinition;
     check: {
       problems: FeatureBuildProblem[];
       warnings: FeatureBuildProblem[];
@@ -363,8 +363,8 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       | { definition: ViewBuildChanges; target: FeatureBuildEdit }
     ))
   | {
-      feature: 'customer_agent';
-      definition: import('@retainer/shared').CustomerAgentDefinition;
+      feature: 'voice_agent';
+      definition: import('@retainer/shared').VoiceAgentDefinition;
       target?: { id: string; expectedVersionId: string | null };
     }
   | {
@@ -453,7 +453,7 @@ export type FeatureBuildReview = {
   problems?: FeatureBuildProblem[];
   warnings?: FeatureBuildProblem[];
   program?: string;
-  customerAgent?: import('@retainer/shared').CustomerAgentDefinition;
+  voiceAgent?: import('@retainer/shared').VoiceAgentDefinition;
   disclosure?: CustomerDisclosure;
   routine?: {
     sourceId: string;
@@ -830,29 +830,24 @@ export class RetainerClient {
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
   }
-  customerAgents(signal?: AbortSignal) {
-    return this.get<CustomerAgentList>('/v1/customer-agents', {}, signal);
+  voiceAgents(signal?: AbortSignal) {
+    return this.get<VoiceAgentList>('/v1/voice-agents', {}, signal);
   }
-  customerAgent(id: string, signal?: AbortSignal) {
-    return this.get<CustomerAgentDetail>(
-      `/v1/customer-agents/${encodeURIComponent(id)}`,
-      {},
-      signal,
-    );
+  voiceAgent(id: string, signal?: AbortSignal) {
+    return this.get<VoiceAgentDetail>(`/v1/voice-agents/${encodeURIComponent(id)}`, {}, signal);
   }
-  publishCustomerAgent(id: string, proposalId: string) {
-    return this.post<{ versionId: string }>(
-      `/v1/customer-agents/${encodeURIComponent(id)}/publish`,
-      { proposalId },
-    );
+  publishVoiceAgent(id: string, proposalId: string) {
+    return this.post<{ versionId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/publish`, {
+      proposalId,
+    });
   }
   addCustomerWebLink(id: string) {
-    return this.post<CustomerWebLink>(`/v1/customer-agents/${encodeURIComponent(id)}/lines`);
+    return this.post<CustomerWebLink>(`/v1/voice-agents/${encodeURIComponent(id)}/lines`);
   }
   removeCustomerWebLink(id: string, lineId: string) {
     return this.send<{ removed: true }>(
       'DELETE',
-      `/v1/customer-agents/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}`,
+      `/v1/voice-agents/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}`,
     );
   }
   customerConversations(
@@ -861,13 +856,13 @@ export class RetainerClient {
   ) {
     return this.get<CustomerConversationList>('/v1/customer-conversations', input, signal);
   }
-  pauseCustomerAgent(id: string, paused: boolean) {
-    return this.post<{ paused: boolean }>(`/v1/customer-agents/${encodeURIComponent(id)}/pause`, {
+  pauseVoiceAgent(id: string, paused: boolean) {
+    return this.post<{ paused: boolean }>(`/v1/voice-agents/${encodeURIComponent(id)}/pause`, {
       paused,
     });
   }
   testCustomerCall(id: string, input: { number?: string; proposalId?: string }) {
-    return this.post<CustomerTestAdmission>(`/v1/customer-agents/${encodeURIComponent(id)}/test`, {
+    return this.post<CustomerTestAdmission>(`/v1/voice-agents/${encodeURIComponent(id)}/test`, {
       channel: 'voice',
       ...input,
     });
@@ -881,7 +876,7 @@ export class RetainerClient {
       conversationId?: string;
     },
   ) {
-    return this.post<CustomerPreviewReply>(`/v1/customer-agents/${encodeURIComponent(id)}/test`, {
+    return this.post<CustomerPreviewReply>(`/v1/voice-agents/${encodeURIComponent(id)}/test`, {
       channel: 'text',
       ...input,
     });

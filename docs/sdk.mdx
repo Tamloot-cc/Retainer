@@ -84,7 +84,7 @@ For a separately hosted app, call Retainer from the app’s server with a REST i
 
 ## Prepare builds and routine actions
 
-Pass an MCP build definition to `prepareBuild`. Share `previewUrl` or resolve `previewPath` against your Retainer origin. The reviewer calls `featureBuild` in a signed-in browser, then `keepFeatureBuild` to save a view, pin a dashboard, or submit an inactive routine or customer agent proposal. The preparing credential can poll `buildStatus`.
+Pass an MCP build definition to `prepareBuild`. Share `previewUrl` or resolve `previewPath` against your Retainer origin. The reviewer calls `featureBuild` in a signed-in browser, then `keepFeatureBuild` to save a view, pin a dashboard, or submit an inactive routine or voice agent proposal. The preparing credential can poll `buildStatus`.
 
 ```ts
 const draft = await retainer.prepareBuild({
@@ -303,12 +303,12 @@ await retainer.sealRecording(recording.id, { parts: [part], durationMs: 1_800_00
 `nameRecordingSpeakers` names who said what. See the
 [REST contracts](rest-api.md#routes) for the other recording routes.
 
-## Customer agents
+## Voice agents
 
-Customer agents are drafted with `prepareBuild({ feature: 'customer_agent', ... })`
-and published by an admin. `customerAgents` and `customerAgent(id)` read
-them. An admin client can `publishCustomerAgent(id, proposalId)`,
-`pauseCustomerAgent(id, paused)`, and add or remove public web links with
+Voice agents are drafted with `prepareBuild({ feature: 'voice_agent', ... })`
+and published by an admin. `voiceAgents` and `voiceAgent(id)` read
+them. An admin client can `publishVoiceAgent(id, proposalId)`,
+`pauseVoiceAgent(id, paused)`, and add or remove public web links with
 `addCustomerWebLink` and `removeCustomerWebLink`. `customerConversations({ agentId })`
 lists their conversations, newest first.
 

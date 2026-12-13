@@ -11,21 +11,21 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { bearerToken, requireScope } from '../../auth/middleware.js';
 import type { FeatureBuilds } from '../../builds/service.js';
-import { customerUnauthorized } from '../../customer-agent-runtime/credentials.js';
-import type { CustomerActions } from '../../customer-agents/actions.js';
-import {
-  type CustomerConversations,
-  conversationVersion,
-  customerActor,
-} from '../../customer-agents/conversation.js';
-import type { CustomerLines } from '../../customer-agents/lines.js';
 import { isUuid } from '../../db/ids.js';
 import { AppError, notFound } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { Recordings } from '../../recordings/service.js';
+import { customerUnauthorized } from '../../voice-agent-runtime/credentials.js';
+import type { CustomerActions } from '../../voice-agents/actions.js';
+import {
+  type CustomerConversations,
+  conversationVersion,
+  customerActor,
+} from '../../voice-agents/conversation.js';
+import type { CustomerLines } from '../../voice-agents/lines.js';
 
-const runtime = '/v1/customer-agents/runtime/conversations/:id';
+const runtime = '/v1/voice-agents/runtime/conversations/:id';
 const bodyLimit = 256 * 1024;
 const auth = (header: string | undefined) => {
   const token = bearerToken(header);
@@ -142,26 +142,26 @@ export function customerRuntimeRoutes(
   });
 }
 
-export function customerAgentRoutes(
+export function voiceAgentRoutes(
   app: Hono<AppEnv>,
   conversations: CustomerConversations,
   builds: FeatureBuilds,
 ) {
   const { agents } = conversations;
-  app.get('/customer-agents', requireScope('read'), async (c) =>
+  app.get('/voice-agents', requireScope('read'), async (c) =>
     c.json(await agents.list(c.get('caller'))),
   );
-  app.get('/customer-agents/:id', requireScope('read'), async (c) =>
+  app.get('/voice-agents/:id', requireScope('read'), async (c) =>
     c.json(await agents.read(c.get('caller'), idParam(c))),
   );
-  app.post('/customer-agents/:id/publish', requireScope('admin'), async (c) => {
+  app.post('/voice-agents/:id/publish', requireScope('admin'), async (c) => {
     const { proposalId } = await readBody(c, z.strictObject({ proposalId: z.uuid() }), 1024);
     return c.json(await agents.publish(c.get('caller'), idParam(c), proposalId));
   });
-  app.post('/customer-agents/:id/lines', requireScope('admin'), async (c) =>
+  app.post('/voice-agents/:id/lines', requireScope('admin'), async (c) =>
     c.json(await agents.addWebLink(c.get('caller'), idParam(c)), 201),
   );
-  app.delete('/customer-agents/:id/lines/:lineId', requireScope('admin'), async (c) => {
+  app.delete('/voice-agents/:id/lines/:lineId', requireScope('admin'), async (c) => {
     const lineId = c.req.param('lineId');
     if (!isUuid(lineId)) throw notFound('web link');
     return c.json(await agents.removeWebLink(c.get('caller'), idParam(c), lineId));
@@ -177,12 +177,12 @@ export function customerAgentRoutes(
     if (!query.success) throw new AppError(400, 'invalid_request', 'Invalid conversation query');
     return c.json(await agents.conversations(c.get('caller'), query.data));
   });
-  app.post('/customer-agents/:id/pause', requireScope('admin'), async (c) => {
+  app.post('/voice-agents/:id/pause', requireScope('admin'), async (c) => {
     const { paused } = await readBody(c, z.strictObject({ paused: z.boolean() }), 1024);
     return c.json(await agents.pause(c.get('caller'), idParam(c), paused));
   });
-  app.post('/customer-agents/:id/test', requireScope('write'), async (c) => {
-    if (c.req.header('authorization')) throw notFound('customer agent preview');
+  app.post('/voice-agents/:id/test', requireScope('write'), async (c) => {
+    if (c.req.header('authorization')) throw notFound('voice agent preview');
     const caller = c.get('caller');
     const id = idParam(c);
     const input = await readBody(
@@ -200,7 +200,7 @@ export function customerAgentRoutes(
       ? (await agents.read(caller, id)).proposals.find(({ id }) => id === input.proposalId)
           ?.definition
       : await builds.customerPreview(caller, id, true);
-    if (!definition) throw notFound('customer agent proposal');
+    if (!definition) throw notFound('voice agent proposal');
     if (input.channel === 'text' && !input.text)
       throw new AppError(400, 'customer_text_required', 'Enter a message to begin a typed preview');
     const admission = await conversations.preview(caller, definition, input.channel, input);

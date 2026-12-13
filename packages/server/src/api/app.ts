@@ -15,18 +15,6 @@ import { authenticateV1 } from '../auth/v1.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
-import { CustomerActions } from '../customer-agents/actions.js';
-import { outboundCalls } from '../customer-agents/calls.js';
-import { CustomerConversations } from '../customer-agents/conversation.js';
-import { CustomerLines } from '../customer-agents/lines.js';
-import { CustomerLinks } from '../customer-agents/links.js';
-import { httpCustomerPreview } from '../customer-agents/preview.js';
-import {
-  CUSTOMER_TEXT_MODEL,
-  type CustomerAgentOptions,
-  CustomerAgents,
-  type CustomerPreviewRunner,
-} from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { RECORDER_SCOPE } from '../db/recorder.js';
 import { AppError } from '../errors.js';
@@ -58,6 +46,18 @@ import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
 import { VERSION } from '../version.js';
+import { CustomerActions } from '../voice-agents/actions.js';
+import { outboundCalls } from '../voice-agents/calls.js';
+import { CustomerConversations } from '../voice-agents/conversation.js';
+import { CustomerLines } from '../voice-agents/lines.js';
+import { CustomerLinks } from '../voice-agents/links.js';
+import { httpCustomerPreview } from '../voice-agents/preview.js';
+import {
+  CUSTOMER_TEXT_MODEL,
+  type CustomerPreviewRunner,
+  type VoiceAgentOptions,
+  VoiceAgents,
+} from '../voice-agents/service.js';
 import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
@@ -71,7 +71,6 @@ import {
 } from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
-import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-agents.js';
 import { customerLinkRoutes } from './routes/customer-links.js';
 import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
@@ -94,6 +93,7 @@ import { routineHistoryRoutes, routineRoutes, routineRuntimeRoutes } from './rou
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
 import { viewRoutes } from './routes/views.js';
+import { customerRuntimeRoutes, voiceAgentRoutes } from './routes/voice-agents.js';
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
@@ -231,7 +231,7 @@ export type AppDeps = {
     /** Whether task jobs reach a runtime (agent spec §9.3); defaults to true. */
     tasks?: boolean;
   };
-  customerAgents?: Omit<CustomerAgentOptions, 'accounts' | 'catalog'> & {
+  voiceAgents?: Omit<VoiceAgentOptions, 'accounts' | 'catalog'> & {
     /** Hosted: runs typed previews by invoking the agent function, not over HTTP. */
     textPreview?: CustomerPreviewRunner;
   };
@@ -293,18 +293,18 @@ export function createApp(deps: AppDeps) {
   );
   const routinesAvailable = deps.routines?.available === true && !!deps.runTokens;
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
-  const { textPreview, ...customerOptions } = deps.customerAgents ?? {};
+  const { textPreview, ...customerOptions } = deps.voiceAgents ?? {};
   const runtimeSecret = deps.agent?.runtimeSecret;
   const preview =
     textPreview ??
     (runtimeSecret && customerOrigin
       ? httpCustomerPreview(customerOrigin, runtimeSecret)
       : undefined);
-  const customerAgents = new CustomerAgents(deps.sql, {
+  const voiceAgents = new VoiceAgents(deps.sql, {
     catalog: extensions.catalog.runtime,
     accounts: !!deps.accountsSecret,
     ...customerOptions,
-    speechAvailable: !!deps.fileStorage && !!deps.customerAgents?.speechAvailable,
+    speechAvailable: !!deps.fileStorage && !!deps.voiceAgents?.speechAvailable,
     ...(runtimeSecret &&
       preview && {
         text: { secret: runtimeSecret, model: CUSTOMER_TEXT_MODEL, preview },
@@ -312,7 +312,7 @@ export function createApp(deps: AppDeps) {
   });
   const calls = deps.restricted
     ? undefined
-    : outboundCalls(deps.sql, customerAgents, publicOrigin, jobRules);
+    : outboundCalls(deps.sql, voiceAgents, publicOrigin, jobRules);
   const jobs = deps.restricted
     ? undefined
     : (deps.jobs ??
@@ -396,11 +396,11 @@ export function createApp(deps: AppDeps) {
       : undefined;
   if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
   const recordings = deps.recordings ?? recordingOptions();
-  const customerConversations = new CustomerConversations(customerAgents);
+  const customerConversations = new CustomerConversations(voiceAgents);
   const customerLines = new CustomerLines(
     deps.sql,
-    customerAgents.options,
-    { send: customerAgents.options.lineSender, driver: customerAgents.options.lineDriver },
+    voiceAgents.options,
+    { send: voiceAgents.options.lineSender, driver: voiceAgents.options.lineDriver },
     customerConversations,
   );
   if (publicOrigin && !deps.restricted) {
@@ -490,10 +490,10 @@ export function createApp(deps: AppDeps) {
     !!deps.accountsSecret,
     publicOrigin,
     routines,
-    customerAgents,
+    voiceAgents,
   );
   buildRoutes(v1, builds);
-  customerAgentRoutes(v1, customerConversations, builds);
+  voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   agentWhatsAppRoutes(v1, whatsapp?.links);

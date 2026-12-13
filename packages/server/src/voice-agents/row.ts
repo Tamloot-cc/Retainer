@@ -1,17 +1,17 @@
 import type {
   Actor,
-  CustomerAgentDefinition,
   CustomerChannel,
   CustomerFinish,
   CustomerModel,
   CustomerTranscript,
+  VoiceAgentDefinition,
 } from '@retainer/shared';
-import { customerUnauthorized } from '../customer-agent-runtime/credentials.js';
 import type { StaffBinding } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { customerUnauthorized } from '../voice-agent-runtime/credentials.js';
 import type { CustomerScope } from './scope.js';
-import { type CustomerAgents, type CustomerAuthority, loadCustomerVersion } from './service.js';
+import { type CustomerAuthority, loadCustomerVersion, type VoiceAgents } from './service.js';
 
 export type Slot = { start: string; end: string; accountOwner: string };
 export type ConversationRow = {
@@ -22,7 +22,7 @@ export type ConversationRow = {
   line_id: string | null;
   line_closed_to_ingress: boolean;
   preview_by: Actor | null;
-  preview_definition: CustomerAgentDefinition | null;
+  preview_definition: VoiceAgentDefinition | null;
   tester_person_id: string | null;
   tester_staff: StaffBinding | null;
   channel: CustomerChannel;
@@ -82,7 +82,7 @@ export const customerActor = (row: ConversationRow, name: string): Actor => ({
   type: 'agent',
   id: row.agent_id ?? row.id,
   name,
-  via: `customer_agent:${row.version_id ?? 'preview'}:${row.id}`,
+  via: `voice_agent:${row.version_id ?? 'preview'}:${row.id}`,
 });
 
 /** Minutes of the day's budget outbound calls leave to people calling in. */
@@ -92,7 +92,7 @@ const INBOUND_MINUTES = 30;
 export async function phoneBudgetLeft(
   tx: Tx,
   seconds: number,
-  options: Pick<CustomerAgents['options'], 'limits'>,
+  options: Pick<VoiceAgents['options'], 'limits'>,
 ) {
   const [used] = await tx<{ seconds: string }[]>`
     select retainer_customer_phone_seconds()::text as seconds`;
@@ -102,8 +102,8 @@ export async function phoneBudgetLeft(
 
 /** The runtime's model, with the agent's own voice when the runtime offers it. */
 export function voiceModel(
-  runtime: NonNullable<CustomerAgents['options']['voice']>,
-  { voice: { voice } }: CustomerAgentDefinition,
+  runtime: NonNullable<VoiceAgents['options']['voice']>,
+  { voice: { voice } }: VoiceAgentDefinition,
 ) {
   return voice && runtime.voices?.includes(voice) ? { ...runtime.model, voice } : runtime.model;
 }
@@ -113,7 +113,7 @@ export async function cutoffs(
   workspace: string,
   channel: CustomerChannel,
   seconds: number,
-  options: Pick<CustomerAgents['options'], 'limits'>,
+  options: Pick<VoiceAgents['options'], 'limits'>,
   direction: 'inbound' | 'outbound' = 'inbound',
 ) {
   await tx`select pg_advisory_xact_lock(17235, hashtext(${workspace}))`;
@@ -154,7 +154,7 @@ export const isLineText = (row: Pick<ConversationRow, 'line_id' | 'channel'>) =>
 export async function replyLimitReached(
   tx: Tx,
   workspace: string,
-  options: Pick<CustomerAgents['options'], 'limits'>,
+  options: Pick<VoiceAgents['options'], 'limits'>,
 ) {
   try {
     await cutoffs(tx, workspace, 'text', 0, options);
@@ -180,7 +180,7 @@ export async function recordUsage(
   await tx`insert into ai_usage
     (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
      cache_read_tokens,cache_write_tokens,usage,partial)
-    values (${row.workspace_id},'customer_agent',${row.id},greatest(1,${row.turns}),${row.model.model},
+    values (${row.workspace_id},'voice_agent',${row.id},greatest(1,${row.turns}),${row.model.model},
       ${usage.inputTokens},${usage.outputTokens},0,0,${tx.json({
         ...usage,
         channel: row.channel,

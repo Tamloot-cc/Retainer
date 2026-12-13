@@ -724,14 +724,14 @@ the member the job acts for by default. It is admitted only by
 and jobs that never had it. `details` is not accepted. The agent's tool is
 `get_calendar` with the same inputs.
 `retainer.calls.place(intent, { object, id, goal, number? })` has the
-workspace's customer agent phone the record. It is admitted only by `calls` in
+workspace's voice agent phone the record. It is admitted only by `calls` in
 `grantCeiling` plus `records.get` on the object, needs job scope, and is an
 action of kind `call`, operation `calls.place` and effect `send`. Done returns
 `{ conversationId }` and means the call was placed. Its result is a delivery
 of kind `call` with `{ conversationId, actionId, direction, outcome, summary,
 eventId }`, and `retainer.events.content` reads that event. The agent's tool is
 `place_call`, through a slot. See
-[customer-agents-outbound.md](customer-agents-outbound.md). `job.previous` holds up to five ended jobs of the plan on the focus record
+[voice-agents-outbound.md](voice-agents-outbound.md). `job.previous` holds up to five ended jobs of the plan on the focus record
 (`{ id, state, outcome, endedAt }`) and up to twenty of the plan's sends to
 it in any job (`{ at, operation, status, jobId }`), newest first, leaving
 out sends a rule refused. It is null with no focus. `job.sendAllowedAt` is

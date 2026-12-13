@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { httpCustomerPreview } from '../customer-agents/preview.js';
+import { httpCustomerPreview } from '../voice-agents/preview.js';
 import type { LambdaInvoke } from '../worker/lambda-driver.js';
 import { previewEvent } from './agent.js';
 import { lambdaCustomerPreview } from './customer-preview.js';

@@ -181,11 +181,11 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/calendar/query`                           | `read`           | Workspace meetings and members' calendar entries in a date range    |
 | `GET /v1/calendar/sources` · `PUT` `/:id`           | `read` · `write` | Your connected calendars, or choose which of one's calendars sync    |
 | `GET /v1/records/:id/calendar`                      | `read`           | A record's past and upcoming meetings; `?limit=`, cursor            |
-| `GET /v1/customer-agents` · `/:id`                  | `read`           | Customer agents, or one with its versions and proposals             |
-| `POST /v1/customer-agents/:id/publish`              | `admin`          | Publish a proposal (`{ proposalId }`)                                |
-| `POST /v1/customer-agents/:id/pause`                | `admin`          | Pause or resume an agent (`{ paused }`)                              |
-| `POST /v1/customer-agents/:id/lines`                | `admin`          | Add a public web link                                                |
-| `DELETE /v1/customer-agents/:id/lines/:lineId`      | `admin`          | Remove a public web link                                             |
+| `GET /v1/voice-agents` · `/:id`                     | `read`           | Voice agents, or one with its versions and proposals                 |
+| `POST /v1/voice-agents/:id/publish`                 | `admin`          | Publish a proposal (`{ proposalId }`)                                |
+| `POST /v1/voice-agents/:id/pause`                   | `admin`          | Pause or resume an agent (`{ paused }`)                              |
+| `POST /v1/voice-agents/:id/lines`                   | `admin`          | Add a public web link                                                |
+| `DELETE /v1/voice-agents/:id/lines/:lineId`         | `admin`          | Remove a public web link                                             |
 | `GET /v1/customer-conversations`                    | `read`           | Customer conversations, newest first; `?agentId=`, cursor           |
 
 "user" means the key's actor must be a `user`; agents get 403 even with the
@@ -201,7 +201,7 @@ event's details then carry `recording`, and its full text is the
 transcript. The routes need file storage (`503 recording_unavailable`
 without it) and Recording turned on in the workspace.
 
-Customer agents ([customer agents spec](specs/customer-agents.md)) are
+Voice agents ([voice agents spec](specs/voice-agents.md)) are
 built as drafts (see [Prepared builds](#prepared-builds)) and published by
 an admin. Phone numbers are assigned by the server operator. Trying a draft
 by typing or by voice takes the browser session. A conversation is logged
@@ -471,7 +471,7 @@ when `from` had no live events.
 
 ## Prepared builds
 
-Prepare a dashboard, view, customer agent or routine through REST or
+Prepare a dashboard, view, voice agent or routine through REST or
 `prepare_build`. New
 web and CLI chats use the same draft service. In accounts mode the preparing
 credential must reach a verified person. In key mode a standalone link can
@@ -486,11 +486,11 @@ be reviewed by a user browser key for the same workspace.
 
 Preparation takes `{ feature, definition, target?, revisesDraftId? }`.
 `feature` selects the definition (dashboard name and program, view settings,
-a customer agent definition, or a checked routine source and proposal text).
-A customer agent also needs `write`; a CLI login needs an editor or admin
+a voice agent definition, or a checked routine source and proposal text).
+A voice agent also needs `write`; a CLI login needs an editor or admin
 role, with no elevation.
 An edit target carries the ID and `expectedUpdatedAt` for a dashboard or
-view, or `expectedVersionId` for a routine or customer agent. A failed check returns `{ ok: false, problems }`. Status
+view, or `expectedVersionId` for a routine or voice agent. A failed check returns `{ ok: false, problems }`. Status
 requires the original preparing actor in the same review scope.
 
 Preview and keep take the browser session. The keep body contains only
@@ -501,7 +501,7 @@ the same draft returns its receipt. A differing action or series revision
 returns `409 build_kept`. Drafts outside the reviewer's scope return 404.
 Keeping expires after seven days, or earlier for a routine whose check expires.
 The receipt identifies the saved item and revision when the reviewer can
-read it. Routine and customer agent receipts identify the proposed version
+read it. Routine and voice agent receipts identify the proposed version
 and leave approval to an admin, on the Routines page or the agent's page.
 
 ### Routine action review
@@ -617,7 +617,7 @@ notes. The workspace bindings set the default conversation type, notes
 field, and guest contact type. An admin can set `notes.enabled`,
 `notes.instructions`, opt into `notes.createGuests`, and select a
 `notes.guestCompany` field ID or clear it with `null`. Use `notes.fields`
-to map a published customer agent's other event type ID to an optional text
+to map a published voice agent's other event type ID to an optional text
 field ID, or clear its override with `null`. The plan route lists effective
 destinations and available fields. Saving changes recording settings only.
 

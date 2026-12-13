@@ -1,4 +1,4 @@
-import type { CustomerAgentItem, CustomerConversationItem, CustomerWebLink } from '@retainer/sdk';
+import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { AudioLines, MessageSquarePlus, Pause, Play, Sparkles } from 'lucide-react';
@@ -24,10 +24,10 @@ import { useRoutineChat } from '../routines/agent-chat.js';
 import { QueryError } from '../state.js';
 import { CustomerDisclosurePanel, CustomerPreview } from './preview.js';
 
-const key = (workspace: string) => [workspace, 'customer-agents'];
-const eyebrow = { eyebrow: 'Customer agents', eyebrowLink: { to: '/customer-agents' } } as const;
+const key = (workspace: string) => [workspace, 'voice-agents'];
+const eyebrow = { eyebrow: 'Voice agents', eyebrowLink: { to: '/voice-agents' } } as const;
 
-function Status({ agent }: { agent: CustomerAgentItem }) {
+function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
   return agent.active_version_id ? (
     <Badge tone="success">Published</Badge>
@@ -36,23 +36,23 @@ function Status({ agent }: { agent: CustomerAgentItem }) {
   );
 }
 
-export function CustomerAgentsPage() {
+export function VoiceAgentsPage() {
   const { session } = useWorkspace();
   const agents = useQuery({
     queryKey: key(session.workspace.id),
-    queryFn: (context) => readWithStaleData(context, () => api.customerAgents(context.signal)),
+    queryFn: (context) => readWithStaleData(context, () => api.voiceAgents(context.signal)),
   });
   const data = !agents.error || isTransientReadError(agents.error) ? agents.data : undefined;
   return (
     <Page
-      title="Customer agents"
+      title="Voice agents"
       description="Build, try and publish an agent that answers your customers."
       actions={
         session.agentAvailable &&
         canMutate(session) && (
           <Button asChild>
-            <Link to="/chat" search={{ new: 'customer_agent' }}>
-              <MessageSquarePlus size={14} /> New customer agent
+            <Link to="/chat" search={{ new: 'voice_agent' }}>
+              <MessageSquarePlus size={14} /> New voice agent
             </Link>
           </Button>
         )
@@ -62,14 +62,14 @@ export function CustomerAgentsPage() {
         {agents.error ? (
           <QueryError
             error={agents.error}
-            title={data ? 'Couldn’t refresh customer agents' : 'Couldn’t load customer agents'}
+            title={data ? 'Couldn’t refresh voice agents' : 'Couldn’t load voice agents'}
             stale={data ? 'Showing the last loaded agent statuses.' : undefined}
             retry={() => void agents.refetch()}
             retrying={agents.isFetching}
           />
         ) : null}
         {agents.isPending ? (
-          <Loading>Loading customer agents…</Loading>
+          <Loading>Loading voice agents…</Loading>
         ) : data ? (
           <>
             {(!data.availability.voice || !data.availability.text) && (
@@ -80,20 +80,20 @@ export function CustomerAgentsPage() {
               </Muted>
             )}
             {data.agents.length ? (
-              <ItemCards label="Customer agents">
+              <ItemCards label="Voice agents">
                 {data.agents.map((agent) => (
                   <ItemCard
                     key={agent.id}
                     icon={<AudioLines size={18} />}
                     title={agent.name}
                     status={<Status agent={agent} />}
-                    link={{ to: '/customer-agents/$id', params: { id: agent.id } }}
+                    link={{ to: '/voice-agents/$id', params: { id: agent.id } }}
                   />
                 ))}
               </ItemCards>
             ) : !agents.error ? (
               <Empty
-                title="No customer agents yet"
+                title="No voice agents yet"
                 description="Describe what the agent should do in chat."
               />
             ) : null}
@@ -112,22 +112,22 @@ const reasonText: Readonly<Record<string, string>> = {
   schema_changed: 'The workspace schema changed. Review the proposal and publish a new version.',
 };
 
-export function CustomerAgentPage() {
+export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { session } = useWorkspace();
   const client = useQueryClient();
   const agentKey = key(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
-    queryFn: (context) => readWithStaleData(context, () => api.customerAgent(id, context.signal)),
+    queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
   });
   const refresh = () => client.invalidateQueries({ queryKey: agentKey });
   const publish = useMutation({
-    mutationFn: (proposal: string) => api.publishCustomerAgent(id, proposal),
+    mutationFn: (proposal: string) => api.publishVoiceAgent(id, proposal),
     onSuccess: refresh,
   });
   const pause = useMutation({
-    mutationFn: (paused: boolean) => api.pauseCustomerAgent(id, paused),
+    mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
     onSuccess: refresh,
   });
   const edit = useRoutineChat();
@@ -135,7 +135,7 @@ export function CustomerAgentPage() {
   const failure = query.error ? (
     <QueryError
       error={query.error}
-      title={data ? 'Couldn’t refresh this customer agent' : 'Couldn’t load this customer agent'}
+      title={data ? 'Couldn’t refresh this voice agent' : 'Couldn’t load this voice agent'}
       stale={data ? 'Showing the last loaded agent details.' : undefined}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
@@ -143,8 +143,8 @@ export function CustomerAgentPage() {
   ) : null;
   if (!data)
     return (
-      <Page title="Customer agent" {...eyebrow}>
-        {failure ?? <Loading>Loading customer agent…</Loading>}
+      <Page title="Voice agent" {...eyebrow}>
+        {failure ?? <Loading>Loading voice agent…</Loading>}
       </Page>
     );
   const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = data;
@@ -161,7 +161,7 @@ export function CustomerAgentPage() {
             disabled={edit.isPending}
             onClick={() =>
               edit.mutate(
-                `I want to edit customer agent ${id}. Read it with get_customer_agent, then ask me what to change.`,
+                `I want to edit voice agent ${id}. Read it with get_voice_agent, then ask me what to change.`,
               )
             }
           >

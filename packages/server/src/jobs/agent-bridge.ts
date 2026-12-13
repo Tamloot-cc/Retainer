@@ -210,7 +210,7 @@ const callTool = {
   name: 'place_call',
   operation: JOB_CALL_OPERATION,
   description:
-    'Have the approved customer agent phone a person, using a supplied intent slot. Done means the phone is ringing, not that anyone answered: end the visit waiting, and the result wakes this job as a call delivery. A calls_busy or call_too_soon refusal means wait and try again later.',
+    'Have the approved voice agent phone a person, using a supplied intent slot. Done means the phone is ringing, not that anyone answered: end the visit waiting, and the result wakes this job as a call delivery. A calls_busy or call_too_soon refusal means wait and try again later.',
   input: callInput,
 };
 const historyTool = {

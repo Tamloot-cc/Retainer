@@ -1,12 +1,11 @@
+import type { RecordingPartInput, RecordingPartTransfer } from './recordings.js';
 import type {
   CustomerActionResult,
   CustomerFinish,
   CustomerLineJob,
   CustomerLineReply,
   CustomerSession,
-} from './customer-agents.js';
-
-import type { RecordingPartInput, RecordingPartTransfer } from './recordings.js';
+} from './voice-agents.js';
 
 export class CustomerRuntimeApi {
   constructor(
@@ -22,7 +21,7 @@ export class CustomerRuntimeApi {
     body: unknown,
     signal?: AbortSignal,
   ) {
-    const path = `/v1/customer-agents/runtime/conversations/${encodeURIComponent(id)}/${method}`;
+    const path = `/v1/voice-agents/runtime/conversations/${encodeURIComponent(id)}/${method}`;
     const response = await this.fetcher(new URL(path, this.origin), {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

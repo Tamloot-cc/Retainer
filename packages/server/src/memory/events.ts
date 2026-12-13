@@ -60,7 +60,7 @@ import {
 /** How far past the server's clock `occurredAt` may be, for clock skew. */
 const FUTURE_SKEW = '10 minutes';
 
-export const CUSTOMER_AGENT_CHANNEL = 'customer_agent';
+export const VOICE_AGENT_CHANNEL = 'voice_agent';
 
 export const logEventInputSchema = z
   .strictObject({
@@ -70,8 +70,8 @@ export const logEventInputSchema = z
       .trim()
       .min(1)
       .max(100)
-      .refine((channel) => channel !== CUSTOMER_AGENT_CHANNEL, {
-        message: 'customer_agent is reserved for customer conversations',
+      .refine((channel) => channel !== VOICE_AGENT_CHANNEL, {
+        message: 'voice_agent is reserved for customer conversations',
       }),
     externalId: z.string().min(1).max(500).optional(),
     occurredAt: isoDateTimeSchema,

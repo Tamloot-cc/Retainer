@@ -118,7 +118,7 @@ export const WORKSPACE_BINDING_REQUIREMENTS = {
 export type WorkspaceBindingsDiff = {
   from: WorkspaceBindingsInput | null;
   to: WorkspaceBindingsInput;
-  affectedCustomerAgents: { id: string; name: string }[];
+  affectedVoiceAgents: { id: string; name: string }[];
 };
 
 export type SchemaIssue = { path: string; message: string; requirement?: string };
@@ -522,10 +522,10 @@ export type EventDetails = {
     direction: 'inbound' | 'outbound';
     durationMs: number;
     messages: number;
-    outcome: import('./customer-agents.js').CustomerFinish['outcome'];
+    outcome: import('./voice-agents.js').CustomerFinish['outcome'];
     actions: Array<{
       name: string;
-      outcome: import('./customer-agents.js').CustomerActionResult['outcome'];
+      outcome: import('./voice-agents.js').CustomerActionResult['outcome'];
     }>;
   };
   /**

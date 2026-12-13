@@ -34,10 +34,10 @@ import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
-import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
 import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
+import { customerWorkerLines, sweepVoiceAgents } from './worker/voice-agents.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
 // The agent runtime (docs/specs/agent.md §4.3, §13) runs alone: it opens no
@@ -169,7 +169,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
-          customerAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
+          voiceAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
           agentWhatsApp,
           routines: {
             available: extensions.routinesAvailable,
@@ -215,7 +215,7 @@ if (config.RETAINER_ROLE === 'api') {
     let running = Promise.resolve();
     const timer = setInterval(() => {
       running = running
-        .then(() => sweepCustomerAgents(linesSql, () => stopped, lines))
+        .then(() => sweepVoiceAgents(linesSql, () => stopped, lines))
         .catch((error: unknown) =>
           log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
         );

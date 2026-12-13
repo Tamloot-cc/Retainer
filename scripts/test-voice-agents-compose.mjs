@@ -55,7 +55,7 @@ writeFileSync(
     image: retainer:agent-review
     ports: !override ["127.0.0.1:${port}:8787"]
     volumes:
-      - ${JSON.stringify(`${path('customer-agent-compose-api.mjs')}:/app/customer-smoke.mjs:ro`)}
+      - ${JSON.stringify(`${path('voice-agent-compose-api.mjs')}:/app/customer-smoke.mjs:ro`)}
   agent:
     image: retainer:agent-review
     environment:
@@ -98,7 +98,7 @@ async function until(read) {
     if (result) return result;
     await delay(250);
   }
-  throw new Error('Customer agent Compose check timed out');
+  throw new Error('Voice agent Compose check timed out');
 }
 
 try {
@@ -148,7 +148,7 @@ try {
     console.log(r.status); if (!r.ok) process.exit(1);`;
   const status = await compose('exec', '-T', 'agent', 'node', '--input-type=module', '-e', request);
   assert.equal(status.trim(), '200');
-  const webhook = `${origin}/customer-agents/hooks/twilio/call`;
+  const webhook = `${origin}/voice-agents/hooks/twilio/call`;
   const callSid = `CA${'c'.repeat(32)}`;
   const streamSid = `MZ${'d'.repeat(32)}`;
   const accountSid = env.RETAINER_TWILIO_ACCOUNT_SID;
@@ -231,7 +231,7 @@ try {
     const response = await fetch(`${origin}/v1/events/query`, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ filter: { channel: 'customer_agent' } }),
+      body: JSON.stringify({ filter: { channel: 'voice_agent' } }),
     });
     const page = await response.json();
     return page.records?.length === 3 ? page.records : undefined;

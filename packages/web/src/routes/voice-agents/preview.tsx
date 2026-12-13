@@ -1,5 +1,5 @@
 import type { CustomerDisclosure, CustomerPreviewReply } from '@retainer/sdk';
-import type { CustomerAgentDefinition, CustomerTranscript } from '@retainer/shared';
+import type { CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
 import { useIsMutating, useMutation } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
@@ -54,7 +54,7 @@ export function CustomerPreview({
   proposalId,
 }: {
   id: string;
-  definition: CustomerAgentDefinition;
+  definition: VoiceAgentDefinition;
   proposalId?: string;
 }) {
   const heading = useId();
@@ -146,7 +146,7 @@ export function CustomerPreview({
 
   usePageShortcuts(
     mode === 'text' && identityReady && !sending
-      ? { label: 'Customer agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
+      ? { label: 'Voice agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
       : undefined,
   );
   return (

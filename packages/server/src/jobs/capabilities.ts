@@ -11,15 +11,15 @@ import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js'
 /** The agents that may place calls, and the workspace's numbers with the agent that answers each. */
 async function callers(tx: Tx, workspaceId: string) {
   const agents = await tx<{ agentId: string; name: string }[]>`
-    select a.id as "agentId",a.name from customer_agents a
-    join customer_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+    select a.id as "agentId",a.name from voice_agents a
+    join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
     where a.workspace_id=${workspaceId} and a.pause_reason is null
       and v.definition->'voice' ? 'outboundGreeting' order by a.name,a.id`;
   const numbers = await tx<{ numberId: string; number: string; answeredBy: string | null }[]>`
     select n.id as "numberId",n.number,a.name as "answeredBy" from customer_numbers n
-    left join customer_agent_lines l on l.workspace_id=n.workspace_id and l.number_id=n.id
+    left join voice_agent_lines l on l.workspace_id=n.workspace_id and l.number_id=n.id
       and l.detached_at is null
-    left join customer_agents a on a.workspace_id=l.workspace_id and a.id=l.agent_id
+    left join voice_agents a on a.workspace_id=l.workspace_id and a.id=l.agent_id
     where n.workspace_id=${workspaceId} and n.provider='twilio' and n.unassigned_at is null
     order by n.number`;
   return { agents, numbers };

@@ -7,7 +7,6 @@ import {
   WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
 import type { Caller } from '../../caller.js';
-import type { OutboundCalls } from '../../customer-agents/outbound.js';
 import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
@@ -25,6 +24,7 @@ import {
   readJobTriggers,
 } from '../../reads/jobs.js';
 import { getSchema } from '../../schema/compiled.js';
+import type { OutboundCalls } from '../../voice-agents/outbound.js';
 import type { JobsApi } from './jobs.js';
 
 function toVersion(input: JobPlanVersionInput) {

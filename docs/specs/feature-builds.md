@@ -22,10 +22,10 @@ At rollout, update [FRONTEND.md](../../FRONTEND.md) and the
 
 A person can ask Retainer chat or a connected MCP agent to build a pipeline
 dashboard, a view of stalled deals, a routine that flags stale records, or a
-customer agent that answers service questions. The agent learns the feature, drafts from the workspace's schema and data, and
+voice agent that answers service questions. The agent learns the feature, drafts from the workspace's schema and data, and
 prepares a checked draft in Retainer. The person reviews the same draft in
 Retainer and clicks **Pin**, **Save view**, or **Propose**. An admin approves
-a routine or publishes a customer agent before it runs live.
+a routine or publishes a voice agent before it runs live.
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ an edit against the saved instance. That edit starts a new series of revisions.
 
 The feature selects the schema for `definition` and `target`. For dashboard
 and view edits the target contains the saved ID and `expectedUpdatedAt`.
-For routines and customer agents it contains the saved ID and the active
+For routines and voice agents it contains the saved ID and the active
 version ID the agent read, or `null` if no version is active. Multiple pending proposals remain
 possible. A missing target means create. The tool resolves and verifies the
 target using the agent's read access. A target that has moved since the read
@@ -120,8 +120,8 @@ cannot read the person's private saved instance, the person can continue from
 Both tools use an explicit build allowance for Retainer web chat and eligible
 MCP connections. Preparation needs `read`, like routine validation and dry
 runs. It persists a draft, so maintenance blocks it when storage is read-only.
-Keeping needs `write`, and so does preparing a customer agent
-([customer-agents.md](customer-agents.md) §11). `retainer build prepare` is
+Keeping needs `write`, and so does preparing a voice agent
+([voice-agents.md](voice-agents.md) §11). `retainer build prepare` is
 the one exception: a CLI login holds only `read`, so the person's current role
 decides. An editor or admin needs no elevation, and a viewer is refused. CLI chats stay on their existing tool set for
 this rollout. Tasks, routines, and extensions cannot call the build tools
@@ -152,7 +152,7 @@ Store one immutable draft with an opaque ID, workspace, review scope,
 preparing actor, feature, validated definition, optional target and revision,
 the first draft's ID, creation time, and expiry. Record the
 originating chat from the current interactive turn. Store a complete definition
-for a dashboard, view or customer agent and a source reference for a routine. Store no query
+for a dashboard, view or voice agent and a source reference for a routine. Store no query
 results or dry-run output in the draft.
 Use existing feature limits and stable object and field identifiers where the
 feature supports them. A rename resolves to the new name. A removed field or
@@ -318,14 +318,14 @@ new cards and their keep actions come from prepared drafts.
   check that the edit points at the existing instance. Run the existing
   routine Docker tests before pushing runtime changes.
 
-## Customer agents
+## Voice agents
 
-The fourth feature is `customer_agent`. Read `get_guide("customer_agents")`
-and `get_customer_agent_capabilities` for the stable schema IDs and
-installed tools. Check the definition with `check_customer_agent`, then
+The fourth feature is `voice_agent`. Read `get_guide("voice_agents")`
+and `get_voice_agent_capabilities` for the stable schema IDs and
+installed tools. Check the definition with `check_voice_agent`, then
 pass the complete definition to `prepare_build`. For an edit, use
-`get_customer_agent` to read the ID and active version ID for
+`get_voice_agent` to read the ID and active version ID for
 `target: { id, expectedVersionId }`. The review offers voice and typed
-previews. A `retainer-customer-agent` fence containing a complete definition
+previews. A `retainer-voice-agent` fence containing a complete definition
 can also prepare a preview. Keeping it proposes a version. An admin
-publishes it on the Customer agents page.
+publishes it on the Voice agents page.

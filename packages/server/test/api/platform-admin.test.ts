@@ -1,15 +1,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { executeRoutine } from '@retainer/runner/routine';
-import { customerAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
-import { CustomerConversations } from '../../src/customer-agents/conversation.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { lockExtension } from '../../src/db/tx.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { restoreWorkspace } from '../../src/workspaces/deletion.js';
 import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
@@ -389,8 +389,8 @@ async function company(
   ).id;
 }
 
-it('uses the originating staff session for customer-agent preview claims and later turns', async () => {
-  const target = await workspace('Staff customer-agent preview');
+it('uses the originating staff session for voice-agent preview claims and later turns', async () => {
+  const target = await workspace('Staff voice-agent preview');
   const operator = await staff();
   await enter(operator.cookie, target.id);
   const [session] = await db.owner<
@@ -407,7 +407,7 @@ it('uses the originating staff session for customer-agent preview claims and lat
     secret: 'staff-preview-test-secret',
     model: { provider: 'fixture', model: 'text' },
   };
-  const agents = new CustomerAgents(db.connect({ role: 'retainer_app' }), {
+  const agents = new VoiceAgents(db.connect({ role: 'retainer_app' }), {
     catalog: catalog.runtime,
     text,
     accounts: true,
@@ -417,7 +417,7 @@ it('uses the originating staff session for customer-agent preview claims and lat
   const event = (await agents.capabilities(caller)).objects.find(
     (object) => object.name === 'conversation',
   );
-  const draft = customerAgentDefinition.parse({
+  const draft = voiceAgentDefinition.parse({
     name: 'Test support',
     language: 'English',
     instructions: 'Answer the question.',

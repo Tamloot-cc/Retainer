@@ -62,10 +62,10 @@ export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff 
       <p className="text-sm font-medium">Workspace destinations</p>
       <Muted>Previous: {destinations(diff.from)}</Muted>
       <p className="text-sm">Proposed: {destinations(diff.to)}</p>
-      {diff.affectedCustomerAgents.length > 0 && (
+      {diff.affectedVoiceAgents.length > 0 && (
         <p className="text-sm">
-          Customer agents that would lose their notes destination:{' '}
-          {diff.affectedCustomerAgents.map((agent) => agent.name).join(', ')}
+          Voice agents that would lose their notes destination:{' '}
+          {diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')}
         </p>
       )}
     </Stack>

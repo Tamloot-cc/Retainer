@@ -7,8 +7,6 @@ import {
   type JobEffectRequest,
   jobCallRequestSchema,
 } from '@retainer/shared';
-import { mintAdmission } from '../customer-agent-runtime/credentials.js';
-import { lockPhoneBudget } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
@@ -28,6 +26,8 @@ import type { RecordingRow } from '../recordings/types.js';
 import { findLiveRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
+import { mintAdmission } from '../voice-agent-runtime/credentials.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import {
   type ConversationRow,
   conversationVersion,
@@ -38,19 +38,19 @@ import {
 } from './row.js';
 import { callableNumbers, customerNumber, scopeOfCall } from './scope.js';
 import {
-  type CustomerAgents,
   type CustomerDialer,
   CustomerSendRefused,
   loadAgent,
   loadCustomerVersion,
+  type VoiceAgents,
 } from './service.js';
 
 /** Twilio's terminal call statuses (spec §6). */
 export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
 
-export const callStatusPath = '/customer-agents/hooks/twilio/status';
-export const callDetectionPath = '/customer-agents/hooks/twilio/detection';
+export const callStatusPath = '/voice-agents/hooks/twilio/status';
+export const callDetectionPath = '/voice-agents/hooks/twilio/detection';
 
 const statusOutcome: Record<CallStatus, CustomerOutcome> = {
   busy: 'busy',
@@ -130,7 +130,7 @@ const callOperation = { kind: 'call', operation: JOB_CALL_OPERATION } as const;
 export class OutboundCalls {
   constructor(
     private readonly sql: Sql,
-    private readonly agents: CustomerAgents,
+    private readonly agents: VoiceAgents,
     private readonly deps: {
       dialer: CustomerDialer;
       /** The public origin Twilio calls back. */

@@ -1,0 +1,162 @@
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import postgres from 'postgres';
+import { expect, inject, it } from 'vitest';
+import { runMigrations } from '../../src/db/migrate.js';
+import { databaseUrl, migrationsFolderBefore, retryingDeadlocks } from '../helpers/db.js';
+
+// Customer agents became voice agents: a database with a published agent, its
+// web link, a finished conversation and what that conversation left behind
+// upgrades with every row, link and grant in place.
+
+const LAST_BEFORE_RENAME = '0259_outbound_call_budget';
+
+it('moves customer agents, their links and their stored names to voice agents', async () => {
+  const adminUrl = inject('adminDatabaseUrl');
+  const name = `retainer_test_upgrade_${Math.random().toString(16).slice(2, 10)}`;
+  const admin = postgres(adminUrl, { max: 1, onnotice: false });
+  await admin.unsafe(`create database "${name}"`);
+  const folder = await migrationsFolderBefore(LAST_BEFORE_RENAME);
+  const url = databaseUrl(adminUrl, name);
+  const sql = postgres(url, { max: 1, onnotice: false });
+  try {
+    for (const extension of ['pg_trgm', 'btree_gin', 'unaccent']) {
+      await sql.unsafe(`create extension if not exists ${extension}`);
+    }
+    await retryingDeadlocks(() => migrate(drizzle(sql), { migrationsFolder: folder }));
+
+    const org = randomUUID(),
+      ws = randomUUID(),
+      agent = randomUUID(),
+      version = randomUUID(),
+      proposal = randomUUID(),
+      line = randomUUID(),
+      conversation = randomUUID(),
+      event = randomUUID(),
+      otherEvent = randomUUID(),
+      plan = randomUUID(),
+      draft = randomUUID();
+    const actor = JSON.stringify({ type: 'user', id: 'admin' });
+    await sql`insert into organizations (id, name) values (${org}, 'Clinic')`;
+    await sql`insert into workspaces (id, organization_id, slug, name) values (${ws}, ${org}, 'clinic', 'Clinic')`;
+    await sql`insert into customer_agents (id, workspace_id, name) values (${agent}, ${ws}, 'Front desk')`;
+    await sql`insert into customer_agent_versions (id, workspace_id, agent_id, definition, published_by)
+      values (${version}, ${ws}, ${agent}, '{}', ${actor}::jsonb)`;
+    await sql`update customer_agents set active_version_id = ${version}`;
+    await sql`insert into customer_agent_proposals (id, workspace_id, agent_id, definition, proposed_by)
+      values (${proposal}, ${ws}, ${agent}, '{}', ${actor}::jsonb)`;
+    await sql`insert into customer_agent_lines (id, workspace_id, agent_id, slug)
+      values (${line}, ${ws}, ${agent}, 'front-desk')`;
+    await sql`insert into customer_conversations (id, workspace_id, agent_id, version_id, line_id, channel,
+        status, admission_expires_at, deadline, model)
+      values (${conversation}, ${ws}, ${agent}, ${version}, ${line}, 'voice', 'ended', now(), now(), '{}')`;
+    // Replica mode skips foreign keys and triggers, so these rows need only
+    // what the upgrade reads.
+    await sql.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`;
+      await tx`insert into event_records (workspace_id, record_id, occurred_at, channel, external_id)
+        values (${ws}, ${event}, now(), 'customer_agent', ${conversation}),
+               (${ws}, ${otherEvent}, now(), 'zoom', 'call-1')`;
+      await tx`insert into ai_usage (workspace_id, kind, customer_conversation_id, attempt, model, input_tokens,
+          output_tokens, cache_read_tokens, cache_write_tokens, usage, partial)
+        values (${ws}, 'customer_agent', ${conversation}, 1, 'm', 1, 1, 0, 0, '{}', false)`;
+      await tx`insert into job_delivery_receipts (workspace_id, plan_id, source_kind, source_scope, source_id,
+          request_hash, disposition)
+        values (${ws}, ${plan}, 'customer_call', 'customer_agent', ${conversation}, 'h', 'delivered')`;
+      await tx`insert into feature_build_drafts (id, workspace_id, series_id, feature, review_scope,
+          preparing_actor, title, expires_at)
+        values (${draft}, ${ws}, ${draft}, 'customer_agent', 'person', ${actor}::jsonb, 'Front desk', now())`;
+      await tx`insert into feature_activity (workspace_id, feature, event, event_key)
+        values (${ws}, 'customer_agent', 'kept', 'k')`;
+    });
+
+    await retryingDeadlocks(() => runMigrations(url));
+
+    // Every row and link survived.
+    expect(await sql`select id, name, active_version_id from voice_agents`).toEqual([
+      { id: agent, name: 'Front desk', active_version_id: version },
+    ]);
+    expect(await sql`select id, agent_id from voice_agent_versions`).toEqual([
+      { id: version, agent_id: agent },
+    ]);
+    expect(await sql`select id, agent_id from voice_agent_proposals`).toEqual([
+      { id: proposal, agent_id: agent },
+    ]);
+    expect(await sql`select id, agent_id, slug from voice_agent_lines`).toEqual([
+      { id: line, agent_id: agent, slug: 'front-desk' },
+    ]);
+    expect(await sql`select agent_id, version_id, line_id from customer_conversations`).toEqual([
+      { agent_id: agent, version_id: version, line_id: line },
+    ]);
+
+    // Stored values moved, and other sources kept theirs.
+    expect(await sql`select record_id, channel from event_records order by channel`).toEqual([
+      { record_id: event, channel: 'voice_agent' },
+      { record_id: otherEvent, channel: 'zoom' },
+    ]);
+    expect(await sql`select kind from ai_usage`).toEqual([{ kind: 'voice_agent' }]);
+    expect(await sql`select source_scope from job_delivery_receipts`).toEqual([
+      { source_scope: 'voice_agent' },
+    ]);
+    for (const table of ['feature_build_drafts', 'feature_activity'])
+      expect(await sql`select feature from ${sql(table)}`).toEqual([{ feature: 'voice_agent' }]);
+
+    // The rules are back: links, the usage kind, and an event's fixed channel.
+    await expect(sql`update customer_conversations set agent_id = ${randomUUID()}`).rejects.toThrow(
+      /customer_conversations_(agent|version)_fk/,
+    );
+    await expect(sql`update voice_agents set active_version_id = ${randomUUID()}`).rejects.toThrow(
+      /voice_agents_active_version_fk/,
+    );
+    await expect(sql`update ai_usage set kind = 'customer_agent'`).rejects.toThrow(/ai_usage_/);
+    await expect(
+      sql`update event_records set channel = 'phone' where record_id = ${event}`,
+    ).rejects.toThrow(/immutable/);
+
+    // The application role still reaches its tables and functions, in its own
+    // workspace only.
+    const tables = [
+      'voice_agents',
+      'voice_agent_versions',
+      'voice_agent_proposals',
+      'voice_agent_lines',
+    ];
+    const detach = (workspace: string) =>
+      sql.begin(async (tx) => {
+        await tx`set local role retainer_app`;
+        expect(await tx`select retainer_customer_link_workspace('front-desk') as ws`).toEqual([
+          { ws },
+        ]);
+        await tx`select * from retainer_voice_agents_due(10)`;
+        await tx`select set_config('app.workspace_id', ${workspace}, true)`;
+        const visible = [];
+        for (const table of tables)
+          visible.push((await tx`select id from ${tx(table)}`).map((row) => row.id));
+        const detached = await tx`update voice_agent_lines set detached_at = now() returning id`;
+        return { visible, detached: detached.map((row) => row.id) };
+      });
+    expect(await detach(randomUUID())).toEqual({ visible: [[], [], [], []], detached: [] });
+    expect(await detach(ws)).toEqual({
+      visible: [[agent], [version], [proposal], [line]],
+      detached: [line],
+    });
+
+    // Nothing in the schema keeps the old name.
+    expect(
+      await sql`
+        select relname as name from pg_class where relname like '%customer_agent%'
+        union all select conname from pg_constraint
+          where conname like '%customer_agent%' and contype <> 'n'
+        union all select polname from pg_policy where polname like '%customer_agent%'
+        union all select proname from pg_proc
+          where proname like '%customer_agent%' or prosrc like '%customer_agent%'`,
+    ).toEqual([]);
+  } finally {
+    await sql.end();
+    await rm(folder, { recursive: true, force: true });
+    await admin.unsafe(`drop database if exists "${name}" with (force)`);
+    await admin.end();
+  }
+});

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { customerAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition } from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
-import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -30,7 +30,7 @@ async function fixture(
   const t = startTestApp(db, {
     publicOrigin: origin,
     clientIp: () => options.ip ?? '203.0.113.7',
-    customerAgents: { voice, text, ...(turnstile && { turnstile }) },
+    voiceAgents: { voice, text, ...(turnstile && { turnstile }) },
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace, keys } = await t.setupWorkspace(
@@ -41,7 +41,7 @@ async function fixture(
     },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
-  const agents = new CustomerAgents(t.sql, {
+  const agents = new VoiceAgents(t.sql, {
     accounts: false,
     catalog: new ExtensionCatalog().runtime,
     voice,
@@ -50,7 +50,7 @@ async function fixture(
   const capabilities = await agents.capabilities(admin);
   const event = capabilities.objects.find(({ name }) => name === 'conversation');
   if (!event) throw new Error('No conversation event type');
-  const definition = customerAgentDefinition.parse({
+  const definition = voiceAgentDefinition.parse({
     name: 'Front desk',
     instructions: 'Answer questions.',
     language: 'English',
@@ -66,7 +66,7 @@ async function fixture(
     return proposal.id;
   };
   const addLink = async (agent: string) => {
-    const response = await t.request(`/v1/customer-agents/${agent}/lines`, {
+    const response = await t.request(`/v1/voice-agents/${agent}/lines`, {
       key: keys.admin,
       method: 'POST',
     });
@@ -74,7 +74,7 @@ async function fixture(
     return response.body as { id: string; slug: string };
   };
   const start = (slug: string, token = 'good', from = origin) =>
-    t.request(`/customer-agents/lines/${slug}/start`, {
+    t.request(`/voice-agents/lines/${slug}/start`, {
       body: { turnstileToken: token },
       headers: { origin: from },
     });
@@ -84,56 +84,56 @@ async function fixture(
 it('lets only admins add and remove web links on a published agent', async () => {
   const f = await fixture();
   const agent = await f.publish();
-  const refused = await f.request(`/v1/customer-agents/${agent}/lines`, {
+  const refused = await f.request(`/v1/voice-agents/${agent}/lines`, {
     key: f.keys.editor,
     method: 'POST',
   });
   expect(refused.status).toBe(403);
   const link = await f.addLink(agent);
   expect(link.slug).toMatch(/^[A-Za-z0-9]{22}$/);
-  const read = await f.request(`/v1/customer-agents/${agent}`, { key: f.keys.editor });
+  const read = await f.request(`/v1/voice-agents/${agent}`, { key: f.keys.editor });
   expect(read.body.webLinks).toEqual([expect.objectContaining({ id: link.id, slug: link.slug })]);
   expect(read.body.webLinksAvailable).toBe(true);
   expect(read.body.whatsappNumbers).toEqual([]);
 
-  const described = await f.request(`/customer-agents/lines/${link.slug}`);
+  const described = await f.request(`/voice-agents/lines/${link.slug}`);
   expect(described.body).toEqual({ name: 'Front desk', siteKey: 'site-key' });
 
   expect(
     (
-      await f.request(`/v1/customer-agents/${agent}/lines/${link.id}`, {
+      await f.request(`/v1/voice-agents/${agent}/lines/${link.id}`, {
         key: f.keys.editor,
         method: 'DELETE',
       })
     ).status,
   ).toBe(403);
-  const removed = await f.request(`/v1/customer-agents/${agent}/lines/${link.id}`, {
+  const removed = await f.request(`/v1/voice-agents/${agent}/lines/${link.id}`, {
     key: f.keys.admin,
     method: 'DELETE',
   });
   expect(removed.status).toBe(200);
   expect(
     (
-      await f.request(`/v1/customer-agents/${agent}/lines/${link.id}`, {
+      await f.request(`/v1/voice-agents/${agent}/lines/${link.id}`, {
         key: f.keys.admin,
         method: 'DELETE',
       })
     ).status,
   ).toBe(404);
-  expect((await f.request(`/customer-agents/lines/${link.slug}`)).status).toBe(404);
+  expect((await f.request(`/voice-agents/lines/${link.slug}`)).status).toBe(404);
   expect((await f.start(link.slug)).status).toBe(404);
 });
 
 it('refuses a link on an unpublished agent and without Turnstile keys', async () => {
   const f = await fixture({ turnstile: false });
   const agent = await f.publish();
-  const response = await f.request(`/v1/customer-agents/${agent}/lines`, {
+  const response = await f.request(`/v1/voice-agents/${agent}/lines`, {
     key: f.keys.admin,
     method: 'POST',
   });
   expect(response.status).toBe(503);
   expect(
-    (await f.request(`/v1/customer-agents/${agent}`, { key: f.keys.admin })).body.webLinksAvailable,
+    (await f.request(`/v1/voice-agents/${agent}`, { key: f.keys.admin })).body.webLinksAvailable,
   ).toBe(false);
 });
 
@@ -166,7 +166,7 @@ it('starts a web call only from the web origin with a passing challenge', async 
     caller_number: null,
   });
 
-  await f.request(`/v1/customer-agents/${agent}/pause`, {
+  await f.request(`/v1/voice-agents/${agent}/pause`, {
     key: f.keys.admin,
     body: { paused: true },
   });
@@ -195,12 +195,12 @@ it('lists customer conversations without previews, with message and action count
       (workspace_id, agent_id, preview_by, preview_definition, channel, status,
        admission_expires_at, deadline, model)
       select workspace_id, null, ${tx.json(f.admin.actor)}, definition, 'text', 'ended', now(), now(), '{}'
-      from customer_agent_versions limit 1`;
+      from voice_agent_versions limit 1`;
     const [text] = await tx<{ id: string }[]>`insert into customer_conversations
       (workspace_id, agent_id, version_id, channel, caller_number, status,
        admission_expires_at, deadline, model)
       select workspace_id, agent_id, id, 'text', '+12025550123', 'waiting', now(), now(), '{}'
-      from customer_agent_versions limit 1 returning id`;
+      from voice_agent_versions limit 1 returning id`;
     if (!text) throw new Error('No conversation');
     for (const [sid, status] of [
       ['SM1', 'sent'],
