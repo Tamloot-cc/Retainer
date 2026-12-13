@@ -34,6 +34,7 @@ import {
   Empty,
   Entry,
   EntryDay,
+  EntryIcon,
   EntryList,
   EntryLoading,
   EntryText,
@@ -46,7 +47,7 @@ import {
 } from '../../ui/index.js';
 import { composing } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
-import { REASONS, ViaLabel } from '../events/event-details.js';
+import { fieldLabel, REASONS, ViaLabel } from '../events/event-details.js';
 import { JobStateBadge } from '../jobs/state.js';
 import {
   byCursor,
@@ -59,6 +60,7 @@ import {
   useDebounced,
 } from '../state.js';
 import { clockTime } from '../views/views-state.js';
+import { authorName } from './comments.js';
 import { CandidateRecord } from './record-actions.js';
 import { FieldChange, groupByDay } from './record-history.js';
 import type { MemoryNav } from './record-memory.js';
@@ -110,10 +112,10 @@ function Communication({
             : CalendarClock;
   const others = event.participants.matched.filter((p) => p.recordId !== record.id);
   return (
-    <li key={e.id} className="relative flex gap-3 py-3">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+    <li className="relative flex gap-3 py-3">
+      <EntryIcon className="bg-background">
         <Icon size={14} aria-hidden />
-      </span>
+      </EntryIcon>
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
@@ -193,8 +195,12 @@ const dateLabel = (date: Date) =>
           day: 'numeric',
           ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
         });
+/** Only communications and Job results have a source. */
+const hasSource = (types: string[]) =>
+  !types.length || types.includes('event') || types.includes('job');
+
 /** Keep adjacent bursts compact in the mixed view. A specific filter always shows every match. */
-export function activityGroups(items: RecordActivityItem[], compact: boolean) {
+function activityGroups(items: RecordActivityItem[], compact: boolean) {
   const groups: RecordActivityItem[][] = [];
   for (const item of items) {
     const last = groups.at(-1),
@@ -218,8 +224,7 @@ function batchPreview(items: RecordActivityItem[], object?: ObjectView) {
   if (first?.kind === 'comment') return first.body;
   const fields = new Set<string>();
   for (const item of items) {
-    if (item.kind === 'field_change')
-      fields.add(object?.fields.find((f) => f.name === item.field)?.label ?? item.field);
+    if (item.kind === 'field_change') fields.add(fieldLabel(object, item.field));
   }
   return [...fields].join(', ');
 }
@@ -285,7 +290,7 @@ function ActivityRow({
           time={time}
           title={
             <>
-              <bdi className="font-medium">{item.author.name || item.author.id}</bdi>
+              <bdi className="font-medium">{authorName(item.author)}</bdi>
               <button
                 type="button"
                 onClick={() => nav.set({ tab: 'comments' })}
@@ -326,7 +331,8 @@ export function RecordActivity({
     types: types.length ? types : undefined,
     channel: channel || undefined,
     q,
-    fields: chosen.length ? chosen : undefined,
+    // Sorted, so the same fields are the same query however they were ticked.
+    fields: chosen.length ? [...chosen].sort() : undefined,
   };
   const activity = useInfiniteQuery({
     queryKey: [session.workspace.id, 'timeline', record.id, 'activity', filters],
@@ -339,11 +345,10 @@ export function RecordActivity({
   const references = Object.assign({}, ...(activity.data?.pages.map((p) => p.references) ?? []));
   const filtered = !!(q || types.length || channel);
   function changeTypes(next: string[]) {
-    const keepSource = !next.length || next.includes('event') || next.includes('job');
     nav.set({
       tab: 'events',
       activity: joined(next),
-      channel: keepSource ? channel || undefined : undefined,
+      channel: hasSource(next) ? channel || undefined : undefined,
       fields: undefined,
       fact: undefined,
     });
@@ -363,7 +368,6 @@ export function RecordActivity({
     searchButton.current?.focus();
   }
   const object = objectByName(schema, record.object);
-  const canFilterSource = !types.length || types.includes('event') || types.includes('job');
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 py-2 @max-[22rem]:gap-1">
@@ -382,7 +386,7 @@ export function RecordActivity({
               onChange={changeTypes}
               className="h-8 gap-2 px-3 pointer-coarse:min-h-11"
             />
-            {canFilterSource && (sources.length > 1 || channel) ? (
+            {hasSource(types) && (sources.length > 1 || channel) ? (
               <SelectMenu
                 size="small"
                 label="Filter by source"
@@ -575,9 +579,9 @@ function ActivityBatch({
     <li className="relative py-2">
       <details className="group/batch" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary className="flex min-h-8 items-center gap-3 cursor-pointer rounded-md text-sm hover:bg-hover pointer-coarse:min-h-11">
-          <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+          <EntryIcon className="relative z-10 bg-background">
             <ChevronRight size={14} aria-hidden className="group-open/batch:rotate-90" />
-          </span>
+          </EntryIcon>
           <span className="shrink-0">
             {count} {labels[first.kind].toLowerCase()}
           </span>

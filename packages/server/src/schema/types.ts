@@ -69,8 +69,8 @@ export type ObjectState = {
   description: string | null;
   /** Universal ID of the label field. */
   labelFieldId: string | null;
-  /** Ordered universal IDs. Absent from changes written before record summaries. */
-  summaryFieldIds?: string[];
+  /** Ordered universal IDs of the fields in the entity header. */
+  summaryFieldIds: string[];
   /** Set by the engine for objects server code depends on (protection.ts). */
   isProtected: boolean;
   /** `entity` or `event`; fixed when the object is created. */

@@ -262,10 +262,13 @@ it('keeps watching an extension run when a late Job moves its button into More',
   const jobs = new Promise<Awaited<ReturnType<typeof api.jobRecordActions>>>((resolve) => {
     resolveJobs = resolve;
   });
-  let finishRun: (data: Awaited<ReturnType<typeof api.extensionRecordButtonRun>>) => void = () => {};
-  const result = new Promise<Awaited<ReturnType<typeof api.extensionRecordButtonRun>>>((resolve) => {
-    finishRun = resolve;
-  });
+  let finishRun: (data: Awaited<ReturnType<typeof api.extensionRecordButtonRun>>) => void =
+    () => {};
+  const result = new Promise<Awaited<ReturnType<typeof api.extensionRecordButtonRun>>>(
+    (resolve) => {
+      finishRun = resolve;
+    },
+  );
   vi.spyOn(api, 'extensionRecordButtons').mockResolvedValue({ buttons });
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
     objects: [{ id: 'people', name: 'person' }],

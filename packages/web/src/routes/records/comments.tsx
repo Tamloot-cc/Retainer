@@ -53,7 +53,7 @@ export const conversationOrder = (pages: { items: PresentedComment[] }[]) =>
 
 const lengthProblem = (body: string) => body.length > MAX_COMMENT_LENGTH;
 
-const authorName = (author: Actor) => author.name || author.id;
+export const authorName = (author: Actor) => author.name || author.id;
 
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {

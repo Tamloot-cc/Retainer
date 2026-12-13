@@ -99,7 +99,7 @@ function unknownVia(via: never): null {
   void via;
   return null;
 }
-const fieldLabel = (object: ObjectView | undefined, name: string) =>
+export const fieldLabel = (object: ObjectView | undefined, name: string) =>
   object?.fields.find((f) => f.name === name)?.label ?? name;
 
 type RollupProps = { via: Extract<Via, { kind: 'rollup' }>; recordObject?: ObjectView };

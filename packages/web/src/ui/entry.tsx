@@ -52,9 +52,9 @@ export function Entry({
 }) {
   return (
     <li className="group/entry relative flex gap-3 py-3">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground">
+      <EntryIcon>
         <Icon size={14} aria-hidden />
-      </span>
+      </EntryIcon>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
         {title || time || actions ? (
           <div className="flex min-h-7 min-w-0 items-start gap-2">
@@ -77,6 +77,20 @@ export function Entry({
         ) : null}
       </div>
     </li>
+  );
+}
+
+/** A row's icon circle. A `timeline` list draws its connecting line to this size. */
+export function EntryIcon({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground',
+        className,
+      )}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -124,11 +138,6 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
       ) : null}
     </div>
   );
-}
-
-/** A person's name as a row's title. */
-export function EntryName({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{children}</span>;
 }
 
 /** A moment in a row: the date and time, with the year only when it isn't this one. */

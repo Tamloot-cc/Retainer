@@ -326,6 +326,7 @@ export function applyOperations(
           labelPlural: definition.labelPlural,
           description: definition.description ?? null,
           labelFieldId: null,
+          summaryFieldIds: [],
           isProtected: PROTECTED_OBJECT_IDS.has(universalId),
           class: objectClass,
           owner: context.owner,
@@ -588,11 +589,9 @@ export function applyOperations(
   // Deleting a field (including a relation removed with its target) retires
   // its presentation too. A later field with the same name must not inherit it.
   for (const object of state.objects) {
-    if (object.summaryFieldIds?.length) {
-      object.summaryFieldIds = object.summaryFieldIds.filter((id) =>
-        object.fields.some((f) => f.universalId === id && f.status === 'active'),
-      );
-    }
+    object.summaryFieldIds = object.summaryFieldIds.filter((id) =>
+      object.fields.some((f) => f.universalId === id && f.status === 'active'),
+    );
   }
   return { state, issues };
 }

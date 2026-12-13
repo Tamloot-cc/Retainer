@@ -120,6 +120,7 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
           object: {
             ...rest,
             labelField: fieldName(labelFieldId),
+            // Changes stored before record summaries have no list.
             ...(summaryFieldIds?.length ? { summaryFields: summaryNames(summaryFieldIds) } : {}),
             labelFieldLabel: fieldLabel(labelFieldId),
           },
@@ -212,7 +213,7 @@ export function presentSchema(
     labelPlural: object.state.labelPlural,
     description: object.state.description,
     labelField: object.labelField?.name ?? null,
-    ...(object.state.summaryFieldIds?.length
+    ...(object.state.summaryFieldIds.length
       ? {
           summaryFields: object.state.summaryFieldIds.flatMap(
             (id) => object.activeFields.find((f) => f.universalId === id)?.name ?? [],

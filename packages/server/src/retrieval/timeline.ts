@@ -10,7 +10,11 @@ import {
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
-import { calendarAttachments, calendarReference, entryColumns } from '../calendars/attachments.js';
+import {
+  calendarAttachments,
+  calendarEntriesById,
+  calendarReference,
+} from '../calendars/attachments.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { eventHistory, presentSource, supportedFact, viaOf } from '../memory/events.js';
@@ -286,15 +290,7 @@ export async function timelinePage(
     presentValues(tx, schema, idsOf('field_change')),
     presentFacts(tx, schema, idsOf('fact')),
   ]);
-  const entryIds = idsOf('entry');
-  const entries = entryIds.length
-    ? await tx<Parameters<typeof calendarReference>[0][]>`
-    select r.id,e.starts_at::text as stamp,e.starts_at,e.ends_at,e.status,
-      ${entryColumns(tx)},0 as rank,null::uuid as through
-    from calendar_entries e join records r on r.id=e.record_id and r.deleted_at is null
-    where e.record_id=any(${entryIds}::uuid[])`
-    : [];
-  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const entriesById = await calendarEntriesById(tx, idsOf('entry'));
   const items = pageRows.flatMap((row): TimelineItem[] => {
     const at = row.at.toISOString();
     if (row.kind === KIND_ORDER.entry) {
@@ -345,7 +341,7 @@ async function presentEvents(tx: Tx, schema: CompiledSchema, ids: string[]) {
 }
 
 export async function presentValues(tx: Tx, schema: CompiledSchema, ids: string[]) {
-  const result = new Map<string, TimelineItem>();
+  const result = new Map<string, Extract<TimelineItem, { kind: 'field_change' }>>();
   if (ids.length === 0) return result;
   const rows = await tx<
     {

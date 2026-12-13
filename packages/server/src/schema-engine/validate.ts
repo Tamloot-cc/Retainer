@@ -1,6 +1,8 @@
 import {
   type FieldType,
   HIDDEN_TYPE_IDS,
+  isCollectionRelation,
+  isInverseRelation,
   MULTI_VALUE_TYPES,
   PROFILE_TYPE_IDS,
 } from '@retainer/shared';
@@ -170,7 +172,7 @@ export function validateSchema(state: SchemaState): SchemaIssue[] {
       validateField(object, field, byUniversalId, issue);
     }
 
-    const summary = object.summaryFieldIds ?? [];
+    const summary = object.summaryFieldIds;
     if (summary.length > 3 || new Set(summary).size !== summary.length)
       issue(path, 'summaryFields must contain at most three distinct fields');
     for (const id of summary) {
@@ -180,8 +182,8 @@ export function validateSchema(state: SchemaState): SchemaIssue[] {
         field.universalId === object.labelFieldId ||
         ['json', 'files', 'multi_select', 'address'].includes(field.type) ||
         field.settings.format === 'markdown' ||
-        field.settings.isInverse ||
-        field.settings.relationCardinality === 'many_to_many'
+        isInverseRelation(field) ||
+        isCollectionRelation(field)
       ) {
         issue(
           path,

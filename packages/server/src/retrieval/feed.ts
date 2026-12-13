@@ -251,10 +251,7 @@ export async function workspaceFeed(
     const items = page.flatMap((row): WorkspaceFeedItem[] => {
       const record = byId.get(row.record_id);
       if (!record) return [];
-      const cardChanges = row.assertion_ids.flatMap((id) => {
-        const item = changes.get(id);
-        return item?.kind === 'field_change' ? [item] : [];
-      });
+      const cardChanges = row.assertion_ids.flatMap((id) => changes.get(id) ?? []);
       return [
         {
           id: row.id,

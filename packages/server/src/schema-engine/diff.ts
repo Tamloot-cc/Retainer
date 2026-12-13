@@ -83,8 +83,8 @@ export function diffSchemas(current: SchemaState, desired: SchemaState): DiffOp[
       }
     }
 
-    const from = before.summaryFieldIds ?? [];
-    const to = object.summaryFieldIds ?? [];
+    const from = before.summaryFieldIds;
+    const to = object.summaryFieldIds;
     if (from.join() !== to.join()) {
       ops.push({
         kind: 'update_object',

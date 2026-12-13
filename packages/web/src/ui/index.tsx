@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type Ref,
   useContext,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -472,28 +471,6 @@ export function Page({
             record && '@max-[46rem]/record:contents',
           )}
         >
-          {!record && eyebrow ? (
-            <>
-              {eyebrowLink ? (
-                <Link
-                  {...eyebrowLink}
-                  className={cn(
-                    CRUMB,
-                    'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  )}
-                >
-                  {eyebrow}
-                </Link>
-              ) : (
-                <span className={CRUMB}>{eyebrow}</span>
-              )}
-              <ChevronRight
-                size={14}
-                aria-hidden
-                className="hidden shrink-0 text-muted-foreground/60 sm:inline"
-              />
-            </>
-          ) : null}
           {record ? (
             <div className="contents min-w-0 flex-1 @[46rem]/record:flex @[46rem]/record:items-center">
               <div className="flex min-w-0 items-center gap-2.5 @max-[46rem]/record:flex-1 @[46rem]/record:w-[var(--profile-width)] @[46rem]/record:shrink-0 @[46rem]/record:pe-10">
@@ -522,12 +499,36 @@ export function Page({
               </div>
             </div>
           ) : (
-            icon
-          )}
-          {record ? null : fill ? (
-            <h1 className="truncate font-medium">{title}</h1>
-          ) : (
-            (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
+            <>
+              {eyebrow ? (
+                <>
+                  {eyebrowLink ? (
+                    <Link
+                      {...eyebrowLink}
+                      className={cn(
+                        CRUMB,
+                        'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      )}
+                    >
+                      {eyebrow}
+                    </Link>
+                  ) : (
+                    <span className={CRUMB}>{eyebrow}</span>
+                  )}
+                  <ChevronRight
+                    size={14}
+                    aria-hidden
+                    className="hidden shrink-0 text-muted-foreground/60 sm:inline"
+                  />
+                </>
+              ) : null}
+              {icon}
+              {fill ? (
+                <h1 className="truncate font-medium">{title}</h1>
+              ) : (
+                (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
+              )}
+            </>
           )}
           {apiName ? <ApiName>{apiName}</ApiName> : null}
         </div>
@@ -612,7 +613,6 @@ export function Tabs({
   sticky = false,
   wrap = false,
   wrapLabels = false,
-  ref,
 }: {
   items: { value: string; label: string; count?: number; hint?: string }[];
   value: string;
@@ -620,11 +620,8 @@ export function Tabs({
   sticky?: boolean;
   wrap?: boolean;
   wrapLabels?: boolean;
-  ref?: Ref<HTMLElement>;
 }) {
-  const bar = useRef<HTMLDivElement>(null),
-    row = useRef<HTMLElement>(null);
-  useImperativeHandle(ref, () => bar.current as HTMLElement);
+  const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
     const nav = row.current;
@@ -638,7 +635,6 @@ export function Tabs({
   const current = items.find((i) => i.value === value);
   return (
     <div
-      ref={bar}
       className={cn(
         'flex items-center border-b border-border',
         sticky && 'sticky top-[var(--sticky-top,3rem)] z-20 bg-background',
@@ -1019,9 +1015,9 @@ export { DragArea } from './drag.js';
 export {
   Entry,
   EntryDay,
+  EntryIcon,
   EntryList,
   EntryLoading,
-  EntryName,
   EntryQuote,
   EntryText,
   EntryTime,

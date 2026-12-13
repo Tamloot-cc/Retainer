@@ -1,6 +1,7 @@
 import {
   type ActivityJob,
   type Actor,
+  CALENDAR_ENTRY_TYPE_ID,
   type JobState,
   RECORD_ACTIVITY_KINDS,
   type RecordActivityItem,
@@ -8,7 +9,11 @@ import {
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
-import { calendarAttachments, calendarReference, entryColumns } from '../calendars/attachments.js';
+import {
+  calendarAttachments,
+  calendarEntriesById,
+  calendarReference,
+} from '../calendars/attachments.js';
 import type { Caller } from '../caller.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
@@ -99,23 +104,22 @@ export async function recordActivity(
       ? tx`left join customer_conversations c on c.workspace_id=${ws} and c.event_id=h.event_id
       left join (${jobRows(tx, caller)}) j on j.id=c.job_id`
       : tx``;
-    // Search only the rendered title and summary, whose field keys are schema-defined.
-    const core = (key: 'title' | 'summary') =>
-      tx`case r.object_type_id ${schema.eventTypeIds
-        .map((type) => {
-          const field = schema.objectsById.get(type)?.core?.[key];
-          return tx`when ${type}::uuid then r.data->>${field?.key ?? ''}::text`;
-        })
-        .reduce((a, b) => tx`${a} ${b}`, tx`when null::uuid then null::text`)} end`;
+    // Search only the rendered title (an event's label) and summary, whose key is schema-defined.
+    const summary = tx`case r.object_type_id ${schema.eventTypeIds
+      .map((type) => {
+        const field = schema.objectsById.get(type)?.core?.summary;
+        return tx`when ${type}::uuid then r.data->>${field?.key ?? ''}::text`;
+      })
+      .reduce((a, b) => tx`${a} ${b}`, tx`when null::uuid then null::text`)} end`;
     branches.push(tx`select 'event' as kind,h.event_id as id,h.occurred_at as at,
       jsonb_build_object('rank',h.rank,'field_id',h.field_id,'via_record_id',h.via_record_id,
        'job',${jobsAvailable ? tx`case when j.id is not null then ${jobRef} end` : tx`null::jsonb`}) as meta
       from ${history} h ${calls}
       ${q ? tx`join records r on r.id=h.event_id join event_records ev on ev.record_id=h.event_id` : tx``}
       where ${kinds.has('event') ? tx`true` : tx`j.id is not null`}
-      and ${matches(tx`concat_ws(' ',${core('title')},${core('summary')},replace(ev.channel,'_',' '),${jobsAvailable ? tx`j.name` : tx`null`})`)}`);
+      and ${matches(tx`concat_ws(' ',r.label,${summary},replace(ev.channel,'_',' '),${jobsAvailable ? tx`j.name` : tx`null`})`)}`);
   }
-  if (!channel && kinds.has('entry')) {
+  if (!channel && kinds.has('entry') && schema.objectsByUniversalId.has(CALENDAR_ENTRY_TYPE_ID)) {
     branches.push(tx`select 'entry' as kind,e.record_id as id,e.starts_at as at,
       jsonb_build_object('rank',h.rank,'through',h.through) as meta
       from ${calendarAttachments(tx, schema, ws, rid)} h join calendar_entries e on e.record_id=h.event_id
@@ -144,8 +148,8 @@ export async function recordActivity(
     branches.push(tx`select 'job' as kind,u.id,u.finished_at as at,
       jsonb_build_object('job',${jobRef},'summary',${summary},'state',coalesce(u.settlement_result->>'state',j.state)) as meta
       from (${jobRows(tx, caller)}) j join job_runs u on u.workspace_id=${ws} and u.job_id=j.id
-      join records focus on focus.workspace_id=${ws} and focus.id=j.focus_record_id
-      where coalesce(focus.merged_into_id,focus.id)=${rid} and u.state='settled' and u.finished_at is not null
+      where j.focus_record_id in (select id from records
+        where workspace_id=${ws} and (id=${rid} or merged_into_id=${rid})) and u.state='settled' and u.finished_at is not null
       and ${older(tx`u.finished_at`, tx`u.id`)} and ${matches(tx`concat_ws(' ',j.name,${summary})`)}
       and (u.reported_ending->>'kind' in ('finish','ask') or
         (u.changed and not exists (select 1 from job_actions a join customer_conversations c
@@ -160,8 +164,7 @@ export async function recordActivity(
   const result = page(rows, limit);
   const ids = (kind: Row['kind']) =>
     result.items.filter((row) => row.kind === kind).map((row) => row.id);
-  const eventIds = ids('event'),
-    entryIds = ids('entry');
+  const eventIds = ids('event');
   const events = eventIds.length
     ? await tx<{ id: string; object_type_id: string; data: Record<string, unknown> }[]>`
     select id,object_type_id,data from records where workspace_id=${ws} and id=any(${eventIds}::uuid[]) and deleted_at is null`
@@ -170,11 +173,7 @@ export async function recordActivity(
   const eventTypes = new Map(
     events.map((e) => [e.id, schema.objectsById.get(e.object_type_id)?.name]),
   );
-  const entries = entryIds.length
-    ? await tx<Parameters<typeof calendarReference>[0][]>`
-    select r.id,e.starts_at,e.ends_at,e.status,${entryColumns(tx)}
-    from calendar_entries e join records r on r.id=e.record_id where e.record_id=any(${entryIds}::uuid[]) and r.deleted_at is null`
-    : [];
+  const entries = await calendarEntriesById(tx, ids('entry'));
   const values = await presentValues(tx, schema, ids('field_change'));
   const attached: Extract<RecordActivityItem, { kind: 'event' }>[] = [];
   const items: RecordActivityItem[] = [];
@@ -196,11 +195,11 @@ export async function recordActivity(
       attached.push(item);
       items.push(item);
     } else if (row.kind === 'entry') {
-      const entry = entries.find((e) => e.id === row.id);
+      const entry = entries.get(row.id);
       if (entry) items.push({ kind: 'entry', at, ...calendarReference({ ...entry, ...row.meta }) });
     } else if (row.kind === 'field_change') {
       const value = values.get(row.id);
-      if (value?.kind === 'field_change') items.push(value);
+      if (value) items.push(value);
     } else if (row.kind === 'job') {
       items.push({ kind: 'job', id: row.id, at, ...row.meta });
     } else {
