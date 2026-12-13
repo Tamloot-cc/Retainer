@@ -33,7 +33,7 @@ export function JobBatchApproval({
       actions={
         <>
           {cancel}
-          <Button type="button" disabled={pending} onClick={onStart}>
+          <Button variant="primary" type="button" disabled={pending} onClick={onStart}>
             {pending ? 'Starting…' : count === 1 ? 'Start job' : `Start ${count} jobs`}
           </Button>
         </>

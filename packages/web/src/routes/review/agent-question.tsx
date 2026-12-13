@@ -14,10 +14,12 @@ export function AgentQuestionCard({
   item,
   writable,
   onAnswered,
+  inline = false,
 }: {
   item: AgentQuestion | JobQuestion;
   writable: boolean;
   onAnswered: () => void;
+  inline?: boolean;
 }) {
   const id = useId();
   const [option, setOption] = useState('');
@@ -29,48 +31,53 @@ export function AgentQuestionCard({
       api.answerAgentQuestion(item.id, { text: text.trim(), ...(option ? { option } : {}) }),
     onSuccess: onAnswered,
   });
-  const canAnswer = writable && !answer.isPending && !answer.isSuccess;
+  const canAnswer = writable && !answer.isSuccess && !answer.isPending;
   usePageShortcuts(
     canAnswer
-      ? { label: 'Review inbox', entries: [['Answer a question', SUBMIT_SHORTCUT]] }
+      ? {
+          label: inline ? 'Job' : 'Review inbox',
+          entries: [['Answer a question', SUBMIT_SHORTCUT]],
+        }
       : undefined,
   );
   return (
     <ReviewCard>
-      <ReviewCardHeader
-        leading={<ReviewIcon icon={MessageSquareText} />}
-        title={
-          item.record ? (
-            <RecordLink id={item.record.id}>{item.record.label ?? 'Untitled record'}</RecordLink>
-          ) : (
-            'Question'
-          )
-        }
-        meta={
-          <>
-            {'job' in item ? (
-              <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-                {item.job.name}
-              </Link>
+      {!inline && (
+        <ReviewCardHeader
+          leading={<ReviewIcon icon={MessageSquareText} />}
+          title={
+            item.record ? (
+              <RecordLink id={item.record.id}>{item.record.label ?? 'Untitled record'}</RecordLink>
             ) : (
-              <>
-                <Link to="/routines/$id" params={{ id: item.routine.id }}>
-                  {item.routine.name}
+              'Question'
+            )
+          }
+          meta={
+            <>
+              {'job' in item ? (
+                <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
+                  {item.job.name}
                 </Link>
-                <span>Started by {actorLabel(item.startedBy)}</span>
-              </>
-            )}
-            <RelativeTime at={item.createdAt} />
-          </>
-        }
-      />
+              ) : (
+                <>
+                  <Link to="/routines/$id" params={{ id: item.routine.id }}>
+                    {item.routine.name}
+                  </Link>
+                  <span>Started by {actorLabel(item.startedBy)}</span>
+                </>
+              )}
+              <RelativeTime at={item.createdAt} />
+            </>
+          }
+        />
+      )}
       <ReviewCardBody>
-        {'job' in item && item.job.description ? (
+        {!inline && 'job' in item && item.job.description ? (
           <p dir="auto" className="text-sm text-muted-foreground">
             {item.job.description}
           </p>
         ) : null}
-        <p id={`${id}-question`} className="whitespace-pre-wrap text-sm">
+        <p id={`${id}-question`} className="whitespace-pre-wrap wrap-anywhere text-sm">
           {item.question}
         </p>
         {writable ? (
@@ -136,12 +143,13 @@ export function AgentQuestionCard({
               <div>
                 <Button
                   type="submit"
+                  touch
                   size="small"
                   variant="primary"
                   disabled={!canAnswer}
                   shortcut={SUBMIT_SHORTCUT}
                 >
-                  {answer.isPending ? 'Answering…' : 'Answer'}
+                  {answer.isSuccess ? 'Answered' : answer.isPending ? 'Answering…' : 'Answer'}
                 </Button>
               </div>
             </Stack>

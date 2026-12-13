@@ -124,9 +124,7 @@ it('titles the review card with the plan name and lists its schedule, limits and
     return dd;
   };
   expect(details('When').textContent).toBe('Sun–Thu at 09:00: starts one job each time.');
-  expect(details('Rules').textContent).toBe(
-    'None. A job stops only when it finishes or reaches a limit.',
-  );
+  expect(screen.queryByText('Rules')).toBeNull();
   expect(details('Instructions').textContent).toBe(draft.version.goal);
   expect(details('Limits').textContent).toBe('Up to 300 emails, 40 runs, 120 days');
   expect(

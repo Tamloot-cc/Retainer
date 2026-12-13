@@ -8,7 +8,7 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { ListChecks, Sparkles } from 'lucide-react';
+import { ListChecks } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
@@ -22,10 +22,11 @@ import {
   SelectMenu,
   Stack,
 } from '../../ui/index.js';
-import { newChat } from '../agent/first-message.js';
+import { EditWithAgent } from '../agent/automation.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { useRoutineChat } from '../routines/agent-chat.js';
 import { byCursor, QueryError } from '../state.js';
 import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
-import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey, notAllowed, useJobWords } from './model.js';
 import { count, countOf, rulesText, sendNoun } from './plain.js';
@@ -49,13 +50,7 @@ export function JobPlanPage() {
   });
   const plan = query.data;
   const navigate = useNavigate();
-  const edit = useMutation({
-    mutationFn: async (base: string) =>
-      newChat(
-        `Help me edit the Jobs plan ${planId}, based on active version ${base}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
-      ),
-    onSuccess: ({ id }) => void navigate({ to: '/chat/$id', params: { id }, search: {} }),
-  });
+  const edit = useRoutineChat();
   const base =
     plan?.kind === 'shared' &&
     plan.canEdit &&
@@ -79,7 +74,8 @@ export function JobPlanPage() {
   return (
     <Page
       breadcrumbs={
-        <JobsBreadcrumbs
+        <AutomationBreadcrumbs
+          kind="job"
           {...(overview ? {} : { planId, planName: plan?.name })}
           current={
             overview || bulkReview ? title : version ? `Version ${version.number}` : 'Version'
@@ -90,10 +86,14 @@ export function JobPlanPage() {
       {...(!bulkReview && description ? { description } : {})}
       actions={
         base ? (
-          <Button disabled={edit.isPending} onClick={() => edit.mutate(base)} touch>
-            <Sparkles size={15} aria-hidden />
-            Edit with agent
-          </Button>
+          <EditWithAgent
+            pending={edit.isPending}
+            onEdit={() =>
+              edit.mutate(
+                `Help me edit the Jobs plan ${planId}, based on active version ${base}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
+              )
+            }
+          />
         ) : null
       }
     >
@@ -178,7 +178,11 @@ export function JobPlanPage() {
               <Notice error>This plan version is unavailable.</Notice>
             ) : null}
             {overview && plan.triggers.length ? (
-              <details className="rounded-lg border border-border px-4 py-3">
+              <details
+                key={plan.id}
+                open={plan.triggers.some((t) => t.status === 'blocked')}
+                className="rounded-lg border border-border px-4 py-3"
+              >
                 <summary className="cursor-pointer text-sm font-medium">
                   Triggers and recent checks ({plan.triggers.length})
                 </summary>
@@ -205,20 +209,14 @@ export function JobPlanPage() {
 function PauseBanner({ plan }: { plan: JobPlanDetail }) {
   if (plan.status !== 'paused') return null;
   return (
-    <Notice warning announce={false}>
+    <Notice announce={false}>
       {plan.pausedReason === 'failures' ? (
         <>
-          <p className="font-medium">This plan paused itself after five runs in a row failed.</p>
-          <p>
-            Its jobs wait and no new job starts. Ask the agent to fix the plan, approve the fix,
-            then resume: every live job continues on the fixed version.
-          </p>
+          <p className="font-medium">Paused after five failed runs.</p>
+          <p>Ask the agent to fix the plan, approve the fix, then resume all live jobs.</p>
         </>
       ) : (
-        <>
-          <p className="font-medium">This plan is paused.</p>
-          <p>Its jobs wait and no new job starts. Resume to let them run again.</p>
-        </>
+        'Resume to continue live jobs and allow new ones.'
       )}
     </Notice>
   );
@@ -312,10 +310,12 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <LiveCounts stats={stats.data} />
-            <Badge>
-              {count(stats.data.sendsLast30Days, sendNoun(activeGrant(plan)) ?? 'message')} sent or
-              tried in 30 days
-            </Badge>
+            {stats.data.sendsLast30Days > 0 && (
+              <Badge>
+                {count(stats.data.sendsLast30Days, sendNoun(activeGrant(plan)) ?? 'message')} sent
+                or tried in 30 days
+              </Badge>
+            )}
           </div>
           {stats.data.ended.length ? (
             <details className="text-sm text-muted-foreground">
@@ -330,13 +330,12 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
       {control && (live > 0 || stuckCount > 0) ? (
         <div className="flex flex-wrap gap-2">
           {stuckCount > 0 ? (
-            <PlanConfirmation
-              label={`Retry ${count(stuckCount, 'Stuck job')}`}
-              variant="primary"
-              description="Each Stuck job is put back in line and runs again on the active version."
-              decide={async () => {
-                const result = await api.retryJobPlanJobs(plan.id, control);
-                setMessage(`${count(result.affectedJobs, 'job')} put back in line`);
+            <RetryJobs
+              count={stuckCount}
+              plan={plan.id}
+              version={control}
+              onComplete={async (affected) => {
+                setMessage(`${count(affected, 'job')} put back in line`);
                 await refresh();
               }}
             />
@@ -344,7 +343,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
           {live > 0 ? (
             <PlanConfirmation
               label={`Stop ${count(live, 'live job')}`}
-              description="Every live job of this plan stops now and sends nothing more. Their history stays. Triggers can still start new jobs: pause the plan to stop that too."
+              description="All live jobs stop. History stays available. Triggers can still start new jobs."
               decide={async () => {
                 const result = await api.stopJobPlanJobs(plan.id, control);
                 setMessage(`${count(result.affectedJobs, 'job')} stopped`);
@@ -385,7 +384,9 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
           />
         ) : null}
         {jobs.data && !rows.length && !pinned.length ? (
-          <p className="text-sm text-muted-foreground">No jobs here yet.</p>
+          <p className="text-sm text-muted-foreground">
+            {state ? 'No matching jobs.' : 'No jobs here yet.'}
+          </p>
         ) : null}
         <EntryList label="Plan jobs">
           {rows.map((job) => (
@@ -399,6 +400,31 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function RetryJobs({
+  count: total,
+  plan,
+  version,
+  onComplete,
+}: {
+  count: number;
+  plan: string;
+  version: string;
+  onComplete: (n: number) => Promise<void>;
+}) {
+  const retry = useMutation({
+    mutationFn: () => api.retryJobPlanJobs(plan, version),
+    onSuccess: (result) => onComplete(result.affectedJobs),
+  });
+  return (
+    <div>
+      <Button touch disabled={retry.isPending} onClick={() => retry.mutate()}>
+        {retry.isPending ? 'Retrying…' : `Retry ${count(total, 'stuck job')}`}
+      </Button>
+      {retry.error && <Notice error>{retry.error.message}</Notice>}
+    </div>
   );
 }
 
@@ -524,16 +550,19 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
       : version.withdrawnAt
         ? 'Withdrawn'
         : version.validation.status === 'pending'
-          ? 'Checking the plan in the sandbox…'
+          ? 'Checking the plan…'
           : undefined;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
-      {!valid &&
-        version.validation.problems?.map((problem) => (
-          <Notice error key={problem}>
-            {problem}
-          </Notice>
-        ))}
+      {!valid && !!version.validation.problems?.length && (
+        <Notice error>
+          <ul>
+            {[...new Set(version.validation.problems)].map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
       <JobApproval
         embedded
         details={{
@@ -572,9 +601,19 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 }
                 onClick={() => approve.mutate()}
               >
-                {approveLabel(withConsent)}
+                {approve.isPending ? 'Approving…' : approveLabel(withConsent)}
               </Button>
             ) : null}
+            {approve.isSuccess && active && (
+              <Link
+                className="underline"
+                to="/jobs/plans/$planId"
+                params={{ planId: plan.id }}
+                search={{}}
+              >
+                View plan
+              </Link>
+            )}
             <JobVersionControls
               version={version}
               canEdit={plan.canEdit === true}

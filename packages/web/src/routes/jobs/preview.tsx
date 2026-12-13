@@ -51,8 +51,7 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
     <section aria-label="Dry run" className="w-full space-y-3 rounded-lg border border-border p-4">
       <h3 className="font-semibold">Dry run · Version {version.number}</h3>
       <p className="text-sm text-muted-foreground">
-        Preview a first run in the sandbox. It uses sample data and records what it can reach before
-        it needs a live result.
+        Test with sample data. Nothing is sent or changed.
       </p>
       {report ? (
         <>
@@ -66,9 +65,14 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
             </div>
           ) : null}
           {!pending ? (
-            <Button type="button" variant="outline" onClick={() => preview.reset()}>
-              Dry run again
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button touch type="button" variant="outline" onClick={() => preview.reset()}>
+                Dry run again
+              </Button>
+              <Button touch variant="ghost" onClick={() => setOpen(false)}>
+                Close preview
+              </Button>
+            </div>
           ) : null}
         </>
       ) : (
@@ -82,11 +86,12 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
           >
             {preview.error ? <Notice error>{preview.error.message}</Notice> : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending}>
+              <Button touch variant="primary" type="submit" disabled={pending}>
                 {pending ? 'Queuing…' : 'Run preview'}
               </Button>
               <Button
                 type="button"
+                touch
                 variant="ghost"
                 disabled={pending}
                 onClick={() => setOpen(false)}

@@ -1,6 +1,6 @@
 import type { JobDetail, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { router } from '../extensions/test-router.js';
@@ -95,7 +95,11 @@ it('refreshes a live job and its history through the final background settlement
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
-          session: { workspace: { id: 'workspace' } } as Session,
+          session: {
+            workspace: { id: 'workspace' },
+            actor: { type: 'user', id: 'ada' },
+            scopes: ['write'],
+          } as Session,
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
       >
@@ -137,7 +141,11 @@ function renderJob() {
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
-          session: { workspace: { id: 'workspace' } } as Session,
+          session: {
+            workspace: { id: 'workspace' },
+            actor: { type: 'user', id: 'ada' },
+            scopes: ['write'],
+          } as Session,
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
       >
@@ -245,4 +253,53 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   expect(screen.getByText(/No answer to the first reminder/)).toBeTruthy();
   const runs = screen.getByRole('list', { name: 'What run 1 did' });
   expect(runs.textContent).toContain('Not done');
+});
+
+it('answers a question on the job without navigating to the inbox', async () => {
+  router.params = { jobId: 'job-3' };
+  const now = new Date().toISOString();
+  const question = {
+    id: 'q',
+    job: { id: 'job-3', name: 'Follow up', goal: 'Confirm', description: null },
+    record: null,
+    question: 'Which day?',
+    options: ['Thursday', 'Friday'],
+    createdAt: now,
+  };
+  const answer = vi
+    .spyOn(api, 'answerAgentQuestion')
+    .mockResolvedValue({ id: 'q', status: 'answered' });
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
+  vi.spyOn(api, 'job').mockImplementation(async () => ({
+    ...question.job,
+    planId: 'plan',
+    versionId: 'v1',
+    completionCriteria: 'Confirmed',
+    access: [],
+    state: 'needs_you',
+    focus: null,
+    startedBy: { type: 'user', id: 'ada' },
+    startedAt: now,
+    outcome: null,
+    stateReason: null,
+    endedAt: null,
+    expiresAt: now,
+    timer: null,
+    question: answer.mock.calls.length ? null : question,
+    notes: {},
+    limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
+    runsStarted: 1,
+    calls: false,
+    sendCount: 0,
+    canControl: true,
+  }));
+  vi.spyOn(api, 'jobRuns').mockResolvedValue({ items: [], nextCursor: null });
+  vi.spyOn(api, 'jobActions').mockResolvedValue({ items: [], nextCursor: null });
+  renderJob();
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Choose an option' }), {
+    target: { value: 'Friday' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith('q', { text: '', option: 'Friday' }));
+  await waitFor(() => expect(screen.queryByText('Which day?')).toBeNull());
 });

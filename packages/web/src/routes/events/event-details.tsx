@@ -30,6 +30,7 @@ import {
 } from '../../ui/index.js';
 import { SAVE_OR_SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { EditWithAgent } from '../agent/automation.js';
 import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
 import { EventNotes } from '../recordings/event-notes.js';
@@ -600,14 +601,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
     <Row>
       <Badge>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
       {session.agentAvailable && canMutate(session) && (
-        <Button
-          size="small"
-          variant="outline"
-          disabled={edit.isPending}
-          onClick={() => edit.mutate()}
-        >
-          Edit with the agent
-        </Button>
+        <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
       )}
       {edit.error && <Notice error>{edit.error.message}</Notice>}
     </Row>

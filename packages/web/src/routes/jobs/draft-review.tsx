@@ -1,8 +1,9 @@
-import type { JobDraftReview } from '@retainer/shared';
+import { JOB_SWEEP_DEFAULT_STARTS, type JobDraftReview } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import {
   approveLabel,
@@ -11,16 +12,18 @@ import {
   JobApproval,
   preparedDetails,
 } from './approval.js';
-import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
-import { rulesText, sendNoun, triggerText } from './plain.js';
+import { rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
 import { JobTriggers, TriggerMatches } from './triggers.js';
 
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
   return (
-    <Page title="Review job draft" breadcrumbs={<JobsBreadcrumbs current="Review draft" />}>
+    <Page
+      title="Review draft"
+      breadcrumbs={<AutomationBreadcrumbs kind="job" current="Review draft" />}
+    >
       <Stack>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>
@@ -54,7 +57,7 @@ export function StoredJobDraftCard({
       />
     );
   if (!query.data) return <Loading>Loading job draft…</Loading>;
-  return <DraftReview draft={query.data} standalone={standalone} />;
+  return <DraftReview key={draftId} draft={query.data} standalone={standalone} />;
 }
 
 function reviewStatus(draft: JobDraftReview) {
@@ -68,14 +71,12 @@ function reviewStatus(draft: JobDraftReview) {
   if (draft.stale)
     return 'The active version changed. Ask the author to read it and refine this draft.';
   if (draft.validation.status === 'invalid') return 'This version failed validation.';
-  if (draft.validation.status === 'pending') return 'Checking this version in the sandbox…';
-  if (draft.version.consent && !draft.version.consent.granted)
-    return draft.version.consent.canGrant
-      ? 'This version needs access to your account.'
-      : 'Waiting for the named member’s account consent';
-  if (draft.canApprove && draft.proposals.length)
-    return 'Approve this version, then choose which triggers to enable.';
-  return 'Ready for review';
+  if (draft.validation.status === 'pending') return 'Checking the plan…';
+  if (draft.version.consent && !draft.version.consent.granted && !draft.version.consent.canGrant)
+    return `Waiting for account access from ${draft.version.consent.member}`;
+  if (!draft.canApprove && !draft.canStart && !canGrantConsent(draft.version.consent))
+    return draft.kind === 'shared' ? 'Waiting for admin approval' : 'Waiting for the job owner';
+  return undefined;
 }
 
 function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
@@ -119,6 +120,10 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   const when = pending
     ? sources.map(({ source, mode, keyMode }) => ({
         text: triggerText(source, objects, mode, keyMode),
+        summary:
+          source.kind === 'schedule' && source.records
+            ? `${scheduleText(source.cron)} · up to ${source.records.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} jobs`
+            : undefined,
         note: (
           <TriggerMatches planId={draft.planId} source={source} objects={objects} predict={false} />
         ),
@@ -162,9 +167,15 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
         error={error?.message}
         actions={
           <>
-            {draft.canPreview && !jobId ? <JobPreview key={version.id} version={version} /> : null}
+            {pending && draft.canPreview && !jobId ? (
+              <JobPreview key={version.id} version={version} />
+            ) : null}
             {!standalone ? (
-              <Link to="/jobs/drafts/$draftId" params={{ draftId }}>
+              <Link
+                className="inline-flex items-center underline pointer-coarse:min-h-11"
+                to="/jobs/drafts/$draftId"
+                params={{ draftId }}
+              >
                 Open review
               </Link>
             ) : null}
@@ -211,7 +222,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 }
                 onClick={() => approve.mutate()}
               >
-                {approveLabel(canConsent)}
+                {approve.isPending ? 'Approving…' : approveLabel(canConsent)}
               </Button>
             ) : null}
           </>
@@ -229,7 +240,9 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
       {!pending && draft.triggers.length ? (
         <JobTriggers planId={draft.planId} triggers={draft.triggers} title="Plan triggers" />
       ) : null}
-      {!pending && draft.proposals.length ? <ProposedTriggers draft={draft} /> : null}
+      {draft.state === 'approved' && draft.proposals.length ? (
+        <ProposedTriggers draft={draft} />
+      ) : null}
     </div>
   );
 }
@@ -254,30 +267,34 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
       <h3 className="font-semibold">Proposed triggers</h3>
       {draft.canActivate && remaining.length > 1 ? (
         <Button
+          touch
           variant="primary"
           disabled={activate.isPending}
           onClick={() => activate.mutate(remaining.map((p) => p.index))}
         >
-          Enable all {remaining.length} triggers
+          {activate.isPending ? 'Enabling…' : `Enable all ${remaining.length} triggers`}
         </Button>
       ) : null}
       {activate.error ? <Notice error>{activate.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
         {proposals.map(({ index, input, triggerId }) => (
           <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 basis-48 flex-1 wrap-anywhere">
               {triggerText(input.source, objects, input.mode, input.keyMode).join(' ')}
             </span>
             {triggerId ? (
               <Badge>Applied</Badge>
             ) : draft.canActivate ? (
               <Button
-                variant="outline"
+                touch
+                variant={remaining.length === 1 ? 'primary' : 'outline'}
                 size="small"
                 disabled={activate.isPending}
                 onClick={() => activate.mutate([index])}
               >
-                Enable trigger
+                {activate.isPending && activate.variables.includes(index)
+                  ? 'Enabling…'
+                  : 'Enable trigger'}
               </Button>
             ) : null}
           </li>

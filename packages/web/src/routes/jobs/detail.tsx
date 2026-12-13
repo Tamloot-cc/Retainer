@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, useParams } from '@tanstack/react-router';
 import { CircleAlert, Flag, Play } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { api, useWorkspace } from '../../api/client.js';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
   Button,
@@ -17,9 +17,10 @@ import {
 } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
-import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
 import {
   actionErrorText,
@@ -77,6 +78,7 @@ export function JobPage() {
 }
 
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
+  const { session } = useWorkspace();
   const [noteOpen, setNoteOpen] = useState(false);
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: queryKey.slice(0, -1) });
@@ -94,7 +96,8 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   return (
     <Page
       breadcrumbs={
-        <JobsBreadcrumbs
+        <AutomationBreadcrumbs
+          kind="job"
           planId={job.planId}
           planName={job.name}
           current={job.focus?.label ?? 'Job'}
@@ -106,11 +109,17 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
         job.canControl && live ? (
           <div className="flex flex-wrap gap-2">
             {job.state === 'stuck' ? (
-              <Button disabled={control.isPending} onClick={() => control.mutate('retry')}>
+              <Button
+                touch
+                variant="primary"
+                disabled={control.isPending}
+                onClick={() => control.mutate('retry')}
+              >
                 Retry job
               </Button>
             ) : null}
             <Button
+              touch
               variant="outline"
               disabled={control.isPending}
               onClick={() => control.mutate('stop')}
@@ -164,7 +173,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           </dd>
         </dl>
         <details className="text-sm">
-          <summary className="w-fit cursor-pointer font-medium">What this job does</summary>
+          <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
+            What this job does
+          </summary>
           <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
             <dt className="font-medium">Instructions</dt>
             <dd dir="auto" className="whitespace-pre-wrap break-words">
@@ -178,16 +189,23 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
             </dd>
           </dl>
         </details>
-        {job.question ? (
-          <Notice announce={false}>
-            <Link to="/review" search={{ tab: 'jobQuestions' }}>
-              Answer in Review
-            </Link>
-          </Notice>
-        ) : null}
+        {job.question && (
+          <AgentQuestionCard
+            key={job.question.id}
+            inline
+            item={job.question}
+            writable={canMutate(session)}
+            onAnswered={() => {
+              void refresh();
+              void client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] });
+            }}
+          />
+        )}
         {job.canControl && live ? (
           <details className="text-sm" onToggle={(event) => setNoteOpen(event.currentTarget.open)}>
-            <summary className="cursor-pointer font-medium">Send a note to this job</summary>
+            <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
+              Send a note to this job
+            </summary>
             <JobNote jobId={job.id} expanded={noteOpen} onSent={refresh} />
           </details>
         ) : null}
@@ -247,6 +265,8 @@ function JobNote({
         onKeyDown={submitOnShortcut}
       />
       <Button
+        touch
+        variant="primary"
         type="submit"
         className="w-fit"
         shortcut={SUBMIT_SHORTCUT}

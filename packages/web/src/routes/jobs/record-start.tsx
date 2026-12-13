@@ -15,7 +15,7 @@ import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
-import { Button, Notice, Section } from '../../ui/index.js';
+import { ActionGroup, Button, Loading, Notice, Section } from '../../ui/index.js';
 import { byCursor } from '../state.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { JobDialog } from './dialog.js';
@@ -48,7 +48,13 @@ export function JobRecordButtons({ object, recordId }: { object: string; recordI
   return (
     <>
       {actions.data?.items.map((action) => (
-        <Button key={action.planId} variant="outline" onClick={() => setSelected(action)}>
+        <Button
+          touch
+          className="max-w-full h-auto min-h-8 py-1 whitespace-normal wrap-anywhere"
+          key={action.planId}
+          variant="outline"
+          onClick={() => setSelected(action)}
+        >
           <Play size={14} /> {action.label}
         </Button>
       ))}
@@ -84,6 +90,26 @@ export function JobRecordStart({
   const schema = inputSchema.safeParse(
     plan.data?.versions.find(({ id }) => id === action.versionId)?.inputSchema,
   );
+  // An empty form has nothing to review. Prepare the record list directly,
+  // keeping the reviewed request and proof together until Start.
+  const noFields = schema.success && !Object.keys(schema.data.properties ?? {}).length;
+  const automatic = useQuery({
+    queryKey: [
+      session.workspace.id,
+      'record-review',
+      requestId,
+      action.planId,
+      action.versionId,
+      recordIds,
+    ],
+    enabled: noFields && recordIds.length <= maxJobBatchSize,
+    queryFn: async () => {
+      const request = { expectedVersionId: action.versionId, recordIds, input: {} };
+      return { request, evidence: await api.prepareJobBulkStart(action.planId, request) };
+    },
+    staleTime: Infinity,
+    retry: false,
+  });
   const prepare = useMutation({
     mutationFn: async (input: JobBulkPrepareInput['input']) => {
       const request = { expectedVersionId: action.versionId, recordIds, input };
@@ -100,16 +126,16 @@ export function JobRecordStart({
     onSuccess: () => void client.invalidateQueries({ queryKey: key }),
   });
 
-  const review = prepare.data;
+  const review = noFields ? automatic.data : prepare.data;
   const jobCount = review?.evidence.records.length ?? recordIds.length;
   const jobs = jobCount === 1 ? 'job' : `${jobCount} jobs`;
-  const recordLabel = recordIds.length === 1 ? '1 record' : `${recordIds.length} records`;
+
   return (
     <JobDialog title={action.label} pending={start.isPending} onClose={onClose}>
       {start.data && review ? (
         <div className="space-y-3">
           <JobBatchStarted receipt={start.data} records={review.evidence.records} />
-          <Button type="button" onClick={onClose}>
+          <Button touch type="button" onClick={onClose}>
             Done
           </Button>
         </div>
@@ -121,42 +147,56 @@ export function JobRecordStart({
           onStart={() => start.mutate(review)}
           cancel={
             <Button
-              type="button"
-              variant="outline"
               autoFocus
               disabled={start.isPending}
-              onClick={onClose}
+              onClick={
+                noFields || start.isError
+                  ? onClose
+                  : () => {
+                      prepare.reset();
+                      start.reset();
+                    }
+              }
             >
-              Cancel
+              {noFields || start.isError ? 'Cancel' : 'Edit inputs'}
             </Button>
           }
         />
-      ) : (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">Run this action on {recordLabel}.</p>
-          {recordIds.length > maxJobBatchSize ? (
-            <Notice error>Select up to {maxJobBatchSize} records at a time.</Notice>
-          ) : plan.isPending ? (
-            <Notice>Loading job inputs…</Notice>
-          ) : plan.error ? (
-            <Notice error>{plan.error.message}</Notice>
-          ) : !schema.success ? (
-            <Notice error>
-              This job action changed. Close this window and open the current action.
-            </Notice>
+      ) : null}
+      <div hidden={!!review} className="space-y-3">
+        {recordIds.length > maxJobBatchSize ? (
+          <Notice error>Select up to {maxJobBatchSize} records at a time.</Notice>
+        ) : plan.isPending ? (
+          <Notice>Loading job inputs…</Notice>
+        ) : plan.error ? (
+          <Notice error>{plan.error.message}</Notice>
+        ) : !schema.success ? (
+          <Notice error>
+            This job action changed. Close this window and open the current action.
+          </Notice>
+        ) : noFields ? (
+          automatic.error ? (
+            <>
+              <Notice error>{automatic.error.message}</Notice>
+              <Button touch onClick={() => void automatic.refetch()}>
+                Try again
+              </Button>
+            </>
           ) : (
-            <JobInputForm schema={schema.data} onSubmit={(input) => prepare.mutate(input)}>
-              {prepare.error ? <Notice error>{prepare.error.message}</Notice> : null}
-              <Button type="submit" disabled={prepare.isPending}>
+            <Loading>Preparing {jobs}…</Loading>
+          )
+        ) : (
+          <JobInputForm schema={schema.data} onSubmit={(input) => prepare.mutate(input)}>
+            {prepare.error ? <Notice error>{prepare.error.message}</Notice> : null}
+            <ActionGroup className="justify-end">
+              <Button onClick={onClose}>Cancel</Button>
+              <Button variant="primary" type="submit" disabled={prepare.isPending}>
                 {prepare.isPending ? 'Preparing…' : `Review ${jobs}`}
               </Button>
-            </JobInputForm>
-          )}
-          <Button type="button" autoFocus variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-        </div>
-      )}
+            </ActionGroup>
+          </JobInputForm>
+        )}
+      </div>
     </JobDialog>
   );
 }

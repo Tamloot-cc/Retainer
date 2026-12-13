@@ -39,14 +39,12 @@ export function chatStarter(
     }
     case 'voice_agent':
       return {
-        about:
-          'Describe what the agent should do for your customers. Try the draft in a test call or by typing, then propose it for an admin to publish.',
+        about: 'What should your agent help customers with? Try the draft in a test call or chat.',
         skill: { kind: 'voice_agent' },
       };
     case 'job':
       return {
-        about:
-          'Describe the work and what should count as finished. Start a job once, or review a shared plan for work that should happen again.',
+        about: 'What should the job do, when should it run, and how will it know it’s done?',
         skill: { kind: 'job' },
       };
     case 'routine':

@@ -258,6 +258,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
   const card = page.getByText('Shared job plan').locator('xpath=ancestor::*[.//dt][1]');
   await expect(page.getByRole('heading', { name: 'Pre-treatment follow-up' })).toBeVisible();
+  await capture(page, '1-review-card');
+  const timing = card.getByText('Sun–Thu at 09:00 · up to 100 jobs');
+  await expect(timing).toBeVisible();
+  await timing.click();
+  const instructions = card.getByText('Instructions and rules');
+  await instructions.click();
   await expect(
     page
       .getByText(
@@ -265,9 +271,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       )
       .first(),
   ).toBeVisible();
-  await expect(
-    page.getByText('Matches 6 tasks now. For example:', { exact: false }).first(),
-  ).toBeVisible();
+  await expect(page.getByText('Matches 6 tasks now.').first()).toBeVisible();
+  const examples = card.getByText(/For example: X-ray for Dana/);
+  await expect(examples).toBeHidden();
+  await card.getByText('See examples').first().click();
+  await expect(examples).toBeVisible();
+  await card.getByText('See examples').first().click();
   await expect(
     page
       .getByText(
@@ -284,7 +293,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   ).toBeVisible();
   await expect(page.getByText(/sweep/i)).toHaveCount(0);
   await expect(card).toBeVisible();
-  await capture(page, '1-review-card');
+  await capture(page, '1-review-expanded');
+  await timing.click();
+  await instructions.click();
 
   await page.getByRole('button', { name: 'Allow account access and approve' }).click();
   await expect(page.getByText('Version approved')).toBeVisible();
@@ -530,7 +541,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     jobsSection.getByText('1 done: All pre-treatment tasks are done', { exact: true }),
   ).toBeVisible();
   await expect(jobsSection.getByText('1 stopped', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry 1 Stuck job' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry 1 stuck job' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop 4 live jobs' })).toBeVisible();
   const stuck = page.getByRole('list', { name: 'Stuck jobs' });
   await expect(stuck.getByText('Avi Mizrahi')).toBeVisible();
@@ -562,9 +573,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(group.getByRole('link', { name: 'See all 7 jobs' })).toBeVisible();
   await capture(page, '2-jobs-list');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(
-    page.getByText('This plan paused itself after five runs in a row failed.'),
-  ).toBeVisible();
+  await expect(page.getByText('Paused after five failed runs.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await capture(page, '3-plan-page-paused');
   const planActions = page.getByRole('group', { name: 'Plan actions' });
@@ -616,8 +625,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.evaluate('window.dispatchEvent(new Event("visibilitychange"))');
   await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
-  await more.click();
-  await page.getByRole('menuitem', { name: 'Pause plan', exact: true }).click();
+  await expect(planActions.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await planActions.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(planActions.getByText('Paused', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
 
@@ -657,6 +666,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText('4 live jobs continue on this version at their next run.'),
   ).toBeVisible();
+  await page.getByText('Instructions and rules').click();
   await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
   await capture(page, '1-review-card-revision');
   await page.goto(`${app}/jobs/plans/${planId}`);

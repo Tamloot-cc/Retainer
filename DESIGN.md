@@ -11,6 +11,19 @@
 - Label actions with their target and consequence.
 - Combine redundant steps. Keep independent decisions separate.
 
+## Steps and disclosure
+
+- Give similar tasks the same entry point, action order and result. Reuse
+  controls when the decisions are the same.
+- Skip empty forms and repeat reviews. Run checks in the background.
+  Ask for input only when the answer changes what happens next.
+- Keep the target, access, external effects and blockers beside the action.
+  Put examples, technical details and optional advice behind a short,
+  descriptive control that works by touch and keyboard.
+- Reserve warnings for risks the user can act on. Show routine progress
+  and successful outcomes in place. Once a decision is made, lead with
+  the result and the next action, with the original details still available.
+
 ## Visual hierarchy
 
 - Give the most important information the strongest visual emphasis.

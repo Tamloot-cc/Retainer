@@ -281,6 +281,7 @@ export type VoiceAgentDetail = {
   versions: Array<{ id: string; definition: import('@retainer/shared').VoiceAgentDefinition }>;
   proposals: Array<{
     id: string;
+    base_version_id?: string | null;
     definition: import('@retainer/shared').VoiceAgentDefinition;
     check: {
       problems: FeatureBuildProblem[];

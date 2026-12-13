@@ -1,7 +1,8 @@
 import type { CustomerTestAdmission } from '@retainer/sdk';
+import { AudioLines, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { updatingFetch } from '../../api/maintenance.js';
-import { Button, Loading, Muted, Notice, Page } from '../../ui/index.js';
+import { Button, Loading, Notice } from '../../ui/index.js';
 import { browserCustomerCall } from './audio.js';
 
 type Turnstile = {
@@ -92,6 +93,7 @@ export function PublicCall({ slug }: { slug: string }) {
         if (cancelled) return;
         const id = turnstile.render(element, {
           sitekey: line.siteKey,
+          size: 'flexible',
           callback: (value: string) => setToken(value),
           'expired-callback': () => setToken(undefined),
           'error-callback': () => setToken(undefined),
@@ -113,6 +115,7 @@ export function PublicCall({ slug }: { slug: string }) {
     const controller = new AbortController();
     startRequest.current = controller;
     setError(undefined);
+    setStatus(null);
     setConnecting(true);
     // A token is good for one start; the next call needs a fresh check.
     setToken(undefined);
@@ -148,34 +151,39 @@ export function PublicCall({ slug }: { slug: string }) {
     setStatus(null);
   };
 
-  if (!line)
-    return (
-      <Page title="Talk to us">
-        {error ? <Notice error>{error}</Notice> : <Loading>Loading…</Loading>}
-      </Page>
-    );
   return (
-    <Page title={line.name}>
-      <div className="max-w-md space-y-4">
-        <Muted>
-          Talk to {line.name} in your browser. Your browser asks for the microphone when the call
-          starts.
-        </Muted>
-        <div ref={challenge} />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            disabled={!open && (!token || connecting)}
-            onClick={() => (open ? end() : void start())}
-          >
-            {open ? 'End call' : connecting ? 'Connecting…' : 'Talk'}
-          </Button>
-          <span role="status" className="text-sm">
-            {status}
-          </span>
+    <main className="grid min-h-dvh place-items-center px-4 py-8">
+      <section className="flex w-full min-w-0 max-w-sm flex-col items-center gap-5 text-center">
+        <div className="grid size-20 place-items-center rounded-full bg-muted text-primary">
+          <AudioLines aria-hidden size={36} strokeWidth={1.5} />
         </div>
+        <h1 dir="auto" className="max-w-full wrap-anywhere text-2xl font-semibold tracking-tight">
+          {line?.name ?? 'Talk to us'}
+        </h1>
+        {line ? (
+          <>
+            <p role="status" className="text-sm text-muted-foreground">
+              {status ||
+                (open || connecting
+                  ? 'Connecting…'
+                  : 'Allow microphone access to talk in your browser.')}
+            </p>
+            <div ref={challenge} className="w-full empty:hidden" />
+            <Button
+              className="h-12 min-w-40 rounded-full text-base"
+              variant={open ? 'destructive' : 'primary'}
+              disabled={!open && (!token || connecting)}
+              onClick={() => (open ? end() : void start())}
+            >
+              {open ? <PhoneOff size={18} aria-hidden /> : <Phone size={18} aria-hidden />}
+              {open ? 'End call' : connecting ? 'Connecting…' : 'Talk'}
+            </Button>
+          </>
+        ) : (
+          !error && <Loading>Loading…</Loading>
+        )}
         {error && <Notice error>{error}</Notice>}
-      </div>
-    </Page>
+      </section>
+    </main>
   );
 }

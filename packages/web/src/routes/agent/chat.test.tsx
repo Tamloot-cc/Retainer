@@ -265,7 +265,9 @@ describe('ChatPage', () => {
       timeout: 3000,
     });
     const submit = await screen.findByRole('button', { name: 'Start job' });
-    expect(screen.getByText('Dana Reed', { selector: 'dd' })).toBeTruthy();
+    expect(screen.getByText('Works on', { selector: 'dt' }).nextElementSibling?.textContent).toBe(
+      'Dana Reed',
+    );
     expect(screen.getByText('Ada')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Dana follow-up' })).toBeTruthy();
     expect(screen.getByText('Asks Dana to confirm Friday and stops when she does.')).toBeTruthy();
@@ -278,9 +280,16 @@ describe('ChatPage', () => {
     const inputSummary = screen.getByText('Starting inputs');
     const codeSummary = screen.getByText('Plan code');
     expect(inputSummary.closest('details')?.open).toBe(true);
-    expect(inputSummary.closest('details')?.querySelector('pre')?.textContent).toBe(
-      JSON.stringify(input, null, 2),
-    );
+    expect(
+      within(inputSummary.closest('details') as HTMLElement).getByText('Contact'),
+    ).toBeTruthy();
+    expect(
+      within(inputSummary.closest('details') as HTMLElement).getByText(input.contact),
+    ).toBeTruthy();
+    expect(
+      within(inputSummary.closest('details') as HTMLElement).getByText(input.message),
+    ).toBeTruthy();
+    expect(inputSummary.closest('details')?.querySelector('pre')).toBeNull();
     expect(codeSummary.closest('details')?.open).toBe(false);
     expect(codeSummary.closest('details')?.querySelector('code')?.textContent).toBe(source);
     await user.click(codeSummary);
@@ -877,7 +886,11 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
     show(<ChatsPage />, { session: { routinesAvailable: true }, objects: [companies] });
-    expect(await screen.findByText('No chats yet')).toBeTruthy();
+    if (kind === 'voice_agent') {
+      expect(await screen.findByRole('heading', { name: 'New voice agent' })).toBeTruthy();
+      expect(screen.queryByText('No chats yet')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+    } else expect(await screen.findByText('No chats yet')).toBeTruthy();
     expect(screen.getByText(about)).toBeTruthy();
     expect(screen.getByRole('button', { name: `Remove ${badge} skill` })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull();
@@ -885,6 +898,20 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
       '',
     );
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and removes job guidance when the user clears the preset', async () => {
+    const chats = vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    router.search = { new: 'job' };
+    show(<ChatsPage />, { session: { jobsAvailable: true } });
+    expect(await screen.findByRole('heading', { name: 'New job' })).toBeTruthy();
+    expect(chats).not.toHaveBeenCalled();
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    await userEvent.type(input, 'Remind me');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Job skill' }));
+    expect(await screen.findByText('No chats yet')).toBeTruthy();
+    expect(screen.queryByText(/What should the job do/)).toBeNull();
+    expect(input).toHaveProperty('value', 'Remind me');
   });
 
   it('sends the typed request with its skill and record type in the first message', async () => {

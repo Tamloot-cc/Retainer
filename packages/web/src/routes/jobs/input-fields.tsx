@@ -46,8 +46,8 @@ export function JobInputForm({
   );
 }
 
-function fieldLabel(key: string): string {
-  const words = key.replaceAll('-', ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+export function fieldLabel(key: string): string {
+  const words = key.replace(/[-_]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

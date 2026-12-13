@@ -11,6 +11,7 @@ import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
+import { AutomationBreadcrumbs } from './automation-breadcrumbs.js';
 import type { ChatsSearch } from './chats-search.js';
 import { type ChatDraft, Composer } from './composer.js';
 import { firstMessages, newChat } from './first-message.js';
@@ -75,10 +76,7 @@ export function ChatsPage() {
   const search = useSearch({ strict: false }) as ChatsSearch;
   const starter = chatStarter(search, session, schema, staff);
   const navigate = useNavigate();
-  const chats = useQuery({
-    queryKey: [...agentKey(session.workspace.id), 'chats'],
-    queryFn: ({ signal }) => api.agentChats(signal),
-  });
+
   const calendar = useLocation({
     select: ({ state }) => ({
       draft:
@@ -97,6 +95,15 @@ export function ChatsPage() {
     search.object ?? '',
     calendar.id,
   );
+  // Removing the preset returns to the normal composer, keeping the typed draft.
+  const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
+  const creating = kind === starter?.skill.kind && (kind === 'job' || kind === 'voice_agent');
+  const title = creating ? (kind === 'job' ? 'New job' : 'New voice agent') : 'Chat';
+  const chats = useQuery({
+    queryKey: [...agentKey(session.workspace.id), 'chats'],
+    queryFn: ({ signal }) => api.agentChats(signal),
+    enabled: !creating,
+  });
   const start = useMutation({
     mutationFn: ({ text }: { text?: string; revision?: string }) => newChat(text),
     onSuccess: (chat, { revision }) => {
@@ -121,12 +128,15 @@ export function ChatsPage() {
   );
   return (
     <Page
-      title="Chat"
-      description={starter?.about ?? ABOUT}
+      title={title}
+      breadcrumbs={creating ? <AutomationBreadcrumbs kind={kind} current={title} /> : undefined}
+      description={kind === starter?.skill.kind ? (starter?.about ?? ABOUT) : undefined}
       actions={
-        <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
-          <MessageSquarePlus size={14} /> New chat
-        </Button>
+        !creating && (
+          <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
+            <MessageSquarePlus size={14} /> New chat
+          </Button>
+        )
       }
     >
       <div className="flex flex-col gap-3">
@@ -146,7 +156,7 @@ export function ChatsPage() {
         )}
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
-      {failedToLoad(chats) ? (
+      {creating ? null : failedToLoad(chats) ? (
         <QueryError
           error={chats.error}
           title="Couldn’t load chats"
