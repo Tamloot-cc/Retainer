@@ -265,18 +265,21 @@ it('reviews a call outside the conversation', async () => {
   expect(JSON.parse(String(request.mock.lastCall?.[1]?.body))).toMatchObject({ store: false });
 });
 
-it('says in the summary that a message was not saved', async () => {
+it('tells the summary which messages are known to be saved', async () => {
   const request = vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () =>
       Response.json({ output: [{ content: [{ text: '{"state":"over","summary":""}' }] }] }),
     );
   const { model } = fixture();
-  const asked = () => JSON.parse(String(request.mock.lastCall?.[1]?.body)).instructions;
+  const asked = () => JSON.parse(String(request.mock.lastCall?.[1]?.body));
   await model.review([], AbortSignal.timeout(1000));
-  expect(asked()).not.toContain('not confirmed as saved');
-  await model.review([], AbortSignal.timeout(1000), true);
-  expect(asked()).toContain('not confirmed as saved');
+  expect(asked().instructions).not.toContain('not confirmed as saved');
+  expect(asked().input).toBe('[]');
+  const saved = [{ name: 'note', input: { text: 'Call' }, result: { outcome: 'done' as const } }];
+  await model.review([], AbortSignal.timeout(1000), saved);
+  expect(asked().instructions).toContain('not confirmed as saved');
+  expect(JSON.parse(asked().input)).toEqual({ saved: [{ text: 'Call' }], transcript: [] });
 });
 
 it('asks for a promised message with only the message actions', async () => {
@@ -304,7 +307,9 @@ it('asks for a promised message with only the message actions', async () => {
   });
   expect(body.tools).toHaveLength(2);
   expect(body.instructions).toContain('Answer customer questions.');
+  expect(body.instructions).toContain('No message for the team was saved');
   expect(JSON.parse(body.input)).toEqual({
+    saved: [],
     actions: ran,
     transcript: [{ role: 'customer', text: 'Yes' }],
   });
@@ -312,6 +317,12 @@ it('asks for a promised message with only the message actions', async () => {
   expect(await promised()).toEqual(usage);
   reply([{ ...call, name: 'book' }]);
   expect(await promised()).toEqual(usage);
+  const saved = { name: 'note', input: { text: 'Call' }, result: { outcome: 'unknown' as const } };
+  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  await model.promised(transcript, [saved], AbortSignal.timeout(1000));
+  const after = JSON.parse(String(request.mock.lastCall?.[1]?.body));
+  expect(after.instructions).toContain('worse than a missed one');
+  expect(JSON.parse(after.input).saved).toEqual([saved]);
   request.mockResolvedValueOnce(new Response(null, { status: 500 }));
   await expect(promised()).rejects.toThrow();
 });
