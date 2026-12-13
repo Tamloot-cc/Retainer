@@ -4,6 +4,7 @@ import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import {
+  ChevronDown,
   Combine,
   Copy,
   ExternalLink,
@@ -32,6 +33,7 @@ import {
 import { isEventColumn } from '../events/event-list.js';
 import {
   ExtensionRunWatch,
+  RecordButton,
   startExtensionRun,
   useExtensionButtons,
 } from '../extensions/record-buttons.js';
@@ -54,6 +56,8 @@ export type RecordAction = {
   icon: LucideIcon;
   group: ActionGroup;
   destructive?: boolean;
+  /** The inline button watches its own run and stays disabled until it ends. */
+  extension?: ExtensionRecordButton;
   /** Opens the action's dialog, or starts the run. */
   run: () => void;
 };
@@ -183,6 +187,7 @@ export function recordActions(
       actions.push({
         id: `extension:${button.installationId}:${button.functionId}`,
         label: button.label,
+        extension: button,
         icon: Sparkles,
         group: 'run',
         run: () => host.runExtension(button, one.id),
@@ -262,7 +267,7 @@ export function RecordActionItems({ actions }: { actions: RecordAction[] }) {
       {list.map((a) => (
         <MenuAction key={a.id} destructive={a.destructive} onSelect={a.run}>
           <a.icon size={14} />
-          <span className="min-w-0 flex-1 truncate">{a.label}</span>
+          <bdi className="min-w-0 flex-1 wrap-anywhere">{a.label}</bdi>
         </MenuAction>
       ))}
     </Fragment>
@@ -388,6 +393,66 @@ function RecordContextMenu({
 }
 function ContextMenuItems({ target, host }: { target: ActionTarget; host: ActionHost }) {
   return <RecordActionItems actions={useRecordActions(target, host)} />;
+}
+
+/**
+ * Keep one or two actions directly available. More share a menu so a large
+ * set of plans cannot crowd the timeline out of the record header.
+ */
+export function RecordRunButtons({ record }: { record: PresentedRecord }) {
+  const { schema } = useWorkspace();
+  const report = useReport();
+  const { host, element } = useActionHost({});
+  const actions = useRecordActions(
+    { records: [record], object: objectByName(schema, record.object) },
+    host,
+  ).filter((action) => action.group === 'run');
+  const visible = actions.length > 2 ? 1 : 2;
+  const more = actions.slice(visible);
+  return (
+    <>
+      {actions.length ? (
+        <div className="flex min-w-0 max-w-full items-center gap-2 @[46rem]/record:max-w-80">
+          {actions.slice(0, visible).map((action) =>
+            action.extension ? (
+              <RecordButton
+                key={action.id}
+                recordId={record.id}
+                button={action.extension}
+                report={report}
+              />
+            ) : (
+              <Button
+                key={action.id}
+                size="small"
+                touch
+                title={action.label}
+                className="min-w-0"
+                onClick={action.run}
+              >
+                <action.icon size={14} aria-hidden className="shrink-0" />
+                <bdi className="min-w-0 truncate">{action.label}</bdi>
+              </Button>
+            ),
+          )}
+          {more.length ? (
+            <Menu
+              label="More actions"
+              align="end"
+              trigger={
+                <Button size="small" touch className="shrink-0">
+                  More <ChevronDown size={14} aria-hidden />
+                </Button>
+              }
+            >
+              <RecordActionItems actions={more} />
+            </Menu>
+          ) : null}
+        </div>
+      ) : null}
+      {element}
+    </>
+  );
 }
 
 /**

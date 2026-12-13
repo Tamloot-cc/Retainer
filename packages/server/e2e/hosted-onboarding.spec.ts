@@ -251,7 +251,7 @@ test('hosted sign-up can copy Starter when creating the workspace', async ({
   await expandSidebarSection(page, 'Records');
   await expect(page.getByRole('group', { name: 'Records' }).getByText('People')).toBeVisible();
   const [workspace] = await a.owner`select id, templates, initialized_at from workspaces`;
-  expect(workspace?.templates).toMatchObject([{ name: 'starter', version: 3 }]);
+  expect(workspace?.templates).toMatchObject([{ name: 'starter', version: 4 }]);
   expect(workspace?.initialized_at).toBeTruthy();
   const [email] = await a.owner`
     select is_unique from fields f join object_types o on o.id = f.object_type_id

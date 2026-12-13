@@ -6,7 +6,7 @@ const DEAL = 'b33dc227-3182-494c-b671-536abda83205';
 export const sales: Template = {
   name: 'sales',
   extends: 'starter',
-  version: 4,
+  version: 5,
   label: 'Sales',
   description:
     'B2B sales teams and founders selling: deals that move through stages to won or lost.',
@@ -22,6 +22,7 @@ export const sales: Template = {
         labelPlural: 'Deals',
         description: 'A sales opportunity.',
         labelField: 'name',
+        summaryFields: ['stage', 'amount', 'closeDate'],
         fields: [
           {
             universalId: '94ef68e7-fab5-4e20-930e-60a89aa3fa52',

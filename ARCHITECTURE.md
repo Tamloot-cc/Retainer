@@ -70,6 +70,15 @@ event. The engine validates both against the resulting schema and stores their
 stable IDs in `workspaces.workspace_bindings` when it stamps `initialized_at`.
 See [minimum workspace schema](docs/specs/minimal-workspace-schema.md).
 
+An entity's optional `summaryFields` lists up to three field names in
+header order. Set it on `create_object` or replace it on `update_object`
+(`[]` clears it). The engine stores field universal IDs in
+`object_types.summary_field_ids` so renames preserve the selection and
+deleting a field removes it. Choose distinct fields other than the label.
+Use plain text, numbers, booleans, dates, times, a single select, money,
+a full name, a primary email, phone or link, or a single owning relation.
+Headers use the record's existing values and resolved relation labels.
+
 Workspaces carry a `schema_version` that increments on every applied change.
 API and MCP schemas are cached per `(workspace, schema_version)`.
 
@@ -909,7 +918,7 @@ person or agent). Same pattern as Twenty's migration engine:
 4. **Diff** current against desired into a list of operations.
 5. **Classify** each operation:
    - Additive: create object, create an optional non-unique field, add or
-     relabel a select option, change a label, description or label field,
+     relabel a select option, change a label, description, label field or summary fields,
      mark a field filterable/searchable, turn `rollUpEvents` on or off,
      change a text field's display format, protect an object or field (1.1).
    - Destructive: everything else: rename, remove option, delete field or

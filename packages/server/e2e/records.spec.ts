@@ -675,3 +675,40 @@ test('record timeline filters sources and keeps section navigation stationary', 
     expect((await sections.boundingBox())?.y).toBe(top);
   }
 });
+
+test('a task shows its current state alongside the timeline on desktop and mobile', async ({
+  page,
+  retainer: r,
+}) => {
+  const { record } = await r.request('/objects/task/records', {
+    values: {
+      title: 'Confirm parking directions',
+      status: 'in_progress',
+      dueDate: '2027-12-16',
+      assignee: 'Alex',
+    },
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/r/${record.id}`);
+  const summary = page.getByLabel('Record summary', { exact: true });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(summary).toBeInViewport();
+    await expect(summary).toContainText('In progress');
+    await expect(summary).toContainText('Alex');
+    await expect(summary).toContainText('Dec 16');
+    const label = summary.locator('dt').filter({ hasText: 'Due date' });
+    await expect(label).toBeVisible();
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.getByRole('navigation', { name: 'Sections' })).toBeInViewport();
+    expect(await page.locator('html').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  }
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  await expect(summary).toBeInViewport();
+  await page.getByRole('button', { name: 'Edit Assignee', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Assignee', exact: true }).fill('Eden');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(summary).toContainText('Eden');
+});

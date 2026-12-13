@@ -283,6 +283,11 @@ anything they have not approved.
    Set the conversation summary and notes field to Markdown for reading on
    event and record pages. When AI notes are enabled, Retainer writes them to
    the notes field.
+   For an entity, choose up to three summaryFields in reading order when
+   they help someone see its current state, for example ["status","dueDate","assignee"]
+   on a task. Use short values and single-record relations. Leave out the
+   label, long notes and collections. Use update_object to revise the list
+   or pass [] to clear it.
 
 \`\`\`json
 {

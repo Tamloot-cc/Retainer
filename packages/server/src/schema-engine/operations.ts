@@ -48,6 +48,14 @@ export const fieldDefinitionSchema = z.strictObject({
   isSearchable: z.boolean().optional(),
 });
 
+const summaryFields = z
+  .array(z.string().min(1))
+  .max(3)
+  .optional()
+  .describe(
+    'Entity header, in reading order. Choose up to three distinct compact fields other than the label, e.g. status, dueDate, assignee. Use [] to clear.',
+  );
+
 export const objectDefinitionSchema = z.strictObject({
   universalId: z.uuid().optional(),
   /** `entity` (default) or `event`. An event type gets core title and summary fields. */
@@ -62,6 +70,7 @@ export const objectDefinitionSchema = z.strictObject({
    * entity; an event type's label is always its core title field.
    */
   labelField: z.string().min(1).optional(),
+  summaryFields,
   fields: z.array(fieldDefinitionSchema).default([]),
 });
 
@@ -77,6 +86,7 @@ export const schemaOperationSchema = z.discriminatedUnion('op', [
     labelPlural: z.string().min(1).max(200).optional(),
     description: z.string().max(2000).nullable().optional(),
     labelField: z.string().min(1).optional(),
+    summaryFields,
   }),
   z.strictObject({
     op: z.literal('rename_object'),

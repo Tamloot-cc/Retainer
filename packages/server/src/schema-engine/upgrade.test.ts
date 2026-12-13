@@ -60,7 +60,11 @@ function withoutField(
   );
   const field = create?.object.fields.find((f) => pick(f, create.object));
   if (!create || !field) throw new Error(`no ${objectName} field to leave out`);
-  const object = { ...create.object, fields: create.object.fields.filter((f) => f !== field) };
+  const object = {
+    ...create.object,
+    summaryFields: create.object.summaryFields?.filter((name) => name !== field.name),
+    fields: create.object.fields.filter((f) => f !== field),
+  };
   return {
     older: operations.map((o) => (o === create ? { ...create, object } : o)),
     object: create.object,

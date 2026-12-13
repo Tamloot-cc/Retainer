@@ -250,6 +250,7 @@ export const STARTER_ENTITY_OPERATIONS: SchemaOperation[] = [
       labelPlural: 'Tasks',
       description: 'Something someone committed to do.',
       labelField: 'title',
+      summaryFields: ['status', 'dueDate', 'assignee'],
       fields: [
         {
           universalId: '5f37aa96-fac8-4572-9647-6b0da5d6d0c8',

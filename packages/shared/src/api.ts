@@ -57,6 +57,7 @@ export type ObjectView = {
   labelPlural: string;
   description: string | null;
   labelField: string | null;
+  summaryFields?: string[];
   owner: SchemaOwner;
   /** Server behavior depends on the object: it cannot be deleted (1.1). */
   isProtected: boolean;
@@ -761,6 +762,7 @@ export type SchemaDiffObject = {
   labelPlural: string;
   description: string | null;
   labelField: string | null;
+  summaryFields?: string[];
   isProtected: boolean;
   class: ObjectClass;
   owner: SchemaOwner;
@@ -821,6 +823,12 @@ export type SchemaDiffOperation =
       property: 'labelSingular' | 'labelPlural' | 'description';
       from: string | null;
       to: string | null;
+    })
+  | (DiffObjectRef & {
+      kind: 'update_object';
+      property: 'summaryFields';
+      from: string[];
+      to: string[];
     })
   | (DiffObjectRef & {
       kind: 'update_object';
@@ -894,6 +902,8 @@ export type SchemaOperation =
       labelPlural?: string;
       description?: string | null;
       labelField?: string;
+      /** Replace the entity header fields in display order. An empty array clears them. */
+      summaryFields?: string[];
     }
   | { op: 'rename_object'; object: string; nameSingular: string; namePlural: string }
   | { op: 'delete_object'; object: string }

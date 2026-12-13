@@ -39,12 +39,12 @@ import {
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper } from '../developer.js';
-
 import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
 import { RecordActivity } from './record-activity.js';
 import { RecordHistory } from './record-history.js';
+import { recordSummary } from './record-summary.js';
 
 /**
  * A filter condition for "this relation points at `id`": `eq` on a
@@ -208,7 +208,9 @@ export function MemoryTabs({
         <RecordActivity
           record={record}
           nav={nav}
-          headerSchedule={fill && !!record.upcoming?.length}
+          headerSchedule={
+            fill && !!record.upcoming?.length && !recordSummary(record, object).length
+          }
         />
       ) : tab === 'comments' ? (
         <CommentsPanel recordId={rid} />

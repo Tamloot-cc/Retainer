@@ -135,8 +135,16 @@
 
 ## Record pages
 
-- Show the name and next appointment or last update in one compact header.
-  Give activity the most space. When there’s room, align details beside
+- Show current state beside the name so people can understand the record
+  before reading its history. Use up to three short values chosen for the
+  object, in a consistent order. A task might show status, due date and
+  assignee. Skip missing values. When none are available, show the next
+  appointment or the last update. Keep the summary visible on phones.
+- Keep record actions beside the summary when space allows, below it on
+  narrow screens. Show one or two buttons directly. For larger sets, keep
+  one visible and put the rest in More, separate from merge and delete.
+  Preserve review before starting a Job, including a voice call.
+- Give activity the most space. When there’s room, align details beside
   activity so people can read both without switching views. On narrow
   screens, open on activity and keep details one tap away. Preserve filters,
   drafts and reading position when switching between them.

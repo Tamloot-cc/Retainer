@@ -116,6 +116,15 @@ export function applyOperations(
     return field;
   }
 
+  function setSummary(object: ObjectState, names: string[] | undefined) {
+    if (names === undefined) return;
+    if (object.class !== 'entity') {
+      issue(object.nameSingular, 'summaryFields are only available on entities');
+      return;
+    }
+    object.summaryFieldIds = names.flatMap((name) => findField(object, name)?.universalId ?? []);
+  }
+
   /** Keys are permanent and never reused, including deprecated fields' keys. */
   function nextKey(object: ObjectState, name: string): string {
     const used = new Set(object.fields.map((f) => f.key));
@@ -325,6 +334,7 @@ export function applyOperations(
         };
         state.objects.push(object);
         if (objectClass === 'event') {
+          setSummary(object, definition.summaryFields);
           const taken = definition.fields.filter(
             (f) => f.name === CORE_FIELDS.title.name || f.name === CORE_FIELDS.summary.name,
           );
@@ -353,6 +363,7 @@ export function applyOperations(
           break;
         }
         for (const field of definition.fields) addField(object, field);
+        setSummary(object, definition.summaryFields);
         const labelField = object.fields.find(
           (f) => f.name === definition.labelField && f.status === 'active',
         );
@@ -367,6 +378,7 @@ export function applyOperations(
       case 'update_object': {
         const object = findObject(operation.object);
         if (!object) break;
+        setSummary(object, operation.summaryFields);
         if (operation.labelSingular !== undefined) object.labelSingular = operation.labelSingular;
         if (operation.labelPlural !== undefined) object.labelPlural = operation.labelPlural;
         if (operation.description !== undefined) object.description = operation.description;
@@ -573,5 +585,14 @@ export function applyOperations(
     }
   }
 
+  // Deleting a field (including a relation removed with its target) retires
+  // its presentation too. A later field with the same name must not inherit it.
+  for (const object of state.objects) {
+    if (object.summaryFieldIds?.length) {
+      object.summaryFieldIds = object.summaryFieldIds.filter((id) =>
+        object.fields.some((f) => f.universalId === id && f.status === 'active'),
+      );
+    }
+  }
   return { state, issues };
 }

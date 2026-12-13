@@ -56,6 +56,7 @@ import {
 } from '../state.js';
 import { RecordActions } from './actions.js';
 import { type MemoryNav, type MemoryState, MemoryTabs, pointsAt } from './record-memory.js';
+import { RecordSummary, recordSummary } from './record-summary.js';
 import { isWritable } from './write-model.js';
 
 function AssertionCard({ assertion }: { assertion: AssertionView }) {
@@ -132,6 +133,7 @@ export function RecordSheet({
   );
   const r = record.data;
   const object = r ? objectByName(schema, r.object) : undefined;
+  const summary = r ? recordSummary(r, object) : [];
   return (
     <Sheet
       onClose={onClose}
@@ -150,11 +152,13 @@ export function RecordSheet({
         ) : undefined
       }
       subtitle={
-        r?.upcoming?.[0]
-          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
-          : r
-            ? `Updated ${new Date(r.updatedAt).toLocaleString()}`
-            : undefined
+        r && summary.length ? (
+          <RecordSummary record={r} items={summary} />
+        ) : r?.upcoming?.[0] ? (
+          `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+        ) : r ? (
+          `Updated ${new Date(r.updatedAt).toLocaleString()}`
+        ) : undefined
       }
       description={
         readOnly || r?.calendar?.managed

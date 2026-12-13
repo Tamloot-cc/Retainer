@@ -109,7 +109,7 @@ export async function startExtensionRun(
   }
 }
 
-function RecordButton({
+export function RecordButton({
   button,
   recordId,
   report,
@@ -134,12 +134,14 @@ function RecordButton({
       size="small"
       aria-disabled={busy}
       aria-busy={busy}
-      className="aria-disabled:opacity-50"
+      touch
+      title={button.label}
+      className="min-w-0 max-w-full aria-disabled:opacity-50"
       onClick={() => {
         if (!busy) mutate();
       }}
     >
-      {button.label}
+      <bdi className="min-w-0 truncate">{button.label}</bdi>
     </Button>
   );
 }

@@ -69,6 +69,8 @@ export type ObjectState = {
   description: string | null;
   /** Universal ID of the label field. */
   labelFieldId: string | null;
+  /** Ordered universal IDs. Absent from changes written before record summaries. */
+  summaryFieldIds?: string[];
   /** Set by the engine for objects server code depends on (protection.ts). */
   isProtected: boolean;
   /** `entity` or `event`; fixed when the object is created. */
@@ -97,6 +99,14 @@ export type DiffOp =
       property: 'labelSingular' | 'labelPlural' | 'description' | 'labelFieldId';
       from: string | null;
       to: string | null;
+    }
+  | {
+      kind: 'update_object';
+      objectId: string;
+      object: string;
+      property: 'summaryFieldIds';
+      from: string[];
+      to: string[];
     }
   | {
       kind: 'rename_object';

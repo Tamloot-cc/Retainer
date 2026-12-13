@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { pointsAt } from './record-memory.js';
+import { recordSummary } from './record-summary.js';
 import {
   FieldProperty,
   InlineEditor,
@@ -402,4 +403,35 @@ it('keeps empty values visible and sets direction per Markdown block', async () 
   expect(screen.getByText('שתיים').getAttribute('dir')).toBe('auto');
   rerender(show(''));
   expect(screen.getByText('—')).toBeTruthy();
+});
+
+describe('record summary', () => {
+  const object = {
+    class: 'entity',
+    labelField: 'title',
+    summaryFields: ['stage', 'contact', 'total'],
+    fields: [
+      stage,
+      { ...stage, name: 'contact', type: 'relation' },
+      { ...stage, name: 'total', type: 'money' },
+    ],
+  } as ObjectView;
+  it('reads option labels, resolved relations and zero amounts in the configured order', () => {
+    const items = recordSummary(
+      {
+        ...record,
+        fields: { stage: 'ready', contact: 'p', total: { currency: 'USD', amountMicros: 0 } },
+        relationReferences: { p: { id: 'p', object: 'patient', label: 'מעיין' } },
+      },
+      object,
+    );
+    expect(items.map((i) => i.value)).toEqual(['Ready', 'מעיין', expect.stringContaining('0')]);
+  });
+  it('omits empty, stale and unresolved fields and never displays raw relation IDs', () => {
+    expect(
+      recordSummary({ ...record, fields: { stage: null, contact: 'id', total: null } }, object),
+    ).toEqual([]);
+    expect(recordSummary(record, { ...object, summaryFields: ['removed'] })).toEqual([]);
+    expect(recordSummary(record)).toEqual([]);
+  });
 });

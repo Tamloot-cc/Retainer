@@ -7,7 +7,7 @@ const APPLICATION = '46ac1b30-b6c5-403e-b7cb-a75166beb2a3';
 export const recruiting: Template = {
   name: 'recruiting',
   extends: 'starter',
-  version: 3,
+  version: 4,
   label: 'Recruiting',
   description:
     'Recruiters and hiring teams: open jobs and the applications that move through stages.',
@@ -22,6 +22,7 @@ export const recruiting: Template = {
         labelPlural: 'Jobs',
         description: 'An open position.',
         labelField: 'title',
+        summaryFields: ['status', 'company'],
         fields: [
           {
             universalId: '8ab7d404-426a-4b4a-aa05-3d51e82361da',
@@ -64,6 +65,7 @@ export const recruiting: Template = {
         labelPlural: 'Applications',
         description: "A candidate's application to a job.",
         labelField: 'title',
+        summaryFields: ['stage', 'person', 'job'],
         fields: [
           {
             universalId: '28c0bab0-7a79-432f-8ed1-2fc364921347',

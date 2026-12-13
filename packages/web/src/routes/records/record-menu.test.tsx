@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { ReportContext } from '../state.js';
-import { useActionHost, useRecordMenu } from './actions.js';
+import { RecordRunButtons, useActionHost, useRecordMenu } from './actions.js';
 
 vi.mock('@tanstack/react-router', async (original) => {
   const { mockRouter } = await import('../extensions/test-router.js');
@@ -224,4 +224,26 @@ describe('record right-click menu', () => {
     }
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/app/r/a'));
   });
+});
+
+it('keeps the first record button visible and offers remaining actions without running them', async () => {
+  const buttons = ['Enrich', 'Check company', 'בדיקת פרטים'].map((label, i) => ({
+    label,
+    functionId: String(i),
+    installationId: 'i',
+  }));
+  vi.spyOn(api, 'extensionRecordButtons').mockResolvedValue({ buttons } as never);
+  const start = vi.spyOn(api, 'runExtensionRecordButton').mockResolvedValue({ id: 'run' });
+  vi.spyOn(api, 'extensionRecordButtonRun').mockResolvedValue({
+    status: 'succeeded',
+    code: null,
+  } as never);
+  const report = mount(<RecordRunButtons record={records[0] as PresentedRecord} />);
+  expect(await screen.findByRole('button', { name: 'Enrich' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'More' }));
+  expect(items()).toEqual(['Check company', 'בדיקת פרטים']);
+  expect(start).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('menuitem', { name: 'בדיקת פרטים' }));
+  expect(start).toHaveBeenCalledWith(buttons[2], 'a');
+  await vi.waitFor(() => expect(report).toHaveBeenCalledWith('“בדיקת פרטים” finished.'));
 });

@@ -7,7 +7,7 @@ const PROPOSAL = '33883890-1e98-4591-8859-c6d6ed7e8ecd';
 export const services: Template = {
   name: 'services',
   extends: 'starter',
-  version: 3,
+  version: 4,
   label: 'Services',
   description:
     'Agencies, consultants, advisors and freelancers: projects or engagements delivered for ' +
@@ -23,6 +23,7 @@ export const services: Template = {
         labelPlural: 'Projects',
         description: 'Work delivered for a client.',
         labelField: 'name',
+        summaryFields: ['status', 'endDate', 'budget'],
         fields: [
           {
             universalId: '5c09f030-9751-4dcf-8b85-08d98fd5d6d8',
@@ -92,6 +93,7 @@ export const services: Template = {
         labelPlural: 'Proposals',
         description: 'An offer sent to a client.',
         labelField: 'name',
+        summaryFields: ['status', 'amount', 'company'],
         fields: [
           {
             universalId: 'eb528f5c-f4f5-4999-b5e4-55367c283308',

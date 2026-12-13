@@ -230,6 +230,7 @@ export async function persistSchema(
       before.labelPlural !== object.labelPlural ||
       before.description !== object.description ||
       before.labelFieldId !== object.labelFieldId ||
+      (before.summaryFieldIds ?? []).join() !== (object.summaryFieldIds ?? []).join() ||
       before.isProtected !== object.isProtected ||
       before.status !== object.status
     ) {
@@ -237,6 +238,7 @@ export async function persistSchema(
         update object_types set name_singular = ${object.nameSingular},
           name_plural = ${object.namePlural}, label_singular = ${object.labelSingular},
           label_plural = ${object.labelPlural}, description = ${object.description},
+          summary_field_ids = ${object.summaryFieldIds ?? []}::uuid[],
           label_field_id = ${labelFieldId}, is_protected = ${object.isProtected},
           status = ${object.status}, updated_at = now()
         where id = ${objectId}`;

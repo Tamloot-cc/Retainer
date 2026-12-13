@@ -451,7 +451,7 @@ export function Page({
       <header
         className={cn(
           'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5',
-          record ? 'min-h-16 py-2' : 'h-12',
+          record ? 'min-h-16 flex-wrap gap-y-0 py-2 @[46rem]/record:flex-nowrap' : 'h-12',
         )}
       >
         {hasNavigation ? (
@@ -466,7 +466,12 @@ export function Page({
             </Button>
           </DialogPrimitive.Trigger>
         ) : null}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+        <div
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-1.5 text-sm',
+            record && '@max-[46rem]/record:contents',
+          )}
+        >
           {!record && eyebrow ? (
             <>
               {eyebrowLink ? (
@@ -490,13 +495,16 @@ export function Page({
             </>
           ) : null}
           {record ? (
-            <div className="flex min-w-0 flex-1 flex-col @[46rem]/record:flex-row @[46rem]/record:items-center">
-              <div className="flex min-w-0 items-center gap-2.5 @[46rem]/record:w-[var(--profile-width)] @[46rem]/record:shrink-0 @[46rem]/record:pe-10">
+            <div className="contents min-w-0 flex-1 @[46rem]/record:flex @[46rem]/record:items-center">
+              <div className="flex min-w-0 items-center gap-2.5 @max-[46rem]/record:flex-1 @[46rem]/record:w-[var(--profile-width)] @[46rem]/record:shrink-0 @[46rem]/record:pe-10">
                 <span className="hidden @[46rem]/record:flex [&>span]:size-9 [&>span]:text-sm">
                   {avatar}
                 </span>
                 <div className="min-w-0">
-                  <h1 className="truncate text-base font-semibold">
+                  <h1
+                    className="line-clamp-2 text-base font-semibold [overflow-wrap:anywhere]"
+                    title={typeof title === 'string' ? title : undefined}
+                  >
                     <bdi>{title}</bdi>
                   </h1>
                   {eyebrowLink ? (
@@ -509,7 +517,7 @@ export function Page({
                   ) : null}
                 </div>
               </div>
-              <div className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @[46rem]/record:text-sm @[46rem]/record:text-secondary-foreground">
+              <div className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @max-[46rem]/record:order-last @max-[46rem]/record:basis-full @max-[46rem]/record:pt-1 @[46rem]/record:flex-1 @[46rem]/record:text-sm @[46rem]/record:text-secondary-foreground">
                 {description}
               </div>
             </div>

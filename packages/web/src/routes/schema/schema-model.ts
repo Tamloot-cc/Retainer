@@ -209,6 +209,10 @@ export function describeOperation(op: SchemaOperation, objects: ObjectView[]) {
       const parts = [
         op.labelSingular !== undefined && `singular label ${quote(op.labelSingular)}`,
         op.labelPlural !== undefined && `plural label ${quote(op.labelPlural)}`,
+        op.summaryFields &&
+          (op.summaryFields.length
+            ? `record summary ${op.summaryFields.join(', ')}`
+            : 'clear record summary'),
         op.labelField !== undefined && `label field ${op.labelField}`,
         op.description !== undefined &&
           (op.description ? `description ${quote(op.description)}` : 'clear description'),
@@ -285,6 +289,10 @@ export function describeDiffOp(
       const flag = FLAG_WORDS[s(op.property)];
       if (flag) return `Change ${where}: ${op.to ? flag[0] : flag[1]}`;
       const what = DIFF_PROPERTY_WORDS[s(op.property)] ?? s(op.property);
+      if (op.property === 'summaryFields' && Array.isArray(op.to))
+        return op.to.length
+          ? `Change ${where}: record summary ${op.to.join(', ')}`
+          : `Clear ${where} record summary`;
       if (op.property === 'labelFieldId') return `Change ${where}: ${what}`;
       if (op.property === 'labelField') return `Change ${where}: ${what} ${s(op.to)}`;
       if (op.property === 'format') return `Change ${where}: format ${textFormatLabel(op.to)}`;
@@ -457,6 +465,8 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         );
         if (o.class === 'event') g.details.push({ label: 'Kind', after: 'Event type' });
         if (o.description) g.details.push({ label: 'Description', after: o.description });
+        if (o.summaryFields?.length)
+          g.details.push({ label: 'Record summary', after: o.summaryFields.join(', ') });
         if (o.labelField)
           g.details.push({
             label: 'Label field',
@@ -466,6 +476,14 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
       }
       case 'update_object': {
         const g = group(op);
+        if (op.property === 'summaryFields') {
+          g.details.push({
+            label: 'Record summary',
+            before: op.from.join(', ') || undefined,
+            after: op.to.join(', ') || undefined,
+          });
+          break;
+        }
         if (op.property === 'labelField') {
           g.details.push({
             label: 'Label field',
