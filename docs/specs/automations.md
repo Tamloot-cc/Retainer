@@ -12,10 +12,8 @@ requires converting existing jobs or republishing a voice agent.
 
 ## 1. The decision
 
-Give people **Automations** in the workspace and **New automation** in
-that page. A person describes work. Retainer figures out whether to do it
-once, save it for reuse, answer a line, or combine those capabilities.
-Only ask about choices that change what will happen.
+In **Automations** choose **New automation** and describe the work.
+Retainer proposes how to run it and asks only about consequential choices.
 
 | What I ask for | What I see | What Retainer keeps |
 | --- | --- | --- |
@@ -25,66 +23,36 @@ Only ask about choices that change what will happen.
 | “Answer our main number and book appointments.” | Reception · Incoming calls | A published voice agent and its line |
 | “If they leave without booking, follow up tomorrow.” | Reception · Incoming calls and follow-up | The same agent, with a linked shared plan for the follow-up |
 
-Three questions govern the design.
+Authorizing work for Dana never authorizes it for future customers.
+Jobs owns durable work and the voice service owns live conversations.
+Use their existing entities, permissions and scheduler.
 
-1. **What did I delegate?** One request, a reusable instruction, or ongoing responsibility for a line.
-2. **What needs me?** A decision, missing access, a failed attempt, or a paused automation.
-3. **What happened to Dana?** A history of the work and its result, including the call.
-
-A user never has to choose an engine or draw a workflow. Preserve the
-difference between authorizing work for Dana and authorizing it for future
-customers. Keep live conversations in the voice service. Keep durable work
-in Jobs. Use the existing entities as the source of truth. There is no new
-universal automation table, scheduler, permission system or interpreter.
-
-### Scope
-
-Ship the unified workspace, start once at a specified time, **Make reusable**,
-and authoring for calls and subsequent work. Preserve all current entry
-points and data. The narrow new inbound rule covers answered telephone
-calls with a known contact. Existing text, web, preview, missed-call and
-general event behavior continues. This proposal adds no campaign dialer,
-provider, enforced calling hours, visual builder or universal activity feed.
+Keep existing data and work in progress. With no outside users, replace
+old clients, request formats and Chat sessions without compatibility paths.
+Only answered telephone calls with one identified contact qualify for the
+new inbound rule. Other channels and general event rules stay unchanged.
+No campaign dialer, enforced calling hours, new provider or visual builder.
 
 ## 2. Research and constraints
 
-### What the product does today
-
-| Evidence on main | Consequence |
-| --- | --- |
-| [Jobs list](../../packages/web/src/routes/jobs/list.tsx) reads shared plans, live jobs with hidden parents and one-offs separately. Each shared row requests counts and stuck jobs. [Jobs reads](../../packages/server/src/reads/jobs.ts) apply different visibility rules to definitions and work. | A flat client merge breaks pagination and can lose a person's work. A shared name grants no access to another member's jobs. |
-| [Job drafts and Start](../../packages/server/src/jobs/service.ts) already prepare both kinds. [Database constraints](../../packages/server/src/db/schema.ts) enforce one job per one-off plan for its lifetime. [The engine](../../packages/server/src/job-runtime/engine.ts) moves shared jobs to newly approved versions between runs. | One-off work already has a plan. Frequency, reusability and authorization are different decisions. A manual shared plan can have zero triggers. |
-| [Inbox delivery](../../packages/server/src/job-runtime/delivery.ts) can advance the next run immediately. A [timer](jobs.md#7-the-timer-a-job-schedules-its-own-next-look) is a deadline to look again. | A timer alone cannot promise “no earlier than ten.” A cron rule would also introduce repeat and disable races. |
-| [Outbound admission](../../packages/server/src/voice-agents/outbound.ts) uses the agent's active version and the approved number. [Call settlement](../../packages/server/src/job-runtime/calls.ts) routes results and callbacks. [Integration cases](../../packages/server/test/api/job-calls.test.ts) include an uncertain dial, concurrent callbacks and Stop. | Reuse this implementation. A call can finish while its job sleeps. An independent inbound call needs no job at all. |
-| [Event logging](../../packages/server/src/memory/customer-event.ts) distinguishes participants from records touched during a call. [Feed processing](../../packages/server/src/jobs/sources.ts) skips settled calls. [Generic event routing](../../packages/server/src/job-runtime/events.ts) may wake multiple jobs before checking start triggers. | An event type alone cannot identify the answering agent or the person to follow up with. Select the participant before any wake or start. |
-| [Chat tools](../../packages/server/src/agent-sessions/tools.ts), [feature builds](../../packages/server/src/builds/service.ts), [voice proposals](../../packages/server/src/voice-agents/service.ts) and [Jobs authoring](jobs-authoring.md) have separate review and credential rules. [The CLI](../../packages/cli/src/index.ts) has additional elevated controls. | One conversation can prepare both parts. A kept voice proposal still needs publication. Never infer approval from the other part. |
-
-Where design documents and code differ, use the linked implementation as
-the baseline. In particular, [outbound calls](voice-agents-outbound.md) and
-cross-surface Jobs drafting postdate the outstanding-work list in
-[Jobs §17](jobs.md#17-where-the-code-differs-from-the-first-design).
-The two runtimes, lock order and server layers are described in
-[Architecture](../../ARCHITECTURE.md). This is source and documentation
-research. It establishes neither deployment status nor user preferences
-measured in production.
-
-### What other products teach us
-
-| Primary source | Evidence and design choice |
-| --- | --- |
-| [HubSpot workflow enrollment](https://knowledge.hubspot.com/workflows/manually-enroll-objects-into-workflows) | A workflow can accept a person manually or through criteria. Put the start method in the description. Keep approval for future people explicit. |
-| [Airtable automation history](https://support.airtable.com/articles/3669392397-Getting-started-with-Airtable-automations) and [n8n executions](https://docs.n8n.io/workflows/executions/all-executions/) | Airtable distinguishes run and revision history. n8n lets people find executions across workflows by status. Keep activity inside the automation and surface exceptions across the workspace. |
-| [EventBridge schedule types](https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html) and [Temporal missed schedules](https://docs.temporal.io/references/service-metrics#schedule_missed_catchup_window) | One-time scheduling has a date and zone. Recovery after an outage needs a policy of its own. Resolve the instant at review and show how late work may start. |
-| [ElevenLabs post-call events](https://elevenlabs.io/docs/eleven-agents/workflows/post-call-webhooks) | The speaking agent and an individual conversation have separate identities. A finished conversation and a failed connection convey different evidence. Route follow-up from the recorded outcome. |
-
-These are design precedents. Retainer needs no new external service.
-The proposed labels and late-start window should be tested during rollout.
+- [Jobs reads](../../packages/server/src/reads/jobs.ts) authorize plans and
+  jobs separately. Group and paginate visible work on the server.
+- [Start](../../packages/server/src/jobs/service.ts) already supports both
+  kinds of plan. Each one-off can have only one job for its lifetime.
+  [Inbox delivery](../../packages/server/src/job-runtime/delivery.ts) can
+  make a job ready at once, so scheduling needs a first-claim check.
+- [Call settlement](../../packages/server/src/job-runtime/calls.ts) takes
+  precedence over the [feed](../../packages/server/src/jobs/sources.ts).
+  [Generic routing](../../packages/server/src/job-runtime/events.ts) can
+  wake jobs for several linked records. Inbound follow-up must select the
+  [logged participant](../../packages/server/src/memory/customer-event.ts) first.
 
 ## 3. The workspace
 
-Replace the two sidebar links with **Automations** at `/automations`
-inside the current workspace. Keep search aliases for Jobs, Plans and Voice
-agents. Keep direct detail URLs and the public call URL intact.
+Replace the two sidebar links with **Automations** at `/automations`.
+Keep Jobs, Plans and Voice agents as search aliases. Drop the old list
+URLs without redirects. Keep job, plan, voice agent, draft, review,
+version and public call links. Back restores the originating filter.
 
 ```text
 Automations                                      + New automation
@@ -107,114 +75,74 @@ Confirm David's appointment                                Done
 Once · Confirmed yesterday
 ```
 
-Use the existing list, status and breadcrumb components. A row opens the
-work directly. A secondary line says when it starts or what it is waiting
-for. Show the next meaningful date in workspace time. Include the original
-zone if different. Display a result only when the stored outcome supports
-it. Never infer “Confirmed” from an answered call.
+Rows open the work directly. Show the start or wait condition in workspace
+time, adding the original zone if different. Only show supported results.
+An answered call alone never means “Confirmed”.
 
 ### What gets a row
 
-- **Once** opens the job, with instructions, record, next step, decision,
-  activity and result. Never show its private plan as another row. Pending
-  one-off reviews stay in Chat and their review link until accepted.
-- **Reusable** opens the existing plan with its instructions, start methods,
-  activity and settings. Show the matching record and next action for work
-  needing attention. Expand or open to see all permitted jobs. A 5,000-person
-  campaign occupies one row. Keep the existing manual, record and bulk
-  starts, trigger preview, sweeps, held work, version review and limits.
-- **Incoming calls** opens the agent with its greeting, lines, test controls,
-  publication history, conversations and any linked follow-up (§7). Preserve
-  web links and text channels. Label an outbound-only agent **Available for
+- **Once** opens the job. Never show its private plan as another row.
+  Pending one-off reviews stay in Chat until accepted.
+- **Reusable** opens the existing plan with its start methods, activity and
+  settings. Its jobs sit under it, so a 5,000-person campaign is one row.
+  Show the record and next action for work needing attention.
+- **Incoming calls** opens the agent with its lines, conversations and any
+  linked follow-up (§7). Label an outbound-only agent **Available for
   calls**. Publishing alone makes no claim that a number answers.
-- A reusable caller may serve many automations. Keep it discoverable once
-  in the list. Link to it from callers and show **Used by** with visible
-  dependencies only. Never copy its definition into each job.
-- If a visible live job's parent is hidden, give it an individual row.
-  If its parent is archived and still has visible live work, keep that work
-  reachable in All and Active. Show **Archived · work continues** when
-  the parent is visible. Never expose a hidden parent through a link.
-- Shared drafts and kept voice proposals follow existing visibility.
-  Show **Draft** or **Awaiting publication** when there is no active version.
-  A pending edit leaves the live status visible. Unkept builds and private
-  reviews retain their original access and lifetime.
+- A caller that serves many automations appears once, with **Used by**
+  listing only the dependencies the viewer may see.
+- A visible live job whose parent is hidden or archived gets its own row.
+  Never expose a hidden parent through a link.
+- Shared drafts and kept voice proposals follow existing visibility and
+  show **Draft** or **Awaiting publication** when no version is active.
 
 ### Filters and attention
 
-**All** includes accessible definitions and individual work as above.
-**Active** includes scheduled, running, waiting and actionable work, plus
-enabled standing automations and live lines. A manual-only definition at
-rest is **Ready** in All. **Completed** shows terminal individual work,
-including accessible shared executions, most recent end first. Show Done,
-Stopped or Expired and the outcome. A standing plan never becomes Done
-because one job finished. Keep conversation history under its agent.
+- **All** puts attention first, then ongoing work, then idle and finished items.
+- **Active** includes scheduled, running and waiting jobs, enabled rules
+  and live lines. An idle manual plan is **Ready** in All.
+- **Completed** shows individual jobs (Done, Stopped or Expired), latest
+  end first. A finished job never marks its standing plan Done.
+- **Needs attention** groups assigned questions, stuck jobs, decisions on
+  external actions, blocked triggers, failure pauses, missed starts and
+  actionable reviews by visible parent. Intentional pauses are neutral.
+  Question assignment alone grants only the question. Link it to Review.
 
-**Needs attention** includes a question assigned to me, a visible stuck job,
-an unresolved external action needing my decision, a blocked trigger, a
-failure pause, a missed start, or a review I can act on. Group by visible
-parent, with direct links to the relevant item. Preserve the separate Review
-inbox. Being someone's question recipient grants access to the question
-under its existing rules, never to the whole job. If only the question is
-visible, link directly to Review with its allowed fields. Intentional pause
-alone is neutral. Order attention first in All, then ongoing work, then idle
-and historical items. A paused parent can still have in-flight work.
-
-Use visible buttons with explicit scope, such as **Stop this job**, **Pause
-follow-up** and **Pause voice agent**. Explain when pausing an agent
-also prevents outbound calls. Show affected
-lines, active work and other uses the viewer may see. Explain what happens
-to pending and in-flight work. Never offer one ambiguous Pause or Retry for
-a combined automation. Keep distinct confirmations for retrying an
-uncertain effect, stopping all work and discarding held starts.
+Buttons name their scope: **Stop this job**, **Pause follow-up**, **Pause
+voice agent**. Never offer one ambiguous Pause or Retry for a combined
+automation. Say when pausing an agent also prevents outbound calls, and
+what happens to pending and in-flight work.
 
 ### Mobile, accessibility and failure
 
-At 320 and 390 CSS pixels stack title, status and description. Keep the
-primary action and filters reachable by touch. Use full action names,
-keyboard focus, tooltips for icons, direction isolation for numbers and
-mixed-language names, and logical CSS for RTL. Keep the URL's filter and
-the list's scroll position on Back. Test Hebrew and English. Follow
-[web design](web-visual-design.md).
+Follow [web design](web-visual-design.md): stacked rows at 320 and 390 CSS
+pixels, keyboard and touch access, RTL with direction isolation for
+numbers and mixed-language names, in Hebrew and English.
 
-If Jobs is disabled, retain voice management. If calling is unavailable,
-retain Jobs and any permitted voice history, and say what is unavailable.
-If Chat is unavailable, keep inspection and authorized controls usable.
-Distinguish no work, no matches, missing permissions, partial results,
-loading, stale data and failure. Never replace a failed read with an empty
-state. Retain successful sections, allow retry of failed reads, and clear
-sensitive cached content on definitive access loss or identity change.
+If Jobs, calling or Chat is unavailable, keep what still works and say
+what is missing. Never replace a failed read with an empty state. Clear
+cached content when the viewer loses access or the identity changes.
 
 ## 4. Creating, reviewing and reusing work
 
 ### One start in Chat
 
-**New automation** opens `/chat?new=automation`. Suggested prompts include
-“Follow up with someone”, “When a lead arrives…” and “Answer our phone”.
-The existing job and voice chat starts keep their hints. A record action
-still supplies its record. The user can correct the agent in plain language.
+**New automation** opens `/chat?new=automation` for members who can make
+changes when Chat is available. Suggest only available work, such as
+“Follow up with someone” or “Answer our phone”. Keep the selected record
+when starting from a record action.
 
-1. Read available capabilities and the relevant guides. Resolve records,
-   connected accounts, published callers, numbers, schema and time zone.
-   Prefer a suitable approved automation or caller already in the workspace.
-   Never silently edit an agent that other work depends on.
-2. Establish the goal, who is affected, when to act, when to stop, whose
-   account to use and what the automation may do. Ask only for material
-   ambiguities. “Follow up until Dana answers” is one request even if it
-   takes several attempts. “Every Monday” needs continuing authorization.
-3. Show one plain-language summary above the existing review controls. Use
-   the name as title and keep the complete goal as instructions. Include
-   concrete targets, time, channels, acting member, accounts, permissions,
-   effective limits, stop conditions and any unresolved dependency. Keep
-   exact code, versions and technical diagnostics available on expansion.
-4. Validate the precise candidate. A dry run states where simulation stops.
-   A voice preview exercises a simulated conversation. Neither test dials a
-   customer, writes a booking or proves the other part works.
-5. Follow the saved review across reloads. A link or card opening is a read.
-   Show pending, invalid, superseded, expired, approved and live states
-   accurately. After an ambiguous response, refresh the receipt before
-   offering another action. Never automatically retry a consequential write.
-
-Example review for a one-time request, using a proposed one-hour start window.
+1. Check capabilities and resolve targets, accounts and time zone. Prefer
+   existing approvals. Never silently edit a shared caller. Clarify only
+   material choices. “Until Dana answers” is one request. “Every Monday”
+   needs continuing authorization.
+2. Validate the exact candidate. Dry runs and voice previews neither dial
+   customers nor write bookings. Each tests only its own part.
+3. Summarize the goal, targets, timing, channels, acting member, accounts,
+   permissions, limits, stop conditions and missing dependencies above the
+   review controls. Expand for code and versions. On reload or an uncertain
+   response, read the saved review and receipt before offering another
+   action. Never automatically retry a consequential write.
 
 ```text
 Call Dana
@@ -231,217 +159,123 @@ No answer or unclear booking → ask me.
 [Review access and limits]                 [Schedule call]
 ```
 
-Only show a claim like “one attempt” if the reviewed limits and plan
-support it. Distinguish restrictions enforced by Retainer from instructions
-given to an agent. A focus record alone does not restrict all plan reads
-to that record. Show the actual grant, including broader object access.
+Show a claim like “one attempt” only if the reviewed limits support it.
+Distinguish what Retainer enforces from instructions given to an agent.
+Show the actual grant: a focus record does not restrict the plan's reads
+to that record.
 
 ### Decisions and authority
 
 | Decision | Person and effect |
 | --- | --- |
-| Start or schedule once | The owning editor/admin confirms exact input, focus, version, timing and accounts through the signed Start flow. One durable request. |
-| Save for the team | An eligible author prepares a shared candidate. An admin approves a version. Show how many live jobs would adopt an edit on their next run. |
-| Act on a member's behalf | The named member consents to the version and its accounts. Keep the existing consent requirements and revocation checks. |
-| Enable a start rule | An admin enables the specific reviewed trigger after prerequisites. Show a sample and scope where supported. Approval alone starts nothing on a new plan. Existing enabled triggers on an edited plan remain visible. |
-| Publish or change a voice agent | Keep the proposal, then require the existing admin decision. Disclose affected lines, outbound use, actions, recording settings and account consent. Assigning a line remains a distinct decision. |
-| Start an approved record action | Keep current member checks and the exact single or bulk review. Do not make every record start a new definition. |
+| Start or schedule once | The owning editor or admin confirms exact input, focus, version, timing and accounts through the signed Start flow, in their browser session. |
+| Save for the team | An eligible author prepares a shared candidate. An admin approves a version. Show how many live jobs would adopt an edit. |
+| Act on a member's behalf | The named member consents to the version and its accounts, as today. |
+| Enable a start rule | An admin enables the specific reviewed trigger. Approval alone starts nothing on a new plan. |
+| Publish or change a voice agent | Keep the proposal, then the existing admin decision. Before it, show the affected lines and the visible work that uses the agent, since later calls use the new version. Assigning a line remains a distinct decision. |
+| Start an approved record action | Current member checks and the exact single or bulk review. |
 
-Keep existing access for each operation. Agents can prepare and explain.
-The combined review adds no permission to decide. Preserve the CLI's
-existing authorized controls, including elevated exact-version approval.
-One-off Start continues to require the owner's browser session. Derive the
-Actor from the credential. Recheck membership, scopes, account generations,
-consent, revision and live availability inside the relevant operation.
-The most permissive part of a combined request never authorizes the rest.
+Keep each operation's credential and access checks. Derive the Actor from
+the credential. Preparing both parts grants no additional approval rights.
 
 ### Make reusable
 
-Offer this on an owned, started one-off, including a finished one, while
-the member can read it and propose shared work. Open a new conversation
-with the source job ID and version. Read only the authorized instructions,
-criteria and capability names. Start with a new, blank shared draft. Ask
-what varies and suggest a manual record action unless the request names
-a recurring rule.
+Owners who can read a started or finished one-off and propose shared work
+can open a private chat from its job ID. Ask what varies. Suggest a manual
+record action unless asked for a rule. Show the owner “Call the selected
+contact” in place of “Call Dana tomorrow”, removing personal details even
+from the title and goal.
 
-For “Call Dana tomorrow” suggest “Call the selected contact”. Replace the
-fixed target with a focus, remove the date and personal context, and show
-what the team will see. Do not clone code, inputs, transcripts, notes,
-receipts, account bindings, grants, consent, timers or prior actions. The
-source may contain personal data even in its title or goal. Present the
-generalized text to the owner privately **before** creating a shared
-candidate. A newly generated plan must resolve fresh permissions, validate
-and go through ordinary shared approval. Never carry over another person's
-consent. Cancel leaves the original intact. Saving cannot repeat the call.
-
-Use existing `prepare_job` with `kind: shared`, no edit target and the
-normal draft idempotency key. A retry reopens the same proposal. The
-original runs and history remain private under their existing rules.
-“Do this again for Dana” creates a fresh one-off review instead.
+Only after the owner accepts the generalized text, use `prepare_job` with
+`kind: shared` and no edit target. Generate fresh code and permissions.
+Copy no inputs, history, account bindings, consent or execution state.
+Ordinary shared approval applies. Saving leaves the private job unchanged
+and cannot repeat the call. “Again for Dana” needs a fresh one-off review.
 
 ## 5. Once, at a particular time
 
 ### Contract
 
-“Now” remains the default. “Once at…” adds a constraint on the first
-execution of a one-off. The job exists as soon as its owner schedules it.
-A subsequent reply, note or timer can never cause an early call. Later
-visits use the normal inbox and timer. Recurring schedules, sweeps and
-reusable manual starts retain their current meanings.
+Default to **Now** or schedule as far ahead as needed. The one-off exists
+immediately. Only the first run is gated, and no reply, note or timer can
+start it early. Later runs use normal inbox and timer rules.
+Carry optional `startAt` through authoring, prepared Start, review and
+confirmation, e.g. `{"at":"2026-12-14T10:00:00+02:00","timeZone":"Asia/Jerusalem"}`.
 
-Add an optional `startAt` to the one-off authoring input, prepared Start,
-Start confirmation and review response. Example for Jerusalem in winter.
-
-```json
-{
-  "startAt": {
-    "at": "2026-12-14T10:00:00+02:00",
-    "timeZone": "Asia/Jerusalem"
-  }
-}
-```
-
-- Resolve natural language in the workspace zone unless the person specifies
-  one. Ask when the date or zone is ambiguous. Require an ISO instant
-  with explicit offset and a valid IANA zone. Verify the wall time and
-  offset agree. Reject nonexistent local times. For a repeated hour ask
-  which occurrence, then show its offset. Retain the reviewed instant and
-  zone across workspace changes. Render the actual date on review.
-- Require a future instant both on preparation and on new confirmation.
-  Return a stale-time conflict if it passed. Check for a prior receipt
-  **first** on replay under the original identity, even after the deadline.
-  Changing time requires a new review. Omission means Now only on an
-  unscheduled draft. Reject omitted or changed schedule data on confirmation
-  of a scheduled draft, including from old clients. Require an explicit
-  schedule acknowledgment in the signed confirmation, distinct from
-  blindly echoing the server's prepared input.
-- In v1 the proposed window for the first lease is
-  `[at, at + 60 minutes)`. Show the exact closing time. This protects
-  against an unexpected overnight start after downtime. It is a start
-  window, with no guarantee of an exact dial time. Ordinary run limits,
-  retry rules and the plan's instructions govern subsequent effects. If a
-  strict send deadline is essential, explain this limitation before review.
-- The owner can **Cancel scheduled job** with the existing Stop path. Offer
-  **Schedule again** as a fresh review after cancellation or a missed start.
-  No in-place retiming or automatic catch-up. A stopped request cannot
-  authorize a second job even with a new delivery key.
+- Default to the workspace zone. Clarify ambiguous dates, zones and
+  repeated hours. Reject nonexistent times or offsets inconsistent with
+  the IANA zone. Keep the reviewed instant and zone across settings changes.
+- Check for a matching receipt under the original identity before replay
+  validation. Otherwise require a future time at preparation and Start.
+  Reject stale times. Require explicit signed confirmation of the reviewed
+  schedule. Any change needs fresh review.
+- Show the first-lease window `[at, at + 60 minutes)` and exact closing
+  time. Explain that the dial or send may happen later. Pauses, downtime
+  and capacity limits never extend the window.
+- **Cancel scheduled job** uses Stop. **Schedule again** requires a new
+  review after cancellation or a missed start. Never retime or catch up automatically.
 
 ### Storage and processing
 
-Persist the normalized instant and zone on `job_drafts`, then on `jobs`
-with a fixed `start_before` calculated at approval. Add nullable, paired,
-one-off-only fields. Preserve the original request timestamp in
-`started_at`. Use the first run's claim for “Began work”. Set
-`expires_at = scheduled instant + maxDays × 24h`. Waiting before the
-requested time consumes no run, send or execution day. Existing rows with
-null fields keep their behavior.
+Store the instant and zone together on one-off drafts and jobs, null for
+immediate starts. Keep `started_at` as request time. Always calculate
+`expires_at` from the scheduled instant plus `maxDays × 24h` for scheduled
+jobs. Waiting costs no run, send or execution day.
 
-1. Extend prepare hashing, draft reconstruction, revision comparisons,
-   Start proof, request hash and receipt replay with the same canonical
-   timing data. Preserve old hashes when absent. The server derives the
-   window and signs it in the review. No schedule fields in executable
-   user input. Keep the unique one-off index and current routing locks.
-2. In the Start transaction create one job in `waiting`, one Start inbox
-   entry and its receipt. Clamp `next_run_at` to the approved instant. Set urgent priority no earlier than that instant.
-   Derive **Scheduled** while live, before the instant, with zero runs.
-   At the instant show **Queued** until the first claim. No new job state.
-3. Clamp every ready-time write before the first run, including
-   `appendJobInbox`, retries and administrative paths. Preserve pending
-   notes. Apply the lower bound in candidate selection **and** after the
-   job row lock in `claimOne`, using database time. Never claim a run
-   merely to wait. Keep due-work discovery indexed, without busy polling.
-4. At claim recheck authority and normal stop rules. A missed window with
-   zero runs becomes terminal `expired` with reason `missed_start` and
-   **Needs attention**. No final run or side effect. Also handle this in
-   expiry processing before normal final-run logic, including stuck jobs
-   and a workspace down past `expires_at`. Include the deadline in
-   discovery and sweep selection even when no job is claimable. Once a
-   lease was issued, reuse normal fenced recovery, never another Start.
-   Closing a missed job removes it from due work. Let its owner dismiss
-   the attention item or open a fresh review. Persist an optional
-   `missed_start_acknowledged_at` on that job through an owner-only,
-   idempotent acknowledgment. Preserve the Expired result in history.
-5. Serialize cancellation with claim and effect admission. If Stop wins,
-   no claim. If claim wins, show current progress and normal Stop behavior.
-   A submitted external action may already have happened. Keep any evidence
-   or Unknown outcome and never promise cancellation of a delivered effect.
-   Apply existing focus merge, deletion, opt-out and loss-of-access rules.
-
-A one-time request can also mean “the next time this happens”. That needs
-a consumed event subscription with different authorization and expiry.
-Do not translate it into a recurring rule or claim this time-based feature
-supports it.
+1. Bind timing to preparation and request hashes, Start proof and receipt.
+   The server derives, signs and persists `start_before`. Keep timing out
+   of executable input. Prepare pre-change drafts again.
+2. Atomically create one waiting job, Start inbox entry and receipt. Until
+   the first claim, show **Scheduled** before the window and **Queued**
+   within it unless stuck or paused. Show missed starts at the deadline
+   even if expiry processing lags.
+3. Before the first run clamp `next_run_at` and urgency to the scheduled
+   instant or later on every write, including `appendJobInbox`. Apply the lower
+   bound in candidate selection **and** after the job row lock in
+   `claimOne`. For the first lease, sample `clock_timestamp()` once after
+   authority and stop checks, at lease insertion. Use that instant for
+   both bounds and `claimed_at`. Never claim a run merely to wait.
+4. Discover deadlines even for paused or stuck jobs. At or after the
+   deadline, claim and expiry paths close live zero-run jobs as `expired`
+   with `missed_start` and **Needs attention**. No final run or effect.
+   After a first lease use fenced recovery, never another Start.
+   The owner clears the attention item with an idempotent acknowledgment
+   stored as `missed_start_acknowledged_at`.
+5. Serialize Stop with claim and effect admission. Stop prevents later
+   claims and admissions. Already admitted actions may still complete.
+   Preserve their evidence or Unknown outcome.
 
 ## 6. Outbound calls and combined setup
 
-A call is already a job action. Reuse `retainer.calls.place`, job intent
-slots and the existing delivery. The plan names a published agent with an
-outbound greeting and a permitted workspace number. That number may be
-answered by another agent. The job controls the person, timing, purpose,
-send budget and subsequent work. The voice agent controls how to talk,
-its scoped reads, booking and other real-time actions. The two grants do
-not combine. The conversation pins the version active at admission.
+Reuse `retainer.calls.place`, intent slots and [outbound admission](../../packages/server/src/voice-agents/outbound.ts).
+The job chooses the person, timing, purpose, send budget, published caller
+with outbound greeting and permitted number. Another agent may answer that
+number. Admission pins the caller's then-active version. Its reads and
+booking actions remain separately authorized.
 
-```text
-Job requests call → conversation and intent commit → provider accepts
-Job waits            voice agent speaks and can book during the call
-Job wakes once    ← outcome, summary and event reference when available
-```
-
-Provider acceptance means placed. Only the result establishes whether a
-person answered. An uncertain dial waits for evidence or explicit approval
-of another attempt. Keep current voicemail, capacity, cooldown, callback,
-hang-up and failure handling. A booked appointment must never be booked
-again by the follow-up. Check live records before the next action. If a
-requested fallback such as WhatsApp lacks a granted send tool, disclose
-the gap and ask for a supported alternative.
+Provider acceptance means placed. Only the result establishes an answer.
+An uncertain dial waits for evidence or explicit approval to retry. Check
+live bookings before follow-up (§7). If a fallback channel lacks a granted
+send tool, ask for an available alternative.
 
 ### When the caller or receptionist still needs to be built
 
-Prepare both parts in the same conversation. Avoid authorizing a job
-against an invented agent ID. Use a staged review with the following
-states visible to the requesting member.
+1. **Voice draft.** Prepare the voice definition with `prepare_build` and
+   keep the intended job's goal and start description in the private
+   conversation, never in the workspace voice proposal. Show “Follow-up
+   proposed · waiting for a published agent”. There is no job draft yet.
+2. **Published.** After an admin publishes the kept proposal, resolve the
+   real agent, number or line and prepare the exact job with `prepare_job`.
+   For a caller that is already published, start here.
+3. **Job ready.** Review and Start once, or approve the reusable plan,
+   obtain consent and enable the rule.
 
-| State | Available action |
-| --- | --- |
-| Voice draft and proposed work | Test the voice draft, review the proposed job instructions and refine either part |
-| Proposal kept | Open the specific voice proposal for admin publication |
-| Published | Resolve the real agent, number or line, then prepare the exact job and validate it |
-| Job ready | Review and Start once, or approve the reusable plan, obtain consent and enable the rule |
-| Partially active | Show exactly which line or job works and the missing step. Resume there |
-| Ready | Show the active components, links and evidence of their last use |
-
-For a new caller, include the intended job's **goal and start description**
-in the originating private conversation or the caller's local drafting
-context. Prepare the voice definition with `prepare_build`. Do not put
-private job inputs into a workspace voice proposal. Until publication show
-“Follow-up proposed · waiting for a published agent”. The job text is a
-proposal, with no executable job draft yet. For a ready caller skip directly
-to `prepare_job`. This keeps one creation experience without a second
-copy of executable code or a cross-service transaction.
-
-A reload renders setup from the saved Chat turn and its build reference.
-Setup progress belongs to the originating session. Revising a pending
-voice build follows its series and invalidates the pending dependency
-reference. After the job exists use its exact draft ID for further edits.
-
-**Continue setup** resumes the originating chat when authorized. Use the
-exact build ID, check the kept receipt, resolve its saved agent and proposal
-revision, then verify that proposal's published version is still current.
-Refresh capabilities and ask the agent to prepare the dependent job in a
-new interactive turn. MCP and direct CLI callers retain their own context
-and use the same references. If context is gone, start from the published
-agent and request missing instructions. Never imply that an unsaved goal
-is recoverable. Never run a background model on publication.
-
-If a different proposal won, the line changed, the trigger target moved
-or an account became unavailable, show what changed and require a refreshed
-review. Recheck the reviewed dependency at initial activation. Preserve the
-existing policy for subsequent outbound calls, which use the active agent
-version. Surface downstream effects before republishing. A failed second
-step leaves the first intact. A new line may already answer while follow-up
-is pending. Existing agents continue serving other work. Never roll back a
-publication, detach a line or enable a trigger on the user's behalf.
+Show what is live and what remains. **Continue setup** checks the saved
+build ID and current publication, refreshes capabilities and resumes in
+an interactive turn. Ask for missing context. Reopen an existing job draft
+by ID. Publication never launches a background model or enables a rule.
+A changed proposal, line or account requires fresh review. If job setup
+fails, the published line keeps answering.
 
 ## 7. Incoming calls with follow-up
 
@@ -449,301 +283,159 @@ publication, detach a line or enable a trigger on the user's behalf.
 
 “Answer our main number. If the caller didn't book, check tomorrow and
 offer a time by email.” The line answers immediately, even when all job
-workers are busy. Booking happens during the conversation. After an eligible
-call, the plan checks booking records. If already booked, finish. If clearly
-unbooked, wait until tomorrow, recheck the current record, stop conditions
-and contact method, then act within the approved grant. If the evidence is
-incomplete or a booking action is uncertain, ask a person. A summary alone
-cannot establish that a booking failed. If no reliable booking read is
-available, the builder must propose manual review or ask for access.
+workers are busy, and booking happens during the conversation. After an
+eligible call the plan checks booking records. If booked, it finishes. If
+clearly unbooked, it waits until tomorrow, rechecks the record, stop
+conditions and contact method, then acts within its grant. If the evidence
+is incomplete or a booking is uncertain, it asks a person. A call summary
+alone cannot establish that a booking failed, so without a reliable
+booking read the builder proposes manual review or asks for access.
 
 Show **After the call** on the agent detail with the linked plan's status,
-instructions, applicable line, owner of the acting account, last outcome
-and link to accessible work. The plan retains its own controls and URL.
-After enabling, nest this dedicated plan under the visible agent in All
-and Active. Propagate visible attention to the parent. Before enabling,
-after disabling or when the parent is inaccessible, show the accessible
-plan separately. Do not fold ordinary plans that merely use a caller.
+instructions, line, acting account, last outcome and a link to accessible
+work. Once enabled, nest this plan under the visible agent in the list and
+pass its attention to the parent. Otherwise show the plan as its own row.
+Plans that merely use a caller are not nested.
 
 ### Trigger and eligibility
 
-Add one typed trigger source. The following uses symbolic IDs for clarity.
+Use `mode: start`, `keyMode: record` and a source with `kind: inbound_call`,
+`agentId`, `lineId`, the event type's `objectTypeId` and the contact type's
+`focus.objectTypeId`.
 
-```json
-{
-  "mode": "start",
-  "keyMode": "record",
-  "source": {
-    "kind": "inbound_call",
-    "agentId": "<voice agent UUID>",
-    "lineId": "<phone line UUID>",
-    "objectTypeId": "<voice event type UUID>",
-    "focus": { "objectTypeId": "<workspace contact type UUID>" }
-  }
-}
-```
+Bind one line assignment to one dedicated shared plan, with no other
+enabled trigger or record button. Enforce both directions under the
+configuration lock and partial uniqueness. Reassignment never transfers
+approval. Offer to edit a conflict. Warn admins about overlapping event
+rules in other plans and leave them intact.
 
-Use actual workspace IDs from capabilities. A line ID is a particular
-assignment. Reassigning the number cannot transfer approval. In v1, allow
-one enabled follow-up per line, on a dedicated shared plan with no other
-enabled triggers or record button. A plan can have only one such enabled
-line. Block conflicting changes from either direction, including later plan
-edits. Enforce under the configuration lock and with partial uniqueness on
-enabled bindings. Do not silently replace an existing follow-up. Show
-current use and offer to edit it. General event rules in **other** plans
-remain independent. Warn an authorized admin about overlapping broad event
-rules on the same event type before enabling. Never silently disable them.
-
-Validate the active published agent and telephone assignment, event object,
-workspace contact binding, schema, plan accepting empty input, approved
-version and named member's consent. Check the line's assignment again
-under lock at enablement. Show “After an answered call on Main line, for
-one identified contact”. Preview with a synthetic eligible example and
-explicit excluded cases. A count of matching contacts today cannot predict
-calls tomorrow. Activation records the current feed position. No backfill.
+Show “After an answered call on Main line, for one identified contact”.
+Under lock verify publication, line, event and contact types, approved
+plan version and member consent. Initialize the plan cursor and trigger
+`after_position` at the feed head. Set the call cutoff with
+`clock_timestamp()` after locking. Retries preserve both boundaries and
+cursor progress. Re-enabling creates a fresh trigger without backfill.
 
 ### Routing contract
 
-Keep call completion's transaction and lock order. Do not run plan code
+Keep call completion's transaction and lock order, and never run plan code
 from a telephony callback. Use the existing change feed and occurrence
-dispatcher with a separate predicate for `inbound_call`.
+dispatcher, with `inbound_call` as its own discriminator and branch so
+generic event matching never treats it as an ordinary event.
 
-1. **Settle the originating job first.** Outbound results and inbound
-   callbacks delivered to an existing job retain `settled_for_jobs`.
-   They bypass all event starts and wakes. A callback to a live job can
-   reach it even when a different agent answers. An unclaimed inbound
-   call follows the rules below. Never match an ended job by number alone.
-2. **Pick the exact conversation.** Consume only a newly logged event
-   after activation, from the same workspace, joined by event ID to the
-   non-preview conversation. Require the configured agent and line, a
-   telephone assignment, inbound voice, `answered` outcome, matching
-   event type, and no previous settlement for Jobs. Reject text, browser
-   and test calls, missed, abandoned or failed calls, outbound calls and
-   unrelated events. No start while logging failed. A log retry can qualify
-   once only if the call itself began after activation. Check the stored
-   conversation start against the trigger's creation time as well as the
-   feed position. Missing evidence fails closed. [Recording processing](../../packages/server/src/recordings/customer-call.ts)
-   can log the event later than hang-up. Test both that path and direct
-   logging. Do not add a second producer at hang-up.
-3. **Pick the person before routing.** Require exactly one resolved customer
-   participant of the bound contact type on the event at logging. Use the
-   participant chosen by the voice logger, including a newly created
-   contact, and verify it against the original event change and conversation
-   scope. Save the logger's resolved inbound contact ID, or null, on the
-   conversation with the event in the same transaction. Use a tenant-qualified
-   reference and clear it on erasure. A null snapshot stays ineligible even
-   if someone later links the event. Exclude `about` links, appointments
-   and every other record the agent touched. Follow authorized merges to one live public survivor.
-   Never re-match by phone or infer identity from a transcript. Missing,
-   changed, ambiguous, deleted or private participants produce no outreach.
-   Show the reason on the conversation to authorized viewers.
-4. **Capture once.** Under the existing plan routing lock, check the
-   configuration and cause/depth limits. Reuse the feed receipt keyed by
-   workspace, plan, source and event position. Atomically capture at most
-   one occurrence for the selected focus, trigger, approved version and
-   event. Advance the cursor in the same transaction. Do not call the
-   generic multi-recipient wake path for this trigger. Do not set the
-   global settled bit for a follow-up, which would alter other plans.
-5. **Dispatch once.** Reuse the record-keyed occurrence path and lock
-   order. Recheck that the same trigger is enabled, its line still belongs
-   to that agent and the event and participant remain valid. Ignore a
-   stale capture with a recorded reason. Start one job or append one
-   delivery containing the event ID to the existing live job for that
-   plan and contact. Apply the existing cap, stop rules, authority,
-   consent, version movement and execution checks. Treat both the original
-   and subsequent deliveries as `start` entries carrying `triggerId`,
-   `focusRecordId` and `eventId`, as in today's record-keyed dispatcher.
-   A second distinct call can update the same live job. It cannot duplicate
-   the original event.
-   Read event content only through current job permissions.
+1. **Settle the originating job first.** Outbound results and callbacks
+   delivered to an existing job keep `settled_for_jobs` and bypass all
+   event starts and wakes, even when a different agent answers the
+   callback. Never match an ended job by number alone.
+2. **Pick the exact conversation.** Consume only an event logged after
+   activation, joined by event ID to a non-preview conversation in the same
+   workspace. Require the configured agent and line, a telephone
+   assignment, inbound voice, the `answered` outcome, the matching event
+   type and no settlement for Jobs. The conversation must also have begun
+   after the trigger's call cutoff, since
+   [recording processing](../../packages/server/src/recordings/customer-call.ts)
+   can log an event long after hang-up. Missing evidence fails closed.
+3. **Pick the person.** In the event transaction save the logger's sole
+   resolved customer participant of the bound contact type (possibly new)
+   on the conversation, or null. Use a tenant-scoped inbound reference
+   distinct from outbound `called_record_id`. Clear it on erasure. Null
+   stays ineligible. Require the same participant today, allowing merges
+   to one live public survivor. Ignore `about` links and never infer a
+   contact from a number or transcript. On missing, ambiguous, changed,
+   deleted or private identity, skip and show authorized viewers why.
+4. **Capture once.** Under the plan routing lock, commit the feed receipt
+   keyed by workspace, plan, source and position, at most one occurrence
+   and cursor advancement together. Never wake other linked records or set
+   the global settled bit for this rule.
+5. **Dispatch once.** Reuse the record-keyed occurrence path. Recheck that
+   the trigger is enabled, the line still belongs to the agent and the
+   event and participant remain valid, and skip a stale capture with a
+   recorded reason. Start one job, or append one delivery with the event
+   ID to the live job for that plan and contact. A second call can update
+   the same live job but can never duplicate the first event. Existing
+   caps, stop rules, authority and consent apply, and event content is
+   read only through the job's current permissions.
 
-A paused follow-up holds occurrences under current resume/discard rules.
-Disabling prevents any further dispatch from its captures, including held
-work. Existing live jobs continue unless stopped. Pausing the voice agent
-prevents new calls under current rules. It does not cancel already accepted
-follow-up work. A detached line, schema change or incompatible publication
-blocks new starts and surfaces a reason. A compatible publication keeps the
-link. Re-enabling after a binding change requires review and a fresh feed
-boundary. On cursor expiry surface the existing recovery decision. Never
-silently replay historical calls.
+- **Pause follow-up** holds occurrences. Discard advances the call cutoff
+  and feed cursor together, excluding even calls logged later that began
+  before discard.
+- **Disable** prevents dispatch of held and future work. Live jobs continue.
+  **Pause voice agent** stops new calls but leaves accepted follow-ups intact.
+- A detached line, invalid schema or incompatible publication blocks starts
+  with a visible reason. Require review and a fresh boundary to re-enable.
+- An expired feed cursor uses the existing recovery and never replays past calls.
 
-For diagnostics, add a nullable decision code to the delivery receipt.
-Keep its existing result job reference. Link an inbound occurrence to its
-feed receipt and use the dispatch receipt for the resulting job. Decision
-codes include `participant_unresolved`, `line_changed` and `stop_matched`.
-Keep the phone outcome, routing decision and eventual job outcome separate.
+Store a bounded skip reason on the delivery receipt. Keep routing, phone
+and job outcomes separate.
 
 ## 8. Read model and interfaces
 
 ### One list with server-side pagination
 
-Add an authenticated workspace `GET /v1/automations` and SDK
-`listAutomations`. Use the established workspace selection, read scope,
-page limits and error envelope. Query fields are `filter` (all, attention,
-active, completed), optional `q`, `channel=voice`, `limit` and opaque `cursor`.
-The voice filter selects agent rows, including outbound-only agents.
-Use a bounded, case-insensitive literal search over visible titles, permitted
-record labels and descriptions. Escape wildcard characters. Exclude code,
-transcripts, phone numbers and private inputs from search.
+Add `GET /v1/automations` and SDK `listAutomations`, with `filter` (all,
+attention, active, completed), optional `q`, `limit` and an opaque
+`cursor`. Search is a bounded, case-insensitive literal match over visible
+titles, descriptions and permitted record labels. It never covers code,
+transcripts, phone numbers or private inputs.
 
-Illustrative response for a confirmed one-time job.
-
-```json
-{
-  "items": [
-    {
-      "ref": { "kind": "job", "id": "<job UUID>" },
-      "name": "Call Dana",
-      "when": { "kind": "once", "at": "2026-12-14T08:00:00Z", "timeZone": "Asia/Jerusalem" },
-      "state": "scheduled",
-      "attention": [],
-      "startBefore": "2026-12-14T09:00:00Z"
-    }
-  ],
-  "nextCursor": null,
-  "unavailable": []
-}
-```
-
-- Return a discriminated reference (`job`, `plan`, `voice_agent` or
-  directly actionable `question`), title, optional description, structured
-  start summary, state, visible attention reasons and authorized links.
-  Render localized labels in the client. Missing counts mean unavailable.
-  For multiple triggers show the first and “+ N more” with full detail on
-  open. Return authorized counts in batches. No per-row network requests.
-- Apply the existing reads' workspace, role, principal, draft and statistics
-  predicates **before** projecting, grouping, counting, searching or
-  ordering. Use the Jobs admin/owner check for full statistics. Otherwise
-  show only visible individual exceptions without global totals. Exclude
-  inaccessible parents, private previews, deleted event content and any
-  identifiers a deep link would not authorize. A voice reviewer cannot
-  infer another person's private job from usage counts or search order.
-- Use bounded queries in one consistent read snapshot. Union permitted
-  candidates, group, filter and sort, then fetch one extra row. Default
-  order uses attention bucket, activity bucket, descending last visible
-  change, kind and ID. Completed uses end time, kind and ID. Use keyset
-  pagination with the full sort tuple and bind the cursor to the workspace,
-  viewer, normalized query, filter and available sources. Reject a mismatch.
-  Refresh from page one on changes. Deduplicate by typed reference across
-  pages. As with other live lists, changes can reorder rows between requests.
-- Handle optional engine unavailability explicitly. If a source fails
-  independently, roll back its read to a savepoint, keep permitted results
-  from the other source, mark `unavailable`, and disable joins to the
-  missing source. Fall back to independent rows for visible work. Retry
-  from the first page on recovery. On overall authorization failure return
-  no data. On overall database failure show the retry state. Never present
-  partial totals as complete or a partial page as the empty workspace.
-- Keep the existing resource detail reads and writes. Backwards-compatible
-  list aliases open Automations, with the old voice listing reachable by
-  an optional voice filter. Preserve `/jobs/:jobId`, `/jobs/plans/:planId`,
-  draft and version query links, review links, chat references, record
-  actions and `/voice-agents/:id`. Resolve specific routes before list
-  redirects. Back links return to the originating filter.
+- Each item has a typed reference (`job`, `plan`, `voice_agent` or an
+  actionable `question`), name, start summary, state, visible attention
+  reasons and counts. Counts arrive with the page, never one request per
+  row. The client renders the labels.
+- Apply the existing reads' workspace, role, principal and draft checks
+  **before** grouping, counting, searching or ordering. Only a Jobs admin
+  or owner gets totals. Others see visible exceptions without totals.
+  Exclude hidden parents, private previews and any identifier a deep link
+  would not authorize. Nobody can infer another person's private job from
+  counts or search order.
+- Read one snapshot, union the permitted candidates, then group, filter,
+  sort and page by keyset over the full sort tuple. Default order is
+  attention, activity, then last visible change. Completed orders by end
+  time. Break ties by kind and ID.
+- List disabled sources in `unavailable` and return the other rows.
+  If the database read fails, fail the request and offer retry.
 
 ### Authoring surfaces
 
 | Surface | Contract |
 | --- | --- |
-| Web and CLI Chat | Pin eligible Jobs and build tools for new sessions. Add the shared automation guide and examples. Web renders cards, CLI Chat supplies review URLs. Older sessions keep pinned tools and can open a new conversation if needed. |
-| MCP | Add read-only `list_automations` for callers permitted to read the relevant sources. Retain `get_job_capabilities`, `prepare_job`, `get_job_draft_status`, preview tools, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_agent`, `prepare_build` and `get_build_status`. Maintain OAuth app and member ownership checks. |
-| CLI | Add `retainer automations` with list filters and JSON output. Use existing `job-plan prepare`, `job-plan draft-status`, `build prepare` and `build status`. Preserve exact-version and elevated operations, web handoffs and existing exit behavior. |
-| REST and SDK | Extend strict shared draft, review, start and source types, validators and capability responses together. Expose eligible agent, active version, phone line, event and contact IDs, without leaking unrelated numbers. Support idempotent retry of preparation. Keep existing Jobs, build and voice resources stable. |
+| Web and CLI Chat | New sessions get the Jobs and build tools and a shared automation guide. Web renders review cards. CLI Chat gives review URLs. |
+| MCP | Add read-only `list_automations`. The existing job, voice agent and build tools do the authoring, with their ownership checks. |
+| CLI | Add `retainer automations` with the list filters and JSON output. Authoring uses the existing `job-plan` and `build` commands. |
+| REST and SDK | Extend the draft, review, start and trigger source types and validators together. Capabilities expose eligible agents, active versions, lines, event and contact types, without unrelated numbers. |
 
-Expose explicit capabilities for scheduled starts, inbound follow-up and
-the unified list. Teach the guide to check availability on each workspace.
-Add the reviewed voice version to new dependent reviews and verify it
-under the existing activation locks. For voice builds expose the kept
-proposal's publication state and version to the authorized preparer on
-status refresh. A deleted or inaccessible target yields no dependency
-details. No general-purpose new mutation tool. No access expansion for
-staff, link holders, API keys, agents, app installations or job runs.
+Expose availability per feature and publication status to the authorized
+preparer. Bind dependent reviews to the voice version and verify it under
+lock at activation. Explain how to recover from stale reviews or conflicts.
 
-Map invalid input to existing validation errors with field paths. Stale
-schedule, changed binding, conflicting line and stale draft are conflicts
-with a specific recovery action. Use existing forbidden and hidden-resource
-responses. Old callers that omit optional fields retain current behavior.
-A client without support for a new draft must request a compatible review
-surface. Never strip an unknown restriction and proceed.
-
-### Implementation boundaries
-
-- Put shared wire types in `packages/shared`. Use the existing SDK, CLI,
-  MCP registration and Chat guides. Keep MIT packages independent of
-  server code. Use the existing [web components](../../packages/web/src/routes/agent/automation.tsx).
-- Implement authorized projections in `reads`, mounted through the API
-  even when Jobs is disabled. Reuse or extract read predicates at that
-  layer. Pass availability in from the interface. The `reads` layer
-  cannot import `jobs` or `voice-agents`.
-- Keep review and source configuration in `jobs`, readiness and claim
-  checks in `job-runtime`, and voice admission in `voice-agents`. Preserve
-  conversation-before-job locking and the existing record/plan lock order.
-  No synchronous call from the voice stream into a job worker.
-- Update trigger validation, draft serialization, database mode checks,
-  filters, feed scans, blocked-trigger handling, discovery and UI together.
-  Give `inbound_call` its own discriminator so legacy event matching cannot
-  treat it as an unrestricted event. Explicitly branch in occurrence
-  dispatch. The existing generic filter fallback is insufficient.
-- Use tenant keys, RLS, existing purge rules and bounded diagnostics.
-  Generate schema migrations with `pnpm db:generate --name <name>`. Never
-  edit generated SQL. Follow the repository's migration path for updated
-  discovery functions and grants. Verify the actual installed
-  `retainer_jobs_due` definition, including detection of missed starts and
-  pending inbound feeds. No scan of every workspace on each worker tick.
+Follow [Architecture](../../ARCHITECTURE.md). Mount the list even with
+Jobs disabled. Pass availability into `reads`. Lock conversations before jobs and
+preserve record and plan lock order. Update `retainer_jobs_due` for missed
+starts and pending inbound feeds.
 
 ## 9. Delivery and rollback
 
-Deliver each increment independently. The first gives the main UX benefit
-without a data migration. Ship API support before the clients that use it.
-Keep capability checks independent so a disabled phone service never
-disables scheduling.
+Deliver each phase independently, API before the clients that use it. A
+disabled phone service never disables scheduling.
 
-| Phase | Ship together | Exit evidence |
-| --- | --- | --- |
-| 1. Workspace | Read projection, navigation, filters, shared Chat start, old links, CLI and MCP reads | Compare visible IDs and decisions to the old screens under each role. Explain every grouping difference. No writes or worker changes. |
-| 2. Reuse | Private generalization, shared review and record actions | An owner turns a completed task into reusable work without exposing the original or running it again. |
-| 3. Schedule once | Draft, signed timing, storage, discovery, claims, expiry, cancellation and clients | No early lease across all delivery paths. A missed start never executes. |
-| 4. Voice setup | Existing-caller flow, dependent review, publication status, usage links and resume | One request can set up an outbound caller and a job. Partial progress survives reload without a duplicate proposal or call. |
-| 5. Inbound follow-up | New source, binding checks, feed, grouping, traces, activation and controls | One eligible conversation reaches one record job. Callback and replay cases pass. |
+| Phase | Scope and exit check |
+| --- | --- |
+| 1. Workspace | Navigation, filters, Chat start, CLI and MCP reads. Verify visibility and actions per role without new writes or worker changes. |
+| 2. Reuse | Generalize privately and approve a shared action without exposing or repeating the original. |
+| 3. Schedule once | Ship review through cancellation and expiry together. No early lease or run after a missed start. |
+| 4. Voice setup | Support existing and new callers, usage links and dependent review. Resume partial setup without duplicate proposals or calls. |
+| 5. Inbound follow-up | Enable, group, trace and control the rule. Verify one delivery per eligible call across callbacks and replay. |
 
-Keep old IDs, drafts, actor attribution, deep links, recordings, timelines,
-approval receipts, consent, version pins, trigger positions and pending
-work. No generated historical follow-ups, synthetic job per call, automatic
-re-approvals or migration of old one-offs to shared authority.
+Keep existing IDs, receipts, consent, versions, cursors and pending work.
+Ship nullable storage first. Update the API, workers, discovery SQL and
+ready-time writers and drain old workers before accepting restricted work.
+On rollback disable creation. Keep compatible workers or hold affected
+work until safe to resume under the missed-start rule. Never downgrade
+the engine under pending work.
 
-**Mixed versions.** Deploy nullable storage first. Update API, worker,
-discovery SQL and all writers of ready times before advertising the new
-capabilities. Drain old workers and outstanding old invocations before the
-first restricted write. Test both hosted and Compose paths. An old worker
-can advance a start or skip a new routing predicate. A feature flag on the
-web alone cannot prevent this. Pin the minimum compatible worker version
-in the deployment runbook once the first new row exists.
-
-**Rollback.** Restore previous navigation independently. Disable new
-creation first. Keep compatible reads, cancellation, review and workers
-for accepted work. If processing is unsafe, hold affected starts and feed
-dispatch, expose the pause and retain cursors and receipts. Never run an
-old engine against outstanding scheduled work or unprocessed new
-occurrences. Resume with compatible code and apply missed-start policy.
-No destructive down migration. An already placed call still settles and
-the voice service continues to answer unaffected lines.
-
-**Observability.** Record list latency, query count and partial results,
-draft and approval funnel by start method, scheduled-to-first-claim delay,
-missed starts, blocked dependencies, callback deliveries, follow-up
-captures, skips by bounded reason, duplicates suppressed and feed lag.
-Use low-cardinality labels. Never send instructions, names, phone numbers,
-audio, transcripts or raw identifiers to analytics. Audit actual mutations
-with the existing actor and resource references. Keep operator diagnostics
-separate from customer-readable history.
-
-**Product validation.** Before removing old navigation for everyone, ask
-people to schedule Dana, locate a stuck lead among many, make a task
-reusable, and pause tomorrow's follow-ups while keeping the phone live.
-Observe whether they can predict who will be contacted and which work
-will continue without an explanation of plans. Compare task completion,
-time to find exceptions, abandoned reviews and wrong-scope actions with
-the current UI. Treat any mistaken activation or disclosure as a blocker.
-Validate the proposed one-hour window with real scheduling scenarios.
+Track missed starts and routing skips by reason. Keep customer content
+and identifiers out of analytics. Validate that people can predict who
+will be contacted and pause follow-up while keeping reception live.
 
 ## 10. Acceptance and verification
 
@@ -762,61 +454,30 @@ Validate the proposed one-hour window with real scheduling scenarios.
 | A customer calls back after a job dialed | A different agent answers on that number | Existing callback routing wins. No second follow-up from that event. |
 | A paused follow-up and a live line | Another eligible person calls | Reception still answers. Held follow-up is visible and subject to the existing resume/discard decision. |
 
-### Engineering evidence per affected phase
+### Engineering evidence
 
-- **Unit and contract tests.** Cover classification, filter membership,
-  sorting, redaction, offset validation, DST gaps and folds, old request
-  hashes, schedule proof tampering, trigger schema, dependency status,
-  CLI text/JSON and MCP tool schemas. Pin older Chat sessions in tests.
-- **Real Postgres.** Exercise RLS and application visibility as admin,
-  editor, viewer, owner, other principal, named member, OAuth app, CLI
-  and restricted credential. Test search and counts for leaks, deletion,
-  merged/private records, hidden parents, unavailable sources, empty and
-  paginated results. Compare query plans on large mixed workspaces. Check
-  RLS, indexes, privileges, cleanup and worker discovery after upgrade
-  from a populated previous schema.
-- **Competing transactions.** Race two confirmations with matching and
-  mismatched keys, Start versus revision, note versus scheduled claim,
-  cancel versus claim or dial, two workers at the deadline, revoked authority
-  versus first action and a crash after commit. Assert one job, no early
-  run, no final run for missed starts and no duplicate external intent.
-- **Voice and event integration.** Race line reassignment with enablement,
-  two enables on one line, publication with approval, feed replay with
-  pruning, two calls from one person, job closure with callback, logging
-  retry and trigger disable with dispatch. Cover held work, an old event
-  logged late, compatible and incompatible edits, uncertain booking, no
-  answer, voicemail, Stop, unrelated event types, private previews,
-  browser/text calls and a missing participant. Assert receipts, focus,
-  number of inbox deliveries and provider attempts, including zero.
-- **Lifecycle model.** Extend the existing [Jobs model](../tla/jobs/README.md)
-  for first-claim bounds, missed-start expiry and stop races. Check that
-  removing the lower bound or allowing a final run after a missed start
-  yields counterexamples. Keep the existing lifecycle invariants.
-- **Web and accessibility.** Exercise the built app with Playwright and
-  Postgres at 320, 390 and desktop widths, both directions, keyboard and
-  touch. Include a delayed source, partial failure, lost response, expired
-  session, role downgrade, old URL, unavailable runtime and returning
-  from review. Verify screenshots and focus after navigation.
-- **Release checks.** Run the repository's type, lint, unit, integration,
-  web and affected Compose suites. Run `pnpm test:docker` before pushing
-  runtime changes. Test provider boundaries with controlled fixtures.
-  A separately authorized live smoke check can verify answering, callback
-  and one scheduled call to a designated test number. Record fixture,
-  staging and live evidence separately.
+- Test DST gaps and folds, signed timing, list filters and redaction.
+  Check visibility, search and counts per credential against real Postgres.
+- Race confirmations, inbox delivery, Stop and first claim across both
+  window bounds, including validation crossing the deadline. Assert one
+  job, no early run or run after a missed start and no duplicate intent.
+  Check both bounds and expiry in the [Jobs model](../tla/jobs/README.md).
+- Race enablement with line changes and other enables, disable with
+  dispatch, and discard with late logging. Replay events and test two
+  calls per contact, excluded channels, previews and unresolved identities.
+  Verify recipients, deliveries and provider attempts, including zero.
+- Exercise the journeys in Playwright at 320, 390 and desktop widths in
+  both directions, including read failure and role loss. Use provider
+  fixtures and run `pnpm test:docker` before pushing runtime changes.
 
-## 11. Decisions to validate, and what stays out
+## 11. Scope limits
 
-The proposed defaults are a one-hour first-start window, one dedicated
-follow-up per phone line, and private generalization before sharing. The
-first two deliberately limit v1. A later need for “must send by”, several
-rules on one line, a one-use event subscription or a scheduled bulk start
-deserves its own explicit authorization and failure behavior. None should
-be inferred from the number of previous executions.
+Strict send deadlines, multiple follow-ups per line and scheduled bulk
+work are outside v1. Never turn “the next time this happens” into a
+recurring rule or timed start.
 
-Keep the existing [Jobs contract](jobs-contract.md), [Jobs upgrade](jobs-upgrade.md),
+The [Jobs contract](jobs-contract.md), [Jobs upgrade](jobs-upgrade.md),
 [authoring](jobs-authoring.md), [feature builds](feature-builds.md),
 [voice agents](voice-agents.md) and [outbound calls](voice-agents-outbound.md)
-as the detailed contracts outside these amendments. Update those documents,
-the agent guides and Architecture as each phase lands. A future common
-storage model needs evidence that it removes actual duplication without
-weakening these guarantees.
+remain the detailed contracts outside these amendments. Update them, the
+agent guides and Architecture as each phase lands.
