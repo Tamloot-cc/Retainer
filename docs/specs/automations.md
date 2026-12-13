@@ -1,9 +1,8 @@
 # Automations
 
-**Status** · Proposed, 13 December 2026. Based on Retainer
+**Status** · Workspace and reuse implemented. Scheduling and inbound follow-up remain proposed. Based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
-The behavior described from §3 onward is the proposed contract. Existing jobs,
-plans and published voices carry over as they are.
+Existing jobs, plans and published voices carry over as they are.
 
 [Workspace](#3-the-workspace) · [Authoring](#4-creating-reviewing-and-reusing-work) ·
 [Scheduling](#5-once-at-a-particular-time) · [Outbound calls](#6-outbound-calls-and-combined-setup) ·

@@ -37,15 +37,11 @@ export function chatStarter(
         skill: { kind: 'view', object: { name: object.nameSingular, label: plural } },
       };
     }
-    case 'voice_agent':
+    case 'automation':
       return {
-        about: 'What should your agent help customers with? Try the draft in a test call or chat.',
-        skill: { kind: 'voice_agent' },
-      };
-    case 'job':
-      return {
-        about: 'What should the job do, when should it run, and how will it know it’s done?',
-        skill: { kind: 'job' },
+        about:
+          'Describe what should happen and when. You’ll review the details before it goes live.',
+        skill: { kind: 'automation' },
       };
   }
 }

@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server';
+import { automationListInput } from '@retainer/shared';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -6,10 +7,12 @@ import { ExtensionCatalog } from '../extensions/catalog.js';
 import { Extensions } from '../extensions/service.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { Files } from '../files/service.js';
+import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { VERSION } from '../version.js';
 import { VoiceAgents } from '../voice-agents/service.js';
 import { SERVER_ICON } from './icon.js';
 import { INSTRUCTIONS } from './instructions.js';
+import { run } from './shared.js';
 import { registerBuildTools } from './tools/builds.js';
 import { registerChangeTools } from './tools/changes.js';
 import { registerExtensionTools } from './tools/extensions.js';
@@ -39,6 +42,7 @@ export function createMcpServer(
     fileQuota?: number | undefined;
     extensionActivation?: ReadonlySet<string> | undefined;
     jobs?: JobDraftTools | undefined;
+    automationAvailability?: AutomationAvailability | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
     buildSurface?: BuildSurface | undefined;
@@ -62,6 +66,23 @@ export function createMcpServer(
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);
   registerReadTools(server, sql, caller);
+  server.registerTool(
+    'list_automations',
+    {
+      description: 'Find visible one-time work, reusable plans, and automations that answer calls.',
+      inputSchema: automationListInput,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(caller, 'read', () =>
+        listAutomations(
+          sql,
+          caller,
+          options.automationAvailability ?? { jobs: !!options.jobs, calling: false, chat: false },
+          input,
+        ),
+      ),
+  );
   if (options.buildSurface === 'mcp')
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
   if (options.jobs && options.buildSurface)

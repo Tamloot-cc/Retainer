@@ -1,9 +1,10 @@
 import type { JobActionView, JobDetail, JobRunView } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { CircleAlert, Flag, Play } from 'lucide-react';
+import { CircleAlert, Flag, Play, Sparkles } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   Badge,
   Button,
@@ -18,6 +19,8 @@ import {
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { useStartChat } from '../agent/use-start-chat.js';
+import { AutomationLink } from '../automations/page.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
@@ -47,7 +50,7 @@ export function JobPage() {
   const queryKey = useMemo(() => [...jobsKey(workspaceId), jobId], [workspaceId, jobId]);
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.job(jobId, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.job(jobId, context.signal)),
     refetchInterval: ({ state }) => (state.data && isLive(state.data) ? 5000 : false),
   });
   const { dataUpdatedAt } = query;
@@ -59,9 +62,9 @@ export function JobPage() {
       { cancelRefetch: false },
     );
   }, [client, queryKey, dataUpdatedAt]);
-  if (!query.data)
+  if (!query.data || (query.error && !isTransientReadError(query.error)))
     return (
-      <Page title="Job">
+      <Page title="Job" breadcrumbs={<AutomationBreadcrumbs current="Job" />}>
         {query.error ? (
           <QueryError
             error={query.error}
@@ -80,6 +83,8 @@ export function JobPage() {
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
   const { session } = useWorkspace();
   const [noteOpen, setNoteOpen] = useState(false);
+  const reuse = useStartChat();
+  const canReuse = job.canMakeReusable && session.agentAvailable;
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: queryKey.slice(0, -1) });
   const control = useMutation({
@@ -97,8 +102,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
     <Page
       breadcrumbs={
         <AutomationBreadcrumbs
-          kind="job"
-          planId={job.planId}
+          planId={job.automationPlanId}
           planName={job.name}
           current={job.focus?.label ?? 'Job'}
         />
@@ -124,14 +128,16 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               disabled={control.isPending}
               onClick={() => control.mutate('stop')}
             >
-              Stop job
+              Stop this job
             </Button>
           </div>
         ) : undefined
       }
     >
       <Stack>
-        {control.error ? <Notice error>{control.error.message}</Notice> : null}
+        {(control.error || reuse.error) && (
+          <Notice error>{(control.error ?? reuse.error)?.message}</Notice>
+        )}
         <dl className="grid rounded-xl border border-border p-4 gap-x-4 gap-y-2 text-sm grid-cols-[max-content_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0">
           <dt className="font-medium">Status</dt>
           <dd className="space-y-1">
@@ -146,6 +152,19 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               </dd>
             </>
           ) : null}
+          {job.voiceId && (
+            <>
+              <dt className="font-medium">Voice</dt>
+              <dd>
+                <AutomationLink
+                  target={{ kind: 'voice_agent', id: job.voiceId }}
+                  className="inline-flex items-center underline pointer-coarse:min-h-11"
+                >
+                  Voice settings
+                </AutomationLink>
+              </dd>
+            </>
+          )}
           {job.outcome ? (
             <>
               <dt className="font-medium">Outcome</dt>
@@ -172,6 +191,26 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               : ''}
           </dd>
         </dl>
+        {canReuse && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Create a shared automation from this one-time job.
+            </p>
+            <Button
+              touch
+              disabled={reuse.isPending}
+              onClick={() =>
+                reuse.mutate(
+                  `Help me make my one-off job ${job.id} reusable. Read the automations guide and my job’s reuse context. Show me the generalized title and goal for approval before you prepare a shared draft.`,
+                )
+              }
+            >
+              <Sparkles size={15} aria-hidden />
+              {reuse.isPending ? 'Opening chat…' : 'Make reusable'}
+            </Button>
+          </div>
+        )}
+
         <details className="text-sm">
           <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
             What this job does

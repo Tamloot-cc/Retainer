@@ -27,6 +27,8 @@ export type Session = {
   person: boolean;
   /** Present when this deployment can execute Jobs. */
   jobsAvailable?: true;
+  /** Present when this deployment can publish calling automations. */
+  voiceAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
   agentAvailable?: true;
 };

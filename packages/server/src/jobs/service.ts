@@ -639,6 +639,21 @@ export class Jobs {
     return !approved;
   }
 
+  /** Private context for generalizing an owner's one-off in interactive Chat. */
+  reuseContext(caller: Caller, jobId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId } = await this.authoringAccess(tx, caller, 'chat', true);
+      const [context] = await tx<{ name: string; goal: string; completionCriteria: string }[]>`
+        select v.name,v.goal,v.completion_criteria as "completionCriteria"
+        from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+        where j.workspace_id=${caller.workspaceId} and j.id=${jobId} and j.plan_kind='one_off'
+          and p.owner_user_id=${userId} and j.authority->>'principalUserId'=${userId}`;
+      if (!context) throw notFound('job');
+      return context;
+    });
+  }
+
   /** The candidate and its exact review reference commit together. */
   async proposeDraft(caller: Caller, surface: BuildSurface, draft: JobDraftInput, key?: string) {
     const { workspaceId } = caller;

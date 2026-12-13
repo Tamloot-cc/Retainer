@@ -433,8 +433,8 @@ export function ReviewPage() {
       item={item}
       writable={canWrite}
       onAnswered={() => {
-        const name = item.job.name;
-        setAnswerStatus(`Answered the question for ${name}.`);
+        const name = item.job?.name;
+        setAnswerStatus(name ? `Answered the question for ${name}.` : 'Answer sent.');
         void refresh();
       }}
     />

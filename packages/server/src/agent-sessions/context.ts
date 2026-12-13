@@ -62,6 +62,11 @@ export function chatContext(input: {
           '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job. Check the exact version with get_job_draft_status when available. A staged draft can still be checking or invalid. Only say the review is ready after validation passes.',
         ]
       : []),
+    ...((input.client === 'web' || input.client === 'cli') && (input.jobs || input.builds)
+      ? [
+          '- For automation requests use get_guide("automations"). It covers choosing between Jobs and calling, and preparing reusable work with the owner.',
+        ]
+      : []),
     ...(input.jobAuthoring
       ? [
           '- Find shared plans with list_job_plans and read the edit base with get_job_plan_for_edit. Check draft status by draftId before any refinement. Use preview_job_plan when asked to dry-run a validated version.',

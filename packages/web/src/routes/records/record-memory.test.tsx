@@ -207,7 +207,7 @@ describe('MemoryTabs', () => {
     expect(screen.getByText('Team note C')).toBeTruthy();
   });
 
-  it('offers every activity source, including voice agents', async () => {
+  it('offers calling automations as an activity source', async () => {
     vi.spyOn(api, 'recordActivity').mockResolvedValue({
       items: [],
       channels: ['gmail', 'voice_agent'],
@@ -217,7 +217,7 @@ describe('MemoryTabs', () => {
     const set = show(record({}));
     await userEvent.click(await screen.findByRole('button', { name: /Filter by source/ }));
     expect(screen.getByRole('option', { name: 'All sources' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('option', { name: 'Voice agent' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Calling automation' }));
     expect(set).toHaveBeenCalledWith({ channel: 'voice_agent' });
   });
 

@@ -77,7 +77,7 @@ function workspaceRequest(context: BrowserContext, url: string, workspaceId: str
   };
 }
 
-test('Jobs waits for all three sources and retries each without reloading healthy sections', async ({
+test('Automations keeps filters across details and recovers from a failed read or role loss', async ({
   accounts,
   browser,
   context,
@@ -101,92 +101,33 @@ test('Jobs waits for all three sources and retries each without reloading health
     });
     const page = await member.newPage();
     const app = `${accounts.url}/app/w/browser-jobs`;
-    const sources = [
-      {
-        label: 'shared plans',
-        row: 'Visible shared plan',
-        matches: (url: URL) => url.pathname.endsWith('/job-plans'),
-      },
-      {
-        label: 'other live jobs',
-        row: 'Archived shared plan',
-        matches: (url: URL) => url.searchParams.has('planHidden'),
-      },
-      {
-        label: 'one-off jobs',
-        row: 'Visible one-off job',
-        matches: (url: URL) => url.searchParams.has('planKind'),
-      },
-    ];
-    const endpoint = /\/v1\/(?:job-plans|jobs)\?/;
-    const empty = page.getByRole('heading', { name: 'No jobs yet' });
-    async function checkSources(populated: boolean) {
-      for (const source of sources) {
-        const reads: string[] = [];
-        let fail = true;
-        let release!: () => void;
-        const delayed = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        await page.route(endpoint, async (route) => {
-          const url = new URL(route.request().url());
-          const match = sources.find((candidate) => candidate.matches(url));
-          if (match) reads.push(match.label);
-          if (match === source && fail) {
-            await delayed;
-            await route.abort();
-          } else await route.continue();
-        });
-        try {
-          const siblingReads = sources
-            .filter((candidate) => candidate !== source)
-            .map((candidate) =>
-              page.waitForResponse(
-                (response) =>
-                  response.ok() &&
-                  endpoint.test(response.url()) &&
-                  candidate.matches(new URL(response.url())),
-              ),
-            );
-          await page.goto(`${app}/jobs`);
-          await Promise.all(siblingReads);
-          const loading = page.getByRole('status').filter({ hasText: `Loading ${source.label}…` });
-          await expect(loading).toBeVisible();
-          await expect(empty).toHaveCount(0);
-          for (const sibling of sources.filter((candidate) => candidate !== source)) {
-            if (populated)
-              await expect(page.getByRole('link', { name: sibling.row })).toBeVisible();
-          }
-          if (!populated && source === sources[1]) await captureState(page, 'jobs-live-loading');
-
-          release();
-          const error = page
-            .getByRole('alert')
-            .filter({ hasText: `Couldn’t load ${source.label}` });
-          await expect(error).toBeVisible();
-          await expect(empty).toHaveCount(0);
-          for (const sibling of sources.filter((candidate) => candidate !== source)) {
-            if (populated)
-              await expect(page.getByRole('link', { name: sibling.row })).toBeVisible();
-          }
-          if (source === sources[2]) {
-            await captureState(page, populated ? 'jobs-partial' : 'jobs-source-error');
-          }
-
-          reads.length = 0;
-          fail = false;
-          await error.getByRole('button', { name: 'Try again' }).click();
-          if (populated) await expect(page.getByRole('link', { name: source.row })).toBeVisible();
-          else await expect(empty).toBeVisible();
-          await expect(error).toHaveCount(0);
-          expect(reads).toEqual([source.label]);
-        } finally {
-          release();
-          await page.unroute(endpoint);
-        }
-      }
+    const endpoint = '**/v1/automations?**';
+    const empty = page.getByRole('heading', { name: 'No automations yet' });
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(endpoint, async (route) => {
+      await delayed;
+      await route.abort();
+    });
+    try {
+      await page.goto(`${app}/automations`);
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Loading automations…' }),
+      ).toBeVisible();
+      await expect(empty).toHaveCount(0);
+      release();
+      const error = page.getByRole('alert').filter({ hasText: 'Couldn’t load automations' });
+      await expect(error).toBeVisible();
+      await expect(empty).toHaveCount(0);
+      await page.unroute(endpoint);
+      await error.getByRole('button', { name: 'Try again' }).click();
+      await expect(empty).toBeVisible();
+    } finally {
+      release();
+      await page.unroute(endpoint);
     }
-    await checkSources(false);
 
     const adminRequest = workspaceRequest(context, accounts.url, workspace.id);
     const memberRequest = workspaceRequest(member, accounts.url, workspace.id);
@@ -194,7 +135,7 @@ test('Jobs waits for all three sources and retries each without reloading health
       values: { title: 'Customer handoff' },
     });
     const shared = await Promise.all(
-      sources.slice(0, 2).map(({ row }) =>
+      ['Visible shared plan', 'Archived shared plan'].map((row) =>
         adminRequest<JobDraftReference>('/v1/job-drafts', {
           kind: 'shared',
           version: { ...version, name: row },
@@ -224,7 +165,78 @@ test('Jobs waits for all three sources and retries each without reloading health
     await page.goto(new URL(oneOff.reviewPath, accounts.url).href);
     await page.getByRole('button', { name: 'Start job' }).click();
     await expect(page.getByText('Job started', { exact: true })).toBeVisible();
-    await checkSources(true);
+    await page.goto(`${app}/automations`);
+    await expect(page.getByRole('link', { name: /Visible shared plan/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Archived shared plan.*Once/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const dir of ['ltr', 'rtl']) {
+        await page.locator('html').evaluate((html, direction) => {
+          html.dir = direction;
+        }, dir);
+        expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+      }
+    }
+    await page.addInitScript(`if (sessionStorage.getItem('automation-test-language') === 'he') {
+      const apply = () => {
+        document.documentElement.lang = 'he';
+        document.documentElement.dir = 'rtl';
+      };
+      if (document.documentElement) apply();
+      else new MutationObserver((_records, observer) => {
+        if (document.documentElement) { apply(); observer.disconnect(); }
+      }).observe(document, { childList: true });
+    }`);
+    await page.evaluate("sessionStorage.setItem('automation-test-language', 'he')");
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'אוטומציות' })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'חיפוש אוטומציות' })).toBeVisible();
+    await captureState(page, 'automations-workspace-hebrew');
+    await page.evaluate("sessionStorage.removeItem('automation-test-language')");
+    await page.reload();
+    await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const heading = page.getByRole('heading', { name: 'Automations' });
+    expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const tabs = page.getByRole('navigation', { name: 'Filter automations' });
+    const firstTab = await tabs.getByRole('link', { name: 'All', exact: true }).boundingBox();
+    const lastTab = await tabs.getByRole('link', { name: 'Completed', exact: true }).boundingBox();
+    expect(firstTab?.y).toBe(lastTab?.y);
+    await captureState(page, 'automations-workspace');
+    const search = page.getByRole('searchbox', { name: 'Search automations' });
+    await search.fill('Customer ');
+    await expect(page).toHaveURL(/q=Customer(?:&|$)/);
+    await expect(search).toHaveValue('Customer ');
+    await search.press('End');
+    await search.pressSequentially('handoff');
+    await page.getByRole('link', { name: 'Active', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Customer handoff');
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('active');
+    await page.getByRole('link', { name: /Visible one-off job/ }).click();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Automations' })
+      .click();
+    await expect(search).toHaveValue('Customer handoff');
+    await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeFocused();
+
+    // A permission failure clears the previous view and exposes no empty-state claim.
+    await page.route(endpoint, (route) =>
+      route.fulfill({
+        status: 403,
+        json: {
+          error: { code: 'forbidden', message: 'Access changed' },
+        },
+      }),
+    );
+    await page.getByRole('link', { name: 'All', exact: true }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Couldn’t load automations' }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Visible one-off job/ })).toHaveCount(0);
   } finally {
     await member.close();
   }
@@ -263,10 +275,10 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     },
     { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
   );
-  await page.goto(`${accounts.url}/app/w/browser-jobs/jobs`);
-  await page.getByRole('link', { name: 'New job', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'New job' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove Job skill' })).toBeVisible();
+  await page.goto(`${accounts.url}/app/w/browser-jobs/automations`);
+  await page.getByRole('link', { name: 'New automation', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
   if (process.env.JOBS_SCREENSHOTS_DIR) {
     await page.setViewportSize({ width: 320, height: 760 });
     await page.screenshot({ path: join(process.env.JOBS_SCREENSHOTS_DIR, 'job-chat-phone.png') });
@@ -363,11 +375,63 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await expect(review.getByText('Job started', { exact: true })).toBeVisible();
     await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
     await review.getByRole('link', { name: 'Open job' }).click();
-    // The job page is titled by the job's record and links to its plan above the title.
-    await expect(review.getByRole('link', { name: 'Revised handoff check' }).first()).toBeVisible();
+    await expect(review.getByRole('button', { name: 'Make reusable' })).toBeVisible();
+    if (process.env.JOBS_SCREENSHOTS_DIR)
+      await review.screenshot({
+        path: join(process.env.JOBS_SCREENSHOTS_DIR, 'job-make-reusable.png'),
+      });
     await review.getByText('What this job does').click();
     await expect(review.getByText('Check the revised handoff')).toBeVisible();
-    await review.goto(`${accounts.url}/app/w/browser-jobs/jobs`);
+    const jobId = new URL(review.url()).pathname.split('/').at(-1);
+    const beforeReuse =
+      await accounts.owner`select id,input,state from jobs where workspace_id=${workspaceId}`;
+    const generalized = 'Check the selected record’s handoff and record the result.';
+    accounts.anthropic?.enqueue(
+      {
+        blocks: [
+          { type: 'tool_use', id: 'toolu_reuse', name: 'get_job_reuse_context', input: { jobId } },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: generalized }], stopReason: 'end_turn' },
+    );
+    await review.getByRole('button', { name: 'Make reusable' }).click();
+    await expect(review.getByText(generalized)).toBeVisible();
+    expect(JSON.stringify(accounts.anthropic?.requests.at(-1)?.body)).toContain(
+      'Check the revised handoff',
+    );
+    expect(
+      await accounts.owner`select id from job_plans where workspace_id=${workspaceId} and kind='shared'`,
+    ).toEqual([]);
+    accounts.anthropic?.enqueue(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_shared',
+            name: 'prepare_job',
+            input: {
+              kind: 'shared',
+              version: { ...version, name: 'Check a handoff', goal: generalized },
+            },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      {
+        blocks: [{ type: 'text', text: 'The shared draft is ready for review.' }],
+        stopReason: 'end_turn',
+      },
+    );
+    await send(review, 'Yes, prepare that shared draft.');
+    await expect(review.getByText('The shared draft is ready for review.')).toBeVisible();
+    expect(
+      await accounts.owner`select id from job_plans where workspace_id=${workspaceId} and kind='shared'`,
+    ).toHaveLength(1);
+    expect(
+      await accounts.owner`select id,input,state from jobs where workspace_id=${workspaceId}`,
+    ).toEqual(beforeReuse);
+    await review.goto(`${accounts.url}/app/w/browser-jobs/automations`);
     await expect(review.getByText('Revised handoff check')).toBeVisible();
   } finally {
     await fresh.close();

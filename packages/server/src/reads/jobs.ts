@@ -109,6 +109,7 @@ type JobRow = {
 type QuestionRow = {
   id: string;
   job_id: string;
+  job_visible: boolean;
   record_id: string | null;
   label: string | null;
   name: string;
@@ -120,15 +121,15 @@ type QuestionRow = {
   stamp: string;
 };
 
-const member = (caller: Caller) =>
+export const member = (caller: Caller) =>
   caller.staff ? null : (caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null);
 const human = (caller: Caller) =>
   !caller.staff &&
   caller.actor.type === 'user' &&
   !!caller.userId &&
   caller.person?.check.kind === 'session';
-const admin = (caller: Caller) => human(caller) && caller.scopes.includes('admin');
-const editor = (caller: Caller) =>
+export const admin = (caller: Caller) => human(caller) && caller.scopes.includes('admin');
+export const editor = (caller: Caller) =>
   human(caller) && caller.scopes.some((scope) => scope === 'admin' || scope === 'write');
 const missing = () => new AppError(404, 'not_found', 'job or plan not found');
 const ref = (id: string | null, label: string | null) => (id ? { id, label } : null);
@@ -306,8 +307,10 @@ export function presentRunEnding(
 function presentQuestion(row: QuestionRow): JobQuestion {
   return {
     id: row.id,
-    job: { id: row.job_id, name: row.name, description: row.description, goal: row.goal },
-    record: ref(row.record_id, row.label),
+    job: row.job_visible
+      ? { id: row.job_id, name: row.name, description: row.description, goal: row.goal }
+      : null,
+    record: row.job_visible && row.label !== null ? ref(row.record_id, row.label) : null,
     question: row.question,
     options: row.options ?? [],
     createdAt: row.created_at.toISOString(),
@@ -321,17 +324,21 @@ export function jobRows(tx: Tx, caller: Caller) {
       j.authority->>'principalUserId' as principal
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
-    where j.workspace_id=${caller.workspaceId} and
-      (${admin(caller)} or j.authority->>'principalUserId'=${member(caller)})`;
+    where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)}`;
 }
 
-function planRows(tx: Tx, caller: Caller) {
+export function jobVisible(tx: Tx, caller: Caller) {
+  return tx`(${admin(caller)} or j.authority->>'principalUserId'=${member(caller)})`;
+}
+
+export function planRows(tx: Tx, caller: Caller) {
   return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
-      p.created_at::text as stamp,p.operator_pauses,shown.name,shown.description,shown.goal
+      p.created_at::text as stamp,p.operator_pauses,p.updated_at,p.feed_error,
+      shown.name,shown.description,shown.goal,shown.grant_ceiling,shown.record_action,shown.created_at as version_created_at
     from job_plans p
     -- The active version, or before approval the latest version the caller may see.
     left join lateral (
-      select name,description,goal from job_plan_versions where workspace_id=p.workspace_id and plan_id=p.id
+      select name,description,goal,grant_ceiling,record_action,created_at from job_plan_versions where workspace_id=p.workspace_id and plan_id=p.id
        and (id=p.active_version_id or ${admin(caller)} or p.owner_user_id=${member(caller)}
          or grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
       order by id=p.active_version_id desc nulls last,number desc limit 1
@@ -346,17 +353,35 @@ function planVisible(tx: Tx, caller: Caller) {
       and candidate.plan_id=p.id and candidate.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}))`;
 }
 
-function questions(tx: Tx, caller: Caller) {
-  return tx`select q.id,q.job_id,q.record_id,d.label,v.name,v.description,v.goal,q.question,q.options,q.created_at,q.created_at::text as stamp
+function questions(tx: Tx, caller: Caller, visibleObjects: string[]) {
+  return tx`select q.id,q.job_id,q.record_id,d.label,v.name,v.description,v.goal,q.question,q.options,q.created_at,q.created_at::text as stamp,
+    coalesce(${jobVisible(tx, caller)},false) as job_visible
     from job_questions q join jobs j on j.workspace_id=q.workspace_id and j.id=q.job_id
     join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records d on d.workspace_id=q.workspace_id and d.id=q.record_id
+      and d.deleted_at is null and d.object_type_id=any(${visibleObjects}::uuid[])
     where q.workspace_id=${caller.workspaceId} and q.recipient_user_id=${member(caller)} and q.closed_at is null`;
 }
 
-export async function jobQuestionsPage(tx: Tx, caller: Caller, { cursor, limit }: Page) {
+export function getAssignedQuestion(sql: Sql, caller: Caller, id: string) {
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    await admitCaller(tx, caller);
+    const [row] = await tx<Pick<JobQuestion, 'id' | 'question' | 'options'>[]>`
+      select id,question,options from job_questions where workspace_id=${caller.workspaceId}
+        and id=${id} and recipient_user_id=${member(caller)} and closed_at is null`;
+    if (!row) throw new AppError(404, 'not_found', 'question not found');
+    return { ...row, options: row.options ?? [] };
+  });
+}
+
+export async function jobQuestionsPage(
+  tx: Tx,
+  caller: Caller,
+  { cursor, limit }: Page,
+  visibleObjects: string[],
+) {
   const [rows, [count]] = await Promise.all([
-    tx<QuestionRow[]>`${questions(tx, caller)}
+    tx<QuestionRow[]>`${questions(tx, caller, visibleObjects)}
       and ${after(tx, tx`q.created_at`, tx`q.id`, cursor)}
       order by q.created_at,q.id limit ${limit + 1}`,
     tx<{ total: number }[]>`select count(*)::int as total from job_questions
@@ -520,13 +545,19 @@ export class JobReads {
   job(caller: Caller, id: string): Promise<JobDetail> {
     return this.read(caller, async (tx) => {
       const job = await this.visibleJob(tx, caller, id);
-      const [question] = await tx<QuestionRow[]>`${questions(tx, caller)} and q.job_id=${id}`;
+      const schema = await getSchema(tx, caller.workspaceId);
+      const [question] = await tx<
+        QuestionRow[]
+      >`${questions(tx, caller, schema.visibleObjectIds)} and q.job_id=${id}`;
       const ownsJob = job.principal === member(caller);
       const canControl =
         (editor(caller) && (admin(caller) || ownsJob)) ||
         (ownsJob && !job.ended_at && (await hasJobCliElevation(tx, caller)));
-      const [row] = await tx<{ authority: JobAuthority }[]>`
-        select authority from jobs where workspace_id=${caller.workspaceId} and id=${id}`;
+      const [row] = await tx<{ authority: JobAuthority; reusable: boolean; shown_plan: boolean }[]>`
+        select j.authority,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
+          p.kind='shared' and p.status<>'archived' and ${planVisible(tx, caller)} as shown_plan
+        from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+        where j.workspace_id=${caller.workspaceId} and j.id=${id}`;
       if (!row) throw missing();
       const { authority } = row;
       const accounts = await jobAccountLabels(tx, caller.workspaceId, authority.accounts ?? []);
@@ -534,7 +565,7 @@ export class JobReads {
         ...presentJob(job),
         completionCriteria: job.completion_criteria,
         access: jobAccess(
-          await getSchema(tx, caller.workspaceId),
+          schema,
           authority,
           { accounts },
           await jobCallsLabel(tx, caller.workspaceId, authority),
@@ -547,6 +578,9 @@ export class JobReads {
         sendCount: job.send_count,
         calls: !!authority.calls,
         canControl,
+        ...(row.reusable && ownsJob && editor(caller) && { canMakeReusable: true }),
+        ...(row.shown_plan && { automationPlanId: job.plan_id }),
+        ...(authority.calls && { voiceId: authority.calls.agentId }),
       };
     });
   }

@@ -90,6 +90,7 @@ export function createJobsApi(
     );
   }
   return {
+    reuseContext: (caller, id) => service.reuseContext(caller, id),
     capabilities: (caller) => jobCapabilities(sql, caller, { ...options, calls: !!options.calls }),
     proposeDraft: async (caller, surface, draft, key) => {
       const { reference, legacy } = await service.proposeDraft(caller, surface, draft, key);

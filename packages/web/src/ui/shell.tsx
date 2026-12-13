@@ -32,7 +32,6 @@ import editAnimation from 'react-useanimations/lib/edit';
 import fileTextAnimation from 'react-useanimations/lib/fileText';
 import folderAnimation from 'react-useanimations/lib/folder';
 import workflowAnimation from 'react-useanimations/lib/gitBranch';
-import headphonesAnimation from 'react-useanimations/lib/headphones';
 import homeAnimation from 'react-useanimations/lib/home';
 import inboxAnimation from 'react-useanimations/lib/inbox';
 import workspaceAnimation from 'react-useanimations/lib/layers';
@@ -53,6 +52,7 @@ import userAnimation from 'react-useanimations/lib/user';
 import usersAnimation from 'react-useanimations/lib/users';
 import xSquareAnimation from 'react-useanimations/lib/xSquare';
 import zoomInAnimation from 'react-useanimations/lib/zoomIn';
+import { automationCopy } from '../routes/automations/copy.js';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
 import { cn, NavigationContext, ShortcutKeys } from './core.js';
@@ -135,7 +135,6 @@ type ShellProps = {
   /** Entities are listed under Records, events under Events. */
   objects: ShellObject[];
   inboxCount?: number;
-  jobsAvailable?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
@@ -461,7 +460,6 @@ function Sidebar({
   favorites,
   onToggleFavorite,
   inboxCount,
-  jobsAvailable,
   agentAvailable,
   apps,
   viewLevel,
@@ -722,13 +720,10 @@ function Sidebar({
         >
           {(navigate) => (
             <>
-              {jobsAvailable ? (
-                <NavLink to="/jobs" icon={workflowAnimation} label="Jobs" onNavigate={navigate} />
-              ) : null}
               <NavLink
-                to="/voice-agents"
-                icon={headphonesAnimation}
-                label="Voice agents"
+                to="/automations"
+                icon={workflowAnimation}
+                label={automationCopy().title}
                 onNavigate={navigate}
               />
               <NavLink
@@ -1203,8 +1198,7 @@ function NavLink({
     | '/briefing'
     | '/activity'
     | '/extensions'
-    | '/jobs'
-    | '/voice-agents'
+    | '/automations'
     | '/chat'
     | '/dashboards'
     | '/settings';

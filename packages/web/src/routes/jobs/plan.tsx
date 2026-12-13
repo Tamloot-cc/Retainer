@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ListChecks } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
 import {
   Badge,
@@ -25,6 +26,7 @@ import {
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
+import { AutomationLink } from '../automations/page.js';
 import { byCursor, QueryError } from '../state.js';
 import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
@@ -42,13 +44,13 @@ export function JobPlanPage() {
   const key = jobsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...key, 'plan', planId],
-    queryFn: ({ signal }) => api.jobPlan(planId, signal),
+    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
     refetchInterval: (query) =>
       query.state.data?.versions.some(({ validation }) => validation.status === 'pending')
         ? 1500
         : false,
   });
-  const plan = query.data;
+  const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const navigate = useNavigate();
   const edit = useStartChat();
   const base =
@@ -75,7 +77,6 @@ export function JobPlanPage() {
     <Page
       breadcrumbs={
         <AutomationBreadcrumbs
-          kind="job"
           {...(overview ? {} : { planId, planName: plan?.name })}
           current={
             overview || bulkReview ? title : version ? `Version ${version.number}` : 'Version'
@@ -170,6 +171,17 @@ export function JobPlanPage() {
                     Review latest draft
                   </Link>
                 ) : null}
+                {version.grantCeiling.calls && (
+                  <div className="flex flex-wrap items-center gap-x-3 text-sm">
+                    <span className="font-medium">Voice</span>
+                    <AutomationLink
+                      target={{ kind: 'voice_agent', id: version.grantCeiling.calls.agentId }}
+                      className="inline-flex items-center underline pointer-coarse:min-h-11"
+                    >
+                      Voice settings
+                    </AutomationLink>
+                  </div>
+                )}
                 {!overview || !active ? (
                   <VersionReview key={version.id} plan={plan} version={version} />
                 ) : null}

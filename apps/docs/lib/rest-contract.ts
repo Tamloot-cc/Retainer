@@ -1351,6 +1351,41 @@ const jobAuthorSecurity: NonNullable<OperationObject['security']> = [
 endpoint({
   tag: 'Jobs',
   method: 'get',
+  path: '/v1/automations',
+  operationId: 'list-automations',
+  summary: 'List visible automations',
+  access: 'read',
+  description:
+    'Returns reusable plans, one-time jobs, calling automations and assigned questions. Completed pages through finished jobs.',
+  parameters: [
+    query('filter', 'Choose all, attention, active or completed.', {
+      type: 'string',
+      enum: ['all', 'attention', 'active', 'completed'],
+      default: 'all',
+    }),
+    query(
+      'q',
+      'Literal, case-insensitive search over visible titles, descriptions and record labels.',
+      {
+        type: 'string',
+        maxLength: 160,
+      },
+    ),
+    query('limit', 'Maximum items per page. Defaults to 30.', {
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      default: 30,
+    }),
+    query('cursor', 'Use nextCursor from the previous page with the same filters.', {
+      type: 'string',
+    }),
+  ],
+  response: { schema: ref('AutomationPage') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
   path: '/v1/job-plans/{planId}/authoring',
   operationId: 'get-job-plan-for-edit',
   summary: 'Read an editable Job plan definition',

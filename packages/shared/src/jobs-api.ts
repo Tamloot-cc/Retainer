@@ -550,6 +550,9 @@ export type JobDetail = JobView & {
   /** The job may call people, so its sends include calls. */
   calls: boolean;
   canControl: boolean;
+  canMakeReusable?: boolean;
+  automationPlanId?: string;
+  voiceId?: string;
 };
 
 export type JobRunView = {
@@ -613,7 +616,7 @@ export type JobActionView = {
 
 export type JobQuestion = {
   id: string;
-  job: { id: string; name: string; description: string | null; goal: string };
+  job: { id: string; name: string; description: string | null; goal: string } | null;
   record: { id: string; label: string | null } | null;
   question: string;
   options: string[];

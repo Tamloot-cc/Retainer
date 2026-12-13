@@ -63,6 +63,7 @@ const TOOLS = [
   'get_record',
   'get_timeline',
   'get_view',
+  'list_automations',
   'list_changes',
   'list_comments',
   'list_dashboards',
@@ -402,6 +403,9 @@ describe('the discover_schema guide', () => {
         'this_quarter',
         'voice_agent',
         'find_times',
+        ...(name === 'automations'
+          ? ['get_job_capabilities', 'get_job_reuse_context', 'prepare_job']
+          : []),
         ...(name === 'jobs'
           ? [
               ...JOB_GUIDE_TOOLS,
@@ -424,6 +428,13 @@ describe('the discover_schema guide', () => {
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
       const entry: Record<string, string[]> = {
+        automations: [
+          'list_automations',
+          'get_job_capabilities',
+          'get_voice_agent_capabilities',
+          'get_job_reuse_context',
+          'prepare_job',
+        ],
         dashboards: ['check_dashboard'],
         views: ['check_view'],
         jobs: JOB_GUIDE_TOOLS,

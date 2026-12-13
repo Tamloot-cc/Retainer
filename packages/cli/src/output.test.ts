@@ -271,6 +271,14 @@ it('paginates review items without requiring Jobs routes', async () => {
       );
       return;
     }
+    if (url.pathname === '/v1/schema/changes') {
+      response.end(JSON.stringify({ changes: [], nextCursor: null }));
+      return;
+    }
+    if (url.pathname === '/v1/extensions') {
+      response.end(JSON.stringify({ installations: [] }));
+      return;
+    }
     if (url.pathname !== '/v1/review') {
       response.writeHead(404).end('{}');
       return;
@@ -309,6 +317,13 @@ it('paginates review items without requiring Jobs routes', async () => {
       [null, 'q2'],
       [null, 'q3'],
     ]);
+    pairs.length = 0;
+    await expect(command('review', '--server', origin)).resolves.toMatchObject({
+      code: 0,
+      data: {
+        workspaces: [{ automationsUrl: `${origin}/app/w/sales/automations?filter=attention` }],
+      },
+    });
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

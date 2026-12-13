@@ -5,6 +5,7 @@ import {
   type AssertionView,
   type AttachedEventPage,
   actorSchema,
+  automationPage,
   type BulkDeleteImpact,
   type CalendarEntryReference,
   type CalendarResult,
@@ -782,6 +783,7 @@ const jobVersion = jobPlanVersionInput.extend({
   withdrawnAt: timestamp.nullable(),
 });
 const responses = {
+  AutomationPage: automationPage,
   JobPlanVersionInput: jobPlanVersionInput,
   JobProposedTrigger: jobDraftInput.options[1].shape.triggers.unwrap().element,
   JobPlanAuthoring: response<JobPlanAuthoring>()(
@@ -852,6 +854,7 @@ const responses = {
       scopes: z.array(z.enum(['read', 'write', 'schema:write', 'admin'])),
       person: z.boolean(),
       jobsAvailable: z.literal(true).optional(),
+      voiceAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
     }),
   ),
@@ -1139,7 +1142,7 @@ const responses = {
         .array(
           z.object({
             id,
-            job: z.object({ id, name: text, description: text.nullable(), goal: text }),
+            job: z.object({ id, name: text, description: text.nullable(), goal: text }).nullable(),
             record: z.object({ id, label: text.nullable() }).nullable(),
             question: text,
             options: z.array(text),

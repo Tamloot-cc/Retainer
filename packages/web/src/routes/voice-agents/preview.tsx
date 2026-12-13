@@ -231,7 +231,7 @@ export function CustomerPreview({
 
   usePageShortcuts(
     typed && mode === 'text' && identityReady && !sending
-      ? { label: 'Voice agent test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
+      ? { label: 'Voice test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
       : undefined,
   );
   return (

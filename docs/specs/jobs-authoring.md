@@ -2,6 +2,11 @@
 
 **Status** — Proposed, 2026-12-09.
 
+The [Automations workspace](automations.md) groups reusable plans and shows
+one-time jobs directly. In Chat, **New automation** uses the shared authoring
+guide. **Make reusable** opens a private conversation for the one-off's owner
+and uses ordinary shared-plan review for the new draft.
+
 ## 1. Outcome
 
 A workspace member can prepare or revise a one-off Job or a shared Job plan

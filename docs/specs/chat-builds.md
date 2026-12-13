@@ -87,9 +87,8 @@ starts a dry run.
 **Voice agents.** Read `get_guide("voice_agents")` and use
 `check_voice_agent` on the draft. `prepare_build` shows a card with
 **Talk to it**, **Chat with it** and **Propose**. The saved proposal waits
-for admin publication. The Voice agents page starts a new chat from
-**New voice agent** and opens an existing agent with **Edit with the
-agent**. See [the voice agent spec](voice-agents.md#43-building-one-in-the-chat).
+for admin publication. **New automation** starts the Chat flow. Existing
+voice settings offer **Edit with agent**. See [the voice agent spec](voice-agents.md#43-building-one-in-the-chat).
 
 ## 4. Shared rules
 
@@ -178,7 +177,7 @@ It teaches the pattern by example: the person sees what the agent can
 make from their own data before they have to describe anything.
 
 **The entries.** Each is shown when the workspace agent is available and
-the person has `write`; routines also need `routinesAvailable`:
+the person has `write`. The automation entry also needs Jobs or calling:
 
 | Page                       | Entry                            | Opens                          |
 | -------------------------- | -------------------------------- | ------------------------------ |
@@ -186,7 +185,7 @@ the person has `write`; routines also need `routinesAvailable`:
 | Dashboards, empty          | its **Open chat** link           | `/chat?new=dashboard`          |
 | An object page, views menu | **New view with the agent** item | `/chat?new=view&object=<name>` |
 | Routines                   | **New routine** button           | `/chat?new=routine`            |
-| Voice agents               | **New voice agent** button       | `/chat?new=voice_agent`        |
+| Automations                | **New automation** button        | `/chat?new=automation`         |
 
 `<name>` is the object's `nameSingular`, as the view bar's API calls use;
 the chat shows its `labelPlural`. The views menu keeps **New view…**, the

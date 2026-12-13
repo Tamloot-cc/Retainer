@@ -84,7 +84,7 @@ function KeptBuild({
     if (receipt.action === 'pin') return 'Pinned';
     if (receipt.action !== 'propose') return 'Saved';
     if (feature !== 'voice_agent') return 'Proposed for admin approval.';
-    return published ? 'Agent published' : 'Proposal saved';
+    return published ? 'Voice published' : 'Proposal saved';
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -100,7 +100,7 @@ function KeptBuild({
           to="/voice-agents/$id"
           params={{ id: savedId }}
         >
-          Open voice agent
+          Open voice settings
         </Link>
       )}
       {savedId && view.data && (
@@ -363,7 +363,7 @@ export function BuildPreview({
       title="Review draft"
       breadcrumbs={
         data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs kind="voice_agent" current="Review draft" />
+          <AutomationBreadcrumbs current="Review draft" />
         ) : undefined
       }
     >

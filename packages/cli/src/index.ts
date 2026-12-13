@@ -415,9 +415,11 @@ async function getReview(ctx: CommandContext, id?: string) {
         return {
           workspace,
           question,
-          url: ctx.options.remote
-            ? await remoteUrl(api, ctx.options, { screen: 'review', target: question.job.id })
-            : ctx.workspacePage(workspace, `jobs/${question.job.id}`),
+          url: question.job
+            ? ctx.options.remote
+              ? await remoteUrl(api, ctx.options, { screen: 'review', target: question.job.id })
+              : ctx.workspacePage(workspace, `jobs/${question.job.id}`)
+            : ctx.workspacePage(workspace, `review/questions/${question.id}`),
         };
       const suggestion = page.mergeSuggestions.find((entry) => entry.id === id);
       if (suggestion)
@@ -445,7 +447,9 @@ async function getReview(ctx: CommandContext, id?: string) {
           inbox,
           schemaChanges,
           extensions: extensions.installations,
-          ...(inbox.jobQuestions ? { jobPlansUrl: ctx.workspacePage(workspace, 'jobs') } : {}),
+          ...(inbox.jobQuestions
+            ? { automationsUrl: ctx.workspacePage(workspace, 'automations?filter=attention') }
+            : {}),
         };
       }),
     ),

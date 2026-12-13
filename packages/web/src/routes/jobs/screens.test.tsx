@@ -11,8 +11,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
-import { JobsPage } from './list.js';
 import { JobPlanPage } from './plan.js';
 import { JobPlanControls } from './plan-controls.js';
 import { RecordJobs } from './record-start.js';
@@ -98,61 +98,37 @@ afterEach(() => {
   router.reset();
 });
 
-it('lists plans first with live jobs by state, Stuck jobs under their plan, and one-offs apart', async () => {
-  const plans = vi.spyOn(api, 'jobPlans').mockImplementation(async ({ kind } = {}) => ({
+it('shows the plan and its visible attention items from a single list request', async () => {
+  const list = vi.spyOn(api, 'listAutomations').mockResolvedValue({
     items: [
-      plan('quiet'),
-      plan('clinic', {
+      {
+        ref: { kind: 'plan', id: 'clinic' },
         name: 'Pre-treatment follow-up',
-        status: 'paused',
-        pausedReason: 'failures',
-      }),
-      plan('solo', { kind: 'one_off' }),
-    ].filter((entry) => !kind || entry.kind === kind),
+        description: null,
+        recordLabel: null,
+        state: 'paused',
+        start: { kind: 'manual' },
+        attention: ['stuck'],
+        exceptions: [
+          { ref: { kind: 'job', id: 'noa' }, recordLabel: 'Patient Noa', attention: ['stuck'] },
+        ],
+        counts: { active: 13, attention: 1 },
+      },
+    ],
     nextCursor: null,
-  }));
-  vi.spyOn(api, 'jobPlanStats').mockImplementation(async (id) =>
-    id === 'clinic'
-      ? stats({ waiting: 12, stuck: 1 }, [{ state: 'done', outcome: 'Booked', count: 9 }])
-      : stats({}),
-  );
-  const jobs = vi.spyOn(api, 'jobs').mockImplementation(async (options = {}) => {
-    if (options.planKind === 'one_off')
-      return { items: [job('once', { name: 'One-off check', focus: null })], nextCursor: null };
-    if (options.planId !== 'clinic') return { items: [], nextCursor: null };
-    if (options.state === 'stuck')
-      return {
-        items: [job('noa', { state: 'stuck', timer: null, stateReason: 'run_failed' })],
-        nextCursor: null,
-      };
-    return { items: [job('dana'), job('noa', { state: 'stuck', timer: null })], nextCursor: null };
+    unavailable: [],
   });
-  show(<JobsPage />);
-  const clinic = await screen.findByRole('region', { name: 'Pre-treatment follow-up' });
-  // A plan that paused itself comes first and says why.
-  const groups = screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'));
-  expect(groups.indexOf('Pre-treatment follow-up')).toBeLessThan(groups.indexOf('Plan quiet'));
-  expect(within(clinic).getByText('Paused after failures')).toBeTruthy();
-  expect(await within(clinic).findByText('1 stuck')).toBeTruthy();
-  expect(within(clinic).getByText('12 waiting')).toBeTruthy();
-  // The Stuck job is listed first, once, with its reason.
-  const rows = within(await within(clinic).findByRole('list', { name: /Jobs of/ })).getAllByRole(
-    'listitem',
-  );
-  expect(rows[0]?.textContent).toContain('Patient noa');
-  expect(rows[0]?.textContent).toContain('Its runs failed twice in a row');
-  expect(clinic.textContent).not.toContain('run_failed');
-  expect(rows).toHaveLength(1);
+  const jobs = vi.spyOn(api, 'jobs');
+  show(<AutomationsPage />);
+  expect(await screen.findByRole('link', { name: /Pre-treatment follow-up/ })).toBeTruthy();
   expect(
-    jobs.mock.calls
-      .filter(([options]) => options?.planId === 'clinic')
-      .map(([options]) => options?.state),
-  ).toEqual(['stuck']);
-  expect(within(clinic).getByRole('link', { name: 'See all 22 jobs' })).toBeTruthy();
-  expect(await screen.findByText('One-off check')).toBeTruthy();
-  expect(screen.queryByText('Plan solo')).toBeNull();
-  expect(jobs).toHaveBeenCalledWith(expect.objectContaining({ planKind: 'one_off' }));
-  expect(plans).toHaveBeenCalledWith(expect.objectContaining({ kind: 'shared' }));
+    screen.getByRole('link', { name: /Patient Noa.*Review stuck job/ }).getAttribute('href'),
+  ).toBe('/jobs/noa');
+  expect(
+    screen.getByRole('link', { name: /Pre-treatment follow-up.*1 needs attention/ }),
+  ).toBeTruthy();
+  expect(jobs).not.toHaveBeenCalled();
+  expect(list).toHaveBeenCalledTimes(1);
 });
 
 const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
@@ -306,22 +282,14 @@ it('promises no next look for a Stuck job, whose timer waits for a retry', async
   expect(row?.textContent).not.toContain('Next look');
 });
 
-it('lists live jobs whose plan the list no longer shows, and stops loading when one-offs fail', async () => {
-  vi.spyOn(api, 'jobPlans').mockResolvedValue({ items: [], nextCursor: null });
-  vi.spyOn(api, 'jobs').mockImplementation(async (options = {}) => {
-    if (options.planKind === 'one_off') throw new Error('Server unavailable');
-    return {
-      items: [job('kept', { name: 'Archived follow-up', planId: 'gone' })],
-      nextCursor: null,
-    };
-  });
-  show(<JobsPage />);
-  const other = await screen.findByRole('list', { name: 'Other live jobs' });
-  expect(within(other).getByText('Archived follow-up')).toBeTruthy();
-  expect(screen.queryByText('Loading jobs…')).toBeNull();
-  expect(screen.queryByText('No jobs yet')).toBeNull();
-  expect(api.jobs).toHaveBeenCalledWith(
-    expect.objectContaining({ planHidden: true, ended: false }),
+it('keeps the selected filter and shows a retry when the automation read fails', async () => {
+  router.search = { filter: 'active', q: 'handoff' };
+  vi.spyOn(api, 'listAutomations').mockRejectedValue(new Error('Server unavailable'));
+  show(<AutomationsPage />);
+  expect(await screen.findByText('Couldn’t load automations')).toBeTruthy();
+  expect(screen.queryByText('No active automations')).toBeNull();
+  expect(api.listAutomations).toHaveBeenCalledWith(
+    expect.objectContaining({ filter: 'active', q: 'handoff' }),
   );
 });
 
@@ -345,7 +313,7 @@ it('opens only the requested version and scopes its dry run to that version', as
   expect(screen.queryByRole('button', { name: 'Dry run v1' })).toBeNull();
   expect(
     within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
-      name: 'Jobs',
+      name: 'Automations',
     }),
   ).toBeTruthy();
   expect(

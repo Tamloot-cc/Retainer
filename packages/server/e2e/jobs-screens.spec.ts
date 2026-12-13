@@ -576,12 +576,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   // The plan pauses itself after failures: the list and the plan say why.
   await request(`/v1/job-plans/${planId}/pause`, { expectedVersionId: versionId });
   await sql`update job_plans set paused_reason='failures' where id=${planId}`;
-  await page.goto(`${app}/jobs`);
-  const group = page.getByRole('region', { name: 'Pre-treatment follow-up' });
-  await expect(group.getByText('Paused after failures', { exact: true })).toBeVisible();
-  await expect(group.getByText('1 stuck', { exact: true })).toBeVisible();
-  await expect(group.getByRole('list').getByRole('listitem').first()).toContainText('Avi Mizrahi');
-  await expect(group.getByRole('link', { name: 'See all 7 jobs' })).toBeVisible();
+  await page.goto(`${app}/automations?filter=attention`);
+  const group = page.getByRole('list', { name: 'Automations' });
+  await expect(group.getByRole('link', { name: /Pre-treatment follow-up.*Paused/ })).toBeVisible();
+  await expect(group.getByRole('link', { name: /Avi Mizrahi.*Review stuck job/ })).toBeVisible();
   await capture(page, '2-jobs-list');
   await page.goto(`${app}/jobs/plans/${planId}`);
   await expect(page.getByText('Paused after five failed runs.')).toBeVisible();

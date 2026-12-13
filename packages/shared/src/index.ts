@@ -1,6 +1,7 @@
 export * from './actor.js';
 export * from './agent-tasks.js';
 export * from './api.js';
+export * from './automations.js';
 export * from './calendars.js';
 export * from './changes.js';
 export * from './customer-runtime-client.js';
