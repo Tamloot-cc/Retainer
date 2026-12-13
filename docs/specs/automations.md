@@ -2,13 +2,13 @@
 
 **Status** · Proposed, 13 December 2026. Based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
-The behavior described from §3 onward is the proposed contract. None of it
-requires converting existing jobs or republishing a voice agent.
+The behavior described from §3 onward is the proposed contract. Existing jobs,
+plans and published voices carry over as they are.
 
 [Workspace](#3-the-workspace) · [Authoring](#4-creating-reviewing-and-reusing-work) ·
 [Scheduling](#5-once-at-a-particular-time) · [Outbound calls](#6-outbound-calls-and-combined-setup) ·
 [Inbound follow-up](#7-incoming-calls-with-follow-up) · [Interfaces](#8-read-model-and-interfaces) ·
-[Delivery](#9-delivery-and-rollback) · [Acceptance](#10-acceptance-and-verification)
+[Delivery](#9-delivery) · [Acceptance](#10-acceptance-and-verification)
 
 ## 1. The decision
 
@@ -17,18 +17,24 @@ Retainer proposes how to run it and asks only about consequential choices.
 
 | What I ask for | What I see | What Retainer keeps |
 | --- | --- | --- |
-| “Call Dana tomorrow at ten to book a consultation.” | Call Dana · Tomorrow at 10:00 | A private plan, one scheduled job, a reference to an approved caller |
+| “Call Dana tomorrow at ten to book a consultation.” | Call Dana · Tomorrow at 10:00 | A private plan, one scheduled job, a reference to a published voice |
 | “Let the team do that from any contact.” | Book a consultation · From a contact | A new shared plan with a record action |
 | “Do that for every new lead.” | New lead follow-up · When a lead is created | A shared plan, a trigger, a job per lead |
-| “Answer our main number and book appointments.” | Reception · Incoming calls | A published voice agent and its line |
-| “If they leave without booking, follow up tomorrow.” | Reception · Incoming calls and follow-up | The same agent, with a linked shared plan for the follow-up |
+| “Answer our main number and book appointments.” | Reception · Incoming calls | A published voice definition and its line |
+| “If they leave without booking, follow up tomorrow.” | Reception · Incoming calls and follow-up | The same definition, with a linked shared plan for the follow-up |
 
 Authorizing work for Dana never authorizes it for future customers.
 Jobs owns durable work and the voice service owns live conversations.
 Use their existing entities, permissions and scheduler.
 
-Keep existing data and work in progress. With no outside users, replace
-old clients, request formats and Chat sessions without compatibility paths.
+“Voice agent” stops being something people see or manage. An automation
+can answer a line. One that places calls has a **Voice**: its greeting,
+instructions, number and what it may do during a call. `voice_agent`
+remains the internal entity behind both.
+
+Keep existing data and work in progress. Retainer has no outside users, so
+replace old pages, clients, request formats and Chat sessions without
+compatibility paths.
 Only answered telephone calls with one identified contact qualify for the
 new inbound rule. Other channels and general event rules stay unchanged.
 No campaign dialer, enforced calling hours, new provider or visual builder.
@@ -50,9 +56,9 @@ No campaign dialer, enforced calling hours, new provider or visual builder.
 ## 3. The workspace
 
 Replace the two sidebar links with **Automations** at `/automations`.
-Keep Jobs, Plans and Voice agents as search aliases. Drop the old list
-URLs without redirects. Keep job, plan, voice agent, draft, review,
-version and public call links. Back restores the originating filter.
+Delete the Jobs and Voice agents list pages, with no redirects. Automations
+open the existing detail pages, with “voice agent” wording removed, and the
+public call link keeps working. Back restores the originating filter.
 
 ```text
 Automations                                      + New automation
@@ -86,11 +92,13 @@ An answered call alone never means “Confirmed”.
 - **Reusable** opens the existing plan with its start methods, activity and
   settings. Its jobs sit under it, so a 5,000-person campaign is one row.
   Show the record and next action for work needing attention.
-- **Incoming calls** opens the agent with its lines, conversations and any
-  linked follow-up (§7). Label an outbound-only agent **Available for
-  calls**. Publishing alone makes no claim that a number answers.
-- A caller that serves many automations appears once, with **Used by**
-  listing only the dependencies the viewer may see.
+- **Incoming calls** opens the automation that answers, with its lines,
+  web link, text channels, conversations and any linked follow-up (§7). Publishing alone makes no
+  claim that a number answers.
+- **Voice** is a setting inside each automation that places calls, not a
+  row. Several automations can share one, so its settings show **Used by**
+  with only the automations the viewer may see. A voice that no visible
+  automation uses gets its own row, so it can always be found.
 - A visible live job whose parent is hidden or archived gets its own row.
   Never expose a hidden parent through a link.
 - Shared drafts and kept voice proposals follow existing visibility and
@@ -109,9 +117,9 @@ An answered call alone never means “Confirmed”.
   Question assignment alone grants only the question. Link it to Review.
 
 Buttons name their scope: **Stop this job**, **Pause follow-up**, **Pause
-voice agent**. Never offer one ambiguous Pause or Retry for a combined
-automation. Say when pausing an agent also prevents outbound calls, and
-what happens to pending and in-flight work.
+answering**. Never offer one ambiguous Pause or Retry for a combined
+automation. Say when pausing also stops outbound calls that use the same
+voice, and what happens to pending and in-flight work.
 
 ### Mobile, accessibility and failure
 
@@ -130,10 +138,11 @@ cached content when the viewer loses access or the identity changes.
 **New automation** opens `/chat?new=automation` for members who can make
 changes when Chat is available. Suggest only available work, such as
 “Follow up with someone” or “Answer our phone”. Keep the selected record
-when starting from a record action.
+when starting from a record action. This replaces the separate job and
+voice agent chat starts.
 
 1. Check capabilities and resolve targets, accounts and time zone. Prefer
-   existing approvals. Never silently edit a shared caller. Clarify only
+   existing approvals. Never silently edit a shared voice. Clarify only
    material choices. “Until Dana answers” is one request. “Every Monday”
    needs continuing authorization.
 2. Validate the exact candidate. Dry runs and voice previews neither dial
@@ -172,7 +181,7 @@ to that record.
 | Save for the team | An eligible author prepares a shared candidate. An admin approves a version. Show how many live jobs would adopt an edit. |
 | Act on a member's behalf | The named member consents to the version and its accounts, as today. |
 | Enable a start rule | An admin enables the specific reviewed trigger. Approval alone starts nothing on a new plan. |
-| Publish or change a voice agent | Keep the proposal, then the existing admin decision. Before it, show the affected lines and the visible work that uses the agent, since later calls use the new version. Assigning a line remains a distinct decision. |
+| Publish or change a voice | Keep the proposal, then the existing admin decision. Before it, show the affected lines and the visible automations that use it, since later calls use the new version. Assigning a line remains a distinct decision. |
 | Start an approved record action | Current member checks and the exact single or bulk review. |
 
 Keep each operation's credential and access checks. Derive the Actor from
@@ -248,9 +257,9 @@ jobs. Waiting costs no run, send or execution day.
 ## 6. Outbound calls and combined setup
 
 Reuse `retainer.calls.place`, intent slots and [outbound admission](../../packages/server/src/voice-agents/outbound.ts).
-The job chooses the person, timing, purpose, send budget, published caller
-with outbound greeting and permitted number. Another agent may answer that
-number. Admission pins the caller's then-active version. Its reads and
+The job chooses the person, timing, purpose, send budget, published voice
+with outbound greeting and permitted number. Another automation may answer
+that number. Admission pins the voice's then-active version. Its reads and
 booking actions remain separately authorized.
 
 Provider acceptance means placed. Only the result establishes an answer.
@@ -258,15 +267,15 @@ An uncertain dial waits for evidence or explicit approval to retry. Check
 live bookings before follow-up (§7). If a fallback channel lacks a granted
 send tool, ask for an available alternative.
 
-### When the caller or receptionist still needs to be built
+### When the voice still needs to be built
 
 1. **Voice draft.** Prepare the voice definition with `prepare_build` and
    keep the intended job's goal and start description in the private
    conversation, never in the workspace voice proposal. Show “Follow-up
-   proposed · waiting for a published agent”. There is no job draft yet.
+   proposed · waiting for publication”. There is no job draft yet.
 2. **Published.** After an admin publishes the kept proposal, resolve the
-   real agent, number or line and prepare the exact job with `prepare_job`.
-   For a caller that is already published, start here.
+   real voice, number or line and prepare the exact job with `prepare_job`.
+   For a voice that is already published, start here.
 3. **Job ready.** Review and Start once, or approve the reusable plan,
    obtain consent and enable the rule.
 
@@ -291,11 +300,10 @@ is incomplete or a booking is uncertain, it asks a person. A call summary
 alone cannot establish that a booking failed, so without a reliable
 booking read the builder proposes manual review or asks for access.
 
-Show **After the call** on the agent detail with the linked plan's status,
+Show **After the call** on the answering automation with the linked plan's status,
 instructions, line, acting account, last outcome and a link to accessible
-work. Once enabled, nest this plan under the visible agent in the list and
-pass its attention to the parent. Otherwise show the plan as its own row.
-Plans that merely use a caller are not nested.
+work. Once enabled, nest this plan under that automation in the list and pass its attention to the parent. Otherwise show the plan as its own row.
+Plans that merely share its voice are not nested.
 
 ### Trigger and eligibility
 
@@ -360,7 +368,7 @@ generic event matching never treats it as an ordinary event.
   and feed cursor together, excluding even calls logged later that began
   before discard.
 - **Disable** prevents dispatch of held and future work. Live jobs continue.
-  **Pause voice agent** stops new calls but leaves accepted follow-ups intact.
+  **Pause answering** stops new calls but leaves accepted follow-ups intact.
 - A detached line, invalid schema or incompatible publication blocks starts
   with a visible reason. Require review and a fresh boundary to re-enable.
 - An expired feed cursor uses the existing recovery and never replays past calls.
@@ -413,25 +421,29 @@ Jobs disabled. Pass availability into `reads`. Lock conversations before jobs an
 preserve record and plan lock order. Update `retainer_jobs_due` for missed
 starts and pending inbound feeds.
 
-## 9. Delivery and rollback
+## 9. Delivery
 
-Deliver each phase independently, API before the clients that use it. A
-disabled phone service never disables scheduling.
+Ship three PRs in this order. Each works on its own.
 
-| Phase | Scope and exit check |
-| --- | --- |
-| 1. Workspace | Navigation, filters, Chat start, CLI and MCP reads. Verify visibility and actions per role without new writes or worker changes. |
-| 2. Reuse | Generalize privately and approve a shared action without exposing or repeating the original. |
-| 3. Schedule once | Ship review through cancellation and expiry together. No early lease or run after a missed start. |
-| 4. Voice setup | Support existing and new callers, usage links and dependent review. Resume partial setup without duplicate proposals or calls. |
-| 5. Inbound follow-up | Enable, group, trace and control the rule. Verify one delivery per eligible call across callbacks and replay. |
+| PR | Scope | Exit check |
+| --- | --- | --- |
+| 1. Workspace and reuse | The list, filters and navigation, the single chat start, Voice as a setting, **Make reusable**, and the API, SDK, CLI and MCP reads. Delete the old list pages. No worker changes. | Each role sees and can do exactly what it could before. Reuse neither exposes nor repeats the original. |
+| 2. Schedule once | Timing from review to first claim, missed starts, cancellation and expiry. | No early run on any path, and no run after a missed start. |
+| 3. Calls and follow-up | Set up a voice and its job in one conversation, then the follow-up rule after incoming calls. | Partial setup resumes without duplicate proposals or calls. One delivery per eligible call across callbacks and replay. |
 
-Keep existing IDs, receipts, consent, versions, cursors and pending work.
-Ship nullable storage first. Update the API, workers, discovery SQL and
-ready-time writers and drain old workers before accepting restricted work.
-On rollback disable creation. Keep compatible workers or hold affected
-work until safe to resume under the missed-start rule. Never downgrade
-the engine under pending work.
+PR 2 stays separate because a mistake there can contact a customer at the
+wrong time. If PR 3 is too large to review, split it between setup and the
+follow-up rule.
+
+- **No compatibility code.** Replace and delete old code in the same PR.
+  Add no feature flags and no support for mixed versions.
+- **Keep the data.** Hosted workspaces hold real records and a live phone
+  line. Keep existing records, jobs, plans, consent, history and lines.
+- **Use the standard migration deploy** for PRs 2 and 3. It stops the
+  workers before migrating. Fix problems forward. Never return to workers
+  without the first-claim check while scheduled jobs are pending.
+
+A disabled phone service never disables scheduling.
 
 Track missed starts and routing skips by reason. Keep customer content
 and identifiers out of analytics. Validate that people can predict who
@@ -443,7 +455,7 @@ will be contacted and pause follow-up while keeping reception live.
 
 | Given | When | Required result |
 | --- | --- | --- |
-| An editor, an approved caller and Dana | “Call Dana tomorrow at ten” | One review with date, zone, latest start, agent, number and limits. One scheduled row. No call before ten. A reload opens the same work. |
+| An editor, a published voice and Dana | “Call Dana tomorrow at ten” | One review with date, zone, latest start, voice, number and limits. One scheduled row. No call before ten. A reload opens the same work. |
 | A finished one-off | The owner chooses Make reusable | The owner sees a generalized draft first. After approval a teammate can start it on another contact. Dana's job and history stay unchanged. |
 | A shared manual plan with no triggers | A member starts it once | It stays reusable. No trigger or private copy is created. |
 | A recurring rule and 5,000 historical jobs | Two visible jobs get stuck | One parent row highlights the exceptions, direct links work, Completed pages through permitted history, and query count stays bounded. |
@@ -451,7 +463,7 @@ will be contacted and pause follow-up while keeping reception live.
 | A new receptionist and follow-up requested together | Publication succeeds and plan review fails | The screen says what is live. The author can continue from the saved proposal without publishing again. No follow-up runs. |
 | A caller books on the phone | The result is dispatched twice | The existing appointment is respected. No second booking or redundant outreach. |
 | A caller has no unique participant | The event mentions multiple contacts and appointments | No automatic outreach. Only authorized viewers see the skipped reason. |
-| A customer calls back after a job dialed | A different agent answers on that number | Existing callback routing wins. No second follow-up from that event. |
+| A customer calls back after a job dialed | A different automation answers on that number | Existing callback routing wins. No second follow-up from that event. |
 | A paused follow-up and a live line | Another eligible person calls | Reception still answers. Held follow-up is visible and subject to the existing resume/discard decision. |
 
 ### Engineering evidence
@@ -480,4 +492,4 @@ The [Jobs contract](jobs-contract.md), [Jobs upgrade](jobs-upgrade.md),
 [authoring](jobs-authoring.md), [feature builds](feature-builds.md),
 [voice agents](voice-agents.md) and [outbound calls](voice-agents-outbound.md)
 remain the detailed contracts outside these amendments. Update them, the
-agent guides and Architecture as each phase lands.
+agent guides and Architecture as each PR lands.
