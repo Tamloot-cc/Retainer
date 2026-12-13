@@ -24,7 +24,8 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { api, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -43,6 +44,7 @@ import {
   SelectMenu,
   Stack,
 } from '../../ui/index.js';
+import { composing } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
 import { REASONS, ViaLabel } from '../events/event-details.js';
 import { JobStateBadge } from '../jobs/state.js';
@@ -312,6 +314,7 @@ export function RecordActivity({
   const { schema, session } = useWorkspace();
   const channel = nav.channel ?? '';
   const [search, setSearch] = useState<string | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const q = useDebounced(search?.trim() || undefined);
   const types: RecordActivityKind[] =
     nav.tab === 'history'
@@ -354,6 +357,10 @@ export function RecordActivity({
       fields: undefined,
       fact: undefined,
     });
+  }
+  function closeSearch() {
+    flushSync(() => setSearch(null));
+    searchButton.current?.focus();
   }
   const object = objectByName(schema, record.object);
   const canFilterSource = !types.length || types.includes('event') || types.includes('job');
@@ -425,6 +432,7 @@ export function RecordActivity({
                 touch
                 tooltip="Search timeline"
                 aria-label="Search timeline"
+                ref={searchButton}
                 onClick={() => setSearch('')}
               >
                 <Search size={16} />
@@ -449,7 +457,7 @@ export function RecordActivity({
             <input
               type="search"
               ref={focusSearch}
-              className="min-w-0 flex-1 bg-transparent px-1 py-1 text-sm outline-none pointer-coarse:text-base"
+              className="min-w-0 flex-1 rounded-sm bg-transparent px-1 py-1 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:text-base"
               placeholder={
                 types.length || channel ? 'Search filtered activity…' : 'Search timeline…'
               }
@@ -459,10 +467,13 @@ export function RecordActivity({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') setSearch(null);
+                if (e.key === 'Escape' && !composing(e.nativeEvent)) {
+                  e.preventDefault();
+                  closeSearch();
+                }
               }}
             />
-            <Button size="small" touch variant="ghost" onClick={() => setSearch(null)}>
+            <Button size="small" touch variant="ghost" onClick={closeSearch}>
               Cancel
             </Button>
           </>

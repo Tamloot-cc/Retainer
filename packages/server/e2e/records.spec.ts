@@ -663,11 +663,18 @@ test('record timeline filters sources and keeps section navigation stationary', 
     }
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await expect(types).toContainText('All activity');
-    await page.getByRole('button', { name: 'Search timeline' }).click();
+    const searchButton = page.getByRole('button', { name: 'Search timeline' });
+    await searchButton.click();
     await page.getByRole('searchbox', { name: 'Search timeline' }).fill('נקבעה');
     await expect(events.getByRole('listitem')).toHaveCount(1);
     await expect(events).toContainText('Initial consultation');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(searchButton).toBeFocused();
+    await searchButton.press('Enter');
+    const searchBox = page.getByRole('searchbox', { name: 'Search timeline' });
+    await expect(searchBox).toBeFocused();
+    await searchBox.press('Escape');
+    await expect(searchButton).toBeFocused();
     expect(await sections.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     const top = (await sections.boundingBox())?.y;
     await sections.getByRole('button', { name: 'Comments' }).click();
