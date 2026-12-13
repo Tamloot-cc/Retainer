@@ -3213,6 +3213,9 @@ export const aiUsage = pgTable(
       .on(t.agentSessionId, t.agentStepId)
       .where(sql`${t.kind} = 'agent'`),
     index('ai_usage_routine_idx').on(t.workspaceId, t.routineId, t.createdAt),
+    index('ai_usage_conversation_idx')
+      .on(t.workspaceId, t.customerConversationId)
+      .where(sql`${t.customerConversationId} is not null`),
     check(
       'ai_usage_tokens',
       sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.cacheReadTokens} >= 0 and ${t.cacheWriteTokens} >= 0`,

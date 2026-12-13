@@ -107,15 +107,18 @@ async function linkedScope(
       from (select id from family_links except select id from near) s
       join records r on r.id = s.id where ${live}
       ${nearest}
-    )
-    select s.id, s.object_type_id, s.matched, (
-      select array_agg(l.owner order by l.owner)
+    ),
+    owned (target, owners) as (
+      select s.id, array_agg(o.id order by o.id)
       from (select * from first_links union select * from family_links) l
       join scoped o on o.id = l.owner
+      join scoped s on s.id = l.id
       -- A child's link back to the parent who called says nothing about the parent.
-      where l.id = s.id and l.owner <> s.id and (o.matched or not s.matched)
-    ) as owners
-    from scoped s ${nearest}`;
+      where o.id <> s.id and (o.matched or not s.matched)
+      group by s.id
+    )
+    select id, object_type_id, matched, owners
+    from scoped left join owned on target = id ${nearest}`;
   const handles = new Map(rows.map(({ id }, index) => [id, `r${index + 1}`]));
   return rows.map(({ id, object_type_id, matched, owners }) => {
     const linkedTo = owners?.flatMap((owner) => handles.get(owner) ?? []);

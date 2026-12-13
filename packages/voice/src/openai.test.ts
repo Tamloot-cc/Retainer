@@ -323,6 +323,18 @@ it('asks for a promised message with only the message actions', async () => {
   const after = JSON.parse(String(request.mock.lastCall?.[1]?.body));
   expect(after.instructions).toContain('worse than a missed one');
   expect(JSON.parse(after.input).saved).toEqual([saved]);
+  // A long call loses its start. What was saved stays, or it would be saved again.
+  const long = Array.from({ length: 200 }, (_, n) => ({
+    role: 'customer' as const,
+    at: new Date().toISOString(),
+    text: `${n} ${'\u05d0'.repeat(500)}`,
+  }));
+  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  await model.promised(long, [saved], AbortSignal.timeout(1000));
+  const cut = JSON.parse(JSON.parse(String(request.mock.lastCall?.[1]?.body)).input);
+  expect(cut.saved).toEqual([saved]);
+  expect(cut.transcript.length).toBeLessThan(200);
+  expect(cut.transcript.at(-1).text).toMatch(/^199 /);
   request.mockResolvedValueOnce(new Response(null, { status: 500 }));
   await expect(promised()).rejects.toThrow();
 });

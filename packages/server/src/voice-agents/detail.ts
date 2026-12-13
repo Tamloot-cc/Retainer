@@ -26,6 +26,7 @@ export function readCustomerConversation(
         where c.id = ${id} and c.preview_by is null`;
     if (!row) throw notFound('customer conversation', { id });
     const hidden = row.event_deleted;
+    const finish = hidden ? null : row.finish;
     const actions = hidden
       ? []
       : await tx<
@@ -65,13 +66,9 @@ export function readCustomerConversation(
       startedAt: row.started_at?.toISOString() ?? null,
       endedAt: row.ended_at?.toISOString() ?? null,
       eventId: row.event_id,
-      summary: hidden ? '' : (row.finish?.summary ?? ''),
+      summary: finish?.summary ?? '',
       brief: hidden ? null : row.brief,
-      transcript: hidden
-        ? []
-        : messages
-          ? await lineTranscript(tx, id)
-          : (row.finish?.transcript ?? []),
+      transcript: messages && !hidden ? await lineTranscript(tx, id) : (finish?.transcript ?? []),
       actions: actions.map(({ key, name, created_at, input, result, outcome }) => ({
         key,
         name,
@@ -79,7 +76,7 @@ export function readCustomerConversation(
         input,
         result: outcome && { ...result, outcome },
       })),
-      trace: hidden ? null : (row.finish?.trace ?? null),
+      trace: finish?.trace ?? null,
       usage: usage ?? null,
     };
   });

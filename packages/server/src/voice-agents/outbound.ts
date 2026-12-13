@@ -84,11 +84,12 @@ export async function discardCallAudio(tx: Tx, id: string) {
 /**
  * A call that ended in a mailbox keeps nothing it heard: no audio, and no action
  * input or output, where the agent may have written it. Its brief goes as well.
+ * An action still running is settled here, so its answer is never written.
  */
 export async function forgetMailbox(tx: Tx, id: string) {
   await discardCallAudio(tx, id);
   await tx`update customer_action_calls set input='{}',
-    result=case when result is not null then jsonb_build_object('outcome',result->'outcome') end
+    result=jsonb_build_object('outcome',coalesce(result->>'outcome','unknown'))
     where conversation_id=${id}`;
   await tx`update customer_conversations set brief=null where id=${id}`;
 }

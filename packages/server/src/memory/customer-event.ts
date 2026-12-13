@@ -108,15 +108,9 @@ export async function logCustomerEvent(
             and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
             and source.id = any(${(row.scope ?? []).flatMap(({ id, matched }) => (matched ? [id] : []))}::uuid[])`
       : [];
-  const [contact] = contacts;
+  const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
   const participants = matched.size ? matched : createdContacts;
-  const recordId =
-    call?.called ??
-    (contact && contacts.length === 1
-      ? contact.id
-      : participants.size === 1
-        ? participants.values().next().value
-        : undefined);
+  const recordId = call?.called ?? only(contacts.map(({ id }) => id)) ?? only([...participants]);
   const occurredAt = row.started_at ?? row.created_at;
   const medium = row.channel === 'voice' ? 'call' : 'message';
   const fields = mediumFields(object, medium);

@@ -3,6 +3,7 @@ import type {
   CustomerTrace,
   CustomerTranscript,
 } from '@retainer/shared';
+import { isPlainObject } from '../views/list-state.js';
 
 type Handoff = Extract<CustomerTrace[number], { type: 'handoff' }>;
 type TraceAction = Extract<CustomerTrace[number], { type: 'action' }>;
@@ -39,7 +40,7 @@ export type ConversationStep = { key: string; at: string } & (
  * is when a caller starts to wonder if the line is still open. Shorter gaps
  * would fill the list, and the transcript's times aren't exact enough for them.
  */
-export const LONG_WAIT_MS = 3000;
+const LONG_WAIT_MS = 3000;
 
 const time = (at: string) => Date.parse(at);
 const lasted = ({ at, endedAt }: { at: string; endedAt?: string | undefined }) =>
@@ -131,10 +132,7 @@ export function conversationSteps({
   return steps.sort((a, b) => time(a.at) - time(b.at));
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-export type BriefRecord = {
+type BriefRecord = {
   handle: string;
   type: string | undefined;
   created: boolean;
@@ -153,7 +151,7 @@ export function readBrief(brief: unknown[]) {
   const past: { date: string; summary: string }[] = [];
   const other: unknown[] = [];
   for (const entry of brief) {
-    if (!isObject(entry)) other.push(entry);
+    if (!isPlainObject(entry)) other.push(entry);
     else if (typeof entry.record === 'string') {
       const known = records.get(entry.record);
       records.set(entry.record, {
@@ -163,7 +161,7 @@ export function readBrief(brief: unknown[]) {
         linkedTo: Array.isArray(entry.linkedTo)
           ? entry.linkedTo.map(String)
           : (known?.linkedTo ?? []),
-        fields: { ...known?.fields, ...(isObject(entry.fields) ? entry.fields : {}) },
+        fields: { ...known?.fields, ...(isPlainObject(entry.fields) ? entry.fields : {}) },
       });
     } else if (typeof entry.date === 'string' && typeof entry.summary === 'string')
       past.push({ date: entry.date, summary: entry.summary });

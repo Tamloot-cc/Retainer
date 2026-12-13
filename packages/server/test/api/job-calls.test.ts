@@ -33,6 +33,7 @@ import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { readCustomerConversation } from '../../src/voice-agents/detail.js';
 import {
   type CustomerDialer,
   CustomerSendRefused,
@@ -631,12 +632,18 @@ it.each(['the call ends', 'the tool answers'] as const)(
     // What the runtime was told shows which of the two was first.
     expect(result).toEqual(
       first === 'the call ends'
-        ? { outcome: 'done' }
+        ? { outcome: 'unknown' }
         : { outcome: 'done', output: { noted: heard } },
     );
     expect(await db.owner`select input,result from customer_action_calls`).toEqual([
-      { input: {}, result: { outcome: 'done' } },
+      { input: {}, result: { outcome: first === 'the call ends' ? 'unknown' : 'done' } },
     ]);
+    const { actions } = await readCustomerConversation(
+      world.conversations.agents.sql,
+      { workspaceId: world.workspaceId, actor: world.owner.actor, scopes: ['read'] },
+      id,
+    );
+    expect(actions).toMatchObject([{ input: {}, result: { outcome: 'done' } }]);
   },
 );
 

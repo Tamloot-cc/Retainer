@@ -1,4 +1,4 @@
-import { type CustomerSession, customerFinish } from '@retainer/shared';
+import { CustomerRuntimeError, type CustomerSession, customerFinish } from '@retainer/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { type CallReview, openCustomerCall, type VoiceEvent, type VoiceModel } from './call.js';
 
@@ -260,10 +260,21 @@ it('says goodbye before its time limit, and handles a lost API', async () => {
   expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('time limit'));
   await vi.advanceTimersByTimeAsync(1300);
   expect(transport.close).toHaveBeenCalledTimes(1);
-  // Once more without the trace, for an API that refused it. Then it gives up.
+  // Once more, with everything it kept. Then it gives up.
   expect(api.finish).toHaveBeenCalledTimes(2);
   expect(api.finish.mock.calls[0]?.[2]).toHaveProperty('trace');
-  expect(api.finish.mock.lastCall?.[2]).not.toHaveProperty('trace');
+  expect(api.finish.mock.lastCall?.[2]).toEqual(api.finish.mock.calls[0]?.[2]);
+});
+
+it('sends the conversation without its trace to an API that refuses it', async () => {
+  const { api, call, words } = await fixture();
+  api.finish.mockRejectedValueOnce(new CustomerRuntimeError(400));
+  await words('customer', 'Hello', 0, 900);
+  await call?.stop();
+  expect(api.finish).toHaveBeenCalledTimes(2);
+  const body = api.finish.mock.lastCall?.[2];
+  expect(body).not.toHaveProperty('trace');
+  expect(body.transcript).toEqual([{ role: 'customer', text: 'Hello', at: expect.any(String) }]);
 });
 
 it('does not hold a call open when the agent says nothing', async () => {
@@ -567,18 +578,6 @@ it('drops the oldest of a trace that is too large, and never the transcript', as
   expect(body.transcript).toHaveLength(250);
   expect(body.trace.length).toBeGreaterThan(10);
   expect(body.trace.at(-1)).toMatchObject({ id: 'h319' });
-});
-
-it('keeps nothing a mailbox said in the trace', async () => {
-  const { event, words, act, finished } = await fixture({ outbound: true, message: true });
-  await words('customer', 'Dana is away until May', 0, 900);
-  await event({ type: 'handoff', id: 'h1', state: 'open', text: 'Dana is away until May.' });
-  await act('voicemail', 'vm', 'h1');
-  expect(finished().trace).toMatchObject([
-    { type: 'handoff', text: '' },
-    { type: 'action', name: 'voicemail', outcome: 'done' },
-  ]);
-  expect(JSON.stringify(finished().trace)).not.toContain('Dana');
 });
 
 const callback = { id: 'late', name: 'message', input: { text: 'Call Dana' } };

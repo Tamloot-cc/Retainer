@@ -393,13 +393,18 @@ export class CustomerConversations {
       const timeZone = await workspaceZone(tx, row.workspace_id);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
+      let scope = row.scope;
       const prepared = await tx
         .savepoint(async (savepoint) => {
           const bounded = savepoint as unknown as Tx;
           if (row.channel === 'voice') await bounded`set local statement_timeout = '250ms'`;
-          const scope =
-            row.scope ??
-            (await resolveScope(bounded, row.workspace_id, schema, definition, row.caller_number));
+          scope ??= await resolveScope(
+            bounded,
+            row.workspace_id,
+            schema,
+            definition,
+            row.caller_number,
+          );
           const brief = await prepareBrief(
             bounded,
             schema,
@@ -415,11 +420,11 @@ export class CustomerConversations {
             if (text) await bounded`set local statement_timeout = default`;
             else await bounded`set local statement_timeout = '800ms'`;
           }
-          return { scope, brief, late: false };
+          return { brief, matches: scope.filter(({ matched }) => matched).length };
         })
         .catch((error: unknown) => {
           if (row.channel !== 'voice' || (error as { code?: string }).code !== '57014') throw error;
-          return { scope: row.scope, brief: '[]', late: true };
+          return { brief: '[]', matches: null };
         });
       const line = isLineText(row) ? await lineJob(tx, row) : undefined;
       const history =
@@ -447,12 +452,7 @@ export class CustomerConversations {
         definition,
         tools,
         row.channel,
-        {
-          number: row.caller_number,
-          matches: prepared.late
-            ? null
-            : (prepared.scope ?? []).filter(({ matched }) => matched).length,
-        },
+        { number: row.caller_number, matches: prepared.matches },
         prepared.brief,
         history,
         row.deadline,
@@ -475,7 +475,7 @@ export class CustomerConversations {
         set status = 'open', admission_hash = null, deadline = ${row.deadline},
           provider_call_sid = coalesce(provider_call_sid, ${callSid ?? null}),
           started_at = ${line ? tx`coalesce(started_at, clock_timestamp())` : tx`clock_timestamp()`},
-          token_hash = ${token.hash}, scope = ${prepared.scope && tx.json(jsonValue(prepared.scope))},
+          token_hash = ${token.hash}, scope = ${scope && tx.json(jsonValue(scope))},
           brief = ${line?.task === 'close' ? tx`brief` : tx.json(JSON.parse(prepared.brief))}
         where id = ${id} and status = 'ringing' and least(deadline,admission_expires_at) > clock_timestamp()
         returning id`;

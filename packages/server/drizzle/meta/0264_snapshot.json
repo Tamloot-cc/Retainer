@@ -1,5 +1,5 @@
 {
-  "id": "a414e3ee-e49b-43be-9fe5-231dda7a9557",
+  "id": "e38b759c-f3ea-4763-987c-ce2f8c4eb114",
   "prevId": "7b96223f-6a68-4dd7-955f-5e3f9a0422b4",
   "version": "7",
   "dialect": "postgresql",
@@ -2359,6 +2359,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_usage_conversation_idx": {
+          "name": "ai_usage_conversation_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "customer_conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ai_usage\".\"customer_conversation_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

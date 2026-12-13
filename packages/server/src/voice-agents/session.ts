@@ -105,9 +105,7 @@ export function compileCustomerSession(
   ]
     .filter(Boolean)
     .join('\n\n');
-  const handOver = definition.actions.find(
-    (action) => action.kind === 'create' && action.name === definition.handOver,
-  );
+  const handOver = definition.actions.find(({ name }) => name === definition.handOver);
   const takesMessage = (action: CustomerAction) =>
     action.kind === 'create' && handOver?.kind === 'create' && action.object === handOver.object;
   return {

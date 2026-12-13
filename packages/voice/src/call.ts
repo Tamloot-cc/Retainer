@@ -1,10 +1,11 @@
-import type {
-  CustomerActionResult,
-  CustomerFinish,
-  CustomerRuntimeApi,
-  CustomerSession,
-  CustomerTrace,
-  CustomerTranscript,
+import {
+  type CustomerActionResult,
+  type CustomerFinish,
+  type CustomerRuntimeApi,
+  CustomerRuntimeError,
+  type CustomerSession,
+  type CustomerTrace,
+  type CustomerTranscript,
 } from '@retainer/shared';
 
 export type VoiceAction = {
@@ -109,7 +110,7 @@ const FINISH_BYTES = 250_000;
 const TRANSCRIPT_BYTES = 200_000;
 
 /** The newest items that fit. */
-function newest<T>(items: T[], bytes: number) {
+export function newest<T>(items: T[], bytes: number) {
   let left = bytes;
   let start = items.length;
   while (start > 0) {
@@ -192,6 +193,9 @@ export async function openCustomerCall({
   const trace: CustomerTrace = [];
   const ran: ActionRun[] = [];
   const messages: Promise<CustomerActionResult>[] = [];
+  const messageTools = new Set(
+    session.tools.filter(({ message }) => message).map(({ name }) => name),
+  );
   let live: VoiceModel;
   let startedAt = 0;
   let heard = false;
@@ -233,17 +237,13 @@ export async function openCustomerCall({
     }
   };
   const messagesThat = (...outcomes: CustomerActionResult['outcome'][]) =>
-    ran.filter(
-      ({ name, result }) =>
-        outcomes.includes(result.outcome) &&
-        session.tools.some((tool) => tool.name === name && tool.message),
-    );
+    ran.filter(({ name, result }) => messageTools.has(name) && outcomes.includes(result.outcome));
   /**
    * An agent can promise a callback and never save it, or lose the line first.
    * Returns whether a promise may be left that is not known to be saved.
    */
   const savePromised = async (reviewed?: ReturnType<typeof review>) => {
-    if (!session.tools.some(({ message }) => message)) return false;
+    if (!messageTools.size) return false;
     const actBy = Date.parse(session.limits.deadline) - ACTION_MS;
     const left = () => actBy - Date.now();
     // One still running after this stays unknown: it may have been saved.
@@ -332,29 +332,25 @@ export async function openCustomerCall({
       if (outcome !== 'voicemail') await recording?.seal().catch(() => undefined);
       const said = newest(lines(), TRANSCRIPT_BYTES);
       const did = trace.map((entry) =>
-        entry.type === 'handoff'
-          ? // Nothing heard in a mailbox is kept, and the backend may have repeated it.
-            { ...entry, text: outcome === 'voicemail' ? '' : entry.text.trim().slice(0, 4000) }
-          : entry,
+        entry.type === 'handoff' ? { ...entry, text: entry.text.trim().slice(0, 4000) } : entry,
       );
       const left = FINISH_BYTES - Buffer.byteLength(JSON.stringify(said));
+      const full = {
+        outcome,
+        summary,
+        transcript: said,
+        trace: newest(did.slice(-300), left),
+        usage,
+      };
       await api
-        .finish(id, token, {
-          outcome,
-          summary,
-          transcript: said,
-          trace: newest(did.slice(-300), left),
-          usage,
+        .finish(id, token, full)
+        .catch((error: unknown) => {
+          const refused = error instanceof CustomerRuntimeError && error.status < 500;
+          if (!refused) return api.finish(id, token, full);
+          // An API that refuses the trace, such as an older one, still gets the conversation.
+          const transcript = said.map(({ role, text, at }) => ({ role, text, at }));
+          return api.finish(id, token, { outcome, summary, transcript, usage });
         })
-        // An API that refuses the trace, such as an older one, still gets the conversation.
-        .catch(() =>
-          api.finish(id, token, {
-            outcome,
-            summary,
-            transcript: said.map(({ role, text, at }) => ({ role, text, at })),
-            usage,
-          }),
-        )
         .catch(() => undefined);
     })();
     return finishPromise;
@@ -428,7 +424,7 @@ export async function openCustomerCall({
       return ended({ outcome: 'done' });
     }
     const result = callApi(action);
-    if (tool.message) messages.push(result);
+    if (messageTools.has(name)) messages.push(result);
     return ended(await result);
   }
   async function callApi({ id: key, name, input }: VoiceAction): Promise<CustomerActionResult> {
@@ -559,7 +555,7 @@ export async function openCustomerCall({
     live.audio(pcm);
   };
   const allowed = Date.parse(session.limits.deadline) - Date.now();
-  const spare = session.tools.some(({ message }) => message) ? Math.min(SAVE_MS, allowed / 6) : 0;
+  const spare = messageTools.size ? Math.min(SAVE_MS, allowed / 6) : 0;
   const remaining = allowed - spare;
   hardLimit = setTimeout(() => void finish(), Math.max(0, remaining));
   const reserve = Math.min(goodbyeMs + quietMs, Math.ceil(remaining / 3));

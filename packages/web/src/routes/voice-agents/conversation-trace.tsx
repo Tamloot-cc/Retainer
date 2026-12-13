@@ -21,6 +21,7 @@ import { ReviewFields } from '../agent/automation.js';
 import { clock } from '../recordings/parts.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { objectByName, objectLabel, QueryError } from '../state.js';
+import { clockTime } from '../views/views-state.js';
 import {
   type ConversationStep,
   conversationSteps,
@@ -44,19 +45,18 @@ export function ConversationTrace({
   transcriptShown?: boolean;
 }) {
   return (
-    <TraceCollapsible>
-      <TraceCollapsibleTrigger className="pointer-coarse:min-h-11">
+    <Opens
+      line={
         <TraceLine>
           <TraceIcon>
             <ListTree />
           </TraceIcon>
           <TraceTitle>What the agent did</TraceTitle>
         </TraceLine>
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
-        <LoadedTrace id={id} transcriptShown={transcriptShown} />
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
+      }
+    >
+      <LoadedTrace id={id} transcriptShown={transcriptShown} />
+    </Opens>
   );
 }
 
@@ -103,14 +103,7 @@ function Timeline({
   return (
     <>
       {/* An event shows its own summary. */}
-      {!eventId && summary ? (
-        <p
-          dir="auto"
-          className="w-fit max-w-full whitespace-pre-wrap text-foreground wrap-anywhere"
-        >
-          {summary}
-        </p>
-      ) : null}
+      {!eventId && summary ? <Text className="text-foreground">{summary}</Text> : null}
       <Brief conversation={conversation} />
       {steps.length ? (
         <ol aria-label="What happened, in order" className="flex flex-col gap-2">
@@ -133,9 +126,7 @@ function Timeline({
                     title={date.toLocaleString()}
                     className={`${call ? 'w-10' : 'w-16'} shrink-0 text-xs leading-5 tabular-nums`}
                   >
-                    {call
-                      ? clock(date.getTime() - Date.parse(start))
-                      : date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                    {call ? clock(date.getTime() - Date.parse(start)) : clockTime(date)}
                   </time>
                   <div className="min-w-0 flex-1">
                     <Step step={step} oneRow={transcriptShown} />
@@ -202,6 +193,15 @@ function Opens({ line, children }: { line: ReactNode; children: ReactNode }) {
 
 const WRAP = 'whitespace-normal wrap-anywhere';
 
+/** Text someone wrote or said, in its own direction and with its own line breaks. */
+function Text({ className = '', children }: { className?: string; children: ReactNode }) {
+  return (
+    <p dir="auto" className={`w-fit max-w-full whitespace-pre-wrap wrap-anywhere ${className}`}>
+      {children}
+    </p>
+  );
+}
+
 function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff'> }) {
   // Work that came to nothing stands out from a hand-off that ran something.
   const plain = state === 'completed' && ran;
@@ -227,9 +227,7 @@ function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff
     >
       {text.trim() ? (
         <Part title="What came back">
-          <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap wrap-anywhere">
-            {text}
-          </p>
+          <Text>{text}</Text>
         </Part>
       ) : null}
     </Opens>
@@ -274,11 +272,7 @@ function ActionStep({ step }: { step: StepOf<'action'> }) {
               {outcome === 'done' ? 'saved' : 'tried'} after the call ended.
             </p>
           ) : null}
-          {reason ? (
-            <p dir="auto" className="w-fit max-w-full wrap-anywhere">
-              {reason}
-            </p>
-          ) : null}
+          {reason ? <Text>{reason}</Text> : null}
           {sent ? (
             <Part title="Sent">
               <Values values={input} />
@@ -345,11 +339,7 @@ function Value({ field, value }: { field: FieldView | undefined; value: unknown 
   }
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'object') return <JsonBlock label="Value" value={value} />;
-  return (
-    <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap">
-      {String(value)}
-    </p>
-  );
+  return <Text>{String(value)}</Text>;
 }
 
 /** What the agent was given before it spoke, closed until asked for. */
@@ -383,9 +373,7 @@ function Brief({
       >
         {goal ? (
           <Part title="Why it called">
-            <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap wrap-anywhere">
-              {goal}
-            </p>
+            <Text>{goal}</Text>
           </Part>
         ) : null}
         {missing ? <Muted small>{missing}</Muted> : null}
@@ -419,9 +407,7 @@ function Brief({
                   <Muted small>
                     <bdi>{date}</bdi>
                   </Muted>
-                  <p dir="auto" className="w-fit max-w-full wrap-anywhere">
-                    {summary}
-                  </p>
+                  <Text>{summary}</Text>
                 </li>
               ))}
             </ul>

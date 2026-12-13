@@ -1,1 +1,2 @@
-ALTER TABLE "customer_conversations" ADD COLUMN "brief" jsonb;
+ALTER TABLE "customer_conversations" ADD COLUMN "brief" jsonb;--> statement-breakpoint
+CREATE INDEX "ai_usage_conversation_idx" ON "ai_usage" USING btree ("workspace_id","customer_conversation_id") WHERE "ai_usage"."customer_conversation_id" is not null;

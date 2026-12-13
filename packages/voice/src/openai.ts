@@ -1,6 +1,13 @@
 import type { CustomerSession, CustomerTool, CustomerTranscript } from '@retainer/shared';
 import { WebSocket } from 'ws';
-import type { ActionRun, CallReview, VoiceAction, VoiceEvent, VoiceModel } from './call.js';
+import {
+  type ActionRun,
+  type CallReview,
+  newest,
+  type VoiceAction,
+  type VoiceEvent,
+  type VoiceModel,
+} from './call.js';
 
 /** Chooses and runs the actions a GPT-Live conversation asks for, and writes the summary. */
 const BACKEND_MODEL = 'gpt-6-luna';
@@ -282,8 +289,12 @@ async function ask(key: string, body: object, signal: AbortSignal) {
   const { output, usage } = (await response.json()) as { output?: Item[]; usage?: Usage };
   return { output: output ?? [], ...readUsage(usage) };
 }
+/** A very long call loses its start, never what else the model is given. */
 const spoken = (transcript: CustomerTranscript) =>
-  transcript.map(({ role, text }) => ({ role, text }));
+  newest(
+    transcript.map(({ role, text }) => ({ role, text })),
+    64_000,
+  );
 
 async function review(
   key: string,
@@ -330,7 +341,7 @@ async function review(
         saved
           ? { saved: saved.map(({ input }) => input), transcript: spoken(transcript) }
           : spoken(transcript),
-      ).slice(-32_000),
+      ),
     },
     signal,
   );
@@ -384,7 +395,11 @@ async function promised(
       // Choosing between saving and not keeps the model from saving just in case.
       tool_choice: 'required',
       parallel_tool_calls: false,
-      input: JSON.stringify({ saved, actions, transcript: spoken(transcript) }).slice(-32_000),
+      input: JSON.stringify({
+        saved,
+        actions: newest(actions, 16_000),
+        transcript: spoken(transcript),
+      }),
     },
     signal,
   );
