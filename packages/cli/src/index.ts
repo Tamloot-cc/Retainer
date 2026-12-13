@@ -105,8 +105,7 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
   if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
-  if (options.remote && !options.execute && ['build prepare'].includes(command))
-    required(options.reason, '--reason');
+  if (options.remote && command === 'build prepare') required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
     throw new Usage('--draft requires job-plan show --for-edit.');
   if (options['for-edit'] && command !== 'job-plan show')
@@ -153,7 +152,6 @@ function parse(argv: string[]) {
       message: { type: 'string' },
       file: { type: 'string' },
       record: { type: 'string', multiple: true },
-      execute: { type: 'boolean' },
       plan: { type: 'string' },
       'for-edit': { type: 'boolean' },
       draft: { type: 'string' },

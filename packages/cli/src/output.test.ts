@@ -95,6 +95,19 @@ it('reports wrong usage and a missing login without a prompt', async () => {
   });
 });
 
+it('requires the reason for remote builds and rejects the retired execution flag', async () => {
+  await expect(command('build', 'prepare', '--remote', '--file', '-')).resolves.toMatchObject({
+    code: 2,
+    data: { error: 'invalid_usage', message: expect.stringContaining('--reason') },
+  });
+  await expect(
+    command('build', 'prepare', '--remote', '--file', '-', '--execute'),
+  ).resolves.toMatchObject({
+    code: 2,
+    data: { error: 'invalid_usage', message: expect.stringContaining('--execute') },
+  });
+});
+
 it('asks for a new login after one refusal from the account route', async () => {
   let requests = 0;
   const server = createServer((_request, response) => {
