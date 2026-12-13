@@ -44,6 +44,7 @@ function fixture(started = true) {
     opening: { greeting: 'Hello.' },
     tools: [
       { name: 'book', description: 'Book a visit', effect: 'write', parameters },
+      { name: 'note', description: 'Take a message', effect: 'write', message: true, parameters },
       { name: 'hang_up', description: 'End', effect: 'none', end: true, parameters },
     ],
     limits: { deadline: new Date().toISOString(), silenceSeconds: 60, replyLength: 1500, steps: 8 },
@@ -132,7 +133,9 @@ it('starts with the agent’s model and voice, and gives its actions to the back
       model: 'voice-fixture',
       instructions: expect.stringMatching(/^Answer customer questions\.[\s\S]*until hang_up runs/),
       audio: { format: { type: 'audio/pcm', rate: 24_000 }, output: { voice: 'gleam' } },
-      delegation: { responses: { tools: [{ name: 'book' }, { name: 'hang_up' }] } },
+      delegation: {
+        responses: { tools: [{ name: 'book' }, { name: 'note' }, { name: 'hang_up' }] },
+      },
     },
   });
 });
@@ -150,7 +153,12 @@ it('asks for an action once its response is complete, and then returns the resul
   });
   expect(emit.mock.calls).toEqual([
     [{ type: 'usage', inputTokens: 10, outputTokens: 3 }],
-    [{ type: 'actions', actions: [{ id: 'c1', name: 'book', input: { day: 'Tue' } }] }],
+    [
+      {
+        type: 'actions',
+        actions: [{ id: 'c1', name: 'book', input: { day: 'Tue' }, handoff: 'task' }],
+      },
+    ],
   ]);
   model.results([{ id: 'c1', result: { outcome: 'done' } }]);
   expect(sent).toEqual([
@@ -160,6 +168,53 @@ it('asks for an action once its response is complete, and then returns the resul
     },
     { type: 'response.create' },
   ]);
+});
+
+it('follows a hand-off until its backend has answered', () => {
+  const { emit, receive } = fixture();
+  const states = () => {
+    const calls = emit.mock.calls.flatMap(([event]) => (event.type === 'handoff' ? [event] : []));
+    emit.mockClear();
+    return calls.map(({ id, state, text }) => [id, state, ...(text ? [text] : [])]);
+  };
+  const backend = (type: string, rest: object = {}, id = 'a') =>
+    receive({ type: 'response.event', delegation_id: id, event: { type, ...rest } });
+  receive({ type: 'session.delegation.created', delegation: { id: 'a', target: 'responses' } });
+  backend('response.created');
+  backend('response.output_item.done', {
+    item: { type: 'function_call', call_id: 'c1', name: 'book', arguments: '{}' },
+  });
+  backend('response.completed');
+  expect(states()).toEqual([
+    ['a', 'open'],
+    ['a', 'open'],
+  ]);
+  // The result goes back, and the same hand-off goes on in a second response.
+  backend('response.created');
+  backend('response.output_text.done', { text: 'Booked.' });
+  backend('response.completed');
+  expect(states()).toEqual([
+    ['a', 'open'],
+    ['a', 'open', 'Booked.'],
+    ['a', 'completed'],
+  ]);
+  backend('response.failed', {}, 'b');
+  backend('response.incomplete', {}, 'c');
+  expect(states()).toEqual([
+    ['b', 'failed'],
+    ['c', 'failed'],
+  ]);
+});
+
+it('allows "one moment" only with a hand-off', () => {
+  const { start } = fixture();
+  expect(start).toMatchObject({
+    session: {
+      instructions: expect.stringMatching(
+        /When you delegate, you may say .*one moment.*never say it when you are thinking/,
+      ),
+    },
+  });
 });
 
 it('reports what each side said with its time', () => {
@@ -208,4 +263,55 @@ it('reviews a call outside the conversation', async () => {
   });
   expect(sent).toEqual([]);
   expect(JSON.parse(String(request.mock.lastCall?.[1]?.body))).toMatchObject({ store: false });
+});
+
+it('says in the summary that a message was not saved', async () => {
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () =>
+      Response.json({ output: [{ content: [{ text: '{"state":"over","summary":""}' }] }] }),
+    );
+  const { model } = fixture();
+  const asked = () => JSON.parse(String(request.mock.lastCall?.[1]?.body)).instructions;
+  await model.review([], AbortSignal.timeout(1000));
+  expect(asked()).not.toContain('not confirmed as saved');
+  await model.review([], AbortSignal.timeout(1000), true);
+  expect(asked()).toContain('not confirmed as saved');
+});
+
+it('asks for a promised message with only the message actions', async () => {
+  const call = { type: 'function_call', call_id: 'c9', name: 'note', arguments: '{"text":"Call"}' };
+  const request = vi.spyOn(globalThis, 'fetch');
+  const reply = (output: object[]) =>
+    request.mockResolvedValueOnce(
+      Response.json({ output, usage: { input_tokens: 4, output_tokens: 2 } }),
+    );
+  const { model } = fixture();
+  const transcript = [{ role: 'customer' as const, text: 'Yes', at: new Date().toISOString() }];
+  const ran = [{ name: 'note', input: {}, result: { outcome: 'refused' as const } }];
+  const usage = { inputTokens: 4, outputTokens: 2 };
+  const promised = () => model.promised(transcript, ran, AbortSignal.timeout(1000));
+  reply([{ type: 'reasoning' }, call]);
+  expect(await promised()).toEqual({
+    action: { id: 'c9', name: 'note', input: { text: 'Call' } },
+    ...usage,
+  });
+  const body = JSON.parse(String(request.mock.lastCall?.[1]?.body));
+  expect(body).toMatchObject({
+    store: false,
+    tool_choice: 'required',
+    tools: [{ name: 'note' }, { name: 'nothing_promised' }],
+  });
+  expect(body.tools).toHaveLength(2);
+  expect(body.instructions).toContain('Answer customer questions.');
+  expect(JSON.parse(body.input)).toEqual({
+    actions: ran,
+    transcript: [{ role: 'customer', text: 'Yes' }],
+  });
+  reply([{ ...call, name: 'nothing_promised', arguments: '{}' }]);
+  expect(await promised()).toEqual(usage);
+  reply([{ ...call, name: 'book' }]);
+  expect(await promised()).toEqual(usage);
+  request.mockResolvedValueOnce(new Response(null, { status: 500 }));
+  await expect(promised()).rejects.toThrow();
 });
