@@ -136,6 +136,11 @@ const jobDeliverySchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     ...deliveryFields,
+    kind: z.literal('whatsapp_failure'),
+    payload: z.strictObject({ actionId: z.uuid(), reason: z.string() }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
     kind: z.literal('call'),
     payload: z.strictObject({
       conversationId: z.uuid(),
@@ -241,11 +246,20 @@ export const jobReadRequestSchema = z.strictObject({
 
 export const jobEffectRequestSchema = z.strictObject({
   intent: jobIntentSchema,
-  kind: z.enum(['record_write', 'model', 'tool', 'agent_call', 'call']),
+  kind: z.enum(['record_write', 'model', 'tool', 'agent_call', 'call', 'whatsapp']),
   operation: z.string().min(1).max(160),
   input: z.json(),
 });
 export type JobEffectRequest = z.infer<typeof jobEffectRequestSchema>;
+
+/** The operation a plan's WhatsApp step names, and the agent's tool for it. */
+export const JOB_WHATSAPP_OPERATION = 'whatsapp.send';
+export const jobWhatsAppRequestSchema = z.strictObject({
+  object: z.string().min(1),
+  id: z.uuid(),
+  template: z.uuid(),
+  variables: z.record(z.string().max(64), z.string().max(4096)),
+});
 
 /** The operation a plan's call step names, and the agent's tool for it. */
 export const JOB_CALL_OPERATION = 'calls.place';
@@ -334,6 +348,7 @@ export const jobSdkDescriptionSchema = z.strictObject({
   calendar: z.boolean().optional(),
   /** `retainer.calls.place`: a voice agent phones a person. */
   calls: z.boolean().optional(),
+  whatsapp: z.array(z.uuid()).max(50).optional(),
 });
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 

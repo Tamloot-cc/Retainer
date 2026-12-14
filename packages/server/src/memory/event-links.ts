@@ -1,5 +1,10 @@
 import { bindingWriteStampSchema } from '@retainer/extension';
-import type { AddedLinks, EventDetails, Participants } from '@retainer/shared';
+import {
+  type AddedLinks,
+  type EventDetails,
+  type Participants,
+  WHATSAPP_TEMPLATE_CHANNEL,
+} from '@retainer/shared';
 import { z } from 'zod';
 import type { EventLink, UnmatchedReason } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
@@ -279,6 +284,7 @@ type EventColumnsRow = {
   linkedin_sync: boolean;
   recording: EventDetails['recording'] | null;
   conversation: EventDetails['conversation'] | null;
+  whatsapp: EventDetails['whatsappDelivery'] | null;
 };
 
 /**
@@ -319,6 +325,10 @@ export async function eventDetails(
             from customer_action_calls a left join extension_jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
             where a.workspace_id=c.workspace_id and a.conversation_id=c.id),'[]'::json))
           from customer_conversations c where c.workspace_id=e.workspace_id and c.event_id=e.record_id) as conversation,
+        (select jsonb_build_object('status',a.result->>'status','reason',a.result->>'reason')
+          from job_actions a where e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and a.workspace_id=e.workspace_id
+            and a.id=case when e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and e.external_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then e.external_id::uuid end
+            and a.result->>'eventId'=e.record_id::text and a.kind='whatsapp') as whatsapp,
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source
       from event_records e left join source_revisions v on v.workspace_id=e.workspace_id and v.event_id=e.record_id
       where e.workspace_id = ${workspaceId} and e.record_id = any(${ids}::uuid[])`,
@@ -341,6 +351,7 @@ export async function eventDetails(
       ...(row.content ? { content: true as const } : {}),
       ...(row.linkedin_sync ? { linkedInSync: true as const } : {}),
       ...(row.recording ? { recording: row.recording } : {}),
+      ...(row.whatsapp ? { whatsappDelivery: row.whatsapp } : {}),
       ...(row.conversation ? { conversation: row.conversation } : {}),
     });
   }

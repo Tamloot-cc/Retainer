@@ -7,6 +7,7 @@ import {
   JOB_PLAN_LIVE_JOBS_MAX,
   JOB_SDK_VERSION,
   JOB_SWEEP_DEFAULT_STARTS,
+  JOB_WHATSAPP_OPERATION,
   type JobBulkPrepareInput,
   type JobBulkStartInput,
   type JobBulkStartReceipt,
@@ -43,6 +44,7 @@ import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
+import { ExtensionCatalog } from '../extensions/catalog.js';
 import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { isRuleRefusal, readAction, reserveActionReplacement } from '../job-runtime/actions.js';
@@ -53,7 +55,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
-import { jobCallsLabel } from '../job-runtime/calls.js';
+import { jobExternalLabels } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -100,7 +102,9 @@ import {
   type TriggerSource,
   triggerSourceSchema,
 } from '../job-runtime/types.js';
+import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
+import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import {
   draftStartInput,
@@ -150,6 +154,7 @@ function jobNotice(version: JobVersion, records: string[] = []) {
       .filter((tool) => tool.effectClass === 'send')
       .map((tool) => tool.operation),
     ...(version.grant_ceiling.calls ? ['phone calls'] : []),
+    ...(version.grant_ceiling.messages ? ['WhatsApp templates'] : []),
   ];
   const detail = [
     `${version.name}, version ${version.number} (${version.id}). ${version.goal}`,
@@ -244,6 +249,7 @@ function normalizeVersion(input: unknown) {
     throw fieldError('a tool may be granted only once in a plan version');
   const sends = new Set([
     JOB_CALL_OPERATION,
+    JOB_WHATSAPP_OPERATION,
     ...version.grantCeiling.tools
       .filter(({ effectClass }) => effectClass === 'send')
       .map(({ operation }) => operation),
@@ -434,6 +440,18 @@ export class Jobs {
       if (!found?.agent)
         throw fieldError('calls needs a published voice agent with an outbound greeting');
       if (!found.number) throw fieldError('calls needs a phone number of this workspace');
+    }
+    const messages = version.grantCeiling.messages;
+    if (messages) {
+      const catalog = this.options.catalog ?? new ExtensionCatalog().runtime;
+      const [line, templates] = await Promise.all([
+        availableWhatsAppLines(tx, caller.workspaceId, catalog, messages.numberId),
+        workspaceTemplates(tx, caller.workspaceId, messages.templates),
+      ]);
+      if (!line.length || templates.length !== messages.templates.length)
+        throw fieldError(
+          'messages needs an available WhatsApp line and registered workspace templates',
+        );
     }
     const stop = version.rules?.stopWhen;
     if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
@@ -1546,7 +1564,7 @@ export class Jobs {
         await getSchema(tx, workspaceId),
         version.grant_ceiling,
         undefined,
-        await jobCallsLabel(tx, workspaceId, version.grant_ceiling),
+        await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
       );
       return createJobPreview(
         tx,
@@ -1655,7 +1673,7 @@ export class Jobs {
         await getSchema(tx, caller.workspaceId),
         version.grant_ceiling,
         undefined,
-        await jobCallsLabel(tx, caller.workspaceId, version.grant_ceiling),
+        await jobExternalLabels(tx, caller.workspaceId, version.grant_ceiling),
       ),
       input: normalizedInput,
       version,
@@ -1755,7 +1773,7 @@ export class Jobs {
         schema,
         version.grant_ceiling,
         undefined,
-        await jobCallsLabel(tx, workspaceId, version.grant_ceiling),
+        await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
       ),
     };
   }

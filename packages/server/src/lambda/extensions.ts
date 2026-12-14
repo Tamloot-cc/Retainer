@@ -30,7 +30,7 @@ async function createHandler() {
       config.RETAINER_EXECUTOR_FUNCTION
         ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
         : undefined,
-      hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)?.dialer,
+      hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
     ),
     ...(services.broker ? { extensionSecrets: services.broker } : {}),
     extensionOAuthClients: services.oauthClients,

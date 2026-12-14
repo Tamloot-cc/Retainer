@@ -38,6 +38,7 @@ type Adapter = {
   ): Promise<JobAction>;
   retry(tx: Tx, lease: JobLease, action: JobAction): Promise<JobAction>;
 };
+type OutboundAdapter = Adapter & { dispatch(lease: JobLease, actionId: string): Promise<unknown> };
 type Options = {
   sql: Sql;
   engine: Pick<JobEngine, 'context' | 'validateEnding' | 'fail'>;
@@ -51,9 +52,8 @@ type Options = {
   ) => Promise<JobAction>;
   agent?: Pick<Adapter, 'enqueue'>;
   /** Phone calls: admitted in the broker's transaction, then dialed after it commits. */
-  calls?: Adapter & {
-    dispatch(lease: JobLease, actionId: string): Promise<unknown>;
-  };
+  calls?: OutboundAdapter;
+  whatsapp?: OutboundAdapter;
 };
 
 function result(action: JobAction): JobActionResult {
@@ -330,19 +330,20 @@ export class JobActionBroker {
       return this.withAuthority(lease, async () =>
         result(await this.options.recordWrite(lease, request, guard)),
       );
+    const outbound = this.outbound(request.kind);
     const adapter =
       request.kind === 'agent_call'
         ? this.options.agent
         : request.kind === 'model'
           ? this.options.model
-          : request.kind === 'call'
-            ? this.options.calls
-            : this.options.tool;
+          : request.kind === 'tool'
+            ? this.options.tool
+            : outbound;
     if (!adapter)
       throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
     const outcome = await this.withAuthority(lease, () =>
       inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-        if (guard && request.kind !== 'tool' && request.kind !== 'call') {
+        if (guard && request.kind !== 'tool' && !outbound) {
           await admitJob(tx, lease);
           await guard(tx);
         }
@@ -350,14 +351,21 @@ export class JobActionBroker {
       }),
     );
     if (request.kind === 'tool' && outcome.status === 'pending') await this.options.wakeTools?.();
-    if (request.kind === 'call' && outcome.status === 'pending')
-      return this.dial(lease, outcome.actionId);
+    if (outbound && outcome.status === 'pending')
+      return this.dispatch(outbound, lease, outcome.actionId);
     return outcome;
   }
 
-  /** The call is admitted and committed: hand it to the provider and read how that went. */
-  private async dial(lease: JobLease, actionId: string) {
-    await this.withAuthority(lease, async () => this.options.calls?.dispatch(lease, actionId));
+  private outbound(kind: string) {
+    return kind === 'call'
+      ? this.options.calls
+      : kind === 'whatsapp'
+        ? this.options.whatsapp
+        : undefined;
+  }
+
+  private async dispatch(adapter: OutboundAdapter, lease: JobLease, actionId: string) {
+    await this.withAuthority(lease, () => adapter.dispatch(lease, actionId));
     return this.poll(lease, actionId);
   }
 
@@ -388,7 +396,7 @@ export class JobActionBroker {
   }
 
   async dispatchRetry(lease: JobLease, actionId: string) {
-    let call = false;
+    let outbound: OutboundAdapter | undefined;
     const outcome = await this.withAuthority(lease, () =>
       inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
         await admitJob(tx, lease);
@@ -398,7 +406,7 @@ export class JobActionBroker {
         if (!claimed)
           throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
         const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
-        if (!action.retry_of || (action.kind !== 'tool' && action.kind !== 'call'))
+        if (!action.retry_of || !['tool', 'call', 'whatsapp'].includes(action.kind))
           throw notFound('job action retry');
         // An authorized resend still honors the stop rule; its prompted run is exempt from the gap.
         const refusal =
@@ -410,15 +418,15 @@ export class JobActionBroker {
         if (refusal) {
           return result(await refuseReservedSend(tx, action, refusal));
         }
-        call = action.kind === 'call';
-        const adapter = call ? this.options.calls : this.options.tool;
+        outbound = this.outbound(action.kind);
+        const adapter = action.kind === 'tool' ? this.options.tool : outbound;
         if (!adapter)
           throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
         return result(await adapter.retry(tx, lease, action));
       }),
     );
     if (outcome.status !== 'pending') return outcome;
-    if (call) return this.dial(lease, outcome.actionId);
+    if (outbound) return this.dispatch(outbound, lease, outcome.actionId);
     await this.options.wakeTools?.();
     return outcome;
   }

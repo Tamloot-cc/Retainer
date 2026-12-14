@@ -4,11 +4,13 @@ import {
   calendarQuerySchema,
   JOB_CALL_OPERATION,
   JOB_RUNTIME_LIMITS,
+  JOB_WHATSAPP_OPERATION,
   type JobEffectRequest,
   type JobRuntimeContext,
   jobAgentAnswerSchema,
   jobAgentRequestSchema,
   jobCallRequestSchema,
+  jobWhatsAppRequestSchema,
   TIMELINE_ITEM_KINDS,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -73,7 +75,9 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
         !step ||
         step.scope !== slot.scope ||
         (!recordWrites.includes(step.operation) &&
-          !(step.operation === JOB_CALL_OPERATION && version?.authority.calls) &&
+          !outboundTools.some(
+            (tool) => tool.operation === step.operation && version?.authority[tool.grant],
+          ) &&
           !version?.authority.tools.some((tool) => tool.operation === step.operation))
       );
     })
@@ -207,12 +211,26 @@ const calendarTool = {
 const { $schema: _callDraft, ...callInput } = z.toJSONSchema(jobCallRequestSchema);
 /** Offered when the job's grant has `calls` and the plan supplied a slot for it. */
 const callTool = {
+  kind: 'call',
+  grant: 'calls',
   name: 'place_call',
   operation: JOB_CALL_OPERATION,
   description:
     'Have the approved voice agent phone a person, using a supplied intent slot. Done means the phone is ringing, not that anyone answered: end the visit waiting, and the result wakes this job as a call delivery. A calls_busy or call_too_soon refusal means wait and try again later.',
   input: callInput,
-};
+} as const;
+const { $schema: _whatsappDraft, ...whatsappInput } = z.toJSONSchema(jobWhatsAppRequestSchema);
+/** Offered when the job's grant has `messages` and the plan supplied a slot for it. */
+const whatsappTool = {
+  kind: 'whatsapp',
+  grant: 'messages',
+  name: 'send_whatsapp_template',
+  operation: JOB_WHATSAPP_OPERATION,
+  description:
+    'Send an approved WhatsApp template to a record using a supplied job intent slot. Use the approved template ID and provide values for all placeholders. A Done action means Twilio accepted the message.',
+  input: whatsappInput,
+} as const;
+const outboundTools = [callTool, whatsappTool];
 const historyTool = {
   kind: 'retainer',
   name: 'job_history',
@@ -265,7 +283,7 @@ const recordMutationInput = {
 const reservedToolNames = new Set([
   historyTool.name,
   calendarTool.name,
-  callTool.name,
+  ...outboundTools.map(({ name }) => name),
   ...recordReadTools.map(({ name }) => name),
   ...mutations.map(({ name }) => name),
 ]);
@@ -286,7 +304,7 @@ function availableTools(
         ...tool,
         input: tool.operation === 'records.remember' ? rememberInput : recordMutationInput,
       })),
-    ...(authority.calls ? [callTool] : []),
+    ...outboundTools.filter(({ grant }) => authority[grant]),
     ...extensionTools.flatMap((tool) => {
       if (reservedToolNames.has(tool.name) || !jobToolReady(tool)) return [];
       const grant = authority.tools.find((entry) => matchesJobTool(tool, entry));
@@ -527,16 +545,16 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         ),
       };
     const mutation = mutations.find((tool) => tool.name === name);
-    const call = name === callTool.name;
-    const operation = mutation?.operation ?? (call ? JOB_CALL_OPERATION : name);
+    const outbound = outboundTools.find((tool) => tool.name === name);
+    const operation = mutation?.operation ?? outbound?.operation ?? name;
     const selected = slotRequest.parse(input);
     const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
       const { action, grant } = await admitJobAgentParent(tx, parent);
       await guard(tx);
       if (
         !mutation &&
-        !(call
-          ? grant.authority.calls
+        !(outbound
+          ? grant.authority[outbound.grant]
           : grant.authority.tools.some((tool) => tool.operation === operation))
       )
         throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
@@ -556,7 +574,7 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       lease,
       {
         intent,
-        kind: mutation ? 'record_write' : call ? 'call' : 'tool',
+        kind: mutation ? 'record_write' : (outbound?.kind ?? 'tool'),
         operation,
         input: selected.input,
       },

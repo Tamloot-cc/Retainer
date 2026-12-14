@@ -54,8 +54,8 @@ export function jobAccess(
   schema: CompiledSchema,
   grant: JobGrantCeiling,
   sendsFrom?: { accounts: { registrationId: string; label: string }[]; fallback?: string },
-  /** Who calls and from which number (`jobCallsLabel`), when the grant has `calls`. */
-  callsLabel?: string,
+  /** Sender and reviewed communication content. */
+  externalLabels?: string[],
 ) {
   return [
     ...new Set([
@@ -71,7 +71,10 @@ export function jobAccess(
           (connection === 'member' ? sendsFrom.fallback : undefined);
         return account ? `${label} from ${account}` : label;
       }),
-      ...(grant.calls ? [callsLabel ?? 'Call people by phone'] : []),
+      ...(externalLabels ?? [
+        ...(grant.calls ? ['Call people by phone'] : []),
+        ...(grant.messages ? ['Send WhatsApp templates'] : []),
+      ]),
       ...(grant.calendar ? ['Read calendar availability and meetings'] : []),
       ...(grant.model ? ['Use a model'] : []),
     ]),

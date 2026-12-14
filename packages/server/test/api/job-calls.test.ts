@@ -5,9 +5,11 @@ import {
   type CustomerFinish,
   JOB_CALL_OPERATION,
   JOB_SDK_VERSION,
+  JOB_WHATSAPP_OPERATION,
   type JobEffectRequest,
   type JobPlanRules,
   voiceAgentDefinition,
+  type WhatsAppTemplateContent,
 } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -18,6 +20,8 @@ import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { readAction } from '../../src/job-runtime/actions.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
+import { sendAllowedAt } from '../../src/job-runtime/plan-rules.js';
+import { jobReviewDigest } from '../../src/job-runtime/review.js';
 import type { JobLease } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
@@ -26,9 +30,14 @@ import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
-import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
+import { logEventFor } from '../../src/memory/service.js';
+import {
+  assignCustomerNumber,
+  setCustomerNumberWhatsApp,
+} from '../../src/operator/customer-numbers.js';
+import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { JobReads } from '../../src/reads/jobs.js';
-import { createRecord, withRead } from '../../src/records/service.js';
+import { createRecord, patchRecord, withRead } from '../../src/records/service.js';
 import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
@@ -41,6 +50,11 @@ import {
   type VoiceAgentOptions,
   VoiceAgents,
 } from '../../src/voice-agents/service.js';
+import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
+import {
+  parseApprovedTemplate,
+  type WhatsAppProvider,
+} from '../../src/voice-agents/whatsapp-provider.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -70,7 +84,10 @@ function required<T>(value: T | null | undefined): T {
 }
 
 /** A clinic with one published agent that may call people, its number, and a dialer that records. */
-async function clinicWorkspace(options: Partial<VoiceAgentOptions> = {}) {
+async function clinicWorkspace(
+  options: Partial<VoiceAgentOptions> = {},
+  provider?: WhatsAppProvider,
+) {
   const workspaceId = randomUUID();
   const organizationId = randomUUID();
   const userId = randomUUID();
@@ -162,23 +179,26 @@ async function clinicWorkspace(options: Partial<VoiceAgentOptions> = {}) {
         },
       })
     ).id;
-  const app = startTestApp(db, {
-    publicOrigin: origin,
-    voiceAgents: { ...customer, speechAvailable: false },
-  });
   const conversations = new CustomerConversations(agents);
   const calls = required(outboundCalls(sql, agents, origin, jobRules));
   const engine = new JobEngine(sql, 'job-calls-test-ending-secret');
   const unavailable = async () => {
     throw new Error('this job has no tools');
   };
+  const whatsapp = provider && new OutboundWhatsApp(sql, agents, provider, origin, jobRules);
   const broker = new JobActionBroker({
     sql,
     engine,
     tool: { enqueue: unavailable, retry: unavailable },
     recordWrite: jobRecordActions(sql),
     calls,
+    whatsapp,
     agent: { enqueue: enqueueJobAgent },
+  });
+  const app = startTestApp(db, {
+    publicOrigin: origin,
+    voiceAgents: { ...customer, speechAvailable: false },
+    jobRuntime: Object.assign(broker, whatsapp ? { whatsapp } : {}),
   });
   const jobs = new Jobs(sql, { approvalSecret: 'job-calls-test-approval-secret' });
   const api = createJobsApi(sql, jobs, {
@@ -186,6 +206,7 @@ async function clinicWorkspace(options: Partial<VoiceAgentOptions> = {}) {
     agent: false,
     model: false,
     calls,
+    messages: !!whatsapp,
   });
 
   /** A signed Twilio callback for the latest placed call. */
@@ -242,6 +263,8 @@ type World = Awaited<ReturnType<typeof clinicWorkspace>>;
 type PlanOptions = {
   shared?: boolean;
   calls?: boolean;
+  templates?: string[];
+  triggerMember?: boolean;
   model?: boolean;
   records?: boolean;
   maxSends?: number;
@@ -269,6 +292,10 @@ async function plan(world: World, options: PlanOptions = {}) {
       ...(options.calls === false
         ? {}
         : { calls: { agentId: world.agentId, numberId: world.numberId } }),
+      ...(options.templates
+        ? { messages: { numberId: world.numberId, templates: options.templates } }
+        : {}),
+      ...(options.triggerMember ? { triggerMember: { userId: owner.userId } } : {}),
       tools: [],
     },
     limits: { maxRuns: 20, maxDays: 5, maxSends: options.maxSends ?? 5, runSeconds: 60 },
@@ -295,6 +322,8 @@ async function plan(world: World, options: PlanOptions = {}) {
       javascript: planSource,
     },
   });
+  if (options.triggerMember)
+    await jobs.consentVersion(owner, created.id, version.id, jobReviewDigest(version));
   if (options.shared) await world.api.approve(owner, created.id, version.id, null);
   return { planId: created.id, version, checked };
 }
@@ -1309,4 +1338,374 @@ it('frees the line of a call canceled before it was dialed, and reports nothing'
   expect(world.dialer.place).toHaveBeenCalledTimes(1);
   const sent = await deliveries(j.jobId);
   expect(sent.map(({ payload }) => payload.conversationId)).toEqual([lostRow.id]);
+});
+
+const contentSid = `HX${'d'.repeat(32)}`;
+const messageSid = `MM${'e'.repeat(32)}`;
+const booking: WhatsAppTemplateContent = {
+  name: 'clinic_booking',
+  language: 'he',
+  header: 'Clinic',
+  body: 'Your visit is on {{1}}.',
+  footer: 'See you soon',
+  variables: ['1', '2'],
+  buttons: [
+    { type: 'url', text: 'Visit details', url: 'https://clinic.example/visit/{{2}}' },
+    { type: 'reply', text: 'Confirm' },
+  ],
+};
+const whatsappSource = `
+  export async function main({ retainer }: JobContext): Promise<JobReport> {
+    await retainer.whatsapp.send({ scope: 'job', step: 'send', item: 'example' },
+      { object: 'person', id: 'example', template: TEMPLATE, variables: { '1': 'Monday', '2': 'visit-1' } });
+    return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+  }`;
+async function whatsappWorld() {
+  const lookup = vi.fn<WhatsAppProvider['lookup']>(async () => booking);
+  const send = vi.fn<WhatsAppProvider['send']>(async () => ({ messageSid, status: 'queued' }));
+  const world = await clinicWorkspace({}, { lookup, send });
+  await setCustomerNumberWhatsApp(db.owner, clinic, true);
+  const registered = await changeWhatsAppTemplate(db.owner, world.workspaceId, {
+    add: contentSid,
+    provider: { lookup },
+  });
+  const template = required(registered.template as string | null);
+  const options: PlanOptions = {
+    calls: false,
+    templates: [template],
+    intentSteps: { send: { scope: 'job', operation: JOB_WHATSAPP_OPERATION } },
+    source: whatsappSource.replace('TEMPLATE', JSON.stringify(template)),
+  };
+  const message = (lease: JobLease, id: string, change: object = {}, item = 'booking') =>
+    world.broker.invoke(lease, {
+      kind: 'whatsapp',
+      operation: JOB_WHATSAPP_OPERATION,
+      intent: { scope: 'job', step: 'send', item },
+      input: {
+        object: 'person',
+        id,
+        template,
+        variables: { '1': 'Monday', '2': 'visit-1' },
+        ...change,
+      },
+    });
+  const callback = async (
+    status: string,
+    overrides: Record<string, string> = {},
+    signed = true,
+  ) => {
+    const { statusCallback } = required(send.mock.lastCall)[0];
+    const url = new URL(statusCallback);
+    const form = {
+      AccountSid: twilio.accountSid,
+      From: `whatsapp:${clinic}`,
+      To: `whatsapp:${dana}`,
+      MessageSid: messageSid,
+      MessageStatus: status,
+      ...overrides,
+    };
+    return world.app.app.request(url.pathname + url.search, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(signed && {
+          'x-twilio-signature': twilioSdk.getExpectedTwilioSignature(
+            twilio.authToken,
+            url.href,
+            form,
+          ),
+        }),
+      },
+      body: new URLSearchParams(form),
+    });
+  };
+  return { ...world, lookup, send, template, message, callback, options };
+}
+
+it('sends one template for concurrent calls, then tracks late failure on its event and wakes the live job once', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, { ...world.options, rules: { sendGapHours: 24 } });
+  expect(j.checked.artifact, JSON.stringify(j.checked)).toBeDefined();
+  expect(j.approval.access).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining(clinic),
+      expect.stringContaining('https://clinic.example/visit/{{2}}'),
+    ]),
+  );
+  world.send.mockImplementationOnce(async () => {
+    expect((await world.callback('sent')).status).toBe(204);
+    return { messageSid, status: 'queued' };
+  });
+  const [first, second] = await Promise.all([
+    world.message(j.lease, person),
+    world.message(j.lease, person),
+  ]);
+  expect(first.actionId).toBe(second.actionId);
+  expect(world.send).toHaveBeenCalledTimes(1);
+  expect(await world.broker.poll(j.lease, first.actionId)).toMatchObject({
+    status: 'done',
+    result: { status: 'sent' },
+  });
+  expect((await world.callback('failed', {}, false)).status).toBe(403);
+  expect((await world.callback('failed', { MessageSid: `MM${'f'.repeat(32)}` })).status).toBe(204);
+  expect(await world.broker.poll(j.lease, first.actionId)).toMatchObject({
+    result: { status: 'sent' },
+  });
+  const allowedAt = () =>
+    inWorkspace(world.sql, world.workspaceId, (tx) =>
+      sendAllowedAt(tx, world.workspaceId, j.planId, person, { sendGapHours: 24 }, new Date()),
+    );
+  expect(await allowedAt()).toBeInstanceOf(Date);
+  const failed = () => world.callback('undelivered', { ErrorCode: '63016' });
+  await Promise.all([failed(), failed()]);
+  await world.callback('sent');
+  const done = await world.broker.poll(j.lease, first.actionId);
+  expect(done).toMatchObject({
+    status: 'done',
+    result: { status: 'failed', reason: 'twilio_63016' },
+  });
+  const [row] =
+    await db.owner`select count(*)::int as total from event_records where channel='whatsapp_template'`;
+  expect(row?.total).toBe(1);
+  const [delivery] =
+    await db.owner`select payload from job_inbox where job_id=${j.jobId} and kind='whatsapp_failure'`;
+  expect(delivery?.payload).toEqual({ actionId: first.actionId, reason: 'twilio_63016' });
+  const [inbox] =
+    await db.owner`select count(*)::int as total from job_inbox where job_id=${j.jobId} and kind='whatsapp_failure'`;
+  expect(inbox?.total).toBe(1);
+  const [jobRow] = await db.owner`select send_count from jobs where id=${j.jobId}`;
+  expect(jobRow?.send_count).toBe(1);
+  expect(await allowedAt()).toBeNull();
+  expect(await world.message(j.lease, person, {}, 'follow-up')).toMatchObject({ status: 'done' });
+});
+
+it('keeps a lost send Unknown until a replayed signed callback proves it arrived', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, world.options);
+  world.send.mockRejectedValueOnce(new Error('lost provider response'));
+  const first = await world.message(j.lease, person);
+  expect(first.status).toBe('unknown');
+  expect((await world.message(j.lease, person)).status).toBe('unknown');
+  await world.callback('delivered');
+  await world.callback('delivered');
+  const done = await world.broker.poll(j.lease, first.actionId);
+  expect(done).toMatchObject({
+    status: 'done',
+    result: { status: 'delivered', eventId: expect.any(String) },
+  });
+  expect(world.send).toHaveBeenCalledTimes(1);
+  const [inbox] =
+    await db.owner`select count(*)::int as total from job_inbox where job_id=${j.jobId} and kind='whatsapp_failure'`;
+  expect(inbox?.total).toBe(0);
+});
+
+it('refuses ambiguous numbers, unregistered templates, invalid variables and changed approvals without charging', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const ambiguous = await world.person('Alex', '+12025550124', '+12025550125');
+  const j = await job(world, person, { ...world.options, maxSends: 1 });
+  expect(await world.message(j.lease, ambiguous, {}, 'ambiguous')).toMatchObject({
+    errorCode: 'whatsapp_number_ambiguous',
+  });
+  expect(
+    await world.message(j.lease, person, { template: randomUUID() }, 'unregistered'),
+  ).toMatchObject({ errorCode: 'whatsapp_template_unavailable' });
+  expect(
+    await world.message(
+      j.lease,
+      person,
+      { variables: { '1': 'Monday', '2': 'https://elsewhere.example' } },
+      'url',
+    ),
+  ).toMatchObject({ errorCode: 'whatsapp_invalid_variables' });
+  for (const [item, value] of [
+    ['empty', ''],
+    ['newline', 'Monday\nTuesday'],
+  ]) {
+    expect(
+      await world.message(j.lease, person, { variables: { '1': value, '2': 'visit-1' } }, item),
+    ).toMatchObject({ status: 'failed', errorCode: 'whatsapp_invalid_variables' });
+  }
+  world.lookup.mockImplementationOnce(async () =>
+    parseApprovedTemplate(
+      {},
+      {
+        whatsapp: {
+          name: booking.name,
+          status: 'approved',
+          category: 'MARKETING',
+          content_type: 'twilio/text',
+        },
+      },
+    ),
+  );
+  expect(await world.message(j.lease, person)).toMatchObject({
+    errorCode: 'whatsapp_template_unavailable',
+  });
+  expect(world.send).not.toHaveBeenCalled();
+  expect(await world.message(j.lease, person)).toMatchObject({ status: 'done' });
+});
+
+it('refuses a changed number on an authorized resend and keeps the original Unknown action', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, world.options);
+  world.send.mockRejectedValueOnce(new Error('lost provider response'));
+  const original = await world.message(j.lease, person);
+  await wait(world, j.lease);
+  const [action] =
+    await db.owner`select request_hash from job_actions where id=${original.actionId}`;
+  const replacement = await world.jobs.authorizeActionRetry(
+    world.owner,
+    j.jobId,
+    original.actionId,
+    {
+      acknowledgeUnknown: true,
+      expectedRequestHash: action?.request_hash,
+    },
+    'change-number',
+  );
+  await patchRecord(world.sql, world.owner, person, { values: { phones: '+12025550130' } });
+  const claim = required(await world.engine.claim(world.workspaceId, j.jobId));
+  expect(await world.broker.dispatchRetry(claim.lease, replacement.id)).toMatchObject({
+    status: 'failed',
+    errorCode: 'whatsapp_recipient_changed',
+  });
+  expect(await world.broker.poll(claim.lease, original.actionId)).toMatchObject({
+    status: 'unknown',
+  });
+  expect(world.send).toHaveBeenCalledTimes(1);
+  const [row] = await db.owner`select send_count from jobs where id=${j.jobId}`;
+  expect(row?.send_count).toBe(1);
+});
+
+it('does not grant another workspace’s registration, even when both use the same Twilio account', async () => {
+  const world = await whatsappWorld();
+  const otherId = randomUUID();
+  await db.owner`insert into organizations(id,name) values(${otherId},'Other org')`;
+  await db.owner`insert into workspaces(id,organization_id,name,slug)
+    values(${otherId},${otherId},'Other workspace',${otherId})`;
+  const other = await changeWhatsAppTemplate(db.owner, otherId, {
+    add: contentSid,
+    provider: { lookup: world.lookup },
+  });
+  const otherTemplate = required(typeof other.template === 'string' ? other.template : null);
+  expect(otherTemplate).not.toBe(world.template);
+  const capabilities = await jobCapabilities(world.sql, world.owner, {
+    catalog: new ExtensionCatalog().runtime,
+    agent: false,
+    model: false,
+    messages: true,
+  });
+  expect(capabilities.messages?.templates.map(({ id }) => id)).toEqual([world.template]);
+  await expect(plan(world, { ...world.options, templates: [otherTemplate] })).rejects.toMatchObject(
+    {
+      status: 422,
+    },
+  );
+});
+
+it.each(['paused', 'off', 'unassigned', 'removed'] as const)(
+  'refuses a %s sender or template after the plan was approved without charging',
+  async (change) => {
+    const world = await whatsappWorld();
+    const person = await world.person('Dana', dana);
+    const j = await job(world, person, world.options);
+    if (change === 'paused')
+      await db.owner`update voice_agents set pause_reason='schema_changed' where id=${world.agentId}`;
+    if (change === 'off') await setCustomerNumberWhatsApp(db.owner, clinic, false);
+    if (change === 'unassigned')
+      await db.owner`update customer_numbers set unassigned_at=now() where id=${world.numberId}`;
+    if (change === 'removed')
+      await changeWhatsAppTemplate(db.owner, world.workspaceId, { remove: contentSid });
+    expect(await world.message(j.lease, person)).toMatchObject({
+      status: 'failed',
+      errorCode:
+        change === 'removed' ? 'whatsapp_template_unavailable' : 'whatsapp_line_unavailable',
+    });
+    const [row] = await db.owner`select send_count from jobs where id=${j.jobId}`;
+    expect(row?.send_count).toBe(0);
+    expect(world.send).not.toHaveBeenCalled();
+  },
+);
+
+it('refuses a recipient without a number or outside the plan’s record grant', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const { id } = await createRecord(world.sql, world.owner, 'person', { name: 'No phone' });
+  const j = await job(world, person, world.options);
+  expect(await world.message(j.lease, id)).toMatchObject({ errorCode: 'whatsapp_no_number' });
+  const denied = await job(world, person, { ...world.options, records: false });
+  await expect(world.message(denied.lease, person)).rejects.toMatchObject({ status: 403 });
+  expect(world.send).not.toHaveBeenCalled();
+});
+
+it('logs the WhatsApp event without starting or waking jobs from it', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, { ...world.options, shared: true, triggerMember: true });
+  const [event] = await db.owner<{ id: string }[]>`select id from object_types
+    where workspace_id=${world.workspaceId} and name_singular='conversation'`;
+  const objectTypeId = required(event).id;
+  const source = { kind: 'record_event', objectTypeId } as const;
+  await world.jobs.createTrigger(world.owner, j.planId, {
+    expectedVersionId: j.version.id,
+    mode: 'wake',
+    source,
+  });
+  await world.jobs.createTrigger(world.owner, j.planId, {
+    expectedVersionId: j.version.id,
+    mode: 'start',
+    source: { ...source, focus: { objectTypeId: world.personObject, filter: {} } },
+  });
+  await world.jobs.createTrigger(world.owner, j.planId, {
+    expectedVersionId: j.version.id,
+    mode: 'start',
+    keyMode: 'occurrence',
+    source: { kind: 'record_change', objectTypeId, operation: 'create' },
+  });
+  expect(await world.message(j.lease, person)).toMatchObject({ status: 'done' });
+  expect(await world.jobs.sources.process(world.workspaceId)).toBe(0);
+  expect(await db.owner`select id from jobs where plan_id=${j.planId}`).toHaveLength(1);
+  expect(await db.owner`select id from job_inbox where job_id=${j.jobId}`).toHaveLength(1);
+  expect(
+    await db.owner`select id from job_trigger_occurrences where plan_id=${j.planId}`,
+  ).toHaveLength(0);
+  await logEventFor(world.sql, world.owner, {
+    type: 'conversation',
+    channel: 'api',
+    occurredAt: new Date().toISOString(),
+    title: 'A normal event',
+    fields: {},
+    participants: [],
+    about: [person],
+  });
+  expect(await world.jobs.sources.process(world.workspaceId)).toBeGreaterThan(0);
+});
+
+it('checks the stop rule again if the focus changes during Twilio approval lookup', async () => {
+  const world = await whatsappWorld();
+  const recipient = await world.person('Dana', dana);
+  const { id: focus } = await createRecord(world.sql, world.owner, 'company', { name: 'Before' });
+  const [field] = await db.owner<{ object_type_id: string; key: string }[]>`
+    select f.object_type_id, f.key from fields f join object_types o on o.id=f.object_type_id
+    where o.workspace_id=${world.workspaceId} and o.name_singular='company' and f.name='name'`;
+  const { object_type_id: objectTypeId, key } = required(field);
+  const j = await job(world, focus, {
+    ...world.options,
+    rules: { stopWhen: { objectTypeId, filter: { [key]: { eq: 'Stopped' } } } },
+  });
+  world.lookup.mockImplementationOnce(async () => {
+    await patchRecord(world.sql, world.owner, focus, { values: { name: 'Stopped' } });
+    return booking;
+  });
+  expect(await world.message(j.lease, recipient)).toMatchObject({
+    status: 'failed',
+    errorCode: 'stop_rule',
+  });
+  expect(world.send).not.toHaveBeenCalled();
+  const [row] = await db.owner`select send_count from jobs where id=${j.jobId}`;
+  expect(row?.send_count).toBe(0);
 });

@@ -48,6 +48,7 @@ async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: 
       on j.workspace_id=a.workspace_id and j.id=a.job_id
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
       and a.effect_class='send' and a.status in ('pending','done','unknown')
+      and not (a.kind='whatsapp' and coalesce(a.result->>'status','')='failed')
       and not exists(select 1 from customer_conversations c where c.workspace_id=a.workspace_id
         and c.job_action_id=a.id and c.outcome not in ('answered','abandoned'))`;
   return row?.at ?? null;
@@ -82,6 +83,7 @@ export async function sendRefusal(
   tx: Tx,
   lease: JobLease,
   checks: JobRules | undefined,
+  { checkGap = true }: { checkGap?: boolean } = {},
 ): Promise<'stop_rule' | 'send_gap' | null> {
   const [job] = await tx<
     { plan_id: string; focus_record_id: string | null; rules: JobPlanRules | null }[]
@@ -92,7 +94,7 @@ export async function sendRefusal(
   if (!job?.focus_record_id || !job.rules) return null;
   if (checks && (await checks.stopMatches(tx, lease.workspaceId, job.rules, job.focus_record_id)))
     return 'stop_rule';
-  if (!job.rules.sendGapHours) return null;
+  if (!checkGap || !job.rules.sendGapHours) return null;
   await lockPlanFocus(tx, lease.workspaceId, job.plan_id, job.focus_record_id);
   if (await promptedRun(tx, lease)) return null;
   const allowed = await sendAllowedAt(
@@ -166,13 +168,14 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  const { calendar: _calendar, calls: _calls, ...kept } = old;
+  const { calendar: _calendar, calls: _calls, messages: _messages, ...kept } = old;
   return {
     ...kept,
     records: grant.records,
     model: grant.model,
     ...(grant.calendar ? { calendar: true as const } : {}),
     ...(grant.calls ? { calls: grant.calls } : {}),
+    ...(grant.messages ? { messages: grant.messages } : {}),
     tools: grant.tools,
     accounts,
   };

@@ -1,4 +1,9 @@
-import { twilioCallSid } from '@retainer/shared';
+import {
+  twilioCallSid,
+  whatsappMessageSid,
+  whatsappTemplateContent,
+  whatsappTemplateSid,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { verifyTurnstile } from '../voice-agents/links.js';
 import {
@@ -7,6 +12,11 @@ import {
   CustomerSendRefused,
 } from '../voice-agents/service.js';
 import { twilioDialer, twilioWhatsAppSender } from '../voice-agents/twilio.js';
+import {
+  twilioTemplates,
+  type WhatsAppProvider,
+  whatsappDispatch,
+} from '../voice-agents/whatsapp-provider.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**
@@ -26,6 +36,8 @@ const eventSchema = z.strictObject({
       to: z.string().regex(/^\+[1-9]\d{6,14}$/),
       body: z.string().min(1).max(4096),
     }),
+    whatsappDispatch.extend({ kind: z.literal('whatsapp_template_send') }),
+    z.strictObject({ kind: z.literal('whatsapp_template_lookup'), sid: whatsappTemplateSid }),
     z.strictObject({
       kind: z.literal('turnstile'),
       token: z.string().min(1).max(2048),
@@ -56,6 +68,13 @@ const eventSchema = z.strictObject({
 
 const resultSchema = z.union([
   z.strictObject({ result: z.literal('sent') }),
+  z.strictObject({ result: z.literal('whatsapp_template'), content: whatsappTemplateContent }),
+  z.strictObject({
+    result: z.literal('whatsapp_submitted'),
+    messageSid: whatsappMessageSid,
+    status: z.string(),
+    errorCode: z.number().optional(),
+  }),
   z.strictObject({
     result: z.literal('refused'),
     reason: z.string(),
@@ -73,11 +92,13 @@ export function createCustomerEgressHandler(
     sender?: (accountSid: string, authToken: string) => CustomerMessageSender;
     verify?: typeof verifyTurnstile;
     dialer?: (accountSid: string, authToken: string) => CustomerDialer;
+    templates?: (accountSid: string, authToken: string) => WhatsAppProvider;
   } = {},
 ) {
   const sender = deps.sender ?? twilioWhatsAppSender;
   const verify = deps.verify ?? verifyTurnstile;
   const dialer = deps.dialer ?? twilioDialer;
+  const templates = deps.templates ?? twilioTemplates;
   return async (event: unknown): Promise<Result> => {
     const { request, deadlineAt } = eventSchema.parse(event);
     if (deadlineAt - Date.now() <= 0) throw new Error('Customer egress deadline elapsed');
@@ -90,6 +111,18 @@ export function createCustomerEgressHandler(
     const authToken = process.env.RETAINER_TWILIO_AUTH_TOKEN;
     if (!accountSid || !authToken) throw new Error('Twilio is not configured');
     try {
+      if (request.kind === 'whatsapp_template_lookup')
+        return {
+          result: 'whatsapp_template',
+          content: await templates(accountSid, authToken).lookup(request.sid),
+        };
+      if (request.kind === 'whatsapp_template_send') {
+        const { kind: _, ...message } = request;
+        return {
+          result: 'whatsapp_submitted',
+          ...(await templates(accountSid, authToken).send(message)),
+        };
+      }
       if (request.kind === 'end_call') {
         await dialer(accountSid, authToken).end(request.callSid);
         return { result: 'ended' };
@@ -165,5 +198,25 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
       await call(functionName, invoke, { kind: 'end_call', callSid });
     },
   };
-  return { send, verify, dialer };
+  const templates: WhatsAppProvider = {
+    async lookup(sid) {
+      const result = await call(functionName, invoke, { kind: 'whatsapp_template_lookup', sid });
+      if (result.result !== 'whatsapp_template')
+        throw new Error('No approved WhatsApp template returned');
+      return result.content;
+    },
+    async send(request) {
+      const result = await call(functionName, invoke, {
+        kind: 'whatsapp_template_send',
+        ...request,
+      });
+      if (result.result === 'refused')
+        throw new CustomerSendRefused(result.reason, result.retry, result.code);
+      if (result.result !== 'whatsapp_submitted')
+        throw new Error('Unexpected customer egress result');
+      const { result: _, ...accepted } = result;
+      return accepted;
+    },
+  };
+  return { send, verify, dialer, templates };
 }

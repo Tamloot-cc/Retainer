@@ -194,6 +194,12 @@ const recordingNotes = response<RecordingNotes>()(
 const recordingOption = z.object({ id, label: text });
 const eventDetails = response<EventDetails>()(
   z.object({
+    whatsappDelivery: z
+      .object({
+        status: z.enum(['accepted', 'sent', 'delivered', 'read', 'failed']),
+        reason: text.nullable(),
+      })
+      .optional(),
     occurredAt: timestamp,
     channel: text.nullable(),
     externalId: text.nullable(),

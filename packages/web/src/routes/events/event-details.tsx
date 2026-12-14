@@ -37,6 +37,7 @@ import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
+  eventChannelLabel,
   objectByName,
   objectLabel,
   recordTitle,
@@ -45,6 +46,7 @@ import {
   useRecordLabel,
 } from '../state.js';
 import { ConversationTrace } from '../voice-agents/conversation-trace.js';
+import { WhatsAppDelivery } from './whatsapp-delivery.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
 
 export const REASONS: Record<UnmatchedReason, string> = {
@@ -280,11 +282,16 @@ export function EventDetailsView({
         </>
       )}
       <PropertyList>
+        {event.whatsappDelivery && (
+          <Property label="Delivery">
+            <WhatsAppDelivery delivery={event.whatsappDelivery} />
+          </Property>
+        )}
         <Property label="Occurred" apiName={apiName('occurredAt')}>
           <EventTime at={event.occurredAt} />
         </Property>
         <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ? <bdi>{event.channel}</bdi> : <Muted>None</Muted>}
+          {event.channel ? <bdi>{eventChannelLabel(event.channel)}</bdi> : <Muted>None</Muted>}
         </Property>
         <Property label="External ID" apiName={apiName('externalId')}>
           {event.externalId ?? <Muted>None</Muted>}

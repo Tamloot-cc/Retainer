@@ -28,6 +28,7 @@ import {
   upgradeWorkspaces,
   workspaceUpgradesPending,
 } from '../workspaces/upgrade.js';
+import { hostedCustomerEgress } from './customer-egress.js';
 import { withMigrationLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
 import {
@@ -423,6 +424,8 @@ export function createOpsHandler(
     try {
       const exitCode = await runCli(command.args, {
         hosted: true,
+        whatsappTemplates: hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)
+          ?.templates,
         sql,
         accountsMode: accountsMode(config),
         mailOrigin: mailOrigin(config),

@@ -43,6 +43,7 @@ import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js'
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
+  eventChannelLabel,
   eventTitle,
   objectByName,
   QueryError,
@@ -192,7 +193,7 @@ export function ActivityPage() {
           {filters.channel ? (
             <FilterChip
               field="Source"
-              value={filters.channel}
+              value={eventChannelLabel(filters.channel)}
               onRemove={() => void setSearch({ channel: undefined })}
             />
           ) : null}
@@ -502,7 +503,7 @@ function ActivityCard({
       footer={
         <>
           <ActorBadge actor={item.actor} />
-          {event?.channel ? <span>{event.channel}</span> : null}
+          {event?.channel ? <span>{eventChannelLabel(event.channel)}</span> : null}
           {source ? <EventLink id={source.id}>{eventTitle(source)}</EventLink> : null}
           <Link to="/r/$id" params={{ id: record.id }}>
             Open {event ? 'conversation' : 'record'}

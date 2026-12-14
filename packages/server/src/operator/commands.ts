@@ -9,6 +9,7 @@ import { connectionMeasures } from '../extensions/measures.js';
 import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
+import type { WhatsAppProvider } from '../voice-agents/whatsapp-provider.js';
 import { purgeAfter, purgeDeletedWorkspaces, restoreWorkspace } from '../workspaces/deletion.js';
 import {
   createOrganization,
@@ -26,6 +27,7 @@ import {
 } from './customer-numbers.js';
 import { pauseForIncident } from './job-plan.js';
 import { releaseDeletedRecord } from './records.js';
+import { changeWhatsAppTemplate, listWhatsAppTemplates } from './whatsapp-templates.js';
 
 export const USAGE = `Usage: retainer-ops <command>
 
@@ -69,6 +71,11 @@ Customer phone numbers (set up the number and webhook in Twilio first)
   retainer-ops number unassign <+E.164>
   retainer-ops number whatsapp <+E.164> --on|--off   After Twilio and Meta approve the number as a WhatsApp sender
 
+WhatsApp templates
+  retainer-ops whatsapp template add <HX…> --workspace <slug|id>
+  retainer-ops whatsapp template remove <HX…> --workspace <slug|id>
+  retainer-ops whatsapp template list [--workspace <slug|id>]
+
 Model calls
   retainer-ops model usage [--days <n>]        Tokens per day across workspaces (default 30 days)
 
@@ -91,6 +98,7 @@ export type CliIo = {
   out: (line: string) => void;
   err: (line: string) => void;
   hosted?: boolean;
+  whatsappTemplates?: Pick<WhatsAppProvider, 'lookup'>;
   accountsMode?: boolean;
   mailOrigin?: string;
 };
@@ -401,6 +409,41 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         print(
           `Removed job plan ${result.plan.id} from ${result.workspace.slug} for good` +
             (removed ? `, with ${removed}.` : '.'),
+          result,
+        );
+        return 0;
+      }
+      case 'whatsapp template': {
+        const [verb, sid, ...extra] = rest;
+        if (verb === 'list' && !sid) {
+          const rows = await listWhatsAppTemplates(io.sql, values.workspace);
+          print(
+            rows
+              .map(
+                (row) =>
+                  `${row.workspace}\t${row.sid}\t${row.id}\t${row.content.name} (${row.content.language}, Utility)`,
+              )
+              .join('\n') || 'No registered WhatsApp templates.',
+            rows,
+          );
+          return 0;
+        }
+        if (!sid || extra.length || (verb !== 'add' && verb !== 'remove'))
+          throw new AppError(400, 'invalid_request', 'Use whatsapp template add, remove or list.');
+        const workspace = required(values.workspace, 'workspace');
+        if (verb === 'add' && !io.whatsappTemplates)
+          throw new AppError(409, 'whatsapp_unavailable', 'Twilio template lookup is unavailable.');
+        const result = await changeWhatsAppTemplate(
+          io.sql,
+          workspace,
+          verb === 'add' && io.whatsappTemplates
+            ? { add: sid, provider: io.whatsappTemplates }
+            : { remove: sid },
+        );
+        print(
+          result.changed
+            ? `${verb === 'add' ? 'Registered' : 'Removed'} ${sid} (${result.template}).`
+            : 'Registration was already in that state.',
           result,
         );
         return 0;

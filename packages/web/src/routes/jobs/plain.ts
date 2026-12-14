@@ -89,9 +89,10 @@ export function scheduleText(cron: string) {
 export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
 /** What a send is called on this plan: an email when every send tool is Gmail, a call when it only calls. */
-export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls'>) {
+export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>) {
   const sends = grant.tools.filter(({ effectClass }) => effectClass === 'send');
-  if (grant.calls) return sends.length ? 'message or call' : 'call';
+  if (grant.calls) return sends.length || grant.messages ? 'message or call' : 'call';
+  if (grant.messages) return sends.length ? 'message' : 'WhatsApp message';
   if (!sends.length) return null;
   return sends.every(({ operation }) => operation === 'gmail_send_email') ? 'email' : 'message';
 }
@@ -314,6 +315,7 @@ const wokeWords = {
   answer: 'a person answered its question',
   note: 'a person sent a note',
   action_retry: 'a person authorized a retry',
+  whatsapp_failure: 'a WhatsApp message failed to deliver',
   expiry: 'it reached its time limit',
   call: 'a phone call ended',
 } as const;
@@ -356,6 +358,13 @@ export const lastRunText = (reason: 'time_limit' | 'run_limit' | null) =>
     : '';
 
 const errorWords: Record<string, string> = {
+  whatsapp_line_unavailable: 'The WhatsApp sender is unavailable',
+  whatsapp_template_unavailable:
+    'The WhatsApp template is unavailable or approval could not be confirmed',
+  whatsapp_recipient_changed: 'The sender or recipient has changed',
+  whatsapp_no_number: 'The record has no matching phone number',
+  whatsapp_number_ambiguous: 'The record has more than one matching phone number',
+  whatsapp_invalid_variables: 'The placeholder values do not match the template',
   send_gap: 'Not sent: too soon after the last message',
   stop_rule: 'Not sent: the record matches the stop rule',
   calls_busy: 'Not called: too many calls right now, or the day’s minutes are used up',
@@ -394,6 +403,7 @@ export function callText({ status, call }: Pick<JobActionView, 'status' | 'call'
 const operationWords: Record<string, string> = {
   gmail_send_email: 'Send an email',
   'calls.place': 'Call a person',
+  'whatsapp.send': 'Send a WhatsApp template',
   google_calendar_create_event: 'Book a calendar entry',
   'records.patch': 'Update a record',
   'records.upsert': 'Save a record',

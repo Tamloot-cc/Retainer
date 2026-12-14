@@ -61,7 +61,7 @@ export function createApiHandler(
           sql,
           extensions.extensionCatalog.runtime,
           wakeExecutor,
-          hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)?.dialer,
+          hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
         )
       : undefined,
     ...(restricted ? { restricted } : {}),

@@ -3,6 +3,7 @@ import {
   type JOB_CALL_OPERATION,
   JOB_RUNTIME_LIMITS,
   type JOB_SDK_VERSION,
+  type JOB_WHATSAPP_OPERATION,
   type JobDeliveryKind,
   type JobPlanRules,
   type JobRecordActionConfig,
@@ -60,6 +61,9 @@ export const ceilingSchema = z.strictObject({
   calendar: z.literal(true).optional(),
   /** Phone people: the voice agent that speaks and the number it calls from. */
   calls: z.strictObject({ agentId: z.uuid(), numberId: z.uuid() }).optional(),
+  messages: z
+    .strictObject({ numberId: z.uuid(), templates: z.array(z.uuid()).min(1).max(50) })
+    .optional(),
   tools: z.array(toolSchema).max(20),
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
@@ -77,6 +81,7 @@ export type JobAuthority = {
   /** Absent on jobs started before the grant existed: they have none. */
   calendar?: true;
   calls?: NonNullable<JobGrantCeiling['calls']>;
+  messages?: NonNullable<JobGrantCeiling['messages']>;
   tools: JobGrantCeiling['tools'];
   accounts: JobAccountBinding[];
 };
@@ -95,6 +100,7 @@ export type JobOperation =
   | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
   | { kind: 'model' | 'agent_call'; operation: string }
   | { kind: 'calendar_read'; operation: 'calendar.get' }
+  | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION }
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'tool'; operation: string };
 export type JobAdmission = {
@@ -143,7 +149,8 @@ export type JobDeliverySource = {
     | 'answer'
     | 'note'
     | 'action_retry'
-    | 'customer_call';
+    | 'customer_call'
+    | 'whatsapp_failure';
   sourceScope: string;
   sourceId: string;
   kind: Exclude<DeliveryKind, 'start'>;
@@ -276,6 +283,8 @@ export type JobActionRequest = {
   account?: JobAccountBinding;
   /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
   refuse?: () => Promise<SendRefusal | null>;
+  /** The refused send already has a fixed resolved input: asking again must repeat the same request. */
+  pinned?: (prior: JobAction) => boolean;
 };
 /**
  * Why a send was refused before anything was dispatched. It is not charged,
@@ -290,6 +299,12 @@ export const SEND_REFUSALS = [
   'call_number_ambiguous',
   'call_agent_unavailable',
   'call_number_unavailable',
+  'whatsapp_line_unavailable',
+  'whatsapp_template_unavailable',
+  'whatsapp_recipient_changed',
+  'whatsapp_no_number',
+  'whatsapp_number_ambiguous',
+  'whatsapp_invalid_variables',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 export type JobDispatch = {
@@ -320,6 +335,7 @@ export type JobAction = {
   dispatch_state: 'reserved' | 'submitted';
   dispatch_nonce: string | null;
   dispatch_run_id: string | null;
+  dispatch_at: Date | null;
   dispatch_fence: string | null;
   provider_idempotency_key: string | null;
   provider_draft_id: string | null;

@@ -71,6 +71,7 @@ export class ChangeCollector {
     private readonly cause: string[],
     /** Server-derived trigger hops behind these writes (extensions spec §9.4). */
     private readonly depth = cause.length,
+    private readonly captureJobs = true,
   ) {}
   static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema, jobLease?: JobLease) {
     const existing = ChangeCollector.transactions.get(tx);
@@ -154,6 +155,10 @@ export class ChangeCollector {
     if (existing) return existing;
     await lockJobConfiguration(tx, workspace);
     return ChangeCollector.attach(tx, new ChangeCollector(workspace, schema, null, []));
+  }
+  static async forOutboundEvent(tx: Tx, workspace: string, schema: CompiledSchema) {
+    await lockJobConfiguration(tx, workspace);
+    return ChangeCollector.attach(tx, new ChangeCollector(workspace, schema, null, [], 0, false));
   }
   private static attach(tx: Tx, collector: ChangeCollector) {
     ChangeCollector.transactions.set(tx, collector);
@@ -347,7 +352,7 @@ export class ChangeCollector {
         merged_from_id: this.mergedFrom,
       });
     }
-    await captureJobTransitions(tx, this.workspace, jobChanges);
+    if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
     if (!changes.length) return;
     const candidates = [...new Set(changes.flatMap((change) => change.related_record_ids))];
     const authorized = candidates.length

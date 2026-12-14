@@ -10,7 +10,7 @@ import type {
   SourceReference,
   Via,
 } from '@retainer/shared';
-import { isoDateTimeSchema } from '@retainer/shared';
+import { isoDateTimeSchema, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
 import { refuseManagedEntry } from '../calendars/entry.js';
@@ -70,9 +70,12 @@ export const logEventInputSchema = z
       .trim()
       .min(1)
       .max(100)
-      .refine((channel) => channel !== VOICE_AGENT_CHANNEL, {
-        message: 'voice_agent is reserved for customer conversations',
-      }),
+      .refine(
+        (channel) => channel !== VOICE_AGENT_CHANNEL && channel !== WHATSAPP_TEMPLATE_CHANNEL,
+        {
+          message: 'This channel is reserved for events logged by Retainer',
+        },
+      ),
     externalId: z.string().min(1).max(500).optional(),
     occurredAt: isoDateTimeSchema,
     title: z.string().max(500).optional(),

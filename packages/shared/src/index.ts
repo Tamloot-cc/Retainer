@@ -28,3 +28,5 @@ export * from './sources.js';
 export { suggestedReplies } from './suggested-replies.js';
 export * from './values.js';
 export * from './voice-agents.js';
+
+export * from './whatsapp-templates.js';

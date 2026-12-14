@@ -4,6 +4,14 @@ import { type CustomerDialer, type CustomerMessageSender, CustomerSendRefused } 
 /** Twilio's codes for a sender or account over its rate (sent again later). */
 const RATE_LIMITED = new Set([20429, 63018, 63038]);
 
+/** A 4xx answer is a definite refusal. After anything else the send may have gone out. */
+export function refusalOr(error: unknown, what: string) {
+  const { status, code } = error as { status?: number; code?: number };
+  return status && status >= 400 && status < 500
+    ? new CustomerSendRefused(`Twilio refused ${what} (${code ?? status})`, false, code)
+    : error;
+}
+
 /** Sends a WhatsApp text from an operator's Twilio sender (spec §9). */
 export function twilioWhatsAppSender(accountSid: string, authToken: string): CustomerMessageSender {
   const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });
@@ -61,11 +69,7 @@ export function twilioDialer(accountSid: string, authToken: string): CustomerDia
         });
         return { callSid: sid };
       } catch (error) {
-        const { status, code } = error as { status?: number; code?: number };
-        // A 4xx answer is a definite refusal. After anything else a phone may be ringing.
-        if (status && status >= 400 && status < 500)
-          throw new CustomerSendRefused(`Twilio refused the call (${code ?? status})`, false, code);
-        throw error;
+        throw refusalOr(error, 'the call');
       }
     },
     async end(callSid) {

@@ -67,7 +67,7 @@ import {
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { customerLinkRoutes } from './routes/customer-links.js';
-import { customerPhoneWebhook } from './routes/customer-phone.js';
+import { customerPhoneWebhook, whatsappStatusWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { deletionRequestRoutes } from './routes/deletion-requests.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
@@ -310,6 +310,7 @@ export function createApp(deps: AppDeps) {
               model: deps.execution?.modelAvailable ?? !!deps.model?.apiKey,
               agent: !!deps.jobRuntime.agentTool,
               ...(calls && { calls }),
+              messages: !!deps.jobRuntime.whatsapp,
             },
           )
         : undefined));
@@ -390,6 +391,9 @@ export function createApp(deps: AppDeps) {
     customerConversations,
   );
   if (publicOrigin && !deps.restricted) {
+    const { twilio } = voiceAgents.options;
+    if (twilio && deps.jobRuntime?.whatsapp)
+      whatsappStatusWebhook(app, publicOrigin, twilio, deps.jobRuntime.whatsapp);
     customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
       app,

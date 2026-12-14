@@ -5,7 +5,9 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
+import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
+import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 /** The agents that may place calls, and the workspace's numbers with the agent that answers each. */
@@ -28,7 +30,13 @@ async function callers(tx: Tx, workspaceId: string) {
 export function jobCapabilities(
   sql: Sql,
   caller: Caller,
-  options: { catalog: RuntimeCatalog; model: boolean; agent: boolean; calls?: boolean },
+  options: {
+    catalog: RuntimeCatalog;
+    model: boolean;
+    agent: boolean;
+    calls?: boolean;
+    messages?: boolean;
+  },
 ) {
   return inWorkspace(
     sql,
@@ -66,6 +74,18 @@ export function jobCapabilities(
         agent: options.agent,
         calendar: true,
         calls: options.calls ? await callers(tx, caller.workspaceId) : null,
+        ...(options.messages
+          ? {
+              messages: {
+                numbers: (
+                  await availableWhatsAppLines(tx, caller.workspaceId, options.catalog)
+                ).map(({ numberId, number, agent }) => ({ numberId, number, agent })),
+                templates: (await workspaceTemplates(tx, caller.workspaceId)).map(
+                  ({ id, content }) => ({ id, ...content }),
+                ),
+              },
+            }
+          : {}),
         tools: tools.filter(jobToolReady).map((tool) => {
           const connection = connections.find(
             (row) =>
