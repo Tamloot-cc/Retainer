@@ -325,6 +325,14 @@ new cards and their keep actions come from prepared drafts.
   check that the edit points at the existing instance. Run the existing
   routine Docker tests before pushing runtime changes.
 
+### Resuming a voice and job setup
+
+In Web or CLI Chat, a voice build can carry a private `jobSetup` in the
+conversation. The shared proposal holds the voice definition. Build
+status reports the exact kept proposal's publication state. When that
+version is active, the person can continue the job setup from the same
+chat. See [Automations §6](automations.md#6-outbound-calls-and-combined-setup).
+
 ## Voice agents
 
 The fourth feature is `voice_agent`. Read `get_guide("voice_agents")`

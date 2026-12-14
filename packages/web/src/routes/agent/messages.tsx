@@ -531,6 +531,7 @@ const AgentMessage = memo(function AgentMessage({
   cards,
   latestCards,
   afterAnswer,
+  onContinueSetup,
 }: {
   message: ChatMessage;
   history: BlockHistory;
@@ -548,6 +549,7 @@ const AgentMessage = memo(function AgentMessage({
   stopping: boolean;
   onRetry?: () => void;
   afterAnswer?: ReactNode;
+  onContinueSetup?: (draftId: string) => void;
 }) {
   const answer = answerText(message);
   return (
@@ -564,7 +566,13 @@ const AgentMessage = memo(function AgentMessage({
         hasMark={Boolean(mood)}
       />
       {chatId && cards?.length ? (
-        <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} answering={answering} />
+        <ToolResultCards
+          cards={cards}
+          latest={latestCards}
+          chatId={chatId}
+          answering={answering}
+          onContinueSetup={onContinueSetup}
+        />
       ) : null}
       {afterAnswer}
       {actions && !answering && (answer || onRetry) ? (
@@ -604,6 +612,7 @@ export function ChatMessages({
   onEdit,
   onRetry,
   afterLastAnswer,
+  onContinueSetup,
 }: {
   messages: ChatMessage[];
   chatId?: string;
@@ -625,6 +634,7 @@ export function ChatMessages({
   /** Sends the last message again; offered under the last answer. */
   onRetry?: () => void;
   afterLastAnswer?: ReactNode;
+  onContinueSetup?: (draftId: string) => void;
 }) {
   const histories = useMemo(() => {
     let history = EMPTY_BLOCK_HISTORY;
@@ -637,12 +647,23 @@ export function ChatMessages({
   const { cardsByMessage, latestCards } = useMemo(() => {
     const latestCards: Partial<Record<FeatureBuildKind, string>> = {};
     const cardsByMessage = new Map<string, ToolCard[]>();
+    const latestReviewTurn = new Map<string, string>();
     for (const message of messages) {
       if (message.role !== 'assistant') continue;
       const cards = toolCards(message);
       if (cards.length) cardsByMessage.set(message.id, cards);
-      for (const card of cards) if (card.type === 'build') latestCards[card.feature] = card.draftId;
+      for (const card of cards) {
+        if (card.type === 'build') latestCards[card.feature] = card.draftId;
+        else latestReviewTurn.set(card.draftId, message.id);
+      }
     }
+    for (const [messageId, cards] of cardsByMessage)
+      cardsByMessage.set(
+        messageId,
+        cards.filter(
+          (card) => card.type === 'build' || latestReviewTurn.get(card.draftId) === messageId,
+        ),
+      );
     return { cardsByMessage, latestCards };
   }, [messages]);
   const latestBlock = useMemo(() => latestChatBlock(messages), [messages]);
@@ -680,6 +701,7 @@ export function ChatMessages({
             stopping={message.id === stoppingMessageId}
             onRetry={last ? onRetry : undefined}
             afterAnswer={last ? afterLastAnswer : undefined}
+            onContinueSetup={onContinueSetup}
           />
         ),
       },

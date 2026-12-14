@@ -929,6 +929,15 @@ agents page shows each conversation's time, channel, customer, length and
 outcome, marks the ones with an `uncertain` message or an `unknown`
 action, and opens its event.
 
+### Follow-up after incoming calls
+
+Publishing and phone assignment remain separate admin decisions. The
+call logger retains the original resolved customer link so Jobs can
+verify it again at dispatch. The worker handles eligible events from
+the change feed after the call transaction. An independent Jobs setting
+pauses or disables follow-up. Pausing answering still lets accepted
+follow-up run. See [Automations §7](automations.md#7-incoming-calls-with-follow-up).
+
 ## 11. Access, tokens and routes
 
 - **Runtime credential.** A secret the API shares with a runtime: one with

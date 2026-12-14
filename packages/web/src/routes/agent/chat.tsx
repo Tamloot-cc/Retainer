@@ -517,6 +517,16 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             stoppingMessageId={chat.stopping ? chat.messages.at(-1)?.id : undefined}
             mood={mood}
             onEdit={locked ? undefined : edit}
+            onContinueSetup={
+              locked || !session.jobsAvailable
+                ? undefined
+                : (id) => {
+                    if (!locked)
+                      send(
+                        `Continue the automation setup from voice build ${id}. Check its saved publication and capabilities. Reopen any existing job draft before preparing another.`,
+                      );
+                  }
+            }
             onRetry={retryable && lastQuestion ? retry : undefined}
             afterLastAnswer={
               replies.length > 0 ? (

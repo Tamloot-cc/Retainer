@@ -25,7 +25,7 @@ it('checks the exact saved proposal before reporting an agent as published', asy
   };
   client.setQueryData(['workspace', 'voice-agents', 'agent'], cached);
   const keptAt = '2026-12-12T00:00:00Z';
-  vi.spyOn(api, 'featureBuild').mockResolvedValue({
+  const review = {
     draftId: 'draft',
     feature: 'voice_agent',
     status: 'kept',
@@ -38,14 +38,9 @@ it('checks the exact saved proposal before reporting an agent as published', asy
       revision: 'proposal',
       keptAt,
     },
-  });
-  let finish: (value: VoiceAgentDetail) => void = () => {};
-  const read = vi.spyOn(api, 'voiceAgent').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+    voicePublication: { state: 'awaiting_publication' },
+  } as const;
+  const read = vi.spyOn(api, 'featureBuild').mockResolvedValue(review);
   render(
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
@@ -61,6 +56,9 @@ it('checks the exact saved proposal before reporting an agent as published', asy
   await screen.findByText('Proposal saved');
   expect(read).toHaveBeenCalledOnce();
   expect(screen.queryByText('Voice published')).toBeNull();
-  await act(async () => finish({ ...cached, agent: { ...cached.agent, active_version_id: 'v2' } }));
+  read.mockResolvedValue({ ...review, voicePublication: { state: 'published', versionId: 'v2' } });
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['workspace', 'build', 'draft'] });
+  });
   await screen.findByText('Voice published');
 });

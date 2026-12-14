@@ -355,6 +355,7 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       feature: 'voice_agent';
       definition: import('@retainer/shared').VoiceAgentDefinition;
       target?: { id: string; expectedVersionId: string | null };
+      jobSetup?: { goal: string; start: string };
     }
 );
 export type PrepareBuildResult =
@@ -368,6 +369,7 @@ export type PrepareBuildResult =
       previewPath: string;
       previewUrl?: string;
       previewInstructions?: string;
+      hasJobSetup?: true;
       reviewAccess?: string;
       summary: {
         count?: number;
@@ -375,9 +377,12 @@ export type PrepareBuildResult =
         warnings?: FeatureBuildProblem[];
       };
     };
+export type VoicePublication =
+  | { state: 'awaiting_publication' | 'changed' }
+  | { state: 'published'; versionId: string };
 export type BuildStatus =
   | { status: 'pending' | 'expired' }
-  | { status: 'kept'; receipt: FeatureBuildReceipt };
+  | { status: 'kept'; receipt: FeatureBuildReceipt; voicePublication?: VoicePublication };
 
 export type FeatureBuildReview = {
   feature: FeatureBuildKind;
@@ -386,6 +391,7 @@ export type FeatureBuildReview = {
   expiresAt: string;
   status: 'pending' | 'kept' | 'expired';
   receipt?: FeatureBuildReceipt;
+  voicePublication?: VoicePublication;
   target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
   actions?: FeatureBuildAction[];
   problems?: FeatureBuildProblem[];

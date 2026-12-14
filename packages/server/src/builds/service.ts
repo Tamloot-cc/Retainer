@@ -67,6 +67,15 @@ const voiceAgentBuild = z.strictObject({
   feature: z.literal('voice_agent'),
   definition: voiceAgentDefinition,
   target: voiceAgentTarget.optional(),
+  jobSetup: z
+    .strictObject({
+      goal: z.string().trim().min(1).max(1500),
+      start: z.string().trim().min(1).max(500),
+    })
+    .optional()
+    .describe(
+      'Private conversation context when a job depends on this voice. Never put the job goal in the voice definition.',
+    ),
   ...draftLink,
 });
 
@@ -433,6 +442,9 @@ export class FeatureBuilds {
         title: result.title,
         expiresAt: result.expiresAt,
         summary: result.summary,
+        ...(input.feature === 'voice_agent' && input.jobSetup
+          ? { hasJobSetup: true as const }
+          : {}),
         ...buildPreviewLink(caller.workspaceId, id, this.publicOrigin, !!caller.staff),
         ...(result.access.reviewScope === 'key-link'
           ? {
@@ -455,6 +467,33 @@ export class FeatureBuilds {
     return exists ? receipt : receiptWithoutSavedItem(receipt);
   }
 
+  private async publication(tx: Tx, draft: Draft, receipt: { draftId: string }) {
+    if (
+      draft.feature !== 'voice_agent' ||
+      !('savedId' in receipt) ||
+      !('revision' in receipt) ||
+      typeof receipt.savedId !== 'string' ||
+      typeof receipt.revision !== 'string'
+    )
+      return {};
+    const [proposal] = await tx<
+      { published_version_id: string | null; active_version_id: string | null; current: boolean }[]
+    >`
+      select p.published_version_id,a.active_version_id,p.base_version_id is not distinct from a.active_version_id as current
+      from voice_agent_proposals p join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+      where p.id=${receipt.revision} and a.id=${receipt.savedId}`;
+    const voicePublication =
+      proposal?.published_version_id && proposal.published_version_id === proposal.active_version_id
+        ? { state: 'published' as const, versionId: proposal.published_version_id }
+        : {
+            state:
+              proposal && !proposal.published_version_id && proposal.current
+                ? ('awaiting_publication' as const)
+                : ('changed' as const),
+          };
+    return { voicePublication };
+  }
+
   status(caller: Caller, surface: BuildSurface, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
@@ -462,7 +501,12 @@ export class FeatureBuilds {
       const draft = await load(tx, id);
       if (!matches(draft, access, caller.actor)) throw notFound('build draft');
       const receipt = await this.receipt(tx, caller, draft, true);
-      if (receipt) return { status: 'kept', receipt };
+      if (receipt)
+        return {
+          status: 'kept',
+          receipt,
+          ...(await this.publication(tx, draft, receipt)),
+        };
       return { status: draft.expired ? 'expired' : 'pending' };
     });
   }
@@ -480,7 +524,13 @@ export class FeatureBuilds {
         expiresAt: draft.expires_at.toISOString(),
       };
       const receipt = await this.receipt(tx, caller, draft, false);
-      if (receipt) return { ...base, status: 'kept' as const, receipt };
+      if (receipt)
+        return {
+          ...base,
+          status: 'kept' as const,
+          receipt,
+          ...(await this.publication(tx, draft, receipt)),
+        };
       if (!draft.definition || (draft.expired && !draft.chat_id))
         return { ...base, status: 'expired' as const };
       const schema = await getSchema(tx, caller.workspaceId);

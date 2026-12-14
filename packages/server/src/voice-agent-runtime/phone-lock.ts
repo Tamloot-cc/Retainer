@@ -1,4 +1,5 @@
 import { lockSchemaShared, type Tx } from '../db/tx.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
 
 /** Serializes inbound reservations against the deployment budget and operator line changes. */
 export async function lockPhoneIngress(tx: Tx, workspace?: string) {
@@ -7,7 +8,11 @@ export async function lockPhoneIngress(tx: Tx, workspace?: string) {
   await tx`set local lock_timeout to '1s'`;
   // Schema edits can take a long time. Wait for this workspace before
   // reserving anything under the deployment lock.
-  if (workspace) await lockSchemaShared(tx, workspace);
+  if (workspace) {
+    await lockSchemaShared(tx, workspace);
+    // An ingress path can log a missed conversation. Match the line operator's order.
+    await lockJobConfiguration(tx, workspace);
+  }
   await lockPhoneBudget(tx);
 }
 

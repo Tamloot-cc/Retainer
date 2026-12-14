@@ -21,6 +21,7 @@ import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { useStartChat } from '../agent/use-start-chat.js';
+import { automationCopy } from '../automations/copy.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
@@ -33,7 +34,8 @@ function Status({ agent }: { agent: VoiceAgentItem }) {
 }
 
 const reasonText: Readonly<Record<string, string>> = {
-  admin: 'New inbound and outbound calls and messages are paused.',
+  admin:
+    'New inbound and outbound calls and messages are paused. Follow-up from accepted calls can continue.',
   account_owner_unavailable:
     'The account owner needs to reconnect before an admin publishes a new version.',
   tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
@@ -122,7 +124,9 @@ export function VoiceAgentPage() {
               ) : (
                 <Pause size={15} aria-hidden />
               )}
-              {agent.pause_reason ? 'Resume voice' : 'Pause voice'}
+              {agent.pause_reason
+                ? automationCopy().resumeAnswering
+                : automationCopy().pauseAnswering}
             </Button>
           )}
         </div>
@@ -131,8 +135,8 @@ export function VoiceAgentPage() {
           open={confirmPause}
           closeDisabled={pause.isPending}
           onOpenChange={setConfirmPause}
-          title="Pause this voice?"
-          description="New calls and messages using this voice are paused, including outbound calls. Jobs keep running. Calls already admitted can connect and conversations in progress can finish."
+          title={`${automationCopy().pauseAnswering}?`}
+          description="New calls and messages using this voice are paused, including outbound calls. Follow-up from accepted calls continues. Calls already admitted can connect and conversations in progress can finish."
         >
           {pause.error && <Notice error>{pause.error.message}</Notice>}
           <div className="flex flex-wrap justify-end gap-2">
@@ -145,7 +149,7 @@ export function VoiceAgentPage() {
               onClick={() => pause.mutate(true)}
               disabled={pause.isPending}
             >
-              {pause.isPending ? 'Pausing…' : 'Pause voice'}
+              {pause.isPending ? 'Pausing…' : automationCopy().pauseAnswering}
             </Button>
           </div>
         </Dialog>
@@ -164,9 +168,12 @@ export function VoiceAgentPage() {
             </Muted>
             {(phoneNumbers.length > 0 || webLinks.length > 0) && (
               <Muted>
-                <bdi>{phoneNumbers.length}</bdi> phone{' '}
-                {phoneNumbers.length === 1 ? 'line' : 'lines'} · <bdi>{webLinks.length}</bdi> web{' '}
-                {webLinks.length === 1 ? 'link' : 'links'}
+                {phoneNumbers.map((number) => (
+                  <bdi key={number} dir="ltr" className="me-2">
+                    {number}
+                  </bdi>
+                ))}
+                <bdi>{webLinks.length}</bdi> web {webLinks.length === 1 ? 'link' : 'links'}
               </Muted>
             )}
             <VoiceUsage id={id} />
@@ -485,7 +492,13 @@ function VoiceUsage({ id }: { id: string }) {
     ...byCursor,
     enabled: !!session.jobsAvailable,
   });
-  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const items =
+    !query.error || isTransientReadError(query.error)
+      ? (query.data?.pages.flatMap((page) => page.items) ?? [])
+      : [];
+  const followUps = items.flatMap(({ followUps }) => followUps ?? []);
+  const uses = items.filter(({ followUps }) => !followUps?.length);
+  const copy = automationCopy();
   if (!session.jobsAvailable) return null;
   return (
     <section className="space-y-2">
@@ -499,12 +512,56 @@ function VoiceUsage({ id }: { id: string }) {
         />
       )}
       {query.isPending && <Loading>Loading automations…</Loading>}
-      {query.isSuccess && items.length === 0 && (
-        <Muted>No visible automations use this voice for outbound calls.</Muted>
+      {followUps.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="font-semibold">{copy.afterCall}</h3>
+          <ul className="divide-y divide-border">
+            {followUps.map((followUp) => (
+              <li key={followUp.planId} className="min-w-0 space-y-1 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <AutomationLink
+                    target={{ kind: 'plan', id: followUp.planId }}
+                    className="inline-flex min-h-11 items-center wrap-anywhere underline"
+                  >
+                    <bdi>{followUp.name ?? copy.untitled}</bdi>
+                  </AutomationLink>
+                  <Badge>{copy.followUpState[followUp.state]}</Badge>
+                  {followUp.line && <bdi dir="ltr">{followUp.line}</bdi>}
+                </div>
+                {followUp.goal && (
+                  <p dir="auto" className="wrap-anywhere">
+                    {followUp.goal}
+                  </p>
+                )}
+                {followUp.member && (
+                  <p>
+                    {copy.actingFor} <bdi>{followUp.member}</bdi>
+                  </p>
+                )}
+                {followUp.accounts.length > 0 && (
+                  <p>
+                    {copy.usingAccounts} · <bdi>{followUp.accounts.join(' · ')}</bdi>
+                  </p>
+                )}
+                {followUp.lastJobOutcome && (
+                  <p>
+                    {copy.lastJobOutcome} · <bdi>{followUp.lastJobOutcome}</bdi>
+                  </p>
+                )}
+                {followUp.attention.length > 0 && (
+                  <p>{followUp.attention.map((reason) => copy.reasons[reason]).join(' · ')}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      {items.length > 0 && (
+      {query.isSuccess && items.length === 0 && (
+        <Muted>No visible automations use this voice.</Muted>
+      )}
+      {uses.length > 0 && (
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {items.map(({ ref, name }) => (
+          {uses.map(({ ref, name }) => (
             <li key={ref.id}>
               <AutomationLink
                 target={ref}

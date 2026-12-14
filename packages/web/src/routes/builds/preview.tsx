@@ -3,6 +3,7 @@ import type {
   FeatureBuildKind,
   FeatureBuildProblem,
   FeatureBuildReceipt,
+  VoicePublication,
 } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
@@ -12,6 +13,7 @@ import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { automationCopy } from '../automations/copy.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
@@ -56,10 +58,14 @@ function KeptBuild({
   feature,
   receipt,
   currentDraft,
+  publication,
+  onContinue,
 }: {
   feature: FeatureBuildKind;
   receipt: FeatureBuildReceipt;
   currentDraft: string;
+  publication?: VoicePublication;
+  onContinue?: (draftId: string) => void;
 }) {
   const { savedId } = receipt;
   const { session } = useWorkspace();
@@ -68,23 +74,29 @@ function KeptBuild({
     queryFn: ({ signal }) => api.view(savedId ?? '', signal),
     enabled: feature === 'view' && !!savedId,
   });
-  // An agent page can be cached from before this proposal existed.
-  // Read publication state under the receipt's own key.
-  const voice = useQuery({
-    queryKey: [...voiceAgentsKey(session.workspace.id), savedId, 'kept', receipt.revision],
-    queryFn: ({ signal }) => api.voiceAgent(savedId ?? '', signal),
-    enabled: feature === 'voice_agent' && !!savedId && !!receipt.revision,
+  const continuation = useMutation({
+    mutationFn: async () => {
+      const live = await api.featureBuild(currentDraft);
+      if (
+        live.status !== 'kept' ||
+        live.receipt?.draftId !== currentDraft ||
+        live.voicePublication?.state !== 'published'
+      )
+        throw new Error(
+          'The reviewed voice has changed. Reopen the setup and check the active voice.',
+        );
+      return live;
+    },
+    onSuccess: () => onContinue?.(currentDraft),
   });
-  const published =
-    voice.isSuccess &&
-    voice.data.agent.active_version_id &&
-    !voice.data.proposals.some((p) => p.id === receipt.revision);
   function statusText() {
     if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
     if (receipt.action === 'pin') return 'Pinned';
     if (receipt.action !== 'propose') return 'Saved';
     if (feature !== 'voice_agent') return 'Proposed for admin approval.';
-    return published ? 'Voice published' : 'Proposal saved';
+    if (publication?.state === 'changed') return 'Voice proposal changed';
+    if (publication?.state === 'published') return 'Voice published';
+    return onContinue ? automationCopy().followUpPending : 'Proposal saved';
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -103,6 +115,17 @@ function KeptBuild({
           Open voice settings
         </Link>
       )}
+      {onContinue && publication?.state === 'published' && currentDraft === receipt.draftId && (
+        <Button
+          touch
+          variant="outline"
+          disabled={continuation.isPending}
+          onClick={() => continuation.mutate()}
+        >
+          {automationCopy().continueSetup}
+        </Button>
+      )}
+      {continuation.error && <Notice error>{continuation.error.message}</Notice>}
       {savedId && view.data && (
         <Link to="/o/$object" params={{ object: view.data.object }} search={{ view: savedId }}>
           Open saved view
@@ -119,6 +142,8 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
+  hasJobSetup,
+  onContinueSetup,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -126,6 +151,8 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
+  hasJobSetup?: boolean;
+  onContinueSetup?: (draftId: string) => void;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -183,6 +210,7 @@ export function BuildPreview({
     !!data.voiceAgent &&
     !!data.disclosure &&
     data.status === 'pending' &&
+    !data.target &&
     !query.error &&
     !data.problems?.length &&
     actions.includes('propose') &&
@@ -197,9 +225,12 @@ export function BuildPreview({
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
       actionDetails={
         <>
-          {canPublish && data.target && (
+          {hasJobSetup && data?.status === 'pending' && (
+            <Muted small>{automationCopy().followUpPending}</Muted>
+          )}
+          {data?.feature === 'voice_agent' && data.status === 'pending' && data.target && (
             <Muted small>
-              Publishing replaces the current version and resumes the agent if paused.
+              Review the affected lines and automations in Voice settings before publishing.
             </Muted>
           )}
           {sharesWithWorkspace && (
@@ -254,9 +285,7 @@ export function BuildPreview({
                   >
                     {keep.isPending && keep.variables === 'publish'
                       ? 'Publishing…'
-                      : data.target
-                        ? 'Publish update'
-                        : 'Publish agent'}
+                      : 'Publish agent'}
                   </Button>
                 )}
               </>
@@ -310,7 +339,13 @@ export function BuildPreview({
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Loading preview…</p>
       ) : data.receipt ? (
-        <KeptBuild feature={data.feature} receipt={data.receipt} currentDraft={draftId} />
+        <KeptBuild
+          feature={data.feature}
+          receipt={data.receipt}
+          currentDraft={draftId}
+          publication={data.voicePublication}
+          onContinue={!query.error && !historical && hasJobSetup ? onContinueSetup : undefined}
+        />
       ) : (
         <>
           {data.status === 'expired' && (

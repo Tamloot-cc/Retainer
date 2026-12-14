@@ -9,6 +9,12 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import {
+  blockInboundTrigger,
+  type InboundTrigger,
+  inboundLineProblem,
+} from '../job-runtime/inbound-calls.js';
 import { whatsappLines } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
@@ -368,6 +374,7 @@ export class VoiceAgents {
 
   publish(caller: Caller, id: string, proposalId: string) {
     return this.decision(caller, async (tx) => {
+      await lockJobConfiguration(tx, caller.workspaceId, true);
       const agent = await loadAgent(tx, id, true);
       const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id
@@ -400,6 +407,13 @@ export class VoiceAgents {
       await tx`update voice_agents set active_version_id = ${version.id},
         name = ${proposal.definition.name}, pause_reason = null, updated_at = now() where id = ${id}`;
       await tx`update voice_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
+      const followUps = await tx<InboundTrigger[]>`select id,source_spec from job_triggers
+        where workspace_id=${caller.workspaceId} and status='enabled' and source_kind='inbound_call'
+          and source_spec->>'agentId'=${id}`;
+      for (const trigger of followUps) {
+        const reason = await inboundLineProblem(tx, caller.workspaceId, trigger.source_spec);
+        if (reason) await blockInboundTrigger(tx, caller.workspaceId, trigger.id, reason);
+      }
       return { versionId: version.id };
     });
   }

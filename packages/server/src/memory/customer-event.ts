@@ -168,7 +168,18 @@ export async function logCustomerEvent(
     await tx`update recordings set notes_field_id=${field?.id ?? null}
       where id=${row.id} and source='call'`;
   }
-  await tx`update customer_conversations set status = 'logged', event_id = ${id} where id = ${row.id} and status = 'ended'`;
-  await deliverJobCall(tx, row, { ...finish, eventId: id });
+  // Save the identity of the resolved link, so linking an unresolved caller later
+  // or replacing the participant cannot create eligibility for an old call.
+  await tx`update customer_conversations set status = 'logged', event_id = ${id},
+    customer_participant_link_id = (
+      select (array_agg(l.id))[1] from event_links l join records r
+        on r.workspace_id=l.workspace_id and r.id=l.record_id
+      where l.workspace_id=${workspace} and l.event_id=${id} and l.link='participant'
+        and l.role='customer' and l.private_to_user is null and r.private_to_user is null
+        and r.deleted_at is null and ${recordId ?? null}::uuid=r.id
+      having count(*)=1
+    )
+    where id = ${row.id} and status = 'ended'`;
+  if (await deliverJobCall(tx, row, { ...finish, eventId: id })) changes.settleEventForJobs(id);
   return id;
 }

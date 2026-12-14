@@ -2,6 +2,7 @@ import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import { OPERATOR } from './actor.js';
 
@@ -50,12 +51,13 @@ export async function assignCustomerNumber(
 
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
-    await lockPhoneIngress(tx);
     const [workspace] = await tx<{ id: string; name: string }[]>`
       select id, name from workspaces
       where ${isUuid(input.workspace) ? tx`id = ${input.workspace}` : tx`slug = ${input.workspace}`}
         and deletion_scheduled_at is null for share`;
     if (!workspace) throw notFound('workspace');
+    await lockJobConfiguration(tx, workspace.id, true);
+    await lockPhoneIngress(tx);
     const [agent] = await tx<{ id: string; name: string }[]>`
       select id, name from voice_agents
       where workspace_id = ${workspace.id} and id = ${input.agent} and active_version_id is not null
@@ -108,14 +110,22 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
   const number = phoneNumber(raw);
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
+    const [assignment] = await tx<{ id: string; workspace_id: string }[]>`select id,workspace_id
+      from customer_numbers where number=${number} and provider='twilio' and unassigned_at is null`;
+    if (!assignment) return { number, unassigned: false };
+    await lockJobConfiguration(tx, assignment.workspace_id, true);
     await lockPhoneIngress(tx);
-    const [removed] = await tx<{ id: string; workspace_id: string }[]>`
+    const [removed] = await tx`
       update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(OPERATOR)}
-      where number = ${number} and provider = 'twilio' and unassigned_at is null
-      returning id, workspace_id`;
-    if (removed)
-      await tx`update voice_agent_lines set detached_at = now()
-      where workspace_id = ${removed.workspace_id} and number_id = ${removed.id} and detached_at is null`;
+      where id=${assignment.id} and unassigned_at is null returning id`;
+    if (removed) {
+      const lines = await tx<{ id: string }[]>`update voice_agent_lines set detached_at=now()
+        where workspace_id=${assignment.workspace_id} and number_id=${assignment.id}
+          and detached_at is null returning id`;
+      await tx`update job_triggers set status='blocked',blocked_code='line_detached',updated_at=clock_timestamp()
+        where workspace_id=${assignment.workspace_id} and status='enabled' and source_kind='inbound_call'
+          and source_spec->>'lineId'=any(${lines.map(({ id }) => id)}::text[])`;
+    }
     return { number, unassigned: !!removed };
   });
 }

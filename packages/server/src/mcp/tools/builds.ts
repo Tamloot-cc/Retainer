@@ -107,7 +107,7 @@ export function registerBuildTools(
     'get_build_status',
     {
       description:
-        'Check whether an earlier draft from this conversation or connection was kept. Read the kept instance before preparing an edit.',
+        'Check whether an earlier draft from this conversation or connection was kept. For voice, check whether its exact proposal is active before preparing a dependent job. Read the kept instance before preparing an edit.',
       inputSchema: z.strictObject({ draftId: z.uuid() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

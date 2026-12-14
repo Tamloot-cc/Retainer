@@ -336,6 +336,12 @@ Tuesday", and the brief includes recent events on the record.
 with its status while it runs, then its outcome and a link to the event. The
 Conversations list shows the direction.
 
+An outbound call result and a callback delivered to its live originating
+job take precedence over [inbound follow-up](automations.md#7-incoming-calls-with-follow-up),
+including calls answered by a different voice on the same number. Shared
+or one-off job review checks the reviewed outbound voice version at
+approval. Dial admission pins the version active at the time of the call.
+
 ## 9. Data, routes and settings
 
 | Where                    | Change                                                                             |

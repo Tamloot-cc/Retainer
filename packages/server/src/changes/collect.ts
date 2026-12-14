@@ -223,6 +223,13 @@ export class ChangeCollector {
     await this.capture(tx, id, 'review');
     this.entries.get(id)?.reviewKeys.add(key);
   }
+  private readonly settledEvents = new Set<string>();
+
+  /** A result already delivered to an originating job is feed history only. */
+  settleEventForJobs(eventId: string) {
+    this.settledEvents.add(eventId);
+  }
+
   /** Must be the final stage: allocate positions only after all CRM locks and writes are finished. */
   private async publish(tx: Tx) {
     if (this.published) throw new Error('feed already published');
@@ -260,6 +267,7 @@ export class ChangeCollector {
       const moved = prior && current && prior.object_type_id !== current.object_type_id;
       if (
         !this.mergedFrom &&
+        !this.settledEvents.has(id) &&
         current?.type_active &&
         !current.deleted &&
         !current.merged_into_id &&

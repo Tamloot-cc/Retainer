@@ -133,6 +133,7 @@ const capabilities = {
   agent: false,
   calendar: true,
   calls: null,
+  inboundCalls: null,
   tools: [],
 };
 

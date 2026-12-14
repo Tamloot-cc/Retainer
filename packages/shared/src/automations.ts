@@ -26,7 +26,21 @@ const attention = z.enum([
   'voice_blocked',
   'voice_review',
   'missed_start',
+  'follow_up',
 ]);
+const callFollowUp = z.object({
+  planId: z.uuid(),
+  name: z.string().nullable(),
+  goal: z.string().nullable(),
+  line: z.string().nullable(),
+  member: z.string().nullable(),
+  accounts: z.array(z.string()),
+  state: z.enum(['active', 'paused', 'blocked', 'disabled']),
+  lastJobOutcome: z.string().nullable(),
+  attention: z.array(attention),
+});
+export type CallFollowUp = z.infer<typeof callFollowUp>;
+
 const automationItem = z.object({
   ref: automationRef,
   name: z.string().nullable(),
@@ -40,6 +54,7 @@ const automationItem = z.object({
       'schedule',
       'record_change',
       'record_event',
+      'inbound_call',
       'incoming',
       'voice',
       'review',
@@ -75,6 +90,7 @@ const automationItem = z.object({
       attention: z.array(attention),
     }),
   ),
+  followUps: z.array(callFollowUp).optional(),
   counts: z.object({ active: z.int().nonnegative(), attention: z.int().nonnegative() }).optional(),
 });
 export type AutomationItem = z.infer<typeof automationItem>;

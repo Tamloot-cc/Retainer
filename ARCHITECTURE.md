@@ -1394,6 +1394,15 @@ signed approval bound to that session and the exact review.
   approved versions before committing. A later worker routes each occurrence
   separately. Gmail routes by account and provider thread before considering
   record listeners. Merge and deletion change the job in the CRM transaction.
+- **Call follow-up.** The call logger saves the original resolved customer
+  link and settles any originating job in the same transaction. The Jobs
+  feed captures qualifying inbound calls under the plan's routing lock.
+  It advances the cursor with the receipt and occurrence. Dispatch checks
+  the enabled assignment, event and original customer again before
+  starting or updating the contact's job. Publishing a voice, changing its
+  phone assignment and enabling a follow-up share the Jobs configuration
+  lock. Publication and line changes preserve the distinction between
+  answering and follow-up.
 - **Execution.** Postgres stores the inbox, timer, run fence and action
   ledger. The worker claims a stable batch and starts a fresh sandbox. A
   settlement commits its ending, notes, timer and handled deliveries

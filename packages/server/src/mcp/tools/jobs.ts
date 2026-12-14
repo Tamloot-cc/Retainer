@@ -240,7 +240,7 @@ export function registerJobTools(
       'prepare_job',
       {
         description:
-          'Stage a complete plan version for validation and browser review. A one-off may have startAt with an explicit offset and IANA time zone. Give it a short name and a plain description. For an edit supply target with planId and expectedActiveVersionId. To refine a pending draft supply revisesDraftId. Check the returned draftId before saying the plan is ready.',
+          'Stage a complete plan version for validation and browser review. A one-off may have startAt with an explicit offset and IANA time zone. Give it a short name and a plain description. For a combined setup supply the published voiceBuildId from this chat. For an edit supply target with planId and expectedActiveVersionId. To refine a pending draft supply revisesDraftId. Check the returned draftId before saying the plan is ready.',
         inputSchema: z.discriminatedUnion('kind', [
           oneOff.extend({ idempotencyKey }),
           shared.extend({ idempotencyKey }),

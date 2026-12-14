@@ -258,7 +258,9 @@ function AutomationRow({
 }) {
   const { ref, start, state, attention, counts, name, description, recordLabel, exceptions } = item;
   const copy = automationCopy();
-  const otherAttention = attention.filter((reason) => reason !== 'missed_start');
+  const otherAttention = attention.filter(
+    (reason) => reason !== 'missed_start' && reason !== 'follow_up',
+  );
   const originalZone = start.timeZone !== timeZone ? start.timeZone : undefined;
   const startLabel =
     start.kind === 'record_change' && start.operation === 'create'
@@ -340,6 +342,26 @@ function AutomationRow({
           aria-hidden
         />
       </AutomationLink>
+      {item.followUps?.length ? (
+        <ul className="ms-4 border-s border-border ps-3 text-sm">
+          {item.followUps.map((followUp) => (
+            <li key={followUp.planId} className="min-w-0">
+              <AutomationLink
+                target={{ kind: 'plan', id: followUp.planId }}
+                origin={origin}
+                className="inline-flex min-h-11 flex-wrap items-center gap-x-2 wrap-anywhere underline underline-offset-4"
+              >
+                <span>{copy.afterCall}</span>
+                <bdi>{followUp.name ?? copy.untitled}</bdi>
+                {followUp.attention.length > 0 && (
+                  <Badge tone="pending">{copy.filters.attention}</Badge>
+                )}
+                {followUp.state === 'paused' && <Badge>{copy.states.paused}</Badge>}
+              </AutomationLink>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {otherAttention.length > 0 && (
         <div className="px-4 pb-3 text-sm">
           {exceptions.length > 0 &&

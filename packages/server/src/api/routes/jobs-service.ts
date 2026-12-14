@@ -50,6 +50,7 @@ export function createJobsApi(
     /** Phone calls: present when this deployment can place them. */
     calls?: { hangUp: OutboundCalls['hangUp'] };
     messages?: boolean;
+    inboundCalls?: boolean;
   },
 ): JobsApi & JobDraftTools {
   const reads = new JobReads(sql);
@@ -127,6 +128,34 @@ export function createJobsApi(
           triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),
         })),
       ]);
+      const proposals = await inWorkspace(sql, workspaceId, (tx) =>
+        Promise.all(
+          draft.proposed_triggers.map(async (input, index) => {
+            const base = { index, input, triggerId: draft.applied_triggers[index] ?? null };
+            if (input.source.kind !== 'inbound_call') return base;
+            const source = input.source;
+            const [line] = await tx<
+              { line: string; overlaps: boolean; conflicting_plan_id: string | null }[]
+            >`
+            select n.number as line,
+              ${currentRole === 'admin'} and exists (
+                select 1 from job_triggers t where t.workspace_id=l.workspace_id and t.plan_id<>${draft.plan_id}
+                  and t.status='enabled' and t.source_kind='record_event'
+                  and t.source_spec->>'objectTypeId'=${source.objectTypeId}) as overlaps,
+              (select t.plan_id from job_triggers t where ${currentRole === 'admin'}
+                and t.workspace_id=l.workspace_id and t.plan_id<>${draft.plan_id}
+                and t.status='enabled' and t.source_kind='inbound_call'
+                and t.source_spec->>'lineId'=l.id::text) as conflicting_plan_id
+            from voice_agent_lines l join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+            where l.workspace_id=${workspaceId} and l.id=${source.lineId} and l.agent_id=${source.agentId}`;
+            return {
+              ...base,
+              ...(line && { line: line.line, overlaps: line.overlaps }),
+              ...(line?.conflicting_plan_id && { conflictingPlanId: line.conflicting_plan_id }),
+            };
+          }),
+        ),
+      );
       const labels = accounts.map(({ label }) => label);
       const presented = presentJobVersion(
         {
@@ -148,11 +177,7 @@ export function createJobsApi(
         baseVersionId: draft.base_version_id,
         startedJobId: draft.started_job_id,
         triggers: presentation.triggers,
-        proposals: draft.proposed_triggers.map((input, index) => ({
-          index,
-          input,
-          triggerId: draft.applied_triggers[index] ?? null,
-        })),
+        proposals,
       };
     },
     approveDraft: async (caller, id) => {

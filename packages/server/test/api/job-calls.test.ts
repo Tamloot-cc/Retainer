@@ -10,6 +10,7 @@ import {
   type JobPlanRules,
   type JobPlanVersionInput,
   type JobStartAt,
+  type JobTriggerInput,
   voiceAgentDefinition,
   type WhatsAppTemplateContent,
 } from '@retainer/shared';
@@ -32,14 +33,17 @@ import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { JobSources } from '../../src/jobs/sources.js';
 import { logEventFor } from '../../src/memory/service.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
+  unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
+import { listAutomations } from '../../src/reads/automations.js';
 import { JobReads } from '../../src/reads/jobs.js';
-import { createRecord, patchRecord, withRead } from '../../src/records/service.js';
+import { createRecord, mergeRecord, patchRecord, withRead } from '../../src/records/service.js';
 import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
@@ -876,7 +880,9 @@ it('checks the plan: an agent that may call, a real number, and one intent per j
       calls,
     });
   expect((await capabilities(true)).calls).toEqual({
-    agents: [{ agentId: world.agentId, name: 'Clinic follow-up' }],
+    agents: [
+      { agentId: world.agentId, name: 'Clinic follow-up', voiceVersionId: expect.any(String) },
+    ],
     numbers: [{ numberId: world.numberId, number: clinic, answeredBy: 'Clinic follow-up' }],
   });
   expect((await capabilities(false)).calls).toBeNull();
@@ -937,6 +943,280 @@ it('wakes the live job when the person calls back, and leaves a finished one alo
   await world.api.stop(world.owner, j.jobId);
   await inbound(dana);
   expect(await deliveries(j.jobId)).toHaveLength(2);
+});
+
+async function receptionistFollowUp(world: World) {
+  const caps = await jobCapabilities(world.sql, world.owner, {
+    catalog: new ExtensionCatalog().runtime,
+    model: false,
+    agent: false,
+    inboundCalls: true,
+  });
+  const { name: _name, number: _number, ...line } = required(caps.inboundCalls?.[0]);
+  const made = await plan(world, {
+    shared: true,
+    calls: false,
+    triggerMember: true,
+    intentSteps: {},
+    source:
+      'export async function main() { return { ending: { kind: "finish", outcome: "Reviewed booking" }, notes: {}, log: "", changed: false }; }',
+  });
+  const input = {
+    expectedVersionId: made.version.id,
+    source: { kind: 'inbound_call', ...line },
+    mode: 'start',
+    keyMode: 'record',
+  } satisfies JobTriggerInput;
+  const enable = () => world.jobs.createTrigger(world.owner, made.planId, input);
+  return { ...made, input, enable };
+}
+
+async function inboundCall(world: World, from = dana) {
+  const open = required(
+    await world.conversations.admitPhone({ to: clinic, from, callSid: sid(), key: 'fixture' }),
+  );
+  if (!('admission' in open) || !open.admission) throw new Error('the test phone did not answer');
+  const claim = await world.conversations.claim(open.id, open.admission, voice.secret);
+  return {
+    id: open.id,
+    finish: (outcome: CustomerFinish['outcome'] = 'answered') =>
+      world.conversations.finish(open.id, claim.token, {
+        outcome,
+        summary: 'Please book a visit.',
+        transcript: [],
+      }),
+  };
+}
+
+it('captures each answered call once and only delivers to the original customer', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const about = await world.person('About', '+12025550124');
+  const survivor = await world.person('Dana survivor', '+12025550126');
+  const early = await inboundCall(world);
+  const followUp = await receptionistFollowUp(world);
+  const trigger = required(await followUp.enable());
+  await early.finish();
+  const ambiguous = await inboundCall(world, '+12025550190');
+  await ambiguous.finish();
+  const first = await inboundCall(world);
+  const a = required((await first.finish()).eventId);
+  await db.owner`insert into event_links(workspace_id,event_id,position,record_id,link)
+    values(${world.workspaceId},${a},1,${about},'about')`;
+  const second = await inboundCall(world);
+  const b = required((await second.finish()).eventId);
+  const sources = new JobSources(world.sql);
+  const run = () => sources.process(world.workspaceId);
+  expect(await db.owner`select workspace_id from retainer_jobs_due(null,500)`).toContainEqual({
+    workspace_id: world.workspaceId,
+  });
+  await Promise.all([run(), run()]);
+  await mergeRecord(world.sql, world.owner, survivor, { recordId: contact });
+  await Promise.all([run(), run()]);
+  const [live] = await db.owner<{ id: string; focus_record_id: string }[]>`select id,focus_record_id
+    from jobs where plan_id=${followUp.planId}`;
+  expect(live).toMatchObject({ focus_record_id: survivor });
+  const inbox = () =>
+    db.owner`select kind,payload from job_inbox where job_id=${required(live).id} order by seq`;
+  expect(await inbox()).toMatchObject([
+    { kind: 'start', payload: { eventId: a } },
+    { kind: 'event', payload: { recordId: b } },
+  ]);
+  await db.owner`update job_plans p set feed_position=t.after_position from job_triggers t
+    where p.id=${followUp.planId} and t.id=${trigger.id}`;
+  await Promise.all([run(), run()]);
+  expect(await inbox()).toHaveLength(2);
+  expect(
+    await db.owner`select ignored_reason from job_delivery_receipts
+    where plan_id=${followUp.planId} and disposition='ignored' order by ignored_reason`,
+  ).toEqual([
+    { ignored_reason: 'call_before_enablement' },
+    { ignored_reason: 'customer_unresolved' },
+  ]);
+  const result = await listAutomations(
+    world.sql,
+    world.owner,
+    { jobs: true, calling: true, phone: true, chat: true },
+    { filter: 'all', limit: 30 },
+  );
+  expect(result.items).toMatchObject([
+    {
+      ref: { kind: 'voice_agent', id: world.agentId },
+      followUps: [{ planId: followUp.planId, state: 'active', line: clinic }],
+    },
+  ]);
+  const byVoice = await listAutomations(
+    world.sql,
+    world.owner,
+    { jobs: true, calling: true, phone: true, chat: true },
+    { filter: 'all', limit: 30 },
+    world.agentId,
+  );
+  expect(byVoice.items).toMatchObject([{ ref: { kind: 'plan', id: followUp.planId } }]);
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('holds call follow-up while paused and rechecks the participant and enabled rule before dispatch', async () => {
+  const world = await clinicWorkspace();
+  await world.person('Dana', dana);
+  const followUp = await receptionistFollowUp(world);
+  const trigger = required(await followUp.enable());
+  await world.jobs.pause(world.owner, followUp.planId, followUp.version.id, true);
+  const first = await inboundCall(world);
+  const a = required((await first.finish()).eventId);
+  const second = await inboundCall(world);
+  await second.finish();
+  const sources = new JobSources(world.sql);
+  const run = () => sources.process(world.workspaceId);
+  await Promise.all([run(), run()]);
+  expect(await db.owner`select id from jobs`).toEqual([]);
+  expect(
+    await db.owner`select id from job_trigger_occurrences where routed_at is null`,
+  ).toHaveLength(2);
+  expect((await new JobReads(world.sql).plan(world.owner, followUp.planId)).heldInboundCalls).toBe(
+    2,
+  );
+  await db.owner`update event_links set id=gen_random_uuid() where event_id=${a} and role='customer'`;
+  await world.jobs.pause(world.owner, followUp.planId, followUp.version.id, false);
+  await Promise.all([
+    run(),
+    run(),
+    world.jobs.disableTrigger(world.owner, followUp.planId, trigger.id),
+  ]);
+  await run();
+  const [disabled] = await db.owner`select status from job_triggers where id=${trigger.id}`;
+  expect(disabled?.status).toBe('disabled');
+  expect(await db.owner`select payload from job_inbox where payload->>'eventId'=${a}`).toEqual([]);
+  expect(
+    (await db.owner`select id from jobs where plan_id=${followUp.planId}`).length,
+  ).toBeLessThanOrEqual(1);
+  const stale = await db.owner<
+    { ignored_reason: string }[]
+  >`select ignored_reason from job_delivery_receipts
+    where source_scope='job_trigger_occurrences' and disposition='ignored'`;
+  expect(stale.map(({ ignored_reason }) => ignored_reason)).toEqual(
+    expect.arrayContaining([expect.stringMatching(/^(customer_unresolved|trigger_inactive)$/)]),
+  );
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('gives a callback to its live originating job even when another voice answers the line', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const caller = await world.publish({ ...world.definition, name: 'Appointment reminders' });
+  const followUp = await receptionistFollowUp(world);
+  await followUp.enable();
+  const types = required(
+    (
+      await jobCapabilities(world.sql, world.owner, {
+        catalog: new ExtensionCatalog().runtime,
+        model: false,
+        agent: false,
+        inboundCalls: true,
+      })
+    ).inboundCalls?.[0],
+  );
+  const generic = await plan(world, {
+    shared: true,
+    calls: false,
+    triggerMember: true,
+    intentSteps: {},
+  });
+  await world.jobs.createTrigger(world.owner, generic.planId, {
+    expectedVersionId: generic.version.id,
+    mode: 'start',
+    keyMode: 'record',
+    source: { kind: 'record_event', objectTypeId: types.objectTypeId, focus: types.focus },
+  });
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const originating = await job({ ...world, agentId: caller }, contact);
+  await place(world, originating.lease, contact);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  await wait(world, originating.lease);
+  const callback = await inboundCall(world);
+  await callback.finish();
+  const sources = new JobSources(world.sql);
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  expect(
+    await db.owner`select agent_id,settled_for_jobs from customer_conversations where id=${callback.id}`,
+  ).toEqual([{ agent_id: world.agentId, settled_for_jobs: true }]);
+  expect(await deliveries(originating.jobId)).toMatchObject([
+    { payload: { direction: 'outbound' } },
+    { payload: { direction: 'inbound', conversationId: callback.id } },
+  ]);
+  expect(
+    await db.owner`select id from jobs where plan_id in (${followUp.planId},${generic.planId})`,
+  ).toEqual([]);
+  expect(world.dialer.place).toHaveBeenCalledTimes(1);
+});
+
+it('keeps call follow-up disabled for missed, web and text conversations', async () => {
+  const world = await clinicWorkspace({
+    text: { secret: 'fake-text-secret', model: { provider: 'fake', model: 'text' } },
+  });
+  await world.person('Dana', dana);
+  const followUp = await receptionistFollowUp(world);
+  await followUp.enable();
+  await world.agents.pause(world.owner, world.agentId, true);
+  expect(
+    await world.conversations.admitPhone({
+      to: clinic,
+      from: dana,
+      callSid: sid(),
+      key: 'fixture',
+    }),
+  ).toBeNull();
+  await world.agents.pause(world.owner, world.agentId, false);
+  for (const channel of ['text', 'voice'] as const) {
+    const open = await world.conversations.admitPublished(
+      world.workspaceId,
+      world.agentId,
+      channel,
+      dana,
+      channel === 'text' ? followUp.input.source.lineId : undefined,
+    );
+    const claim = await world.conversations.claim(
+      open.id,
+      open.admission,
+      channel === 'text' ? 'fake-text-secret' : voice.secret,
+    );
+    await world.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'Excluded',
+      transcript: [],
+    });
+  }
+  const sources = new JobSources(world.sql);
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  expect(await db.owner`select id from job_trigger_occurrences`).toEqual([]);
+  expect(await db.owner`select id from jobs`).toEqual([]);
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('serializes competing follow-up enables with phone line detachment', async () => {
+  const world = await clinicWorkspace();
+  const a = await receptionistFollowUp(world);
+  const b = await receptionistFollowUp(world);
+  const requests = await Promise.allSettled([a.enable(), a.enable(), b.enable()]);
+  const guards = requests.filter((r) => r.status === 'rejected');
+  expect(guards.length).toBeGreaterThan(0);
+  expect(
+    await db.owner`select id from job_triggers where source_kind='inbound_call' and status='enabled'`,
+  ).toHaveLength(1);
+  const [enabled] = await db.owner<
+    { plan_id: string; id: string }[]
+  >`select id,plan_id from job_triggers where status='enabled'`;
+  const prior = required(enabled);
+  await world.jobs.disableTrigger(world.owner, prior.plan_id, prior.id);
+  await Promise.allSettled([b.enable(), unassignCustomerNumber(db.owner, clinic)]);
+  expect(
+    await db.owner`select id from job_triggers where source_kind='inbound_call' and status='enabled'`,
+  ).toEqual([]);
+  await expect(a.enable()).rejects.toMatchObject({ code: 'line_detached' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
 });
 
 it('hangs up the live call of a job a person stops', async () => {

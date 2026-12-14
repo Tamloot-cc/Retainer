@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { BrowserContext, Page } from '@playwright/test';
 import type {
   JobBulkReviewLink,
+  JobCapabilities,
   JobDraftReference,
   JobDraftReview,
   JobPlanAuthoring,
@@ -15,6 +16,7 @@ import type {
   JobPreviewReport,
 } from '@retainer/shared';
 import { jobStartAtForInstant } from '@retainer/shared';
+import { assignCustomerNumber } from '../src/operator/customer-numbers.js';
 import { pauseForIncident } from '../src/operator/job-plan.js';
 import {
   createOrganization,
@@ -86,6 +88,177 @@ const onRootElement = (statements: string) => `{
     if (document.documentElement) { apply(); observer.disconnect(); }
   }).observe(document, { childList: true });
 }`;
+
+test.describe('Calls and follow-up', () => {
+  test.use({ phoneFixture: true });
+
+  test('continues the saved voice setup after a failed review and enables follow-up separately', async ({
+    accounts,
+    context,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const [ws] = await accounts.owner<
+      { id: string }[]
+    >`select id from workspaces where slug='browser-jobs'`;
+    const [event] = await accounts.owner<
+      { id: string }[]
+    >`select universal_id as id from object_types where name_singular='conversation'`;
+    const [member] = await accounts.owner<
+      { id: string }[]
+    >`select id from users where email=${profile.email}`;
+    if (!ws || !event || !member || !accounts.anthropic)
+      throw new Error('Missing combined setup fixtures');
+    const model = accounts.anthropic;
+    const app = `${accounts.url}/app/w/browser-jobs`;
+    const request = workspaceRequest(context, accounts.url, ws.id);
+    const tool = (name: string, input: unknown) => ({
+      blocks: [
+        { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
+      ],
+      stopReason: 'tool_use',
+    });
+    const reply = (text: string) => ({
+      blocks: [{ type: 'text' as const, text }],
+      stopReason: 'end_turn',
+    });
+    model.enqueue(
+      tool('prepare_build', {
+        feature: 'voice_agent',
+        definition: {
+          name: 'Reception',
+          language: 'English',
+          instructions: 'Answer incoming calls.',
+          event: event.id,
+          voice: { greeting: 'Hello, this is reception.' },
+        },
+        jobSetup: { goal: 'Check for a booking after the call.', start: 'After an answered call' },
+      }),
+      reply('The voice is ready to review.'),
+    );
+    await page.goto(`${app}/automations`);
+    await page.getByRole('link', { name: 'New automation', exact: true }).click();
+    await send(page, 'Set up reception and check bookings after answered calls.');
+    await expect(page.getByText('Follow-up proposed · waiting for publication')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Publish agent', exact: true }).click();
+    const resume = page.getByRole('button', { name: 'Continue setup', exact: true });
+    await expect(resume).toBeVisible();
+    const [build] = await accounts.owner<{ id: string; definition: Record<string, unknown> }[]>`
+      select id,definition from feature_build_drafts where feature='voice_agent'`;
+    const [agent] = await accounts.owner<{ id: string; active_version_id: string }[]>`
+      select id,active_version_id from voice_agents where name='Reception'`;
+    if (!build || !agent) throw new Error('Missing the published voice');
+    expect(build.definition).not.toHaveProperty('jobSetup');
+    await assignCustomerNumber(accounts.owner, {
+      number: '+12025550137',
+      workspace: ws.id,
+      confirmWorkspace: ws.id,
+      agent: agent.id,
+      providerId: `PN${'c'.repeat(32)}`,
+    });
+    const [available] =
+      (await request<JobCapabilities>('/v1/jobs/capabilities')).inboundCalls ?? [];
+    if (!available) throw new Error('Missing eligible line');
+    const { name: _name, number: _number, ...line } = available;
+    const plan = {
+      kind: 'shared',
+      voiceBuildId: build.id,
+      version: {
+        ...version,
+        name: 'Check the booking',
+        goal: 'Check the booking after an answered call.',
+        grantCeiling: { ...version.grantCeiling, triggerMember: { userId: member.id } },
+      },
+      triggers: [{ mode: 'start', keyMode: 'record', source: { kind: 'inbound_call', ...line } }],
+    };
+    model.enqueue(
+      tool('get_build_status', { draftId: build.id }),
+      tool('prepare_job', { ...plan, triggers: [{ ...plan.triggers[0], mode: 'wake' }] }),
+      reply('Reception is live. The follow-up still needs review.'),
+    );
+    await resume.click();
+    await expect(
+      page.getByText('Reception is live. The follow-up still needs review.'),
+    ).toBeVisible();
+    expect(await accounts.owner`select id from job_drafts`).toEqual([]);
+    await page.reload();
+    await expect(resume).toBeEnabled();
+    model.enqueue(tool('prepare_job', plan), reply('Review the follow-up plan.'));
+    await resume.click();
+    await expect(page.getByText('Review the follow-up plan.')).toBeVisible();
+    await accounts.checkJobDrafts(ws.id);
+    await expect(page.getByText('Call follow-up line', { exact: false })).toBeVisible();
+    const review = page.getByRole('link', { name: 'Open review', exact: true });
+    await expect(review).toBeVisible();
+    // Replay the same setup in another turn. Even a changed payload opens the saved review.
+    model.enqueue(
+      tool('prepare_job', { ...plan, version: { ...plan.version, name: 'A duplicate' } }),
+      reply('The saved review is ready.'),
+    );
+    await resume.click();
+    await expect(page.getByText('The saved review is ready.')).toBeVisible();
+    expect(await accounts.owner`select id from job_drafts`).toHaveLength(1);
+    expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
+    await expect(review).toHaveCount(1);
+    await review.click();
+    await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Allow account access and approve', exact: true })
+      .click();
+    await expect(page.getByRole('button', { name: 'Enable follow-up' })).toBeVisible();
+    expect(await accounts.owner`select id from job_triggers`).toEqual([]);
+    await page.getByRole('button', { name: 'Enable follow-up' }).click();
+    await expect(page.getByRole('button', { name: 'Disable follow-up' })).toBeVisible();
+    await page.goto(`${app}/automations`);
+    await expect(
+      page.getByRole('link', { name: /After the call.*Check the booking/ }),
+    ).toBeVisible();
+    for (const dir of ['ltr', 'rtl']) {
+      await page.locator('html').evaluate((root, value) => root.setAttribute('dir', value), dir);
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 860 });
+        await expect
+          .poll(() => page.locator('html').evaluate((root) => root.scrollWidth))
+          .toBe(width);
+      }
+    }
+    const list = '**/v1/automations?**';
+    await page.route(list, (route) => route.abort());
+    await page.reload();
+    await expect(page.getByText('Couldn’t load automations')).toBeVisible();
+    await page.unroute(list);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.getByRole('link', { name: /After the call.*Check the booking/ }),
+    ).toBeVisible();
+    const viewer = { name: 'Jordan', email: 'voice-viewer@example.test', sub: 'voice-viewer' };
+    const [workspace] = await accounts.owner<
+      { organization_id: string }[]
+    >`select organization_id from workspaces where id=${ws.id}`;
+    if (!workspace) throw new Error('Missing organization');
+    await accounts.signIn(context, viewer);
+    await setOrganizationMember(accounts.owner, {
+      organization: workspace.organization_id,
+      email: viewer.email,
+      role: 'member',
+    });
+    await setWorkspaceMember(accounts.owner, {
+      workspace: ws.id,
+      email: viewer.email,
+      role: 'viewer',
+    });
+    await page.goto(`${app}/voice-agents/${agent.id}`);
+    await expect(page.getByRole('heading', { name: 'After the call' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause answering' })).toHaveCount(0);
+    await page.addInitScript(
+      onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
+    );
+    await page.goto(`${app}/automations`);
+    await expect(page.getByRole('link', { name: /אחרי השיחה.*Check the booking/ })).toBeVisible();
+    expect(await accounts.owner`select id from jobs`).toEqual([]);
+  });
+});
 
 test('Schedule once survives reload, supports cancellation, and surfaces a missed start', async ({
   accounts,

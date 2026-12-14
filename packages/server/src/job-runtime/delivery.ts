@@ -35,6 +35,7 @@ type ReceiptRow = {
   result_action_id: string | null;
   request_hash: string;
   approval_credential_ref: string | null;
+  ignored_reason: string | null;
 };
 const receipt = (row: ReceiptRow): DeliveryReceipt => ({
   id: row.id,
@@ -42,6 +43,7 @@ const receipt = (row: ReceiptRow): DeliveryReceipt => ({
   disposition: row.disposition,
   jobId: row.result_job_id,
   actionId: row.result_action_id,
+  ...(row.ignored_reason ? { ignoredReason: row.ignored_reason } : {}),
 });
 
 export async function lockJobConfiguration(tx: Tx, workspaceId: string, exclusive = false) {
@@ -109,12 +111,13 @@ export async function saveReceipt(
   jobId: string | null = null,
   actionId: string | null = null,
   credential: string | null = null,
+  ignoredReason: string | null = null,
 ) {
   const [row] = await tx<
     ReceiptRow[]
   >`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
-    request_hash,approval_credential_ref,disposition,result_job_id,result_action_id)
-    values(${workspaceId},${key.planId},${key.sourceKind},${key.sourceScope},${key.sourceId},${hash},${credential},${disposition},${jobId},${actionId}) returning *`;
+    request_hash,approval_credential_ref,disposition,result_job_id,result_action_id,ignored_reason)
+    values(${workspaceId},${key.planId},${key.sourceKind},${key.sourceScope},${key.sourceId},${hash},${credential},${disposition},${jobId},${actionId},${ignoredReason}) returning *`;
   if (!row) throw new Error('job receipt insert returned no row');
   return receipt(row);
 }

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
+import { automationCopy } from '../automations/copy.js';
 import { jobsKey, useJobWords } from './model.js';
 import { blockedText, countOf, type JobObjects, triggerText } from './plain.js';
 
@@ -12,7 +13,7 @@ export const namesRecords = (source: JobTriggerSource) =>
     ? !!source.records
     : source.kind === 'record_event'
       ? !!source.focus
-      : !!source.filter;
+      : source.kind === 'record_change' && !!source.filter;
 
 /** The records a trigger matches now and how many jobs it would start (jobs-upgrade §7.3). */
 export function TriggerMatches({
@@ -76,6 +77,20 @@ export function TriggerMatches({
 
 const statusWords = { enabled: 'On', disabled: 'Off', blocked: 'Blocked' } as const;
 
+const skippedCallText: Record<string, string> = {
+  authority_unavailable: 'The acting member or an approved account was unavailable.',
+  call_before_enablement: 'The call began before follow-up was enabled.',
+  cause_loop: 'The event came from this automation.',
+  customer_changed: 'The original customer link changed.',
+  customer_unresolved: 'The caller could no longer be identified with confidence.',
+  discarded_by_admin: 'An admin discarded held work.',
+  ineligible_call: 'The conversation did not qualify as an answered call.',
+  plan_capacity: 'The plan reached its live job limit.',
+  settled_for_jobs: 'The callback went to the originating job.',
+  stop_rule: 'The contact matched the plan’s stop condition.',
+  trigger_inactive: 'The follow-up rule was inactive.',
+};
+
 /** A plan's triggers in words, with how many records each matches now. */
 export function JobTriggers({
   planId,
@@ -106,6 +121,11 @@ export function JobTriggers({
                 {statusWords[trigger.status]}
               </Badge>
               <div className="min-w-0 flex-1 space-y-0.5">
+                {trigger.source.kind === 'inbound_call' && trigger.sourceLabel && (
+                  <p>
+                    <bdi dir="ltr">{trigger.sourceLabel}</bdi>
+                  </p>
+                )}
                 {triggerText(trigger.source, objects, trigger.mode, trigger.keyMode).map((line) => (
                   <p key={line}>{line}</p>
                 ))}
@@ -118,10 +138,19 @@ export function JobTriggers({
                   disabled={disable.isPending}
                   onClick={() => disable.mutate(trigger.id)}
                 >
-                  Turn off
+                  {trigger.source.kind === 'inbound_call'
+                    ? automationCopy().disableFollowUp
+                    : 'Turn off'}
                 </Button>
               ) : null}
             </div>
+            {trigger.lastSkippedReason && (
+              <p className="text-muted-foreground">
+                Last skipped call ·{' '}
+                {skippedCallText[trigger.lastSkippedReason] ??
+                  blockedText(trigger.lastSkippedReason)}
+              </p>
+            )}
             {trigger.status === 'blocked' ? (
               <Notice error announce={false}>
                 {blockedText(trigger.blockedCode)}
