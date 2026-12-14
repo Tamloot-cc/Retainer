@@ -126,6 +126,16 @@ export function AutomationChangeCard({
             : ['Reception keeps answering.', 'המענה לשיחות ימשיך.'][lang]}
         </p>
       )}
+      {action === 'archive' && (
+        <p className="text-sm">
+          {
+            [
+              'This automation will be closed to new work. Its history stays available.',
+              'האוטומציה תיסגר לעבודה חדשה. ההיסטוריה תישאר זמינה.',
+            ][lang]
+          }
+        </p>
+      )}
       {!!impact.channels.length && (
         <p className="text-sm">
           {['Affected channels', 'ערוצים שיושפעו'][lang]}
@@ -193,7 +203,7 @@ export function AutomationChangeCard({
         )}
       </ul>
       {impact.inventory && (
-        <details className="text-sm">
+        <details open className="text-sm">
           <summary className="min-h-11 content-center cursor-pointer">
             {['Data that will be deleted', 'נתונים שיימחקו'][lang]}
           </summary>

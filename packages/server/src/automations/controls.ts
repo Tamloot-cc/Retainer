@@ -126,7 +126,7 @@ export async function inspectControl(
       : follow
         ? !['pause', 'resume', 'remove_follow_up'].includes(action)
         : single
-          ? !['stop', 'delete'].includes(action)
+          ? !['stop', 'archive', 'delete'].includes(action)
           : !['pause', 'resume', 'archive', 'delete'].includes(action)
   )
     throw invalidScope();
@@ -224,6 +224,8 @@ export async function inspectControl(
     block(out, 'plan_state', 'This plan is no longer in the right state for this action.');
   if (action === 'archive' && plan.status === 'archived')
     block(out, 'already_archived', 'This plan is already archived.');
+  if (action === 'archive' && job && (plan.kind !== 'one_off' || isLiveJob(job.state)))
+    block(out, 'job_cannot_archive', 'Archive an ended one-off job, or open the shared plan.');
   if (action === 'stop' && job && !isLiveJob(job.state))
     block(out, 'job_closed', 'This job has already ended.');
   if (action === 'resume') {

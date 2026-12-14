@@ -313,6 +313,13 @@ it('keeps historical uses nested unless the caller can act on a current proposal
   await db.owner`update voice_agents set active_version_id=${version} where id=${voice}`;
   expect((await admin.listAutomations({ filter: 'attention' })).items).toEqual([]);
   expect((await admin.listAutomations({ q: 'Outbound' })).items).toEqual([]);
+
+  const privatePlan = await plan('Private check', 'one_off', editor.userId, 'active');
+  const privateRef = { kind: 'plan', id: privatePlan.id } as const;
+  expect((await admin.getAutomation(privateRef)).controls).toEqual([]);
+  expect((await client(editor).getAutomation(privateRef)).controls).toMatchObject([
+    { action: 'archive' },
+  ]);
 });
 
 it('shows one publication decision per voice across jobs, reusable plans and answering lines', async () => {

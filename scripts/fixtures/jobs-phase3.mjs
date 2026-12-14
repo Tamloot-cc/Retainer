@@ -32,16 +32,23 @@ export async function verifyJobsPhase3({
       { name: 'retainer.session_token', value: otherAdmin.sessionToken, url: origin },
     ]);
     const adminPage = await adminContext.newPage();
+    const confirmPlanChange = async (label) => {
+      const review = page.getByRole('region', { name: label, exact: true });
+      await review.getByRole('button', { name: label, exact: true }).click();
+      await expect(review.getByRole('status')).toHaveText('Change applied.');
+    };
     if (oneOffPlanId) {
       assert.equal((await client.jobPlan(oneOffPlanId)).canEdit, true);
       assert.equal((await otherAdmin.client.jobPlan(oneOffPlanId)).canEdit, false);
       const oneOffUrl = `${workspaceUrl}/jobs/plans/${oneOffPlanId}`;
       await page.goto(oneOffUrl);
-      await expect(page.getByRole('button', { name: 'Archive plan' })).toBeVisible();
+      await page.getByRole('button', { name: 'More plan actions' }).click();
+      await expect(page.getByRole('menuitem', { name: /^Archive plan/ })).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Withdraw version' })).toBeVisible();
       await adminPage.goto(oneOffUrl);
       await expect(adminPage.getByRole('region', { name: 'Version 1' })).toBeVisible();
-      await expect(adminPage.getByRole('button', { name: 'Archive plan' })).toHaveCount(0);
+      await expect(adminPage.getByRole('button', { name: 'More plan actions' })).toHaveCount(0);
       await expect(adminPage.getByRole('button', { name: 'Withdraw version' })).toHaveCount(0);
       await expect(adminPage.getByRole('button', { name: 'Dry run' })).toHaveCount(0);
     }
@@ -262,10 +269,12 @@ export async function verifyJobsPhase3({
     ).toBeVisible();
     assert.deepEqual(await client.workspaceTimeZone(), { timeZone: 'America/New_York' });
 
-    await page.getByRole('button', { name: 'Pause plan' }).click();
-    await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await confirmPlanChange('Pause');
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Resume plan' }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await confirmPlanChange('Resume');
     await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible();
 
     assert.deepEqual((await client.jobs({ planId: schedule.id })).items, []);
@@ -296,20 +305,22 @@ export async function verifyJobsPhase3({
     ]);
     await runNow.getByRole('button', { name: 'Done' }).click();
 
-    await page.getByRole('button', { name: 'Pause plan' }).click();
-    await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await confirmPlanChange('Pause');
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Withdraw version' }).click();
     const withdraw = page.getByRole('dialog', { name: 'Withdraw version' });
     await expect(
       withdraw.getByText(/discards held work\. Job history stays available\./),
     ).toBeVisible();
     await withdraw.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Archive plan' }).click();
-    const archive = page.getByRole('dialog', { name: 'Archive plan' });
+    await page.getByRole('button', { name: 'More plan actions' }).click();
+    await page.getByRole('menuitem', { name: /^Archive plan/ }).click();
+    const archive = page.getByRole('region', { name: 'Archive', exact: true });
     await expect(
-      archive.getByText(/discards held work\. Job history stays available\./),
+      archive.getByText('This automation will be closed to new work. Its history stays available.'),
     ).toBeVisible();
-    await archive.getByRole('button', { name: 'Archive plan' }).click();
+    await confirmPlanChange('Archive');
     await expect(page.getByText('Archived', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Revoke account consent' }).click();
     await page

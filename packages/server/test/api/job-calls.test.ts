@@ -2640,7 +2640,6 @@ it('purges an eligible private plan through the web runtime and erases only mode
   const person = await world.person('Dana', dana);
   const running = await job(world, person);
   await world.jobs.stop(world.owner, running.jobId);
-  await world.jobs.archive(world.owner, running.planId);
   const workspace = world.workspaceId;
   const ownedTrace = randomUUID();
   const retainedTrace = randomUUID();
@@ -2649,7 +2648,23 @@ it('purges an eligible private plan through the web runtime and erases only mode
       (${workspace},${retainedTrace},'notes',${running.lease.runId},1,'fixture',now(),'started')`;
   const automation = automationControls(world);
   const target = { kind: 'job', id: running.jobId } as const;
+  const finished = await automation.detail(world.owner, 'rest', { target });
+  expect(finished.controls?.map(({ action }) => action)).toEqual(['archive']);
+  const archive = await automation.requestChange(world.owner, 'rest', {
+    ...required(finished.controls?.find(({ action }) => action === 'archive')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(
+    await automation.decideChange(world.owner, archive.requestId, {
+      decision: 'approve',
+      impact: required(archive.change).digest,
+      expectedRevision: archive.revision,
+      idempotencyKey: randomUUID(),
+    }),
+  ).toMatchObject({ state: 'archived' });
   const detail = await automation.detail(world.owner, 'rest', { target });
+  expect(detail.controls?.map(({ action }) => action)).toEqual(['delete']);
   const review = await automation.requestChange(world.owner, 'rest', {
     ...required(detail.controls?.find(({ action }) => action === 'delete')),
     target,

@@ -173,18 +173,15 @@ export class Automations {
             select j.authority->>'principalUserId' as owner,j.plan_kind as kind,p.status as plan
             from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
             where j.workspace_id=${workspace} and j.id=${id}`;
-          if (record && (record.owner === access.userId || access.role === 'admin') && !job.endedAt)
-            controls.push({
-              action: 'stop',
-              component: { kind: 'job' },
-              expectedRevision: revision,
-            });
-          if (record?.kind === 'one_off' && access.role === 'admin' && job.endedAt)
-            controls.push({
-              action: 'delete',
-              component: { kind: 'job' },
-              expectedRevision: revision,
-            });
+          if (record && (record.owner === access.userId || access.role === 'admin')) {
+            const offer = (action: AutomationControlOption['action']) =>
+              controls.push({ action, component: { kind: 'job' }, expectedRevision: revision });
+            if (!job.endedAt) offer('stop');
+            else if (record.kind === 'one_off') {
+              if (record.plan !== 'archived') offer('archive');
+              else if (access.role === 'admin') offer('delete');
+            }
+          }
         }
         return { original, history: await history(tx), controls, revision };
       });
@@ -208,17 +205,25 @@ export class Automations {
           access?.role === 'admin' && current.kind === 'shared' && current.status !== 'archived';
         const definition = canPrepareEdit && (await planDefinition(tx, workspace, id));
         const controls: AutomationControlOption[] = [];
-        if (access?.role === 'admin') {
+        const sharedAdmin = current.kind === 'shared' && access?.role === 'admin';
+        const privateOwner = current.kind === 'one_off' && access?.userId === current.owner_user_id;
+        if (sharedAdmin || privateOwner) {
           const option = (
             action: AutomationControlOption['action'],
             component: AutomationControlOption['component'] = { kind: 'plan' },
           ) => controls.push({ action, component, expectedRevision: current.revision });
-          if (current.status === 'active') option('pause');
-          if (current.status === 'paused') option('resume');
           if (current.status !== 'archived') option('archive');
-          if (current.status === 'archived' || current.status === 'draft') option('delete');
-          for (const rule of current.routing.triggers)
-            option('disable', { kind: 'rule', triggerId: rule.id });
+          if (
+            access?.role === 'admin' &&
+            (current.status === 'archived' || current.status === 'draft')
+          )
+            option('delete');
+          if (sharedAdmin) {
+            if (current.status === 'active') option('pause');
+            if (current.status === 'paused') option('resume');
+            for (const rule of current.routing.triggers)
+              option('disable', { kind: 'rule', triggerId: rule.id });
+          }
         }
         const changes = await history(tx);
         const setupRequestId = await setupForResource(

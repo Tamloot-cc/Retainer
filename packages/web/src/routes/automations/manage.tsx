@@ -10,9 +10,11 @@ import { automationCopy, automationLanguage } from './copy.js';
 export function AutomationManagement({
   target,
   actions,
+  resourceRevision,
 }: {
   target: AutomationRef;
   actions?: AutomationControlOption['action'][];
+  resourceRevision?: string | null;
 }) {
   const { session, accounts, staff } = useWorkspace();
   const navigate = useNavigate();
@@ -21,7 +23,7 @@ export function AutomationManagement({
   const request = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   const [cursor, setCursor] = useState<string>();
   const query = useQuery({
-    queryKey: [session.workspace.id, 'automations', 'manage', target, cursor],
+    queryKey: [session.workspace.id, 'automations', 'manage', target, cursor, resourceRevision],
     queryFn: ({ signal }) => api.getAutomation(target, { signal, historyCursor: cursor }),
     enabled: !!accounts && !staff && canMutate(session),
   });

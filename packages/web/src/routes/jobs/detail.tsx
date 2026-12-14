@@ -177,7 +177,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       actions={job.startAt ? undefined : liveControls}
     >
       <Stack>
-        <AutomationManagement target={{ kind: 'job', id: job.id }} actions={['delete']} />
+        <AutomationManagement
+          target={{ kind: 'job', id: job.id }}
+          actions={['archive', 'delete']}
+          resourceRevision={job.endedAt}
+        />
         {(control.error || reuse.error || reschedule.error) && (
           <Notice error>{(control.error ?? reuse.error ?? reschedule.error)?.message}</Notice>
         )}

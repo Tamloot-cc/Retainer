@@ -541,6 +541,32 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   } finally {
     await rtl.close();
   }
+
+  const jobUrl = page.url();
+  await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
+  const archiveButton = page.getByRole('button', { name: 'Archive', exact: true });
+  await expect(archiveButton).toBeVisible();
+  await archiveButton.click();
+  const archive = page.getByRole('region', { name: 'Archive', exact: true });
+  await archive.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(archive.getByRole('status')).toHaveText('Change applied.');
+  await page.goto(jobUrl);
+  const deleteButton = page.getByRole('button', { name: 'Delete permanently', exact: true });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  const deletion = page.getByRole('region', { name: 'Delete permanently' });
+  const irreversible = deletion.getByRole('checkbox', {
+    name: 'I understand this deletion is permanent.',
+  });
+  await expect(irreversible).not.toBeChecked();
+  const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+  if (screenshots) await deletion.screenshot({ path: `${screenshots}/delete-one-off-job.png` });
+  await irreversible.check();
+  await deletion.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await expect(deletion.getByRole('status')).toHaveText('Change applied.');
+  expect(await accounts.owner`select state from jobs where workspace_id=${workspace.id}`).toEqual([
+    { state: 'expired' },
+  ]);
 });
 
 test('Automations keeps filters across details and recovers from a failed read or role loss', async ({
