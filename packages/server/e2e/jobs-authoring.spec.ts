@@ -141,7 +141,12 @@ test.describe('Calls and follow-up', () => {
     await send(page, 'Set up reception and check bookings after answered calls.');
     await expect(page.getByText('Follow-up proposed · waiting for publication')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Publish agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Save proposal', exact: true }).click();
+    await page.getByRole('link', { name: 'Open voice settings', exact: true }).click();
+    const publish = page.getByRole('button', { name: 'Publish proposal', exact: true });
+    await publish.click();
+    await expect(page.getByText('Published version', { exact: true })).toBeVisible();
+    await page.goBack();
     const resume = page.getByRole('button', { name: 'Continue setup', exact: true });
     await expect(resume).toBeVisible();
     const [build] = await accounts.owner<{ id: string; definition: Record<string, unknown> }[]>`

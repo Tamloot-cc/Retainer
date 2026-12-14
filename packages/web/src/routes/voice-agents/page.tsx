@@ -59,7 +59,11 @@ export function VoiceAgentPage() {
   const [confirmPause, setConfirmPause] = useState(false);
   const publish = useMutation({
     mutationFn: (proposal: string) => api.publishVoiceAgent(id, proposal),
-    onSuccess: refresh,
+    onSuccess: () =>
+      Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
+      ]),
   });
   const pause = useMutation({
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),

@@ -186,6 +186,7 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
         client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
       ]);
     },
     onError: (_, action) => {
