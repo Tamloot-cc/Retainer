@@ -5,7 +5,10 @@ import {
   type AssertionView,
   type AttachedEventPage,
   actorSchema,
+  automationDetail,
   automationPage,
+  automationPreviewResult,
+  automationStatus,
   type BulkDeleteImpact,
   type CalendarEntryReference,
   type CalendarResult,
@@ -792,6 +795,14 @@ const jobVersion = jobPlanVersionInput.extend({
 });
 const responses = {
   AutomationPage: automationPage,
+  AutomationDetail: automationDetail,
+  AutomationStatus: automationStatus,
+  AutomationPreviewResult: automationPreviewResult,
+  AutomationCapabilities: z.object({
+    authoring: z.object({ available: z.boolean(), write: z.boolean(), reason: text.optional() }),
+    jobs: z.looseObject({ timeZone: text }).nullable(),
+    voice: z.looseObject({ phone: z.boolean(), web: z.boolean(), text: z.boolean() }).nullable(),
+  }),
   JobPlanVersionInput: jobPlanVersionInput,
   JobProposedTrigger: jobDraftInput.options[1].shape.triggers.unwrap().element,
   JobPlanAuthoring: response<JobPlanAuthoring>()(
@@ -836,6 +847,19 @@ const responses = {
       canActivate: z.boolean(),
       canPreview: z.boolean(),
       liveJobs: z.int().optional(),
+      separateDecisions: z.boolean().optional(),
+      routing: z
+        .object({
+          kind: z.enum(['preserve', 'replace']),
+          pending: z.enum(['drain', 'discard']).optional(),
+          work: z.object({
+            captured: z.int(),
+            sweeps: z.int(),
+            lateCalls: z.int(),
+            unread: z.boolean(),
+          }),
+        })
+        .optional(),
     }),
   ),
   JobPreviewReport: response<JobPreviewReport>()(
@@ -1400,6 +1424,7 @@ export function buildResponseSchemas() {
     Object.entries(responses).map(([name, validator]) => {
       const { $schema: _, ...schema } = z.toJSONSchema(validator, {
         io: 'input',
+        unrepresentable: 'any',
         override({ zodSchema, jsonSchema }) {
           if (zodSchema === jobPrepareInput.shape.input || zodSchema === jobRecordFilter)
             jsonSchema.additionalProperties = true;
@@ -1410,7 +1435,7 @@ export function buildResponseSchemas() {
         },
       });
       // The Jobs JSON maps use unrestricted JSON values instead of local recursive references.
-      if (name.startsWith('Job')) delete schema.$defs;
+      if (name.startsWith('Job') || name.startsWith('Automation')) delete schema.$defs;
       return [name, schema];
     }),
   );

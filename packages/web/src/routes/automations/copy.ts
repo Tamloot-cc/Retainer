@@ -23,7 +23,13 @@ const english = {
   createShort: 'New',
   filter: 'Filter automations',
   search: 'Search automations',
-  filters: { all: 'All', attention: 'Needs attention', active: 'Active', completed: 'Completed' },
+  filters: {
+    all: 'All',
+    attention: 'Needs attention',
+    active: 'Active',
+    completed: 'Completed',
+    setups: 'Continue setup',
+  },
   states: {
     active: 'Active',
     archived: 'Archived',
@@ -76,6 +82,7 @@ const english = {
     attention: 'Nothing needs attention',
     active: 'No active automations',
     completed: 'No completed jobs',
+    setups: 'No unfinished setups',
   } satisfies Record<AutomationFilter, string>,
   noCalls: 'No calling automations to show',
   noMatch: 'No automations match your search',
@@ -118,7 +125,13 @@ const hebrew: typeof english = {
   createShort: 'יצירה',
   filter: 'סינון אוטומציות',
   search: 'חיפוש אוטומציות',
-  filters: { all: 'הכול', attention: 'דורש טיפול', active: 'פעילות', completed: 'הסתיימו' },
+  filters: {
+    all: 'הכול',
+    attention: 'דורש טיפול',
+    active: 'פעילות',
+    completed: 'הסתיימו',
+    setups: 'המשך הגדרה',
+  },
   states: {
     active: 'פעילה',
     archived: 'בארכיון',
@@ -167,6 +180,7 @@ const hebrew: typeof english = {
     calling: 'שיחות אינן זמינות בשרת זה.',
   },
   empty: {
+    setups: 'אין הגדרות פתוחות',
     all: 'אין עדיין אוטומציות',
     attention: 'אין פריטים לטיפול',
     active: 'אין אוטומציות פעילות',

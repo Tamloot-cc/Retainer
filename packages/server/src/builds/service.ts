@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type Actor,
   sameActor,
+  type VoiceAgentDefinition,
   voiceAgentDefinition,
   WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
@@ -25,6 +26,7 @@ import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.j
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import {
@@ -67,15 +69,6 @@ const voiceAgentBuild = z.strictObject({
   feature: z.literal('voice_agent'),
   definition: voiceAgentDefinition,
   target: voiceAgentTarget.optional(),
-  jobSetup: z
-    .strictObject({
-      goal: z.string().trim().min(1).max(1500),
-      start: z.string().trim().min(1).max(500),
-    })
-    .optional()
-    .describe(
-      'Private conversation context when a job depends on this voice. Never put the job goal in the voice definition.',
-    ),
   ...draftLink,
 });
 
@@ -86,7 +79,9 @@ export const prepareBuildSchema = z.discriminatedUnion('feature', [
 ]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
-type Target = z.infer<typeof revision> | z.infer<typeof voiceAgentTarget>;
+type Target =
+  | z.infer<typeof revision>
+  | (z.infer<typeof voiceAgentTarget> & { expectedImpact?: string });
 type Definition =
   | z.infer<typeof dashboardDefinition>
   | StoredViewBuild
@@ -95,7 +90,7 @@ type Feature = Prepare['feature'];
 
 export const buildAction = z.enum(['pin', 'save_view', 'update', 'save_as_new', 'propose']);
 type Action = z.infer<typeof buildAction>;
-type Receipt = {
+export type BuildReceipt = {
   draftId: string;
   action: Action;
   savedId: string;
@@ -103,7 +98,7 @@ type Receipt = {
   reviewer: Actor;
   keptAt: string;
 };
-const receiptWithoutSavedItem = ({ draftId, action, keptAt }: Receipt) => ({
+const receiptWithoutSavedItem = ({ draftId, action, keptAt }: BuildReceipt) => ({
   draftId,
   action,
   keptAt,
@@ -121,7 +116,7 @@ type Draft = {
   target: Target | null;
   expires_at: Date;
   expired: boolean;
-  receipt: Receipt | null;
+  receipt: BuildReceipt | null;
 };
 
 export type BuildSurface = 'chat' | 'mcp' | 'rest';
@@ -420,19 +415,16 @@ export class FeatureBuilds {
         }
         // Recheck the deadline after validation and any wait on the series lock.
         await prepareAccess(tx, caller, surface, this.accounts);
-        const turn = caller.agent;
-        const liveTurn = turn
-          ? tx`exists (select 1 from agent_turns where id = ${turn.turnId} and deadline > clock_timestamp())`
-          : tx`true`;
-        const [row] = await tx<{ expires_at: Date }[]>`
-          insert into feature_build_drafts
-            (id, workspace_id, chat_id, series_id, feature, review_scope, preparing_actor, title, definition, target, expires_at)
-          select ${id}::uuid, ${caller.workspaceId}::uuid, ${access.chatId}::uuid, ${series}::uuid, ${input.feature},
-            ${access.reviewScope}, ${tx.json(caller.actor)}, ${definition.name}, ${tx.json(jsonValue(definition))},
-            ${input.target ? tx.json(input.target) : null}::jsonb,
-            clock_timestamp() + interval '7 days'
-          where ${liveTurn} returning expires_at`;
-        if (!row) throw turnCancelled('The turn’s deadline passed before the draft was stored');
+        const row = await this.insertDraft(
+          tx,
+          caller,
+          access,
+          id,
+          series,
+          input.feature,
+          definition,
+          input.target,
+        );
         return { title: definition.name, expiresAt: row.expires_at.toISOString(), summary, access };
       });
       return {
@@ -442,9 +434,6 @@ export class FeatureBuilds {
         title: result.title,
         expiresAt: result.expiresAt,
         summary: result.summary,
-        ...(input.feature === 'voice_agent' && input.jobSetup
-          ? { hasJobSetup: true as const }
-          : {}),
         ...buildPreviewLink(caller.workspaceId, id, this.publicOrigin, !!caller.staff),
         ...(result.access.reviewScope === 'key-link'
           ? {
@@ -459,6 +448,79 @@ export class FeatureBuilds {
     }
   }
 
+  private async insertDraft(
+    tx: Tx,
+    caller: Caller,
+    access: Access,
+    id: string,
+    series: string,
+    feature: Feature,
+    definition: Definition,
+    target?: Target,
+  ) {
+    const turn = caller.agent;
+    const liveTurn = turn
+      ? tx`exists (select 1 from agent_turns where id = ${turn.turnId} and deadline > clock_timestamp())`
+      : tx`true`;
+    const [row] = await tx<{ expires_at: Date }[]>`
+      insert into feature_build_drafts
+        (id, workspace_id, chat_id, series_id, feature, review_scope, preparing_actor, title, definition, target, expires_at)
+      select ${id}::uuid, ${caller.workspaceId}::uuid, ${access.chatId}::uuid, ${series}::uuid, ${feature},
+        ${access.reviewScope}, ${tx.json(caller.actor)}, ${definition.name}, ${tx.json(jsonValue(definition))},
+        ${target ? tx.json(target) : null}::jsonb,
+        clock_timestamp() + interval '7 days'
+      where ${liveTurn} returning expires_at`;
+    if (!row) throw turnCancelled('The turn’s deadline passed before the draft was stored');
+    return row;
+  }
+
+  /** Durable review belongs to the member and can survive deletion of the Chat. */
+  async prepareAutomationVoice(
+    tx: Tx,
+    caller: Caller,
+    ownerId: string,
+    definition: VoiceAgentDefinition,
+    target?: { id: string; expectedVersionId: string | null; expectedImpact?: string },
+  ) {
+    const checked = requireDefinition(
+      await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
+    );
+    const id = randomUUID();
+    await this.insertDraft(
+      tx,
+      caller,
+      { chatId: null, reviewScope: `user:${ownerId}` },
+      id,
+      id,
+      'voice_agent',
+      definition,
+      target,
+    );
+    return { id, warnings: checked.warnings };
+  }
+
+  async retireAutomationVoice(
+    tx: Tx,
+    workspaceId: string,
+    id: string,
+    cancel: boolean,
+    savedReceipt?: BuildReceipt | null,
+  ) {
+    await lockSeries(tx, id);
+    const [draft] = await tx<{ receipt: BuildReceipt | null }[]>`
+      select receipt from feature_build_drafts where workspace_id=${workspaceId} and id=${id}`;
+    const receipt = savedReceipt ?? draft?.receipt;
+    if (receipt) {
+      if (!cancel)
+        throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
+      await tx`update voice_agent_proposals set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())
+        where workspace_id=${workspaceId} and id=${receipt.revision} and published_version_id is null`;
+    } else if (draft) {
+      await tx`update feature_build_drafts set expires_at=clock_timestamp(),definition=null
+        where workspace_id=${workspaceId} and id=${id}`;
+    }
+  }
+
   private async receipt(tx: Tx, caller: Caller, draft: Draft, delegated: boolean) {
     const receipt = draft.receipt;
     if (!receipt) return null;
@@ -467,14 +529,14 @@ export class FeatureBuilds {
     return exists ? receipt : receiptWithoutSavedItem(receipt);
   }
 
-  private async publication(tx: Tx, draft: Draft, receipt: Partial<Receipt>) {
+  private async publication(tx: Tx, draft: Draft, receipt: Partial<BuildReceipt>) {
     if (draft.feature !== 'voice_agent' || !receipt.savedId || !receipt.revision) return {};
     const [proposal] = await tx<
       { published_version_id: string | null; active_version_id: string | null; current: boolean }[]
     >`
       select p.published_version_id,a.active_version_id,p.base_version_id is not distinct from a.active_version_id as current
       from voice_agent_proposals p join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
-      where p.id=${receipt.revision} and a.id=${receipt.savedId}`;
+      where p.id=${receipt.revision} and a.id=${receipt.savedId} and p.withdrawn_at is null`;
     const voicePublication =
       proposal?.published_version_id && proposal.published_version_id === proposal.active_version_id
         ? { state: 'published' as const, versionId: proposal.published_version_id }
@@ -510,11 +572,16 @@ export class FeatureBuilds {
       await lockSchemaShared(tx, caller.workspaceId);
       await admitStaff(tx, caller, false);
       const draft = await visibleDraft(tx, id, scope, caller);
+      const [automation] =
+        draft.feature === 'voice_agent'
+          ? await tx`select 1 from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${draft.id}`
+          : [];
       const base = {
         draftId: id,
         title: draft.title,
         feature: draft.feature,
         expiresAt: draft.expires_at.toISOString(),
+        ...(automation && { separatePublication: true as const }),
       };
       const receipt = await this.receipt(tx, caller, draft, false);
       if (receipt)
@@ -621,6 +688,7 @@ export class FeatureBuilds {
       if (caller.staff) await admitStaff(tx, caller);
       else if (this.accounts) await lockPerson(tx, caller);
       const before = await visibleDraft(tx, id, scope, caller);
+      if (before.feature === 'voice_agent') await lockJobConfiguration(tx, caller.workspaceId);
       if (before.chat_id)
         await tx`select id from agent_sessions where id = ${before.chat_id} for share`;
       await lockSeries(tx, before.series_id);
@@ -708,7 +776,7 @@ export class FeatureBuilds {
           on conflict do nothing`;
       }
       if (this.accounts) await recheckBrowserWrite(tx, caller);
-      const receipt: Receipt = {
+      const receipt: BuildReceipt = {
         draftId: id,
         action,
         savedId: saved.id,
@@ -717,6 +785,9 @@ export class FeatureBuilds {
         keptAt: new Date().toISOString(),
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
+      if (draft.feature === 'voice_agent')
+        await tx`update automation_requests set voice_receipt=${tx.json(receipt)}
+          where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);
     });
   }

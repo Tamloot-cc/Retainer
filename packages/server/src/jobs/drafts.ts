@@ -9,6 +9,7 @@ import { jobGrantCeiling } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { startTiming } from '../job-runtime/start-time.js';
 import type { JobVersion } from '../job-runtime/types.js';
+import type { RoutingReview } from './edit-routing.js';
 
 export type JobDraftRow = {
   id: string;
@@ -28,11 +29,13 @@ export type JobDraftRow = {
   started_job_id: string | null;
   proposed_triggers: NonNullable<Extract<JobAuthoringInput, { kind: 'shared' }>['triggers']>;
   applied_triggers: Record<string, string>;
+  routing_review: RoutingReview | null;
   slug: string;
   validation: JobVersion['validation'];
   approved_at: Date | null;
   withdrawn_at: Date | null;
   archived: boolean;
+  cancelled_at: Date | null;
 };
 
 export async function findJobDraft(
@@ -85,7 +88,7 @@ function validationProblems(validation: JobVersion['validation']) {
 export function jobDraftState(row: JobDraftRow): JobDraftStatus['state'] {
   if (row.started_job_id) return 'started';
   if (row.successor_id) return 'superseded';
-  if (row.withdrawn_at || row.archived) return 'withdrawn';
+  if (row.withdrawn_at || row.archived || row.cancelled_at) return 'withdrawn';
   if (row.approved_at) return 'approved';
   return 'pending';
 }

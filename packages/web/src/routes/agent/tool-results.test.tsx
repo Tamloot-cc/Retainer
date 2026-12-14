@@ -38,8 +38,8 @@ describe('chat tool-result cards', () => {
           feature: 'voice_agent',
           draftId: 'draft-3',
           title: 'Follow up',
-          hasJobSetup: true,
         }),
+        result('prepare_automation', { requestId: '01900000-0000-7000-8000-000000000000' }),
         result('aggregate_records', {
           ok: true,
           feature: 'view',
@@ -56,8 +56,8 @@ describe('chat tool-result cards', () => {
         feature: 'voice_agent',
         draftId: 'draft-3',
         title: 'Follow up',
-        hasJobSetup: true,
       },
+      { type: 'automation', draftId: '01900000-0000-7000-8000-000000000000' },
     ]);
   });
 });

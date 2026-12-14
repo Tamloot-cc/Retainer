@@ -278,6 +278,42 @@ export const commandGroups = [
     ],
   },
   {
+    title: 'Automations',
+    commands: [
+      [
+        'automation list',
+        '[--filter <all|attention|active|completed|setups>] [--query <text>] [--cursor <cursor>]',
+        'Workspace · read',
+        'automation list --filter setups',
+      ],
+      [
+        'automation show',
+        '<kind:id> [--cursor <cursor>]',
+        'Workspace · read',
+        'automation show plan:01900000-0000-7000-8000-000000000000',
+      ],
+      ['automation capabilities', '', 'Workspace · read', 'automation capabilities'],
+      [
+        'automation prepare',
+        '--file <path|-> [--idempotency-key <key>]',
+        'Workspace · elevation. Open the returned browser review to decide.',
+        'automation prepare --file setup.json --idempotency-key setup-1',
+      ],
+      [
+        'automation status',
+        '<request-id>',
+        'Same workspace member · read',
+        'automation status 01900000-0000-7000-8000-000000000000',
+      ],
+      [
+        'automation preview',
+        '<request-id> --file <path|-> [--idempotency-key <key>]',
+        'Same workspace member · elevation',
+        'automation preview 01900000-0000-7000-8000-000000000000 --file sample.json',
+      ],
+    ],
+  },
+  {
     title: 'Jobs',
     commands: [
       [

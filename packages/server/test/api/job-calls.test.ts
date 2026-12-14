@@ -6,6 +6,7 @@ import {
   JOB_CALL_OPERATION,
   JOB_SDK_VERSION,
   JOB_WHATSAPP_OPERATION,
+  type JobEditRouting,
   type JobEffectRequest,
   type JobPlanRules,
   type JobPlanVersionInput,
@@ -36,6 +37,7 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { logEventFor } from '../../src/memory/service.js';
+import { resetTestAutomations } from '../../src/operator/automation-cutover.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
@@ -1057,6 +1059,229 @@ it('captures each answered call once and only delivers to the original customer'
   );
   expect(byVoice.items).toMatchObject([{ ref: { kind: 'plan', id: followUp.planId } }]);
   expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+async function stageFollowUpEdit(
+  world: World,
+  followUp: Awaited<ReturnType<typeof receptionistFollowUp>>,
+  routing?: JobEditRouting,
+) {
+  const current = await world.jobs.authoringPlan(world.owner, 'rest', followUp.planId);
+  const draft = await world.api.prepareDraft(world.owner, {
+    kind: 'shared',
+    target: { planId: followUp.planId, expectedActiveVersionId: current.activeVersionId },
+    version: {
+      ...current.definition,
+      goal: 'Review booking tomorrow at 14:00.',
+      source:
+        "export async function main(): Promise<JobReport> { return { ending: { kind: 'finish', outcome: 'Checked later' }, notes: {}, log: '', changed: false }; }",
+    },
+    ...(routing && { routing }),
+  });
+  const candidate = required(await world.jobs.claimValidation(world.workspaceId));
+  expect(candidate.id).toBe(draft.versionId);
+  const description = await jobSdkDescription(
+    world.sql,
+    world.workspaceId,
+    candidate,
+    new ExtensionCatalog().runtime,
+    { agent: false, model: false },
+  );
+  const checked = await checkJobPlan(candidate.source, description, AbortSignal.timeout(20_000));
+  if (!checked.artifact) throw new Error(JSON.stringify(checked.problems));
+  await world.jobs.recordValidation(world.workspaceId, followUp.planId, candidate.id, {
+    status: 'valid',
+    sourceDigest: candidate.source_digest,
+    sdkVersion: candidate.sdk_version,
+    artifact: required(checked.artifact),
+  });
+  await world.jobs.consentVersion(
+    world.owner,
+    followUp.planId,
+    candidate.id,
+    jobReviewDigest(candidate),
+  );
+  return draft;
+}
+
+it('preserves inbound routing and the original cutoff across a queued, spanning and late call during an edit', async () => {
+  const world = await clinicWorkspace();
+  await world.person('Dana', dana);
+  const other = '+12025550125';
+  await world.person('Other', other);
+  const followUp = await receptionistFollowUp(world);
+  const trigger = required(await followUp.enable());
+  const [cutoff] =
+    await db.owner`select created_at,after_position from job_triggers where id=${trigger.id}`;
+  const sources = new JobSources(world.sql);
+  const run = () => sources.process(world.workspaceId);
+  const captured = required((await (await inboundCall(world)).finish()).eventId);
+  await run();
+  expect(
+    await db.owner`select id from job_trigger_occurrences where routed_at is null`,
+  ).toHaveLength(1);
+  const spanning = await inboundCall(world, other);
+  const edited = await stageFollowUpEdit(world, followUp);
+  const [before] = await db.owner`select feed_position from job_plans where id=${followUp.planId}`;
+  const [approved, retry] = await Promise.all([
+    world.jobs.approveDraft(world.owner, edited.draftId),
+    world.jobs.approveDraft(world.owner, edited.draftId),
+  ]);
+  expect(approved.id).toBe(retry.id);
+  expect(await db.owner`select feed_position from job_plans where id=${followUp.planId}`).toEqual([
+    before,
+  ]);
+  const late = required((await spanning.finish()).eventId);
+  const after = required((await (await inboundCall(world)).finish()).eventId);
+  await Promise.all([run(), run()]);
+  await Promise.all([run(), run()]);
+  expect(
+    await db.owner`select id,status,blocked_code,created_at,after_position from job_triggers where plan_id=${followUp.planId}`,
+  ).toEqual([{ ...cutoff, id: trigger.id, status: 'enabled', blocked_code: null }]);
+  expect(await db.owner`select version_id from jobs where plan_id=${followUp.planId}`).toEqual([
+    { version_id: approved.id },
+    { version_id: approved.id },
+  ]);
+  const inbox = await db.owner<
+    { event_id: string }[]
+  >`select coalesce(payload->>'eventId',payload->>'recordId') as event_id
+    from job_inbox where kind in ('start','event')`;
+  expect(inbox.map((row) => row.event_id).sort()).toEqual([captured, late, after].sort());
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('holds a replacement inactive until activation and retires the blocked old rule in the switch', async () => {
+  const world = await clinicWorkspace();
+  const followUp = await receptionistFollowUp(world);
+  const original = required(await followUp.enable());
+  const other = '+12025550139';
+  await assignCustomerNumber(db.owner, {
+    number: other,
+    providerId: `PN${'d'.repeat(32)}`,
+    workspace: world.workspaceId,
+    confirmWorkspace: world.workspaceId,
+    agent: world.agentId,
+  });
+  const [line] = await db.owner<
+    { id: string }[]
+  >`select l.id from voice_agent_lines l join customer_numbers n
+    on n.workspace_id=l.workspace_id and n.id=l.number_id where n.number=${other}`;
+  const nextRule = {
+    ...followUp.input,
+    source: { ...followUp.input.source, lineId: required(line).id },
+  };
+  const { expectedVersionId: _, ...input } = nextRule;
+  await db.owner`update job_triggers set status='blocked',blocked_code='plan_changed' where id=${original.id}`;
+  const edit = await stageFollowUpEdit(world, followUp, {
+    kind: 'replace',
+    triggers: [input],
+    pending: 'drain',
+  });
+  await world.jobs.approveDraft(world.owner, edit.draftId);
+  expect(
+    await db.owner`select active_version_id from job_plans where id=${followUp.planId}`,
+  ).toEqual([{ active_version_id: followUp.version.id }]);
+  expect(await db.owner`select status from job_triggers where plan_id=${followUp.planId}`).toEqual([
+    { status: 'blocked' },
+  ]);
+  const [a, b] = await Promise.all([
+    world.jobs.activateDraftTrigger(world.owner, edit.draftId, 0),
+    world.jobs.activateDraftTrigger(world.owner, edit.draftId, 0),
+  ]);
+  expect(a).toEqual(b);
+  expect(
+    await db.owner`select active_version_id from job_plans where id=${followUp.planId}`,
+  ).toEqual([{ active_version_id: edit.versionId }]);
+  expect(
+    await db.owner`select id,status,blocked_code from job_triggers where plan_id=${followUp.planId} order by created_at`,
+  ).toEqual([
+    { id: original.id, status: 'disabled', blocked_code: null },
+    { id: a.triggerId, status: 'enabled', blocked_code: null },
+  ]);
+  await world.jobs.disableTrigger(world.owner, followUp.planId, a.triggerId);
+  expect(await world.jobs.activateDraftTrigger(world.owner, edit.draftId, 0)).toEqual(a);
+  expect(
+    await db.owner`select id from job_triggers where plan_id=${followUp.planId} and status='enabled'`,
+  ).toEqual([]);
+});
+
+it('drains eligible calls that were admitted before a routing replacement', async () => {
+  const world = await clinicWorkspace();
+  await world.person('Fixture caller', dana);
+  const followUp = await receptionistFollowUp(world);
+  const original = required(await followUp.enable());
+  const { expectedVersionId: _, ...rule } = followUp.input;
+  const open = await inboundCall(world);
+  const edit = await stageFollowUpEdit(world, followUp, {
+    kind: 'replace',
+    triggers: [rule],
+    pending: 'drain',
+  });
+  await world.jobs.approveDraft(world.owner, edit.draftId);
+  const activate = () => world.jobs.activateDraftTrigger(world.owner, edit.draftId, 0);
+  await expect(activate()).rejects.toMatchObject({
+    code: 'job_routing_work_pending',
+    details: { lateCalls: 1 },
+  });
+  expect(await db.owner`select status from job_triggers where id=${original.id}`).toEqual([
+    { status: 'enabled' },
+  ]);
+  await open.finish();
+  await expect(activate()).rejects.toMatchObject({ code: 'job_routing_work_pending' });
+  const sources = new JobSources(world.sql);
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  await activate();
+  expect(await db.owner`select version_id from jobs where plan_id=${followUp.planId}`).toEqual([
+    { version_id: followUp.version.id },
+  ]);
+});
+
+it('rehearses the inventory-scoped v1 cutover with call evidence and a purchased number', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Fixture caller', dana);
+  const followUp = await receptionistFollowUp(world);
+  await followUp.enable();
+  const finished = await (await inboundCall(world)).finish();
+  const sources = new JobSources(world.sql);
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toHaveLength(1);
+  const keep = await world.jobs.createPlan(world.owner, 'shared');
+  const inventory = {
+    workspaceId: world.workspaceId,
+    voiceIds: [world.agentId],
+    chatIds: [],
+    voiceDraftIds: [],
+    planIds: [followUp.planId],
+  };
+  expect(await resetTestAutomations(db.owner, inventory)).toMatchObject({
+    applied: false,
+    plans: 1,
+    voices: 1,
+  });
+  expect(await db.owner`select id from job_triggers where plan_id=${followUp.planId}`).toHaveLength(
+    1,
+  );
+  expect(await resetTestAutomations(db.owner, inventory, world.workspaceId)).toMatchObject({
+    applied: true,
+    plans: 1,
+    voices: 1,
+  });
+  expect(await db.owner`select id from job_plans where workspace_id=${world.workspaceId}`).toEqual([
+    { id: keep.id },
+  ]);
+  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toEqual([]);
+  expect(
+    await db.owner`select id from records where id in (${person},${finished.eventId ?? null})`,
+  ).toHaveLength(2);
+  expect(
+    await db.owner`select id,(unassigned_at is not null) as detached from customer_numbers where id=${world.numberId}`,
+  ).toEqual([{ id: world.numberId, detached: true }]);
+  expect(
+    await db.owner`select active_version_id,pause_reason from voice_agents where id=${world.agentId}`,
+  ).toEqual([{ active_version_id: null, pause_reason: 'admin' }]);
+  expect(await sources.process(world.workspaceId)).toBe(0);
 });
 
 it('holds call follow-up while paused and rechecks the participant and enabled rule before dispatch', async () => {

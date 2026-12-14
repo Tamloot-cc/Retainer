@@ -11,7 +11,15 @@ import {
   RetainerAccountClient,
   RetainerApiError,
 } from '@retainer/sdk';
-import { jobState, jobTriggerPreviewInput, pinnedMcpAddress } from '@retainer/shared';
+import {
+  automationFilter,
+  automationPrepareInput,
+  automationPreviewInput,
+  automationRef,
+  jobState,
+  jobTriggerPreviewInput,
+  pinnedMcpAddress,
+} from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
 import {
@@ -43,6 +51,9 @@ const noArguments = new Set([
   'schema-changes',
   'extensions',
   'jobs',
+  'automation list',
+  'automation capabilities',
+  'automation prepare',
   'job-plans',
   'job-plan prepare',
   'job capabilities',
@@ -61,6 +72,8 @@ const twoArguments = new Set([
   'job-plan withdraw',
 ]);
 const fileCommands = new Set([
+  'automation prepare',
+  'automation preview',
   'job bulk-prepare',
   'job-plan preview',
   'job-plan prepare',
@@ -156,6 +169,8 @@ function parse(argv: string[]) {
       'for-edit': { type: 'boolean' },
       draft: { type: 'string' },
       state: { type: 'string' },
+      filter: { type: 'string' },
+      query: { type: 'string' },
       after: { type: 'string' },
       cursor: { type: 'string' },
       'expected-version': { type: 'string' },
@@ -861,6 +876,35 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return waiting({ url: await screenLink(command, first(), extensionPath('/bindings')) });
     case 'extension upgrade':
       return waiting({ url: await screenLink(command, first(), extensionPath('/upgrade')) });
+    case 'automation list':
+      return wrap(
+        await api.listAutomations({
+          filter: automationFilter.optional().parse(options.filter),
+          q: options.query,
+          cursor: options.cursor,
+        }),
+      );
+    case 'automation show': {
+      const [kind, id] = first().split(':');
+      const target = automationRef.safeParse({ kind, id });
+      if (!target.success) throw new Usage('Use an exact kind:id reference from automation list.');
+      return wrap(await api.getAutomation(target.data, { cursor: options.cursor }));
+    }
+    case 'automation capabilities':
+      return wrap(await api.automationCapabilities());
+    case 'automation status':
+      return wrap(await api.getAutomationStatus(first()));
+    case 'automation prepare':
+    case 'automation preview': {
+      const input = await readInput<Record<string, unknown>>();
+      const flag = options['idempotency-key'];
+      if (flag !== undefined && input.idempotencyKey !== undefined && input.idempotencyKey !== flag)
+        throw new Usage('Use the same idempotency key in the file and flag.');
+      const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
+      if (command === 'automation prepare')
+        return wrap(await api.prepareAutomation(automationPrepareInput.parse(payload)));
+      return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
+    }
     case 'jobs':
       return wrap(
         await api.jobs({

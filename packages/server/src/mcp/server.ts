@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { automationListInput } from '@retainer/shared';
+import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -13,6 +14,7 @@ import { VoiceAgents } from '../voice-agents/service.js';
 import { SERVER_ICON } from './icon.js';
 import { INSTRUCTIONS } from './instructions.js';
 import { run } from './shared.js';
+import { registerAutomationTools } from './tools/automations.js';
 import { registerBuildTools } from './tools/builds.js';
 import { registerChangeTools } from './tools/changes.js';
 import { registerExtensionTools } from './tools/extensions.js';
@@ -43,6 +45,7 @@ export function createMcpServer(
     extensionActivation?: ReadonlySet<string> | undefined;
     jobs?: JobDraftTools | undefined;
     automationAvailability?: AutomationAvailability | undefined;
+    automations?: Automations | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
     buildSurface?: BuildSurface | undefined;
@@ -83,6 +86,8 @@ export function createMcpServer(
         ),
       ),
   );
+  if (options.automations && options.buildSurface)
+    registerAutomationTools(server, options.automations, caller, options.buildSurface);
   if (options.buildSurface === 'mcp')
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
   if (options.jobs && options.buildSurface)

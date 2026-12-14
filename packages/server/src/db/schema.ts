@@ -4588,6 +4588,8 @@ export const voiceAgentProposals = pgTable(
     proposedBy: jsonb('proposed_by').$type<Actor>().notNull(),
     proposedByStaff: boolean('proposed_by_staff').notNull().default(false),
     publishedVersionId: uuid('published_version_id'),
+    withdrawnAt: timestamptz('withdrawn_at'),
+    expectedImpact: text('expected_impact'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5193,6 +5195,8 @@ export const jobDrafts = pgTable(
     startedJobId: uuid('started_job_id'),
     proposedTriggers: jsonb('proposed_triggers').notNull().default([]),
     appliedTriggers: jsonb('applied_triggers').notNull().default({}),
+    routingReview: jsonb('routing_review'),
+    cancelledAt: timestamptz('cancelled_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5219,6 +5223,71 @@ export const jobDrafts = pgTable(
   ],
 ).enableRLS();
 
+export const automationRequests = pgTable(
+  'automation_requests',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    ownerId: uuid('owner_id').notNull(),
+    origin: jsonb('origin').$type<Actor>().notNull(),
+    title: text('title').notNull(),
+    intent: text('intent').notNull(),
+    revision: uuid('revision').notNull(),
+    target: jsonb('target'),
+    expectedRevision: text('expected_revision'),
+    jobSetup: jsonb('job_setup'),
+    voiceDraftId: uuid('voice_draft_id'),
+    voiceReceipt: jsonb('voice_receipt'),
+    jobDraftId: uuid('job_draft_id'),
+    bulkReviewId: uuid('bulk_review_id'),
+    cancelledAt: timestamptz('cancelled_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.id, t.ownerId),
+    index('automation_requests_owner_idx').on(t.workspaceId, t.ownerId, t.updatedAt, t.id),
+    tenantPolicy('automation_requests_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const automationRequestSteps = pgTable(
+  'automation_request_steps',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    requestId: uuid('request_id').notNull(),
+    ownerId: uuid('owner_id').notNull(),
+    operation: text('operation').notNull(),
+    key: text('key').notNull(),
+    payloadDigest: text('payload_digest').notNull(),
+    revision: uuid('revision').notNull(),
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.ownerId, t.operation, t.key),
+    foreignKey({
+      name: 'automation_request_steps_request_fk',
+      columns: [t.workspaceId, t.requestId, t.ownerId],
+      foreignColumns: [
+        automationRequests.workspaceId,
+        automationRequests.id,
+        automationRequests.ownerId,
+      ],
+    }).onDelete('cascade'),
+    index('automation_request_steps_revision_idx').on(
+      t.workspaceId,
+      t.requestId,
+      t.ownerId,
+      t.revision,
+      t.createdAt,
+    ),
+    tenantPolicy('automation_request_steps_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const jobPreviews = pgTable(
   'job_previews',
   {
@@ -5230,6 +5299,7 @@ export const jobPreviews = pgTable(
     oauthClient: text('oauth_client'),
     focusRecordId: uuid('focus_record_id'),
     input: jsonb('input'),
+    callSample: jsonb('call_sample'),
     permissions: jsonb('permissions').$type<string[]>().notNull(),
     status: text('status').notNull().default('queued'),
     evidence: jsonb('evidence').$type<JobPreviewEvidence>(),

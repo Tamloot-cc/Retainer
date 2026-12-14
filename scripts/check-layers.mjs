@@ -47,6 +47,7 @@ const LAYERS = [
       'agent-sessions',
       'voice-agents',
       'builds',
+      'automations',
     ],
   ],
   [

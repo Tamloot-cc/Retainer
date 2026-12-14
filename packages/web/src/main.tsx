@@ -640,6 +640,11 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/voice-agents/$id',
+    validateSearch: (input: Record<string, unknown>) =>
+      typeof input.proposal === 'string' && /^[a-f0-9-]{36}$/i.test(input.proposal)
+        ? { proposal: input.proposal }
+        : {},
+
     component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),
   jobsRoute.addChildren([

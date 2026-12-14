@@ -658,6 +658,17 @@ an active approved shared version, or an unapproved shared version that the
 same OAuth app authored for them. A preview report is private to its requester
 and polling rechecks the connection and version access.
 
+### Automation authoring
+
+The [automation endpoints](automation-authoring.md#3-one-contract-for-every-client)
+reuse these Jobs services. A reviewed shared edit binds the current plan
+version and routing state. Omission continues the same rules, including the
+original inbound cutoff and feed position. Inbound occurrences use the
+current approved version and its authority at dispatch. A separate activation
+switches explicitly replaced rules and the version in one transaction, after
+checking the disposition of pending work. The historical approval and
+activation receipts remain readable after later controls.
+
 ### Runtime transport and sandbox SDK
 
 | Runtime route | Contract |

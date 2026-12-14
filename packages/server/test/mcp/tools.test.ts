@@ -48,6 +48,9 @@ const TOOLS = [
   'describe_schema',
   'download_file',
   'finalize_file',
+  'get_automation',
+  'get_automation_capabilities',
+  'get_automation_status',
   'get_build_status',
   'get_calendar',
   'get_change',
@@ -77,7 +80,9 @@ const TOOLS = [
   'log_event',
   'move_events',
   'name_speakers',
+  'prepare_automation',
   'prepare_build',
+  'preview_automation',
   'preview_bulk_delete',
   'preview_extension',
   'preview_record_action',
@@ -403,9 +408,7 @@ describe('the discover_schema guide', () => {
         'this_quarter',
         'voice_agent',
         'find_times',
-        ...(name === 'automations'
-          ? ['get_job_capabilities', 'get_job_reuse_context', 'prepare_job', 'inbound_call']
-          : []),
+        ...(name === 'automations' ? ['inbound_call', 'one_off', 'voice_agent'] : []),
         ...(name === 'jobs'
           ? [
               ...JOB_GUIDE_TOOLS,
@@ -432,12 +435,11 @@ describe('the discover_schema guide', () => {
       const entry: Record<string, string[]> = {
         automations: [
           'list_automations',
-          'get_job_capabilities',
-          'get_voice_agent_capabilities',
-          'get_job_reuse_context',
-          'prepare_job',
-          'prepare_build',
-          'get_build_status',
+          'get_automation_capabilities',
+          'get_automation',
+          'get_automation_status',
+          'prepare_automation',
+          'preview_automation',
           'inbound_call',
         ],
         dashboards: ['check_dashboard'],

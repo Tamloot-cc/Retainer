@@ -141,8 +141,7 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
-  hasJobSetup,
-  onContinueSetup,
+  separatePublication = false,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -150,8 +149,7 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
-  hasJobSetup?: boolean;
-  onContinueSetup?: (draftId: string) => void;
+  separatePublication?: boolean;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -206,6 +204,8 @@ export function BuildPreview({
   const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
   const canPublish =
+    !separatePublication &&
+    !data?.separatePublication &&
     data?.feature === 'voice_agent' &&
     !!data.voiceAgent &&
     !!data.disclosure &&
@@ -225,9 +225,6 @@ export function BuildPreview({
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
       actionDetails={
         <>
-          {hasJobSetup && data?.status === 'pending' && (
-            <Muted small>{automationCopy().followUpPending}</Muted>
-          )}
           {data?.feature === 'voice_agent' && data.status === 'pending' && data.target && (
             <Muted small>
               Review the affected lines and automations in Voice settings before publishing.
@@ -344,7 +341,6 @@ export function BuildPreview({
           receipt={data.receipt}
           currentDraft={draftId}
           publication={data.voicePublication}
-          onContinue={!query.error && !historical && hasJobSetup ? onContinueSetup : undefined}
         />
       ) : (
         <>

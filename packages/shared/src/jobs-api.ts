@@ -227,7 +227,16 @@ export const jobTriggerInput = z.strictObject({
   source: jobTriggerSource,
   keyMode: z.enum(['occurrence', 'record']).optional(),
 });
-const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
+export const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
+export const jobEditRouting = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('preserve') }),
+  z.strictObject({
+    kind: z.literal('replace'),
+    triggers: z.array(jobTriggerDraft).min(1).max(10),
+    pending: z.enum(['drain', 'discard']),
+  }),
+]);
+export type JobEditRouting = z.infer<typeof jobEditRouting>;
 export const jobTriggerPreviewInput = z.strictObject({ source: jobTriggerSource });
 export type JobTriggerPreviewInput = z.infer<typeof jobTriggerPreviewInput>;
 /** What a trigger's filter matches now (jobs-upgrade §7.3). */
@@ -280,14 +289,13 @@ const oneOffDraft = z.strictObject({
   input: jsonObject,
   startAt: jobStartAt.optional(),
   revisesDraftId: z.uuid().optional(),
-  voiceBuildId: z.uuid().optional(),
 });
 const sharedDraft = z.strictObject({
   kind: z.literal('shared'),
   version: jobPlanVersionInput,
   triggers: z.array(jobTriggerDraft).max(10).optional(),
   revisesDraftId: z.uuid().optional(),
-  voiceBuildId: z.uuid().optional(),
+  routing: jobEditRouting.optional(),
   target: z
     .strictObject({ planId: z.uuid(), expectedActiveVersionId: z.uuid().nullable() })
     .optional(),
@@ -420,6 +428,12 @@ export type JobDraftReview = JobDraftStatus & {
   }[];
   /** Live jobs of a shared plan that will continue on this version once it is approved. */
   liveJobs?: number;
+  separateDecisions?: boolean;
+  routing?: {
+    kind: JobEditRouting['kind'];
+    pending?: 'drain' | 'discard' | undefined;
+    work: { captured: number; sweeps: number; lateCalls: number; unread: boolean };
+  };
   canStart: boolean;
   canApprove: boolean;
   canActivate: boolean;

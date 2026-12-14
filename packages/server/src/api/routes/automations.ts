@@ -1,8 +1,14 @@
-import { automationListInput } from '@retainer/shared';
+import {
+  automationDetailInput,
+  automationListInput,
+  automationPrepareInput,
+  automationPreviewInput,
+} from '@retainer/shared';
 import type { Hono } from 'hono';
 import { requireScope } from '../../auth/middleware.js';
+import type { Automations } from '../../automations/service.js';
 import type { Sql } from '../../db/client.js';
-import { idParam, limitParam, zodError } from '../../http/request.js';
+import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import { type AutomationAvailability, listAutomations } from '../../reads/automations.js';
 
@@ -10,6 +16,7 @@ export function automationRoutes(
   app: Hono<AppEnv>,
   sql: Sql,
   availability: AutomationAvailability,
+  service?: Automations,
 ) {
   for (const route of ['/automations', '/voice-agents/:id/used-by']) {
     app.get(route, requireScope('read'), async (c) => {
@@ -31,4 +38,32 @@ export function automationRoutes(
       );
     });
   }
+  if (!service) return;
+  app.get('/automations/capabilities', requireScope('read'), async (c) =>
+    c.json(await service.capabilities(c.get('caller'), 'rest')),
+  );
+  app.get('/automations/requests/:id/status', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.status(c.get('caller'), 'rest', idParam(c)));
+  });
+  app.post('/automations/prepare', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationPrepareInput, 256 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.prepare(c.get('caller'), 'rest', input), 202);
+  });
+  app.post('/automations/requests/:id/preview', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationPreviewInput, 64 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.preview(c.get('caller'), 'rest', idParam(c), input), 202);
+  });
+  app.get('/automations/:kind/:id', requireScope('read'), async (c) => {
+    const input = automationDetailInput.safeParse({
+      target: { kind: c.req.param('kind'), id: idParam(c) },
+      limit: limitParam(c, 30, 100),
+      cursor: c.req.query('cursor'),
+    });
+    if (!input.success) throw zodError(input.error);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.detail(c.get('caller'), 'rest', input.data));
+  });
 }

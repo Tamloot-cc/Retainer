@@ -327,11 +327,10 @@ new cards and their keep actions come from prepared drafts.
 
 ### Resuming a voice and job setup
 
-In Web or CLI Chat, a voice build can carry a private `jobSetup` in the
-conversation. The shared proposal holds the voice definition. Build
-status reports the exact kept proposal's publication state. When that
-version is active, the person can continue the job setup from the same
-chat. See [Automations §6](automations.md#6-outbound-calls-and-combined-setup).
+Create a Voice through [automation authoring](automation-authoring.md) to
+save a private dependent Job goal and start condition. Its request persists
+independently of a Chat session. When the exact proposal’s version is current,
+the same authorized workspace member can continue in any supported client.
 
 ## Voice agents
 

@@ -1,6 +1,6 @@
 import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { Pause, Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -44,6 +44,7 @@ const reasonText: Readonly<Record<string, string>> = {
 
 export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
+  const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
   const { session } = useWorkspace();
   const client = useQueryClient();
   const agentKey = voiceAgentsKey(session.workspace.id);
@@ -95,7 +96,8 @@ export function VoiceAgentPage() {
   const current = proposals.filter(
     (p) => p.base_version_id === undefined || p.base_version_id === agent.active_version_id,
   );
-  const previous = proposals.filter((p) => !current.includes(p));
+  const shown = selected ? current.filter((proposal) => proposal.id === selected) : current;
+  const previous = selected ? [] : proposals.filter((p) => !current.includes(p));
   return (
     <Page
       title={agent.name}
@@ -106,7 +108,7 @@ export function VoiceAgentPage() {
             pending={edit.isPending}
             onEdit={() =>
               edit.mutate(
-                `I want to edit the voice for automation ${id}. Read it with get_voice_agent, then ask me what to change.`,
+                `I want to edit the voice for automation ${id}. Read it with get_automation using its voice_agent reference and include the current uses in the review.`,
               )
             }
           />
@@ -183,7 +185,10 @@ export function VoiceAgentPage() {
             <VoiceUsage id={id} />
           </div>
         )}
-        {current.map((proposal, index) => (
+        {selected && !shown.length && !publish.isSuccess && (
+          <Notice>This proposal is already decided or needs a fresh review.</Notice>
+        )}
+        {shown.map((proposal, index) => (
           <DraftCard
             key={proposal.id}
             notice={

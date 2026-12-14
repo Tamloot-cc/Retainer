@@ -808,6 +808,7 @@ export class AgentSessions {
         client: session.client,
         jobs: pinsJobs(tools),
         jobAuthoring: pinsJobAuthoring(tools),
+        automations: tools.some(({ name }) => name === 'prepare_automation'),
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),
       }),

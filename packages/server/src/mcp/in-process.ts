@@ -1,4 +1,5 @@
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
+import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -16,6 +17,7 @@ export type InProcessMcpOptions = {
   fileQuota?: number | undefined;
   jobs?: JobDraftTools | undefined;
   automationAvailability?: AutomationAvailability | undefined;
+  automations?: Automations | undefined;
   publicOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;
   accounts?: boolean | undefined;

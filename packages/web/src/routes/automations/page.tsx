@@ -11,8 +11,9 @@ import { canStart } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { automationCopy, automationLanguage } from './copy.js';
 import type { AutomationsSearch } from './search.js';
+import { AutomationSetup } from './setup.js';
 
-const filters = ['all', 'attention', 'active', 'completed'] as const;
+const filters = ['all', 'attention', 'active', 'completed', 'setups'] as const;
 
 export function AutomationsPage() {
   const copy = automationCopy();
@@ -68,6 +69,7 @@ export function AutomationsPage() {
   });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const items = data?.pages.flatMap((page) => page.items) ?? [];
+  const setups = data?.pages.flatMap((page) => page.setups ?? []) ?? [];
   const unavailable = data?.pages[0]?.unavailable ?? [];
   const canCreate = canStart('automation', session);
   const { data: zone } = useQuery({
@@ -139,6 +141,27 @@ export function AutomationsPage() {
           />
         )}
         {query.isPending && <Loading>{copy.loading}</Loading>}
+        {search.setup && <AutomationSetup requestId={search.setup} />}
+        {setups.length > 0 && (
+          <ul
+            aria-label={copy.continueSetup}
+            className="divide-y divide-border rounded-xl border border-border"
+          >
+            {setups.map((setup) => (
+              <li key={setup.requestId}>
+                <Link
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-4 py-3 hover:bg-hover"
+                  to="/automations"
+                  search={{ ...search, setup: setup.requestId }}
+                  aria-current={search.setup === setup.requestId ? 'true' : undefined}
+                >
+                  <bdi className="font-medium">{setup.title}</bdi>
+                  <ChevronRight size={16} aria-hidden className="shrink-0 rtl:rotate-180" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
         {items.length > 0 && (
           <ul
             aria-label={copy.title}
@@ -154,7 +177,7 @@ export function AutomationsPage() {
             ))}
           </ul>
         )}
-        {query.isSuccess && !items.length && (
+        {query.isSuccess && !items.length && !setups.length && !search.setup && (
           <Empty
             title={
               search.q
@@ -342,6 +365,15 @@ function AutomationRow({
           aria-hidden
         />
       </AutomationLink>
+      {item.setupRequestId && (
+        <Link
+          className="ms-4 inline-flex min-h-11 items-center text-sm underline"
+          to="/automations"
+          search={{ ...origin, setup: item.setupRequestId }}
+        >
+          {copy.continueSetup}
+        </Link>
+      )}
       {item.followUps?.length ? (
         <ul className="ms-4 border-s border-border ps-3 text-sm">
           {item.followUps.map((followUp) => (

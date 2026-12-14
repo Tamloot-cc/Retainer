@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import {
+  automationPrepareInput,
+  automationPreviewInput,
   calendarRestQuerySchema,
   EVENT_QUERY_COLUMNS,
   jobAuthoringInput,
@@ -56,7 +58,12 @@ function jsonSchema(validator: z.ZodType) {
     },
   });
   // JSON payloads are unrestricted values in these object maps; the override removes their recursive reference.
-  if (validator === jobAuthoringInput || validator === jobPreviewInput) delete schema.$defs;
+  if (
+    [jobAuthoringInput, jobPreviewInput, automationPrepareInput, automationPreviewInput].some(
+      (item) => validator === item,
+    )
+  )
+    delete schema.$defs;
   return schema;
 }
 
@@ -113,6 +120,8 @@ export const requestValidators = {
   'name-recording-speakers': nameSpeakersSchema,
   'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
+  'prepare-automation': automationPrepareInput,
+  'preview-automation': automationPreviewInput,
   'prepare-job-draft': jobAuthoringInput,
   'preview-job-version': jobPreviewInput,
   'query-calendar': calendarRestQuerySchema,
