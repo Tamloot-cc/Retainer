@@ -70,6 +70,7 @@ export function jobSdkDescription(
       agent,
       ...(grant.calendar ? { calendar: true } : {}),
       ...(grant.calls ? { calls: true } : {}),
+      ...(grant.messages ? { whatsapp: grant.messages.templates } : {}),
     });
   });
 }

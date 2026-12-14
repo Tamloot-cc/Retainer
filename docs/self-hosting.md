@@ -193,6 +193,23 @@ retainer-ops number whatsapp <+E.164> --on
 
 Retainer answers after you register the assignment. It handles each customer’s messages in order, one at a time. After an hour of inactivity, it logs the conversation as one event with the text and a short summary.
 
+### WhatsApp templates from Jobs
+
+Create the template in Twilio and wait for WhatsApp to approve it as Utility.
+Use the assigned WhatsApp number of a published agent. The plan grants that
+sender and the specific workspace template IDs.
+
+```sh
+retainer-ops whatsapp template add <HX-SID> --workspace <workspace-slug>
+retainer-ops whatsapp template list --workspace <workspace-slug>
+retainer-ops whatsapp template remove <HX-SID> --workspace <workspace-slug>
+```
+
+Set `RETAINER_PUBLIC_ORIGIN` to the HTTPS API origin. Proxy HTTP POST
+`/voice-agents/hooks/twilio/whatsapp-status` with its query string and
+`X-Twilio-Signature`. Retainer supplies that callback URL to Twilio for each
+send. It confirms initially uncertain sends and records delivery.
+
 ### Public web links
 
 A workspace admin can add a web link to a published agent from its page.

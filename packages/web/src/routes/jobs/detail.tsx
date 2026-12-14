@@ -21,6 +21,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
 import { AutomationLink } from '../automations/page.js';
+import { WhatsAppDelivery } from '../events/whatsapp-delivery.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
@@ -464,6 +465,16 @@ function JobStory({
                           <span className="text-muted-foreground">{callText(action)}</span>
                         ) : (
                           <ActionStatus action={action} />
+                        )}
+                        {action.whatsapp && <WhatsAppDelivery delivery={action.whatsapp} />}
+                        {action.whatsapp?.eventId && (
+                          <Link
+                            className="inline-flex min-h-6 items-center underline"
+                            to="/e/$id"
+                            params={{ id: action.whatsapp.eventId }}
+                          >
+                            Open message
+                          </Link>
                         )}
                         {action.call?.eventId ? (
                           <Link

@@ -3,6 +3,7 @@ import type { Tx } from '../db/tx.js';
 import { resolveJobAction } from './actions.js';
 import { lockPlanRouting, routeJobDelivery } from './delivery.js';
 import { type JobAction, type JobGrantCeiling, liveJobStates } from './types.js';
+import { jobWhatsAppLabel } from './whatsapp.js';
 
 /** The columns of a conversation that decide which job its result wakes. */
 export type CallForJobs = {
@@ -20,16 +21,20 @@ export type CallForJobs = {
 };
 
 /** "Call people as Clinic follow-up, from +972…", for the reviews of a plan. */
-export async function jobCallsLabel(
-  tx: Tx,
-  workspaceId: string,
-  grant: Pick<JobGrantCeiling, 'calls'>,
-) {
+async function jobCallsLabel(tx: Tx, workspaceId: string, grant: Pick<JobGrantCeiling, 'calls'>) {
   if (!grant.calls) return undefined;
   const [row] = await tx<{ name: string | null; number: string | null }[]>`select
     (select name from voice_agents where workspace_id=${workspaceId} and id=${grant.calls.agentId}) as name,
     (select number from customer_numbers where workspace_id=${workspaceId} and id=${grant.calls.numberId}) as number`;
   return `Call people as ${row?.name ?? 'a removed agent'}, from ${row?.number ?? 'a removed number'}`;
+}
+
+export async function jobExternalLabels(tx: Tx, workspace: string, grant: JobGrantCeiling) {
+  const [call, messages] = await Promise.all([
+    jobCallsLabel(tx, workspace, grant),
+    jobWhatsAppLabel(tx, workspace, grant),
+  ]);
+  return [...(call ? [call] : []), ...(messages ?? [])];
 }
 
 /**

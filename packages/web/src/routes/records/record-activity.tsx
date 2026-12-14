@@ -70,6 +70,7 @@ const sourceNames = new Map([
   ['zoom', 'Zoom'],
   ['voice_agent', 'Calling automation'],
   ['whatsapp', 'WhatsApp'],
+  ['whatsapp_template', 'WhatsApp'],
   ['linkedin', 'LinkedIn'],
 ]);
 const sourceLabel = (channel: string) => sourceNames.get(channel) ?? channel;

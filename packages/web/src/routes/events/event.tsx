@@ -1,5 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { isInverseRelation } from '@retainer/shared';
+import { isInverseRelation, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
@@ -173,7 +173,8 @@ function EventView({ id }: { id: string }) {
             <span className="inline-flex items-baseline gap-2">
               <span aria-hidden>·</span>{' '}
               <bdi>
-                Source: <bdi>{e.channel}</bdi>
+                Source:{' '}
+                <bdi>{e.channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : e.channel}</bdi>
               </bdi>
             </span>
           ) : null}{' '}

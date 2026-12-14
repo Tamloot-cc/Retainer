@@ -7,7 +7,7 @@ import type {
   UnmatchedReason,
   Via,
 } from '@retainer/shared';
-import { MAX_TEXT } from '@retainer/shared';
+import { MAX_TEXT, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { CornerDownRight, X } from 'lucide-react';
@@ -45,6 +45,7 @@ import {
   useRecordLabel,
 } from '../state.js';
 import { ConversationTrace } from '../voice-agents/conversation-trace.js';
+import { WhatsAppDelivery } from './whatsapp-delivery.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
 
 export const REASONS: Record<UnmatchedReason, string> = {
@@ -280,11 +281,20 @@ export function EventDetailsView({
         </>
       )}
       <PropertyList>
+        {event.whatsappDelivery && (
+          <Property label="Delivery">
+            <WhatsAppDelivery delivery={event.whatsappDelivery} />
+          </Property>
+        )}
         <Property label="Occurred" apiName={apiName('occurredAt')}>
           <EventTime at={event.occurredAt} />
         </Property>
         <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ? <bdi>{event.channel}</bdi> : <Muted>None</Muted>}
+          {event.channel ? (
+            <bdi>{event.channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : event.channel}</bdi>
+          ) : (
+            <Muted>None</Muted>
+          )}
         </Property>
         <Property label="External ID" apiName={apiName('externalId')}>
           {event.externalId ?? <Muted>None</Muted>}

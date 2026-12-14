@@ -11,7 +11,7 @@ import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
-import { jobCallsLabel } from '../../job-runtime/calls.js';
+import { jobExternalLabels } from '../../job-runtime/calls.js';
 import { jobAccess } from '../../job-runtime/review.js';
 import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
@@ -49,6 +49,7 @@ export function createJobsApi(
     agent: boolean;
     /** Phone calls: present when this deployment can place them. */
     calls?: { hangUp: OutboundCalls['hangUp'] };
+    messages?: boolean;
   },
 ): JobsApi & JobDraftTools {
   const reads = new JobReads(sql);
@@ -82,7 +83,7 @@ export function createJobsApi(
             await getSchema(tx, caller.workspaceId),
             grant,
             { accounts },
-            await jobCallsLabel(tx, caller.workspaceId, grant),
+            await jobExternalLabels(tx, caller.workspaceId, grant),
           ),
         };
       },
@@ -118,7 +119,7 @@ export function createJobsApi(
         ),
         inWorkspace(sql, workspaceId, async (tx) => ({
           schema: await getSchema(tx, workspaceId),
-          callsLabel: await jobCallsLabel(
+          externalLabels: await jobExternalLabels(
             tx,
             workspaceId,
             jobGrantCeiling.parse(version.grant_ceiling),
@@ -137,7 +138,7 @@ export function createJobsApi(
         review.kind,
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
-        presentation.callsLabel,
+        presentation.externalLabels,
       );
       return {
         ...status,

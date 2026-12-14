@@ -25,6 +25,9 @@ const retainer = Object.freeze({
   calendar: Object.freeze({
     get: (query) => read('calendar.get', plain(query)),
   }),
+  whatsapp: Object.freeze({
+    send: (intent, request) => effect(intent, 'whatsapp', 'whatsapp.send', request),
+  }),
   calls: Object.freeze({
     place: (intent, request) => effect(intent, 'call', 'calls.place', request),
   }),

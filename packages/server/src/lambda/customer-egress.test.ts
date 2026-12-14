@@ -123,3 +123,37 @@ it('places and ends calls, and tells a refusal from a lost answer', async () => 
     }),
   ).rejects.toThrow();
 });
+
+it('looks up and sends only the specified template using the customer egress account', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const sid = `HX${'d'.repeat(32)}`;
+  const messageSid = `MM${'e'.repeat(32)}`;
+  const content = {
+    name: 'booking',
+    language: 'en',
+    body: 'See you on {{1}}.',
+    variables: ['1'],
+    buttons: [],
+  };
+  const lookup = vi.fn(async () => content);
+  const send = vi.fn(async () => ({ messageSid, status: 'queued' }));
+  const templates = vi.fn(() => ({ lookup, send }));
+  const invoke = through(createCustomerEgressHandler({ templates }));
+  const egress = hostedCustomerEgress('retainer-customer-egress', invoke);
+  await expect(egress?.templates.lookup(sid)).resolves.toEqual(content);
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(lookup).toHaveBeenCalledWith(sid);
+  expect(templates).toHaveBeenCalledWith('ACtest', 'token-of-sixteen-chars');
+  const request = {
+    from: message.from,
+    to: message.to,
+    sid,
+    variables: { '1': 'Monday' },
+    statusCallback: 'https://retainer.example.test/voice-agents/hooks/twilio/whatsapp-status',
+  };
+  await expect(egress?.templates.send(request)).resolves.toEqual({ messageSid, status: 'queued' });
+  expect(send).toHaveBeenCalledExactlyOnceWith(request);
+  await expect(egress?.templates.lookup('https://example.net')).rejects.toThrow();
+  expect(lookup).toHaveBeenCalledOnce();
+});

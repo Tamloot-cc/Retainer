@@ -30,6 +30,7 @@ type Delivery = { id: string; receivedAt: string } & (
   | { kind: 'note'; payload: { author: Actor; text: string } }
   | { kind: 'action_retry'; payload: { actionId: string } }
   | { kind: 'expiry'; payload: { at: string } }
+  | { kind: 'whatsapp_failure'; payload: { actionId: string; reason: string } }
   | { kind: 'call'; payload: { conversationId: string; actionId: string | null; direction: 'outbound' | 'inbound'; outcome: 'answered' | 'abandoned' | 'missed' | 'failed' | 'no_answer' | 'busy' | 'voicemail' | 'canceled'; summary: string; eventId: string | null } }
 );
 type EffectResult<T> =
@@ -173,6 +174,9 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
   const callable = objects
     .filter((object) => object.get && !object.schema.isEvent)
     .map((object) => JSON.stringify(object.schema.name));
+  const messageable = objects
+    .filter((object) => object.get && !object.schema.isEvent && !object.calendar)
+    .map((object) => JSON.stringify(object.schema.name));
   const methods = Object.entries({
     get,
     query,
@@ -195,6 +199,7 @@ type JobContext = {
     records: { ${methods.join('\n')} };
     ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
     ${description.calendar ? 'calendar: { get(query: CalendarQuery): Promise<CalendarResult> };' : ''}
+    ${description.whatsapp?.length && messageable.length ? `whatsapp: { send(intent: Intent & { scope: 'job' }, request: { object: ${messageable.join(' | ')}; id: string; template: ${description.whatsapp.map((id) => JSON.stringify(id)).join(' | ')}; variables: Record<string, string> }): Promise<EffectResult<{ status: string; eventId: string | null; reason: string | null }>> };` : ''}
     ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}

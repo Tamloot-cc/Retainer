@@ -4012,6 +4012,29 @@
               "required": ["agentId", "numberId"],
               "additionalProperties": false
             },
+            "messages": {
+              "description": "Send approved WhatsApp templates with whatsapp.send. Use IDs from get_job_capabilities.messages.",
+              "type": "object",
+              "properties": {
+                "numberId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "templates": {
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                }
+              },
+              "required": ["numberId", "templates"],
+              "additionalProperties": false
+            },
             "tools": {
               "maxItems": 20,
               "type": "array",
@@ -4689,6 +4712,29 @@
                     }
                   },
                   "required": ["agentId", "numberId"],
+                  "additionalProperties": false
+                },
+                "messages": {
+                  "description": "Send approved WhatsApp templates with whatsapp.send. Use IDs from get_job_capabilities.messages.",
+                  "type": "object",
+                  "properties": {
+                    "numberId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "templates": {
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": ["numberId", "templates"],
                   "additionalProperties": false
                 },
                 "tools": {
@@ -6324,6 +6370,19 @@
     "EventDetails": {
       "type": "object",
       "properties": {
+        "whatsappDelivery": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["accepted", "sent", "delivered", "read", "failed"]
+            },
+            "reason": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["status", "reason"]
+        },
         "occurredAt": {
           "type": "string",
           "format": "date-time"

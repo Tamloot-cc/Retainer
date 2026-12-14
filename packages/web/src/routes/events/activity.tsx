@@ -4,6 +4,7 @@ import type {
   WorkspaceFeedInput,
   WorkspaceFeedItem,
 } from '@retainer/shared';
+import { WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
@@ -502,7 +503,9 @@ function ActivityCard({
       footer={
         <>
           <ActorBadge actor={item.actor} />
-          {event?.channel ? <span>{event.channel}</span> : null}
+          {event?.channel ? (
+            <span>{event.channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : event.channel}</span>
+          ) : null}
           {source ? <EventLink id={source.id}>{eventTitle(source)}</EventLink> : null}
           <Link to="/r/$id" params={{ id: record.id }}>
             Open {event ? 'conversation' : 'record'}

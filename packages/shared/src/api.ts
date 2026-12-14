@@ -502,6 +502,10 @@ export type Participant = MatchedParticipant | UnmatchedParticipant;
 export type Participants = { matched: MatchedParticipant[]; unmatched: UnmatchedParticipant[] };
 /** An event record's built-in columns and links (1.3), beside its fields. */
 export type EventDetails = {
+  whatsappDelivery?: {
+    status: import('./whatsapp-templates.js').WhatsAppDeliveryStatus;
+    reason: string | null;
+  };
   conversation?: {
     id: string;
     agent: string;

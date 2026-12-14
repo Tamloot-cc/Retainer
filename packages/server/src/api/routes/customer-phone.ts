@@ -1,4 +1,4 @@
-import { twilioCallSid } from '@retainer/shared';
+import { twilioCallSid, whatsappMessageSid } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import twilio from 'twilio';
 import { z } from 'zod';
@@ -14,6 +14,11 @@ import {
   type OutboundCalls,
 } from '../../voice-agents/outbound.js';
 import { streamTwiml } from '../../voice-agents/twilio.js';
+import {
+  type OutboundWhatsApp,
+  twilioDelivery,
+  whatsappStatusPath,
+} from '../../voice-agents/whatsapp-outbound.js';
 
 const callPath = '/voice-agents/hooks/twilio/call';
 const messagePath = '/voice-agents/hooks/twilio/message';
@@ -70,6 +75,45 @@ async function signedForm(c: Context<AppEnv>, path: string, origin: string, auth
   if (!signature || !twilio.validateRequest(auth.authToken, signature, url.href, fields))
     throw new AppError(403, 'invalid_signature', 'Invalid Twilio signature');
   return fields;
+}
+
+export function whatsappStatusWebhook(
+  app: Hono<AppEnv>,
+  publicOrigin: string,
+  credentials: Credentials,
+  messages: Pick<OutboundWhatsApp, 'receive'>,
+) {
+  const body = z.object({
+    AccountSid: z.string(),
+    MessageSid: whatsappMessageSid,
+    MessageStatus: z.string().max(64),
+    From: whatsappAddress,
+    To: whatsappAddress,
+    ErrorCode: z
+      .string()
+      .regex(/^\d{1,10}$/)
+      .optional(),
+  });
+  const query = z.object({ workspace: z.uuid(), action: z.uuid(), nonce: z.uuid() });
+  app.post(whatsappStatusPath, async (c) => {
+    const form = body.safeParse(await signedForm(c, whatsappStatusPath, publicOrigin, credentials));
+    const target = query.safeParse(c.req.query());
+    if (!form.success || !target.success || form.data.AccountSid !== credentials.accountSid)
+      throw new AppError(400, 'invalid_request', 'Invalid Twilio WhatsApp status callback');
+    const status = twilioDelivery(form.data.MessageStatus);
+    if (status)
+      await messages.receive({
+        workspace: target.data.workspace,
+        actionId: target.data.action,
+        nonce: target.data.nonce,
+        messageSid: form.data.MessageSid,
+        from: plain(form.data.From),
+        to: plain(form.data.To),
+        status,
+        ...(form.data.ErrorCode && { errorCode: form.data.ErrorCode }),
+      });
+    return c.body(null, 204);
+  });
 }
 
 export function customerPhoneWebhook(

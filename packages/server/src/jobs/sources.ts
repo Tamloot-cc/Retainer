@@ -3,6 +3,7 @@ import {
   JOB_PLAN_LIVE_JOBS_MAX,
   JOB_SWEEP_DEFAULT_STARTS,
   type JobReenter,
+  WHATSAPP_TEMPLATE_CHANNEL,
 } from '@retainer/shared';
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
@@ -178,6 +179,7 @@ export function authorityFor(
     model: version.grant_ceiling.model,
     ...(version.grant_ceiling.calendar ? { calendar: true as const } : {}),
     ...(version.grant_ceiling.calls ? { calls: version.grant_ceiling.calls } : {}),
+    ...(version.grant_ceiling.messages ? { messages: version.grant_ceiling.messages } : {}),
     tools: version.grant_ceiling.tools,
     accounts,
   };
@@ -541,7 +543,7 @@ export class JobSources {
     >`
       select c.position::text,c.record_id,c.object_type_id,c.related_record_ids,c.cause,coalesce(c.cause_depth,0) as cause_depth
       from record_changes c join event_records e on e.workspace_id=c.workspace_id and e.record_id=c.record_id
-      where e.channel is distinct from 'gmail' and c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
+      where e.channel is distinct from 'gmail' and e.channel is distinct from ${WHATSAPP_TEMPLATE_CHANNEL} and c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
       and c.operation='create' and c.merged_from_id is null and exists(select 1 from job_triggers t where t.workspace_id=c.workspace_id
         and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
         and t.after_position<c.position and t.source_spec->>'objectTypeId'=c.object_type_id::text)

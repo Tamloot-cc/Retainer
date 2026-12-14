@@ -312,7 +312,12 @@ export function JobAccess({ access }: { access: readonly string[] }) {
   return (
     <ul className="space-y-1">
       {access.map((entry) => (
-        <li key={entry}>{entry}</li>
+        <li
+          key={entry}
+          className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere] [unicode-bidi:plaintext]"
+        >
+          {entry}
+        </li>
       ))}
     </ul>
   );

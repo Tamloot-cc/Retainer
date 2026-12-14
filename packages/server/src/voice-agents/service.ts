@@ -9,6 +9,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
+import { whatsappLines } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
@@ -543,6 +544,17 @@ export class VoiceAgents {
       };
     }
     return { tools: checked.contracts, owners };
+  }
+
+  async availableWhatsAppLines(tx: Tx, workspace: string, numberId?: string) {
+    const lines = await whatsappLines(tx, workspace, numberId);
+    const checked = await Promise.all(
+      lines.map(async (line) => {
+        const version = await loadCustomerVersion(tx, line.version);
+        return (await this.invalidVersion(tx, workspace, version)) ? null : line;
+      }),
+    );
+    return checked.filter((line) => line !== null);
   }
 
   async invalidVersion(tx: Tx, workspace: string, version: VersionRow) {

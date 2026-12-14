@@ -199,7 +199,13 @@ export function JobRecordStart({
             >
               <RecordJobSummary
                 evidence={review.evidence}
-                external={!!(version?.grantCeiling.calls || version?.grantCeiling.tools.length)}
+                external={
+                  !!(
+                    version?.grantCeiling.calls ||
+                    version?.grantCeiling.messages ||
+                    version?.grantCeiling.tools.length
+                  )
+                }
               />
               {prepare.error && <Notice error>{prepare.error.message}</Notice>}
               {updated && <Notice>{updated}</Notice>}

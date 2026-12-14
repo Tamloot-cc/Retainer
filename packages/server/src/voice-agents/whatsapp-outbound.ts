@@ -1,0 +1,390 @@
+import {
+  JOB_WHATSAPP_OPERATION,
+  type JobEffectRequest,
+  jobWhatsAppRequestSchema,
+  type WhatsAppDeliveryStatus,
+  whatsappDeliveryStatus,
+} from '@retainer/shared';
+import { z } from 'zod';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError, forbidden } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import {
+  readAction,
+  refuseReservedSend,
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../job-runtime/actions.js';
+import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+import {
+  lockJobConfiguration,
+  lockPlanRouting,
+  routeJobDelivery,
+} from '../job-runtime/delivery.js';
+import { sendRefusal } from '../job-runtime/plan-rules.js';
+import { lockJob } from '../job-runtime/state.js';
+import type { JobAction, JobLease, JobRules, SendRefusal } from '../job-runtime/types.js';
+import {
+  lockWorkspaceTemplates,
+  whatsappLines,
+  workspaceTemplates,
+} from '../job-runtime/whatsapp.js';
+import { log } from '../log.js';
+import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
+import { findLiveRecord } from '../records/read.js';
+import { getSchema } from '../schema/compiled.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { callableNumbers } from './scope.js';
+import { CustomerSendRefused, loadCustomerVersion, type VoiceAgents } from './service.js';
+import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
+
+export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
+const operation = { kind: 'whatsapp', operation: JOB_WHATSAPP_OPERATION } as const;
+
+const envelopeSchema = z.object({
+  numberId: z.uuid(),
+  from: z.e164(),
+  to: z.e164(),
+  sid: z.string(),
+  recordId: z.uuid(),
+});
+type Envelope = z.infer<typeof envelopeSchema>;
+const snapshotSchema = envelopeSchema.extend({
+  eventType: z.uuid(),
+  focus: z.uuid().nullable(),
+  summary: z.string(),
+});
+const resultSchema = z.object({
+  status: whatsappDeliveryStatus,
+  eventId: z.uuid().nullable(),
+  reason: z.string().nullable(),
+});
+const deliveryRank = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
+
+export function twilioDelivery(status: string): WhatsAppDeliveryStatus | undefined {
+  switch (status) {
+    case 'accepted':
+    case 'queued':
+    case 'sending':
+    case 'scheduled':
+      return 'accepted';
+    case 'sent':
+    case 'delivered':
+    case 'read':
+      return status;
+    case 'undelivered':
+    case 'failed':
+    case 'canceled':
+      return 'failed';
+  }
+}
+
+type Receipt = {
+  workspace: string;
+  actionId: string;
+  nonce: string;
+  messageSid: string;
+  from: string;
+  to: string;
+  status: WhatsAppDeliveryStatus;
+  errorCode?: string;
+};
+
+export class OutboundWhatsApp {
+  constructor(
+    private readonly sql: Sql,
+    private readonly agents: VoiceAgents,
+    private readonly provider: WhatsAppProvider,
+    private readonly publicOrigin: string,
+    private readonly rules: JobRules,
+  ) {}
+
+  async enqueue(
+    tx: Tx,
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: (tx: Tx) => Promise<void>,
+  ) {
+    if (request.operation !== JOB_WHATSAPP_OPERATION)
+      throw forbidden('this job operation has no approved adapter');
+    const input = jobWhatsAppRequestSchema.parse(request.input);
+    await admitJob(tx, lease, operation);
+    await guard?.(tx);
+    let envelope: Envelope | undefined;
+    const action = await reserveJobAction(tx, lease, {
+      rules: this.rules,
+      intent: request.intent,
+      operation,
+      input,
+      refuse: async () => {
+        const current = await this.resolve(tx, lease, input);
+        if (typeof current === 'string') return current;
+        envelope = current.envelope;
+        return null;
+      },
+    });
+    if (envelope && action.status === 'pending') {
+      const prior = envelopeSchema.safeParse(action.resolved_input);
+      if (prior.success && requestHash(prior.data) !== requestHash(envelope))
+        return refuseReservedSend(tx, action, 'whatsapp_recipient_changed');
+      if (!prior.success)
+        await tx`update job_actions set resolved_input=${tx.json(jsonValue(envelope))} where id=${action.id}`;
+    }
+    return action;
+  }
+
+  async retry(_tx: Tx, _lease: JobLease, action: JobAction) {
+    // The replacement already carries the original request and envelope.
+    return action;
+  }
+
+  private async resolve(
+    tx: Tx,
+    lease: JobLease,
+    input: z.infer<typeof jobWhatsAppRequestSchema>,
+    locked = false,
+  ) {
+    const workspace = lease.workspaceId;
+    const { authority } = await admitJob(tx, lease, operation);
+    const grant = authority.messages;
+    if (!grant?.templates.includes(input.template)) return 'whatsapp_template_unavailable' as const;
+    if (locked) await lockWorkspaceTemplates(tx, workspace);
+    const [template] = await workspaceTemplates(tx, workspace, [input.template]);
+    if (!template) return 'whatsapp_template_unavailable' as const;
+    const summary = renderWhatsAppTemplate(template.content, input.variables);
+    if (!summary) return 'whatsapp_invalid_variables' as const;
+    const [line] = await whatsappLines(tx, workspace, grant.numberId);
+    if (!line) return 'whatsapp_line_unavailable' as const;
+    const version = await loadCustomerVersion(tx, line.version);
+    if (await this.agents.invalidVersion(tx, workspace, version))
+      return 'whatsapp_line_unavailable' as const;
+    const schema = await getSchema(tx, workspace);
+    const object = schema.objectsByName.get(input.object);
+    if (
+      object?.state.class !== 'entity' ||
+      !authority.records.some(
+        (entry) => entry.operation === 'records.get' && entry.objectTypeId === object.id,
+      )
+    )
+      throw forbidden('the plan may not read the record it messages');
+    const record = await findLiveRecord(tx, workspace, schema, input.id).catch((error: unknown) => {
+      if (error instanceof AppError && error.status === 404) return null;
+      throw error;
+    });
+    if (!record || record.object_type_id !== object.id) return 'whatsapp_no_number' as const;
+    const numbers = await callableNumbers(tx, workspace, schema, version.definition, record.id);
+    const [to] = numbers;
+    if (numbers.length > 1) return 'whatsapp_number_ambiguous' as const;
+    if (!to) return 'whatsapp_no_number' as const;
+    if (locked) {
+      await lockPhoneBudget(tx);
+      // Number reassignment and the operator's WhatsApp switch share this lock.
+      const [active] = await whatsappLines(tx, workspace, grant.numberId, true);
+      if (!active || active.version !== line.version || active.number !== line.number)
+        return 'whatsapp_line_unavailable' as const;
+    }
+    const event =
+      schema.objectsByUniversalId.get(version.definition.event) ??
+      schema.objectsById.get(version.definition.event);
+    if (!event?.isEvent || event.state.status !== 'active')
+      return 'whatsapp_line_unavailable' as const;
+    return {
+      envelope: {
+        numberId: line.numberId,
+        from: line.number,
+        to,
+        sid: template.sid,
+        recordId: record.id,
+      },
+      template,
+      summary,
+      eventType: event.id,
+    };
+  }
+
+  async dispatch(lease: JobLease, actionId: string) {
+    const initial = await inWorkspace(this.sql, lease.workspaceId, (tx) =>
+      readAction(tx, lease.workspaceId, lease.jobId, actionId),
+    );
+    if (initial.status !== 'pending' || initial.dispatch_state !== 'reserved') return;
+    const envelope = envelopeSchema.parse(initial.resolved_input);
+    const input = jobWhatsAppRequestSchema.parse((initial.request as { input: unknown }).input);
+    const approval = await this.provider.lookup(envelope.sid).catch(() => null);
+    const prepared = await inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      await lockJobAdmission(tx, lease);
+      // Record mutations and deletes take this lock before touching their jobs.
+      await tx`select id from records where workspace_id=${lease.workspaceId}
+        and id=${envelope.recordId} for share`;
+      const { authority } = await admitJob(tx, lease, operation);
+      const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+      if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return;
+      const refuse = (reason: SendRefusal) => refuseReservedSend(tx, action, reason);
+      const stop = await sendRefusal(tx, lease, this.rules, { checkGap: false });
+      if (stop) {
+        await refuse(stop);
+        return;
+      }
+      if (!approval || !authority.messages?.templates.includes(input.template)) {
+        await refuse('whatsapp_template_unavailable');
+        return;
+      }
+      const current = await this.resolve(tx, lease, input, true);
+      if (typeof current === 'string') {
+        await refuse(current);
+        return;
+      }
+      if (requestHash(approval) !== requestHash(current.template.content)) {
+        await refuse('whatsapp_template_unavailable');
+        return;
+      }
+      if (requestHash(envelope) !== requestHash(current.envelope)) {
+        await refuse('whatsapp_recipient_changed');
+        return;
+      }
+      const submitted = await submitJobAction(tx, lease, actionId);
+      if (!submitted.dispatchGranted || !submitted.dispatch_nonce) return;
+      const [job] = await tx<{ focus_record_id: string | null }[]>`select focus_record_id
+        from jobs where id=${lease.jobId}`;
+      const snapshot = {
+        ...envelope,
+        eventType: current.eventType,
+        focus: job?.focus_record_id ?? null,
+        summary: `The business sent a WhatsApp message.\n${current.summary}`,
+      };
+      await tx`update job_actions set resolved_input=${tx.json(jsonValue(snapshot))} where id=${actionId}`;
+      return submitted.dispatch_nonce;
+    });
+    if (!prepared) return;
+    const url = new URL(whatsappStatusPath, this.publicOrigin);
+    url.search = new URLSearchParams({
+      workspace: lease.workspaceId,
+      action: actionId,
+      nonce: prepared,
+    }).toString();
+    let accepted: Awaited<ReturnType<WhatsAppProvider['send']>> | undefined;
+    let errorCode: string | undefined;
+    try {
+      accepted = await this.provider.send({
+        from: envelope.from,
+        to: envelope.to,
+        sid: envelope.sid,
+        variables: input.variables,
+        statusCallback: url.href,
+      });
+    } catch (error) {
+      if (error instanceof CustomerSendRefused)
+        errorCode = error.code ? `twilio_${error.code}` : 'whatsapp_refused';
+    }
+    if (accepted) {
+      await this.receive({
+        workspace: lease.workspaceId,
+        actionId,
+        nonce: prepared,
+        messageSid: accepted.messageSid,
+        from: envelope.from,
+        to: envelope.to,
+        status: twilioDelivery(accepted.status) ?? 'accepted',
+        ...(accepted.errorCode ? { errorCode: String(accepted.errorCode) } : {}),
+      });
+    } else {
+      await inWorkspace(this.sql, lease.workspaceId, (tx) =>
+        resolveJobAction(
+          tx,
+          lease.workspaceId,
+          actionId,
+          prepared,
+          errorCode
+            ? { status: 'failed', errorCode }
+            : { status: 'unknown', errorCode: 'dispatch_unconfirmed' },
+        ),
+      );
+    }
+  }
+
+  async receive(receipt: Receipt) {
+    const { workspace, actionId, nonce, messageSid, status } = receipt;
+    const accepted = await inWorkspace(this.sql, workspace, async (tx) => {
+      await lockSchemaShared(tx, workspace);
+      await lockJobConfiguration(tx, workspace);
+      const [ref] = await tx<{ job_id: string; plan_id: string }[]>`select j.id as job_id, j.plan_id
+        from job_actions a join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+        where a.workspace_id=${workspace} and a.id=${actionId} and a.kind='whatsapp' and a.dispatch_nonce=${nonce}`;
+      if (!ref) return false;
+      await lockPlanRouting(tx, workspace, ref.plan_id);
+      if (!(await lockJob(tx, workspace, ref.job_id))) return false;
+      const action = await readAction(tx, workspace, ref.job_id, actionId, true);
+      if (
+        action.status === 'failed' ||
+        (action.provider_message_id && action.provider_message_id !== messageSid)
+      )
+        return false;
+      const stored = snapshotSchema.parse(action.resolved_input);
+      if (stored.from !== receipt.from || stored.to !== receipt.to) return false;
+      const prior = resultSchema.safeParse(action.result);
+      const current = prior.success ? prior.data.status : undefined;
+      // Delivered and failed are terminal alternatives. Read can advance delivered.
+      if (current && (current === 'failed' || deliveryRank[status] <= deliveryRank[current]))
+        return true;
+      const reason =
+        status === 'failed'
+          ? receipt.errorCode
+            ? `twilio_${receipt.errorCode}`
+            : 'delivery_failed'
+          : null;
+      const result = { status, eventId: prior.success ? prior.data.eventId : null, reason };
+      if (action.status !== 'done') {
+        await resolveJobAction(tx, workspace, actionId, nonce, {
+          status: 'done',
+          result,
+          providerMessageId: messageSid,
+        });
+      } else {
+        await tx`update job_actions set result=${tx.json(result)} where id=${actionId}`;
+      }
+      if (reason)
+        await routeJobDelivery(tx, workspace, {
+          planId: ref.plan_id,
+          sourceKind: 'whatsapp_failure',
+          sourceScope: 'twilio',
+          sourceId: actionId,
+          kind: 'whatsapp_failure',
+          payload: { actionId, reason },
+          jobIds: [ref.job_id],
+        });
+      return true;
+    });
+    if (accepted) await this.logEvent(workspace, actionId);
+  }
+
+  private async logEvent(workspace: string, actionId: string) {
+    // Acceptance is already committed. A schema or event error leaves it intact.
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      await lockSchemaShared(tx, workspace);
+      await lockJobConfiguration(tx, workspace);
+      const [action] = await tx<
+        JobAction[]
+      >`select * from job_actions where workspace_id=${workspace}
+        and id=${actionId} and status='done' for update`;
+      if (!action?.dispatch_at) return;
+      const result = resultSchema.parse(action.result);
+      if (result.eventId) return;
+      const { eventType, focus, summary, recordId, to } = snapshotSchema.parse(
+        action.resolved_input,
+      );
+      const actor = { type: 'agent', id: action.job_id, name: 'Job' } as const;
+      const eventId = await logWhatsAppEvent(tx, workspace, actor, {
+        id: action.id,
+        eventType,
+        focus,
+        summary,
+        recordId,
+        to,
+        at: action.dispatch_at,
+      });
+      if (eventId)
+        await tx`update job_actions set result=${tx.json({ ...result, eventId })} where id=${actionId}`;
+    }).catch(() => log.warn(`Could not log WhatsApp action ${actionId} on the timeline`));
+  }
+}

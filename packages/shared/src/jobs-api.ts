@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Actor } from './actor.js';
 import type { JobPreviewEvidence } from './job-runtime.js';
 import type { CustomerOutcome } from './voice-agents.js';
+import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
 
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
@@ -61,6 +62,19 @@ export const jobGrantCeiling = z.strictObject({
     .optional()
     .describe(
       'Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published voice agent that speaks, and the workspace number it calls from. Leave it out otherwise.',
+    ),
+  messages: z
+    .strictObject({
+      numberId: z.uuid(),
+      templates: z
+        .array(z.uuid())
+        .min(1)
+        .max(50)
+        .refine((ids) => new Set(ids).size === ids.length),
+    })
+    .optional()
+    .describe(
+      'Send approved WhatsApp templates with whatsapp.send. Use IDs from get_job_capabilities.messages.',
     ),
   tools: z
     .array(
@@ -403,6 +417,10 @@ export type JobCapabilities = {
     agents: { agentId: string; name: string }[];
     numbers: { numberId: string; number: string; answeredBy: string | null }[];
   } | null;
+  messages?: {
+    numbers: { numberId: string; number: string; agent: string }[];
+    templates: WhatsAppTemplate[];
+  };
   tools: (JobGrantCeiling['tools'][number] & {
     label: string;
     inputSchema: unknown;
@@ -592,6 +610,7 @@ export type JobDeliveryKind =
   | 'note'
   | 'action_retry'
   | 'call'
+  | 'whatsapp_failure'
   | 'expiry';
 
 export type JobRunEnding =
@@ -611,6 +630,7 @@ export type JobActionView = {
   errorCode: string | null;
   retryRequestHash: string | null;
   /** On a phone call: how it went, once it ended, and its event, once logged. */
+  whatsapp?: { status: WhatsAppDeliveryStatus; eventId: string | null; reason: string | null };
   call?: { outcome: CustomerOutcome | null; eventId: string | null };
 };
 

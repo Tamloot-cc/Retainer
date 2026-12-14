@@ -4628,6 +4628,22 @@ export const customerNumbers = pgTable(
   ],
 ).enableRLS();
 
+export const whatsappTemplates = pgTable(
+  'whatsapp_templates',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    sid: text('sid').notNull(),
+    content: jsonb('content').notNull(),
+    createdBy: jsonb('created_by').$type<Actor>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.sid),
+    tenantPolicy('whatsapp_templates_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const voiceAgentLines = pgTable(
   'voice_agent_lines',
   {
@@ -5558,7 +5574,10 @@ export const jobActions = pgTable(
     index('job_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)
       .where(sql`${t.providerMessageId} is not null`),
-    check('job_action_kind', sql`${t.kind} in ('record_write','model','tool','agent_call','call')`),
+    check(
+      'job_action_kind',
+      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp')`,
+    ),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
       'job_action_dispatch',

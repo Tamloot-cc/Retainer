@@ -19,7 +19,10 @@ import type { JobTokenLease, RunTokens } from '../../extension-runtime/tokens.js
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 
+import type { OutboundWhatsApp } from '../../voice-agents/whatsapp-outbound.js';
+
 export interface JobRuntime {
+  whatsapp?: Pick<OutboundWhatsApp, 'receive'>;
   agentTool?(
     binding: AgentBinding,
     name: string,

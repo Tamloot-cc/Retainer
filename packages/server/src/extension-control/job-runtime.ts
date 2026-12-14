@@ -12,28 +12,34 @@ import { jobRecordActions } from '../jobs/record-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { outboundCalls } from '../voice-agents/calls.js';
 import { type CustomerDialer, VoiceAgents } from '../voice-agents/service.js';
+import { OutboundWhatsApp } from '../voice-agents/whatsapp-outbound.js';
+import { twilioTemplates, type WhatsAppProvider } from '../voice-agents/whatsapp-provider.js';
 
 export function jobRuntimeFrom(
   config: Config,
   sql: Sql,
   catalog: RuntimeCatalog,
   wakeTools?: () => Promise<void>,
-  dialer?: CustomerDialer,
+  transport?: { dialer: CustomerDialer; templates: WhatsAppProvider },
 ) {
   const secret = config.RETAINER_JOB_ENDING_SECRET;
   if (!secret) return undefined;
   const agent = !!agentTaskDriver(config);
-  const calls = outboundCalls(
-    sql,
-    new VoiceAgents(sql, {
-      ...customerApiConfig(config),
-      catalog,
-      accounts: !!config.RETAINER_AUTH_SECRET,
-      dialer,
-    }),
-    accountsMode(config) ? accountsOrigin(config) : config.RETAINER_PUBLIC_ORIGIN,
-    jobRules,
-  );
+  const origin = accountsMode(config) ? accountsOrigin(config) : config.RETAINER_PUBLIC_ORIGIN;
+  const agents = new VoiceAgents(sql, {
+    ...customerApiConfig(config),
+    catalog,
+    accounts: !!config.RETAINER_AUTH_SECRET,
+    dialer: transport?.dialer,
+  });
+  const calls = outboundCalls(sql, agents, origin, jobRules);
+  const twilio = agents.options.twilio;
+  const templates =
+    transport?.templates ?? (twilio && twilioTemplates(twilio.accountSid, twilio.authToken));
+  const whatsapp =
+    origin && new URL(origin).protocol === 'https:' && templates
+      ? new OutboundWhatsApp(sql, agents, templates, origin, jobRules)
+      : undefined;
   const broker = new JobActionBroker({
     sql,
     engine: new JobEngine(sql, secret, {
@@ -44,10 +50,15 @@ export function jobRuntimeFrom(
     ...(wakeTools ? { wakeTools } : {}),
     recordWrite: jobRecordActions(sql),
     ...(calls ? { calls } : {}),
+    ...(whatsapp ? { whatsapp } : {}),
     ...(agent ? { agent: { enqueue: enqueueJobAgent } } : {}),
     ...(config.RETAINER_MODEL_ORIGIN || config.RETAINER_MODEL_API_KEY
       ? { model: { enqueue: reserveModelAction } }
       : {}),
   });
-  return Object.assign(broker, agent ? { agentTool: jobAgentTool(sql, broker) } : {});
+  return Object.assign(
+    broker,
+    agent ? { agentTool: jobAgentTool(sql, broker) } : {},
+    whatsapp ? { whatsapp } : {},
+  );
 }
