@@ -1398,6 +1398,12 @@ signed approval bound to that session and the exact review.
   ledger. The worker claims a stable batch and starts a fresh sandbox. A
   settlement commits its ending, notes, timer and handled deliveries
   together. New deliveries stay pending for a later run.
+- **Schedule once.** The signed review binds a one-off's start instant and
+  IANA zone outside the plan input. The first lease must be inserted within
+  the one-hour window, using the database clock under the job lock after
+  validation. Inbox delivery can wake the queue at any time. A missed first
+  lease expires the job without a final run. Later leases follow the usual
+  fences, and Stop and the expiry sweep serialize with claims.
 - **Effects.** Each effect checks the current lease, membership, grant and
   account. The ledger binds the logical intent to the operation and input
   before dispatch. Gmail's accepted message can settle the ledger after a

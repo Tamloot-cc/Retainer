@@ -86,6 +86,7 @@ const draft: JobDraftReview = {
 it('titles the review card with the plan name and lists its schedule, limits and access plainly', async () => {
   vi.spyOn(api, 'jobDraftReview').mockResolvedValue(draft);
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
+    timeZone: 'UTC',
     objects: [],
     member: null,
     model: false,
@@ -176,6 +177,7 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
     ],
   });
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
+    timeZone: 'UTC',
     objects: [
       {
         id: patient,

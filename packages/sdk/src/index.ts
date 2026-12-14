@@ -409,6 +409,7 @@ export type {
   JobDraftReview,
   JobDraftStatus,
   JobPlanAuthoring,
+  JobStartAt,
 } from '@retainer/shared';
 
 export class RetainerClient {
@@ -2279,6 +2280,12 @@ export class RetainerClient {
   }
   stopJob(jobId: string) {
     return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/stop`, {});
+  }
+  acknowledgeMissedJobStart(jobId: string) {
+    return this.post<JobDetail>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/acknowledge-missed-start`,
+      {},
+    );
   }
   retryJob(jobId: string) {
     return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/retry`, {});

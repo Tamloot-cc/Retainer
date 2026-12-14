@@ -1,6 +1,6 @@
 # Automations
 
-**Status** · Workspace and reuse implemented. Scheduling and inbound follow-up remain proposed. Based on Retainer
+**Status** · Workspace, reuse and Schedule once implemented. Combined call setup and inbound follow-up remain proposed. Based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
 Existing jobs, plans and published voices carry over as they are.
 
@@ -211,7 +211,8 @@ confirmation, e.g. `{"at":"2026-12-14T10:00:00+02:00","timeZone":"Asia/Jerusalem
 
 - Default to the workspace zone. Clarify ambiguous dates, zones and
   repeated hours. Reject nonexistent times or offsets inconsistent with
-  the IANA zone. Keep the reviewed instant and zone across settings changes.
+  the IANA zone. For a repeated hour, the explicit offset selects its
+  occurrence. Keep the reviewed instant and zone across settings changes.
 - Require future timing at preparation and at Start, after both receipt
   replay checks. Reject scheduling on shared plans.
 - Show the first-lease window `[at, at + 60 minutes)` and exact closing
@@ -244,6 +245,10 @@ never stored. Waiting costs no run, send or execution day.
    attention**. No final run or effect. After a first lease use fenced
    recovery, never another Start. The owner clears the attention item with
    an idempotent acknowledgment stored as `missed_start_acknowledged_at`.
+   The owner can acknowledge even if the sweep has not yet processed the
+   job. The same transaction closes it and records the acknowledgment.
+   Needs attention shows the item to the owner while they can acknowledge
+   it. Completed keeps the missed start visible to authorized readers.
 5. Stop is unchanged. It prevents later claims and admissions. Already
    admitted actions may still complete and keep their evidence or Unknown
    outcome.

@@ -6,6 +6,7 @@ import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { admin, editor, jobVisible, member, planRows } from './jobs.js';
@@ -129,10 +130,13 @@ export async function listAutomations(
       ),
       job_rows as (
         select 'job'::text as kind,j.id,j.name,j.description,j.label,j.state,
-          jsonb_strip_nulls(jsonb_build_object('kind','once','at',case when j.state in ('waiting','needs_you') then j.timer_at end)) as start,
+          jsonb_strip_nulls(jsonb_build_object('kind','once',
+            'at',coalesce(j.next_check,j.start_at),
+            'timeZone',case when j.next_check is null then j.start_zone end,
+            'missed',case when j.missed_start then true end)) as start,
           j.attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
-          j.state in ('running','waiting') as active,
+          j.state in ('running','waiting','scheduled','queued') as active,
           j.changed_at,j.ended_at,j.voice_id,false as record_match
         from visible_jobs j
         where ${
@@ -307,13 +311,21 @@ function jobCandidates(tx: Tx, caller: Caller, available: boolean, visibleObject
     order by q.job_id,q.created_at desc,q.id desc
   ),
   visible_jobs as materialized (
-    select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,j.state,j.ended_at,j.timer_at,
+    select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,
+      case when timing.status='missed_start' then 'expired' else coalesce(timing.status,j.state) end as state,
+      case when timing.status='missed_start' then j.start_at+${startWindow(tx)}
+        else j.ended_at end as ended_at,
+      j.start_at,j.start_zone,timing.status='missed_start' as missed_start,
+      case when j.state in ('waiting','needs_you') and timing.status is null then j.timer_at end as next_check,
       q.id as question_id,j.authority#>>'{calls,agentId}' as voice_id,
       greatest(j.started_at,j.ended_at,q.created_at,recent.finished_at) as changed_at,
       array_remove(array[
         case when q.id is not null then 'question' end,
-        case when j.state='stuck' then 'stuck' end,
-        case when j.ended_at is null and voice.pause_reason<>'admin' then 'voice_blocked' end,
+        case when j.state='stuck' and timing.status is distinct from 'missed_start' then 'stuck' end,
+        case when timing.status='missed_start' and j.missed_start_acknowledged_at is null
+          and ${editor(caller)} and j.authority->>'principalUserId'=${member(caller)} then 'missed_start' end,
+        case when j.ended_at is null and timing.status is distinct from 'missed_start'
+          and voice.pause_reason<>'admin' then 'voice_blocked' end,
         case when j.ended_at is null and ${editor(caller)}
           and j.authority->>'principalUserId'=${member(caller)}
           and j.send_count<(j.limits->>'maxSends')::int and exists (
@@ -325,6 +337,7 @@ function jobCandidates(tx: Tx, caller: Caller, available: boolean, visibleObject
         ) then 'external_action' end
       ],null) as attention
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    cross join lateral (select ${jobStartStatus(tx)} as status) timing
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
       and r.deleted_at is null and r.object_type_id=any(${visibleObjects}::uuid[])
     left join assigned_questions q on q.job_id=j.id

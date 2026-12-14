@@ -1,8 +1,9 @@
-import type { Actor } from '@retainer/shared';
+import type { Actor, JobStartAt } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { promptingDelivery } from './plan-rules.js';
+import { startTimePassed } from './start-time.js';
 import { closeJob, fenceJobRun } from './state.js';
 import {
   type DeliveryKind,
@@ -203,16 +204,22 @@ export async function createJob(
     authority: JobAuthority;
     limits: JobLimits;
     startedBy: Actor;
+    startAt?: JobStartAt;
     unavailable?: string;
   },
 ) {
-  const [job] = await tx<
-    JobView[]
-  >`insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,
-    input,state,authority,started_by,expires_at,limits,state_reason)
-    values(${workspaceId},${input.planId},${input.planKind},${input.versionId},${input.keyMode},${input.focusRecordId},
-      ${tx.json(jsonValue(input.input))},${input.unavailable ? 'stuck' : 'running'},${tx.json(jsonValue(input.authority))},${tx.json(jsonValue(input.startedBy))},
-      clock_timestamp()+${input.limits.maxDays}*interval '24 hours',${tx.json(jsonValue(input.limits))},${input.unavailable ?? null}) returning *`;
+  const [job] = await tx<JobView[]>`with timing as (
+    select clock_timestamp() as requested_at,${input.startAt?.at ?? null}::timestamptz as start_at
+  )
+  insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,
+    input,state,authority,started_by,started_at,start_at,start_zone,expires_at,limits,state_reason)
+    select ${workspaceId},${input.planId},${input.planKind},${input.versionId},${input.keyMode},${input.focusRecordId},
+      ${tx.json(jsonValue(input.input))},${input.unavailable ? 'stuck' : input.startAt ? 'waiting' : 'running'},
+      ${tx.json(jsonValue(input.authority))},${tx.json(jsonValue(input.startedBy))},requested_at,start_at,
+      ${input.startAt?.timeZone ?? null},coalesce(start_at,requested_at)+${input.limits.maxDays}*interval '24 hours',
+      ${tx.json(jsonValue(input.limits))},${input.unavailable ?? null}
+    from timing where start_at is null or start_at>requested_at returning *`;
+  if (!job && input.startAt) throw startTimePassed();
   if (!job) throw new Error('job insert returned no row');
   return job;
 }

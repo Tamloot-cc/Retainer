@@ -1891,6 +1891,20 @@
       "when": 1797242599860,
       "tag": "0269_whatsapp_templates_access",
       "breakpoints": true
+    },
+    {
+      "idx": 270,
+      "version": "7",
+      "when": 1797253555149,
+      "tag": "0270_jobs_schedule_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 271,
+      "version": "7",
+      "when": 1797253557841,
+      "tag": "0271_jobs_schedule_once_discovery",
+      "breakpoints": true
     }
   ]
 }

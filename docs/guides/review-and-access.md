@@ -10,6 +10,11 @@ Review also collects schema proposals, possible duplicates, unresolved event par
 
 Agents prepare dashboards, views, voice agents, jobs, merges, and deletes for browser confirmation. The review link shows the change and affected records. Work waits for your confirmation. Admins publish voice agents from their pages.
 
+For a scheduled automation, review the exact date, time zone and closing
+time. The first run can begin during that one-hour window. Calls and sends
+can happen later. Cancel it from the job page, or acknowledge a missed start
+in Automations. Scheduling again takes a new review.
+
 ## Manage people and agents
 
 In accounts mode, open **Settings → Workspace**. Viewers read. Editors also write and review. Workspace admins manage roles, agents, and schema and can add existing organization members. Organization owners and admins invite new people.

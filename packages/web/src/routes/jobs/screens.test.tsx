@@ -83,6 +83,7 @@ const stats = (live: Partial<JobPlanStats['live']>, ended: JobPlanStats['ended']
 
 beforeEach(() => {
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
+    timeZone: 'UTC',
     objects: [],
     member: null,
     model: false,

@@ -25,6 +25,7 @@ const attention = z.enum([
   'review',
   'voice_blocked',
   'voice_review',
+  'missed_start',
 ]);
 const automationItem = z.object({
   ref: automationRef,
@@ -46,6 +47,8 @@ const automationItem = z.object({
     label: z.string().optional(),
     operation: z.enum(['create', 'update']).optional(),
     at: z.iso.datetime({ offset: true }).optional(),
+    timeZone: z.string().optional(),
+    missed: z.literal(true).optional(),
   }),
   state: z.enum([
     'active',
@@ -55,9 +58,11 @@ const automationItem = z.object({
     'draft',
     'expired',
     'needs_you',
+    'queued',
     'paused',
     'ready',
     'running',
+    'scheduled',
     'stopped',
     'stuck',
     'waiting',

@@ -43,12 +43,20 @@ returns an error.
 
 | Intent | Input beyond `kind` and the full `version` | Result |
 | --- | --- | --- |
-| Prepare a one-off | `input` and optional `focusRecordId` | A private plan with its first candidate and exact starting inputs |
+| Prepare a one-off | `input`, optional `focusRecordId`, and optional `startAt: { at, timeZone }` | A private plan with its first candidate, exact starting inputs and timing |
 | Prepare a shared plan | Optional proposed `triggers` | A shared plan with its first pending version |
 | Edit an existing shared plan | `target: { planId, expectedActiveVersionId }` and optional proposed `triggers` | A pending version on the same plan. The expected active version is `null` when the plan has none |
 | Refine a draft before approval or Start | `revisesDraftId` and the complete revised payload, including any shared edit target | A new candidate on the same plan. The previous draft becomes superseded |
 
+For a scheduled one-off, default to the workspace `timeZone` from Jobs
+capabilities. Resolve ambiguities with the person, including which
+occurrence they mean during a repeated hour. Supply a future ISO timestamp
+whose explicit offset matches the zone. Keep timing outside the executable
+input. Omit `startAt` for Now. Shared plans use their own start rules.
+
 On a follow-up, check the exact draft's status before preparing a revision.
+Carry over the stored `startAt` from status when refining a scheduled draft
+unless the person changes the time or chooses Now.
 For an already approved shared version, read the current active version and
 prepare an edit. For a one-off that already started, a new Start is a separate
 request. Approval of a shared edit applies to future Starts. Live jobs
@@ -75,7 +83,7 @@ committed receipts when requests are replayed.
 Create the candidate version and its review reference in one transaction.
 Store the review's workspace, preparing actor, verified member, plan and
 version IDs, and any base version or predecessor. Store the exact one-off
-focus, input, and stable Start request ID, or the proposed shared triggers.
+focus, input, timing and stable Start request ID, or the proposed shared triggers.
 Store the definition once on the version. Chat history and the URL carry the
 reference. Derive identity from the credential and use the existing workspace
 and version deletion rules for the review, including private starting input.
@@ -101,13 +109,20 @@ The card and page show the name as the title with the description under it,
 then the goal as the instructions, completion criteria, exact version, plan
 code, limits, an Access list (permissions and the mailbox each send uses), and
 acting member and account where applicable.
-For a one-off, show the focus and starting inputs. Use the existing
+For a one-off, show the focus, starting inputs and timing. A scheduled
+review shows the reviewed zone, the scheduled date and the exact closing
+time of the one-hour first-run window. Calls and sends can occur later.
+Use the existing
 browser-only Start preparation and proof with the stored request ID. The
-server rechecks the reviewed version, input, focus, account binding, and
+server rechecks the reviewed version, input, focus, timing, account binding and
 browser credential at confirmation. Record the resulting job ID against the
 exact draft in the Start transaction. Any current authorized browser session
 of the owner can see that the draft started and open the job. Receipt replay
 still requires the browser credential that approved Start.
+
+Stop cancels a scheduled job. After cancellation or a missed start,
+**Schedule again** opens Chat for a fresh one-off review. Keep the earlier
+job and its history. See [Schedule once](automations.md#5-once-at-a-particular-time).
 
 For a shared plan, show the version being edited, existing triggers, and
 any proposed additions separately. Collect account consent from the named

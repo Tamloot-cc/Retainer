@@ -29,6 +29,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { jobExternalLabels } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
+import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
 import {
   type JobAccountBinding,
   type JobAuthority,
@@ -98,6 +99,10 @@ type JobRow = {
   state: JobState;
   started_by: Actor;
   started_at: Date;
+  start_at: Date | null;
+  start_zone: string | null;
+  start_status: JobView['startStatus'] | null;
+  missed_start_acknowledged_at: Date | null;
   ended_at: Date | null;
   expires_at: Date;
   outcome: string | null;
@@ -280,6 +285,11 @@ function presentJob(row: JobRow): JobView {
     stateReason: row.state_reason,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
+    ...startTiming(row),
+    ...(row.start_status && { startStatus: row.start_status }),
+    ...(row.missed_start_acknowledged_at && {
+      missedStartAcknowledgedAt: row.missed_start_acknowledged_at.toISOString(),
+    }),
     endedAt: row.ended_at?.toISOString() ?? null,
     outcome: row.outcome,
     timer:
@@ -326,6 +336,7 @@ export function jobRows(tx: Tx, caller: Caller) {
   return tx`select j.id,j.plan_id,j.version_id,v.name,v.description,v.goal,v.completion_criteria,j.focus_record_id,r.label,
       j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
+      j.start_at,j.start_zone,j.missed_start_acknowledged_at,${jobStartStatus(tx)} as start_status,
       j.authority->>'principalUserId' as principal
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
@@ -591,6 +602,7 @@ export class JobReads {
         sendCount: job.send_count,
         calls: !!authority.calls,
         canControl,
+        ...(job.start_at && ownsJob && editor(caller) && { canManageSchedule: true }),
         ...(row.reusable && ownsJob && editor(caller) && { canMakeReusable: true }),
         ...(row.shown_plan && { automationPlanId: job.plan_id }),
         ...(authority.calls && { voiceId: authority.calls.agentId }),

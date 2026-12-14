@@ -34,10 +34,10 @@ import {
   stateReasonText,
   wokeText,
 } from './plain.js';
-import { JobStateBadge } from './state.js';
+import { JobStartWindow, jobTimingCopy } from './start-window.js';
+import { isLive, JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const isLive = (job: JobDetail) => !['done', 'stopped', 'expired'].includes(job.state);
 
 function JobTime({ value }: { value: string }) {
   return <time dateTime={value}>{date.format(new Date(value))}</time>;
@@ -85,20 +85,83 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const { session } = useWorkspace();
   const [noteOpen, setNoteOpen] = useState(false);
   const reuse = useStartChat();
+  const reschedule = useStartChat();
   const canReuse = job.canMakeReusable && session.agentAvailable;
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: queryKey.slice(0, -1) });
   const control = useMutation({
-    mutationFn: (action: 'stop' | 'retry') =>
-      action === 'stop' ? api.stopJob(job.id) : api.retryJob(job.id),
+    mutationFn: (action: 'stop' | 'retry' | 'acknowledge') => {
+      if (action === 'acknowledge') return api.acknowledgeMissedJobStart(job.id);
+      return action === 'stop' ? api.stopJob(job.id) : api.retryJob(job.id);
+    },
     onSuccess: (updated) => {
       client.setQueryData(queryKey, updated);
       void refresh();
     },
   });
   const live = isLive(job);
+  const timing = jobTimingCopy();
+  const missed = job.startStatus === 'missed_start';
+  const canReschedule =
+    job.canManageSchedule &&
+    job.runsStarted === 0 &&
+    (missed || job.stateReason === 'person_stopped') &&
+    session.agentAvailable;
+  const canAcknowledge = job.canManageSchedule && missed && !job.missedStartAcknowledgedAt;
   const { tools } = useJobWords();
   const noun = job.limits.maxSends > 0 ? 'send' : null;
+  const liveControls =
+    job.canControl && live ? (
+      <div className="flex flex-wrap gap-2">
+        {job.state === 'stuck' ? (
+          <Button
+            touch
+            variant="primary"
+            disabled={control.isPending}
+            onClick={() => control.mutate('retry')}
+          >
+            Retry job
+          </Button>
+        ) : null}
+        <Button
+          touch
+          variant="outline"
+          disabled={control.isPending}
+          onClick={() => control.mutate('stop')}
+        >
+          {job.startAt && job.runsStarted === 0 ? timing.cancel : 'Stop this job'}
+        </Button>
+      </div>
+    ) : null;
+  const scheduleControls =
+    canReschedule || canAcknowledge ? (
+      <div className="flex flex-wrap gap-2">
+        {canReschedule && (
+          <Button
+            touch
+            variant="primary"
+            disabled={reschedule.isPending}
+            onClick={() =>
+              reschedule.mutate(
+                `Help me schedule my one-off job ${job.id} again. Read its goal with get_job_reuse_context. Confirm the target and ask for a new time, then prepare a fresh one-off draft for review. Leave the original job alone.`,
+              )
+            }
+          >
+            {timing.newTime}
+          </Button>
+        )}
+        {canAcknowledge && (
+          <Button
+            touch
+            variant="outline"
+            disabled={control.isPending}
+            onClick={() => control.mutate('acknowledge')}
+          >
+            {timing.acknowledge}
+          </Button>
+        )}
+      </div>
+    ) : null;
   return (
     <Page
       breadcrumbs={
@@ -110,41 +173,30 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       }
       title={job.focus ? (job.focus.label ?? 'Untitled record') : job.name}
       {...(job.description ? { description: job.description } : {})}
-      actions={
-        job.canControl && live ? (
-          <div className="flex flex-wrap gap-2">
-            {job.state === 'stuck' ? (
-              <Button
-                touch
-                variant="primary"
-                disabled={control.isPending}
-                onClick={() => control.mutate('retry')}
-              >
-                Retry job
-              </Button>
-            ) : null}
-            <Button
-              touch
-              variant="outline"
-              disabled={control.isPending}
-              onClick={() => control.mutate('stop')}
-            >
-              Stop this job
-            </Button>
-          </div>
-        ) : undefined
-      }
+      actions={job.startAt ? undefined : liveControls}
     >
       <Stack>
-        {(control.error || reuse.error) && (
-          <Notice error>{(control.error ?? reuse.error)?.message}</Notice>
+        {(control.error || reuse.error || reschedule.error) && (
+          <Notice error>{(control.error ?? reuse.error ?? reschedule.error)?.message}</Notice>
         )}
         <dl className="grid rounded-xl border border-border p-4 gap-x-4 gap-y-2 text-sm grid-cols-[max-content_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0">
           <dt className="font-medium">Status</dt>
           <dd className="space-y-1">
-            <JobStateBadge state={job.state} />
-            {stateReasonText(job) ? <p className="break-words">{stateReasonText(job)}</p> : null}
+            <JobStateBadge {...job} />
+            {missed ? (
+              <p>{timing.missedExplanation}</p>
+            ) : stateReasonText(job) ? (
+              <p className="break-words">{stateReasonText(job)}</p>
+            ) : null}
           </dd>
+          {job.startAt && (
+            <>
+              <dt className="font-medium">{timing.timing}</dt>
+              <dd>
+                <JobStartWindow startAt={job.startAt} />
+              </dd>
+            </>
+          )}
           {live && job.state !== 'stuck' && job.timer ? (
             <>
               <dt className="font-medium">Next look</dt>
@@ -180,7 +232,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               </dd>
             </>
           ) : null}
-          <dt className="font-medium">Started</dt>
+          <dt className="font-medium">{job.startAt ? timing.requested : 'Started'}</dt>
           <dd>
             <JobTime value={job.startedAt} />
           </dd>
@@ -192,6 +244,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               : ''}
           </dd>
         </dl>
+        {job.startAt && (liveControls ?? scheduleControls)}
         {canReuse && (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
@@ -435,7 +488,13 @@ function JobStory({
         />
       ) : null}
       {runs.data && !runRows.length ? (
-        <p className="text-sm text-muted-foreground">No runs yet. The first run starts soon.</p>
+        <p className="text-sm text-muted-foreground">
+          {job.startAt
+            ? isLive(job)
+              ? jobTimingCopy().noRunsYet
+              : jobTimingCopy().neverRan
+            : 'No runs yet. The first run starts soon.'}
+        </p>
       ) : null}
       <Timeline label="Runs">
         {runRows.map((run) => {

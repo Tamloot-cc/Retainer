@@ -8,6 +8,7 @@ LiveStates == WaitingStates \cup {"Running", "Stuck"}
 TerminalStates == {"Done", "Stopped", "Expired"}
 Endings == {"wait", "ask", "finish"}
 DeadlineStates == {"Before", "Due", "FinalStarted"}
+StartWindows == {"Immediate", "Before", "Open", "Closed"}
 Tokens == 1..MaxAttempts
 ExternalIds == 1..DeliveryCount
 StartId == 0
@@ -59,15 +60,18 @@ AbandonEffect ==
     THEN [effect EXCEPT !.outcome = "Unknown"]
     ELSE effect
 
-Init ==
+InitWith(window) ==
     /\ job = [phase |-> "New", batch |-> NoBatch, lease |-> 0,
                lastToken |-> 0, runs |-> 0, slotReserved |-> FALSE,
                failures |-> 0, deadline |-> "Before", access |-> TRUE,
                timer |-> 0, question |-> FALSE, version |-> 1,
-               runVersion |-> 1, refused |-> FALSE, stopRule |-> FALSE]
+               runVersion |-> 1, refused |-> FALSE, stopRule |-> FALSE,
+               startWindow |-> window, missedStart |-> FALSE]
     /\ inbox = {} /\ handled = {} /\ notes = 0 /\ runLog = <<>>
     /\ timerCandidate = 0 /\ effect = NoEffect
     /\ activeVersion = 1 /\ recordMatches = FALSE
+
+Init == InitWith("Immediate")
 
 Start ==
     /\ job.phase = "New"
@@ -95,6 +99,9 @@ ClaimGuard(retry) ==
     /\ IF retry THEN job.phase = "Stuck" ELSE job.phase \in WaitingStates
     /\ job.access
     /\ Pending # {} \/ AtDeadline \/ retry \/ job.slotReserved
+    /\ job.runs > 0 \/ job.startWindow \in {"Immediate", "Open"}
+       \/ (Mutation = "earlyFirstClaim" /\ job.startWindow = "Before")
+       \/ (Mutation = "lateFirstClaim" /\ job.startWindow = "Closed")
 
 Claim(retry, seen) ==
     LET token == job.lastToken + 1
@@ -213,10 +220,22 @@ Stop ==
     /\ effect' = AbandonEffect
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, env>>
 
+AdvanceStartWindow ==
+    /\ Live
+    /\ job.startWindow \in {"Before", "Open"}
+    /\ job' = [job EXCEPT !.startWindow = IF @ = "Before" THEN "Open" ELSE "Closed"]
+    /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
+
+ExpireMissedStart ==
+    /\ Live /\ job.startWindow = "Closed" /\ job.runs = 0
+    /\ job' = [EndJob(job, "Expired") EXCEPT !.missedStart = TRUE]
+    /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
+
 ReachDeadline ==
     LET due == [Fence(job) EXCEPT !.deadline = "Due"]
     IN
     /\ Live /\ ~AtDeadline
+    /\ job.startWindow = "Immediate" \/ job.runs > 0
     /\ job' = IF job.phase = "Stuck" \/ job.runs = MaxRuns
                THEN EndJob(due, "Expired")
                ELSE [due EXCEPT !.phase = IdlePhase]
@@ -302,6 +321,8 @@ Next ==
     \/ FireTimer
     \/ DiscardTimerCandidate
     \/ Stop
+    \/ AdvanceStartWindow
+    \/ ExpireMissedStart
     \/ ReachDeadline
     \/ ExpireFinalWindow
     \/ RevokeAccess
@@ -311,6 +332,7 @@ Next ==
     \/ ChangeRecord
 
 Spec == Init /\ [][Next]_vars
+ScheduledSpec == InitWith("Before") /\ [][Next]_vars
 
 TypeOK ==
     /\ job \in [phase : {"New"} \cup LiveStates \cup TerminalStates,
@@ -319,7 +341,8 @@ TypeOK ==
               runs : 0..MaxRuns, slotReserved : BOOLEAN, failures : 0..2,
               deadline : DeadlineStates, access : BOOLEAN, timer : 0..MaxAttempts,
               question : BOOLEAN, version : Versions, runVersion : Versions,
-              refused : BOOLEAN, stopRule : BOOLEAN]
+              refused : BOOLEAN, stopRule : BOOLEAN,
+              startWindow : StartWindows, missedStart : BOOLEAN]
     /\ activeVersion \in Versions /\ recordMatches \in BOOLEAN
     /\ inbox \subseteq DeliveryIds /\ handled \subseteq inbox
     /\ notes \in 0..MaxAttempts /\ timerCandidate \in 0..MaxAttempts
@@ -345,6 +368,16 @@ TimerAndEffectAgree ==
 TerminalCleanup ==
     Terminal => job.lease = 0 /\ job.timer = 0 /\ job.batch = NoBatch
                 /\ ~job.slotReserved /\ ~job.question
+
+FirstLeaseInStartWindow ==
+    [][job.runs = 0 /\ job'.runs > 0 => job.startWindow \in {"Immediate", "Open"}]_vars
+
+MissedStartHasNoRun ==
+    job.missedStart => job.phase = "Expired" /\ job.startWindow = "Closed"
+        /\ job.runs = 0 /\ job.deadline = "Before" /\ effect = NoEffect
+
+ClosingMissedStartPreservesInbox ==
+    [][ExpireMissedStart => UNCHANGED <<inbox, handled, notes, runLog, effect>>]_vars
 
 DoneHasNoPending == job.phase = "Done" => Pending = {}
 

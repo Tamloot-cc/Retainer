@@ -258,6 +258,8 @@ function AutomationRow({
 }) {
   const { ref, start, state, attention, counts, name, description, recordLabel, exceptions } = item;
   const copy = automationCopy();
+  const otherAttention = attention.filter((reason) => reason !== 'missed_start');
+  const originalZone = start.timeZone !== timeZone ? start.timeZone : undefined;
   const startLabel =
     start.kind === 'record_change' && start.operation === 'create'
       ? copy.onCreate
@@ -287,18 +289,19 @@ function AutomationRow({
                 </span>
               )}
               {start.at && (
-                <span>
-                  · {start.kind === 'schedule' ? copy.nextStart : copy.nextCheck}{' '}
-                  <bdi>
-                    <time dateTime={start.at}>
-                      {new Intl.DateTimeFormat(undefined, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                        timeZone,
-                      }).format(new Date(start.at))}
-                    </time>
-                  </bdi>
-                </span>
+                <>
+                  <span>
+                    ·{' '}
+                    {!start.timeZone &&
+                      (start.kind === 'schedule' ? copy.nextStart : copy.nextCheck)}{' '}
+                    <AutomationTime at={start.at} zone={timeZone} showZone={!!originalZone} />
+                  </span>
+                  {originalZone && (
+                    <span>
+                      · <AutomationTime at={start.at} zone={originalZone} showZone />
+                    </span>
+                  )}
+                </>
               )}
               {!!counts?.active && (
                 <span>
@@ -326,7 +329,7 @@ function AutomationRow({
             )}
             {!(state === 'needs_you' && attention.length > 0) && (
               <Badge tone={state === 'done' || state === 'active' ? 'success' : undefined}>
-                {copy.states[state]}
+                {start.missed ? copy.reasons.missed_start : copy.states[state]}
               </Badge>
             )}
           </div>
@@ -337,10 +340,10 @@ function AutomationRow({
           aria-hidden
         />
       </AutomationLink>
-      {attention.length > 0 && (
+      {otherAttention.length > 0 && (
         <div className="px-4 pb-3 text-sm">
           {exceptions.length > 0 &&
-            attention.some((reason) =>
+            otherAttention.some((reason) =>
               [
                 'blocked_trigger',
                 'failure_pause',
@@ -350,7 +353,7 @@ function AutomationRow({
               ].includes(reason),
             ) && (
               <p className="mb-1 text-muted-foreground">
-                {attention
+                {otherAttention
                   .filter((reason) =>
                     [
                       'blocked_trigger',
@@ -381,11 +384,25 @@ function AutomationRow({
             </ul>
           ) : (
             <p className="text-muted-foreground">
-              {attention.map((reason) => copy.reasons[reason]).join(' · ')}
+              {otherAttention.map((reason) => copy.reasons[reason]).join(' · ')}
             </p>
           )}
         </div>
       )}
     </li>
+  );
+}
+
+function AutomationTime({ at, zone, showZone }: { at: string; zone: string; showZone: boolean }) {
+  const formatted = new Intl.DateTimeFormat(automationLanguage(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: zone,
+  }).format(new Date(at));
+  return (
+    <bdi>
+      <time dateTime={at}>{formatted}</time>
+      {showZone ? ` ${zone}` : null}
+    </bdi>
   );
 }

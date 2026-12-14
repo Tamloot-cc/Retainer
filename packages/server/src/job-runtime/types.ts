@@ -7,6 +7,7 @@ import {
   type JobDeliveryKind,
   type JobPlanRules,
   type JobRecordActionConfig,
+  type JobStartAt,
   jobTriggerSource,
   reviewAnswerOptionSchema,
 } from '@retainer/shared';
@@ -181,6 +182,9 @@ export type JobView = {
   authority: JobAuthority;
   started_by: Actor;
   started_at: Date;
+  start_at: Date | null;
+  start_zone: string | null;
+  missed_start_acknowledged_at: Date | null;
   expires_at: Date;
   limits: JobLimits;
   runs_started: number;
@@ -351,6 +355,7 @@ export type PrepareJobStart = {
   expectedVersionId: string;
   focusRecordId?: string | null;
   input: JobInput;
+  startAt?: JobStartAt;
 };
 export type StartJob = PrepareJobStart & { approvalProof?: string };
 export type PreparedJobStart = {
@@ -366,6 +371,7 @@ export type PreparedJobStart = {
   focusLabel: string | null;
   permissions: string[];
   input: JobInput;
+  startAt?: JobStartAt;
   accounts: JobAccountBinding[];
   grant: JobGrantCeiling;
   limits: JobLimits;

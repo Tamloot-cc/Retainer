@@ -7,6 +7,7 @@ import type {
 } from '@retainer/shared';
 import { jobGrantCeiling } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { startTiming } from '../job-runtime/start-time.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
 export type JobDraftRow = {
@@ -21,6 +22,8 @@ export type JobDraftRow = {
   prepare_hash: string | null;
   start_request_id: string | null;
   start_input: JobPrepareInput['input'] | null;
+  start_at: Date | null;
+  start_zone: string | null;
   focus_record_id: string | null;
   started_job_id: string | null;
   proposed_triggers: NonNullable<Extract<JobAuthoringInput, { kind: 'shared' }>['triggers']>;
@@ -92,6 +95,7 @@ export function draftStartInput(row: JobDraftRow): JobPrepareInput {
   return {
     expectedVersionId: row.version_id,
     ...(row.focus_record_id ? { focusRecordId: row.focus_record_id } : {}),
+    ...startTiming(row),
     input: row.start_input,
   };
 }

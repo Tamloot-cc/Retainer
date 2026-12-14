@@ -867,6 +867,13 @@ out (§19).
 
 ## 14. What the screens need
 
+[Automations](automations.md#3-the-workspace) is the entry point for Jobs.
+One-offs can start now or have a reviewed time. Their first run must begin
+within the one-hour [start window](automations.md#5-once-at-a-particular-time).
+The workspace shows Scheduled before the window, Queued inside it, and a
+missed start in Needs attention after it closes. Shared plan schedules
+continue to use the trigger rules above.
+
 The redesign is separate work. This is what the data now supports:
 
 | Screen      | Shows                                                                                                                           | From                                   |

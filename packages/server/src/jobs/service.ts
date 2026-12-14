@@ -30,6 +30,7 @@ import {
   jobPlanRules,
   jobPlanVersionInput,
   jobRecordActionConfig,
+  jobStartAt,
   sameActor,
   WORKSPACE_ROLE_SCOPES,
   type WorkspaceRole,
@@ -69,6 +70,12 @@ import {
   saveReceipt,
 } from '../job-runtime/delivery.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
+import {
+  closeMissedStart,
+  missedStart,
+  startTimePassed,
+  startTiming,
+} from '../job-runtime/start-time.js';
 import {
   closeJob,
   fenceJobRun,
@@ -603,6 +610,7 @@ export class Jobs {
     return {
       ...jobDraftReference(draft, this.options.publicOrigin),
       state: jobDraftState(draft),
+      ...startTiming(draft),
       ...(successor && (!access || this.ownsDraft(successor, access))
         ? { successor: jobDraftReference(successor, this.options.publicOrigin) }
         : {}),
@@ -757,30 +765,34 @@ export class Jobs {
       if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
       const saved = await this.insertVersion(tx, caller, plan, version);
       const requestId = isOneOff ? randomUUID() : null;
+      const timing = isOneOff && draft.startAt ? jobStartAt.parse(draft.startAt) : undefined;
+      if (timing && new Date(timing.at) <= (await jobClock(tx))) throw startTimePassed();
       const [inserted] = await tx<{ id: string }[]>`
         insert into job_drafts(workspace_id,plan_id,version_id,prepared_by,member_id,identity,
           base_version_id,creates_plan,predecessor_id,prepare_key,prepare_hash,start_request_id,
-          start_input,focus_record_id,proposed_triggers)
+          start_input,focus_record_id,start_at,start_zone,proposed_triggers)
         values(${workspaceId},${plan.id},${saved.id},${tx.json(jsonValue(caller.actor))},${access.userId},
           ${access.identity},${plan.active_version_id},${createsPlan},${predecessor?.id ?? null},${prepareKey},
           ${hash},${requestId},${startInput ? tx.json(startInput) : null},${focus},
+          ${timing?.at ?? null},${timing?.timeZone ?? null},
           ${tx.json(draft.kind === 'shared' ? (draft.triggers ?? []) : [])}) returning id`;
       if (!inserted) throw new Error('job draft insert returned no row');
       const review = await findJobDraft(tx, workspaceId, { id: inserted.id });
       if (!review) throw new Error('job draft disappeared');
       const reference = jobDraftReference(review, this.options.publicOrigin);
-      const legacy: JobDraftCard | undefined = access.legacyChat
-        ? requestId
-          ? { kind: 'job_start', planId: plan.id, requestId, start: draftStartInput(review) }
-          : {
-              kind: 'job_plan',
-              planId: plan.id,
-              versionId: saved.id,
-              name: saved.name,
-              goal: saved.goal,
-              ...(draft.kind === 'shared' && draft.triggers ? { triggers: draft.triggers } : {}),
-            }
-        : undefined;
+      const legacy: JobDraftCard | undefined =
+        access.legacyChat && !timing
+          ? requestId
+            ? { kind: 'job_start', planId: plan.id, requestId, start: draftStartInput(review) }
+            : {
+                kind: 'job_plan',
+                planId: plan.id,
+                versionId: saved.id,
+                name: saved.name,
+                goal: saved.goal,
+                ...(draft.kind === 'shared' && draft.triggers ? { triggers: draft.triggers } : {}),
+              }
+          : undefined;
       return { reference, legacy };
     });
   }
@@ -1626,6 +1638,8 @@ export class Jobs {
     input: PrepareJobStart,
     identity: { userId: string; credential: string },
   ) {
+    const startAt = input.startAt && jobStartAt.parse(input.startAt);
+    if (startAt && plan.kind !== 'one_off') throw fieldError('only one-off jobs can be scheduled');
     if (
       plan.status === 'archived' ||
       plan.status === 'paused' ||
@@ -1660,6 +1674,7 @@ export class Jobs {
       principalUserId: identity.userId,
       accounts,
       limits: version.limits,
+      ...(startAt && { startAt }),
     };
     return {
       ...prepared,
@@ -1694,13 +1709,16 @@ export class Jobs {
     input: PrepareJobStart,
     requestId?: string,
   ) {
-    const { draft, focusRecordId, normalizedInput } = prepared;
+    const { draft, focusRecordId, normalizedInput, startAt } = prepared;
+    if (startAt && !draft) throw fieldError('a scheduled job needs a prepared draft');
     if (
       draft &&
       (jobDraftState(draft) !== 'pending' ||
         draft.focus_record_id !== focusRecordId ||
         draft.focus_record_id !== (input.focusRecordId ?? null) ||
         requestHash(draft.start_input) !== requestHash(normalizedInput) ||
+        (draft.start_at?.getTime() ?? null) !== (startAt ? Date.parse(startAt.at) : null) ||
+        draft.start_zone !== (startAt?.timeZone ?? null) ||
         (requestId !== undefined && draft.start_request_id !== requestId))
     )
       throw staleVersion();
@@ -1716,6 +1734,8 @@ export class Jobs {
       const plan = await this.plan(tx, caller, planId, identity.admin);
       const candidate = await this.prepare(tx, caller, plan, input, identity);
       this.requireDraftStart(candidate, input);
+      if (candidate.startAt && new Date(candidate.startAt.at) <= (await jobClock(tx)))
+        throw startTimePassed();
       const { version, normalizedInput: _input, draft: _draft, ...prepared } = candidate;
       return { ...prepared, source: version.source, grant: version.grant_ceiling };
     });
@@ -2094,6 +2114,7 @@ export class Jobs {
         limits: version.limits,
         authority,
         startedBy: caller.actor,
+        startAt: prepared.startAt,
       });
       const receipt = await saveReceipt(
         tx,
@@ -2478,10 +2499,9 @@ export class Jobs {
       });
       if (job.state !== 'stuck') throw conflict('job_not_stuck', 'only Stuck jobs can be retried');
       const run = await openRun(tx, job);
-      if (
-        job.expires_at <= (await jobClock(tx)) ||
-        (!run && job.runs_started >= job.limits.maxRuns)
-      )
+      const now = await jobClock(tx);
+      if (missedStart(job, now)) throw startTimePassed();
+      if (job.expires_at <= now || (!run && job.runs_started >= job.limits.maxRuns))
         throw conflict('job_run_limit', 'the job has exhausted its run limit');
       await checkLiveAuthority(tx, caller.workspaceId, job);
       const [saved] = await tx<
@@ -2490,6 +2510,22 @@ export class Jobs {
         retry_after=null,next_run_at=clock_timestamp() where id=${jobId} returning *`;
       if (!saved) throw notFound('job');
       return saved;
+    });
+  }
+
+  async acknowledgeMissedStart(caller: Caller, jobId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity);
+      if (job.plan_kind !== 'one_off' || job.authority.principalUserId !== identity.userId)
+        throw notFound('job');
+      if (job.state_reason !== 'missed_start') {
+        if (!missedStart(job, await jobClock(tx)))
+          throw conflict('job_start_not_missed', 'Only a missed start can be acknowledged.');
+        await closeMissedStart(tx, job);
+      }
+      await tx`update jobs set missed_start_acknowledged_at=clock_timestamp()
+        where id=${jobId} and missed_start_acknowledged_at is null`;
     });
   }
 

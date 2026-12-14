@@ -5185,6 +5185,8 @@ export const jobDrafts = pgTable(
     prepareHash: text('prepare_hash'),
     startRequestId: uuid('start_request_id'),
     startInput: jsonb('start_input'),
+    startAt: timestamptz('start_at'),
+    startZone: text('start_zone'),
     focusRecordId: uuid('focus_record_id'),
     startedJobId: uuid('started_job_id'),
     proposedTriggers: jsonb('proposed_triggers').notNull().default([]),
@@ -5206,6 +5208,11 @@ export const jobDrafts = pgTable(
         (${t.startRequestId} is not null or (${t.startedJobId} is null and ${t.focusRecordId} is null))`,
     ),
     check('job_drafts_prepare_key', sql`(${t.prepareKey} is null)=(${t.prepareHash} is null)`),
+    check(
+      'job_drafts_start_time',
+      sql`(${t.startAt} is null)=(${t.startZone} is null) and
+        (${t.startAt} is null or ${t.startRequestId} is not null)`,
+    ),
     tenantPolicy('job_drafts_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5311,6 +5318,9 @@ export const jobs = pgTable(
     startedBy: jsonb('started_by').$type<Actor>().notNull(),
     startedAt: timestamptz('started_at').notNull().default(sql`clock_timestamp()`),
     expiresAt: timestamptz('expires_at').notNull(),
+    startAt: timestamptz('start_at'),
+    startZone: text('start_zone'),
+    missedStartAcknowledgedAt: timestamptz('missed_start_acknowledged_at'),
     limits: jsonb('limits').notNull(),
     runsStarted: integer('runs_started').notNull().default(0),
     sendCount: integer('send_count').notNull().default(0),
@@ -5370,6 +5380,11 @@ export const jobs = pgTable(
     index('jobs_expiry_idx')
       .on(t.workspaceId, t.expiresAt, t.id)
       .where(sql`${t.state} in ${jobLiveStates}`),
+    index('jobs_first_start_idx')
+      .on(t.startAt, t.workspaceId)
+      .where(
+        sql`${t.startAt} is not null and ${t.runsStarted}=0 and ${t.state} in ${jobLiveStates}`,
+      ),
     check(
       'job_state',
       sql`${t.state} in ('running','waiting','needs_you','stuck','done','stopped','expired')`,
@@ -5380,6 +5395,11 @@ export const jobs = pgTable(
       sql`${t.keyMode}='occurrence' or (${t.keyMode}='record' and ${t.focusRecordId} is not null)`,
     ),
     check('job_timer_pair', sql`(${t.timerAt} is null)=(${t.timerReason} is null)`),
+    check(
+      'jobs_start_time',
+      sql`(${t.startAt} is null)=(${t.startZone} is null) and
+        (${t.startAt} is null or ${t.planKind}='one_off')`,
+    ),
     check('job_counters', sql`${t.runsStarted}>=0 and ${t.sendCount}>=0 and ${t.failureStreak}>=0`),
     tenantPolicy('jobs_workspace', t.workspaceId),
   ],
