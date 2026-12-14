@@ -2,6 +2,10 @@
 
 **Status** — Proposed, 2026-12-09.
 
+[Authoring and managing Automations](automation-authoring.md) defines
+a shared lifecycle across clients, including replacement of the Chat-only
+continuation in §4 and explicit routing decisions for shared edits.
+
 The [Automations workspace](automations.md) groups reusable plans and shows
 one-time jobs directly. In Chat, **New automation** uses the shared authoring
 guide. **Make reusable** opens a private conversation for the one-off's owner
@@ -59,8 +63,9 @@ Carry over the stored `startAt` from status when refining a scheduled draft
 unless the person changes the time or chooses Now.
 For an already approved shared version, read the current active version and
 prepare an edit. For a one-off that already started, a new Start is a separate
-request. Approval of a shared edit applies to future Starts. Live jobs
-continue to execute their pinned versions under their existing authority.
+request. Approval of a shared edit applies to future Starts. A run in
+flight keeps its version. Live shared jobs adopt the active version at
+their next fresh run under the [Jobs upgrade rules](jobs-upgrade.md#111-live-jobs-follow-the-active-version).
 
 Check the edit target while staging. At approval, the service compares the
 current active version to the candidate's stored base, including an explicit

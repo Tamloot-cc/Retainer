@@ -40,6 +40,8 @@ hold the design, the data model, the write rules and the web app's design.
 | [Duplicate record classification](specs/duplicate-record-classifier.md) | Proposed: API spike, OpenAI Decisions classifier and sourced merge explanations          |
 | [Dashboards](specs/dashboards.md)                                   | Proposed: live dashboards the agent writes in OpenUI Lang, pinned by people               |
 | [Modules](specs/modules.md)                                         | Parked: experimental features as switchable core modules; no module is planned            |
+| [Automations](specs/automations.md) | Implemented workspace, one-off scheduling and combined call setup |
+| [Authoring and managing Automations](specs/automation-authoring.md) | V1 implementation plan for Chat, MCP, the CLI and the SDK |
 | [Voice agents](specs/voice-agents.md)                               | Proposed: agents that answer customers by phone, browser call and WhatsApp message |
 
 ## Research

@@ -2,7 +2,13 @@
 
 **Status** · Workspace, reuse, Schedule once, combined call setup and inbound follow-up are implemented. The original proposal was based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
-Existing jobs, plans and published voices carry over as they are.
+That rollout preserved existing jobs, plans and published voices.
+
+[Authoring and managing Automations](automation-authoring.md) defines
+the next v1 cutover, including permission to discard test automations,
+cross-client continuation, continuous edits and scoped removal. Its
+[two-PR plan](automation-authoring.md#9-execution-in-two-prs) follows the
+three completed PRs recorded here.
 
 [Workspace](#3-the-workspace) · [Authoring](#4-creating-reviewing-and-reusing-work) ·
 [Scheduling](#5-once-at-a-particular-time) · [Outbound calls](#6-outbound-calls-and-combined-setup) ·
@@ -424,7 +430,9 @@ starts and pending inbound feeds.
 
 ## 9. Delivery
 
-Ship three PRs in this order. Each works on its own.
+The original three PRs shipped in this order. The rollout decisions below
+apply to that delivery. For new work, follow the [v1 implementation plan](automation-authoring.md#9-execution-in-two-prs)
+and its [cutover rules](automation-authoring.md#7-v1-assumptions-and-deliberate-limits).
 
 | PR | Scope | Exit check |
 | --- | --- | --- |
