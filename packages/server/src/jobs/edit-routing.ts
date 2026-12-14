@@ -1,4 +1,4 @@
-import type { JobEditRouting, JobTriggerSource } from '@retainer/shared';
+import type { AutomationRoutingRule, JobEditRouting } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -11,18 +11,7 @@ export type RoutingReview = {
 
 export async function currentRouting(tx: Tx, workspaceId: string, planId: string) {
   const triggers = await tx<
-    {
-      id: string;
-      status: 'enabled' | 'blocked';
-      mode: 'start' | 'wake';
-      source: JobTriggerSource;
-      keyMode: 'record' | 'occurrence' | null;
-      blockedCode: string | null;
-      afterPosition: string | null;
-      cutoff: string;
-      voiceVersionId: string | null;
-      lineAssigned: boolean | null;
-    }[]
+    AutomationRoutingRule[]
   >`select t.id,t.status,t.mode,t.source_spec as source,t.key_mode as "keyMode",
       t.blocked_code as "blockedCode",t.after_position::text as "afterPosition",
       to_char(t.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cutoff,

@@ -41,6 +41,7 @@ import {
   updateViewInTransaction,
   viewBuildSettings,
 } from '../views/service.js';
+import type { VoiceEditTarget } from '../voice-agents/automation-impact.js';
 import { requireDefinition } from '../voice-agents/definition.js';
 import { requireCustomerWrite, type VoiceAgents } from '../voice-agents/service.js';
 
@@ -79,9 +80,7 @@ export const prepareBuildSchema = z.discriminatedUnion('feature', [
 ]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
-type Target =
-  | z.infer<typeof revision>
-  | (z.infer<typeof voiceAgentTarget> & { expectedImpact?: string });
+type Target = z.infer<typeof revision> | VoiceEditTarget;
 type Definition =
   | z.infer<typeof dashboardDefinition>
   | StoredViewBuild
@@ -480,9 +479,9 @@ export class FeatureBuilds {
     caller: Caller,
     ownerId: string,
     definition: VoiceAgentDefinition,
-    target?: { id: string; expectedVersionId: string | null; expectedImpact?: string },
+    target?: VoiceEditTarget,
   ) {
-    const checked = requireDefinition(
+    requireDefinition(
       await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
     );
     const id = randomUUID();
@@ -496,7 +495,7 @@ export class FeatureBuilds {
       definition,
       target,
     );
-    return { id, warnings: checked.warnings };
+    return id;
   }
 
   async retireAutomationVoice(

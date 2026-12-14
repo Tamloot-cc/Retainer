@@ -7,10 +7,12 @@ import type {
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  automationCandidate,
+  automationPrepareInput,
   JobCapabilities,
   JobDraftInput,
 } from '@retainer/shared';
-import { automationCandidate, type automationPrepareInput } from '@retainer/shared';
+import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import { hasElevation, recheckCliDataWrite } from '../db/cli.js';
@@ -19,14 +21,16 @@ import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { inboundSource } from '../job-runtime/inbound-calls.js';
 import { findJobDraft, jobDraftState } from '../jobs/drafts.js';
+import { currentRouting } from '../jobs/edit-routing.js';
 import type { Jobs } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { admin, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
-import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
-import { ownedJob, planTarget, planWork, setupForResource } from './targets.js';
+import { ownedJob, planDefinition, planTarget, planWork, setupForResource } from './targets.js';
 
 type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
 
@@ -38,6 +42,21 @@ const stale = (target: AutomationRef) =>
     { target },
   );
 const invalid = (message: string) => new AppError(422, 'invalid_automation', message);
+
+async function voiceEditTarget(
+  tx: Tx,
+  workspace: string,
+  target: AutomationRef,
+  expectedRevision: string | null,
+): Promise<VoiceEditTarget> {
+  const current = await voiceAutomationImpact(tx, workspace, target.id);
+  if (current.revision !== expectedRevision) throw stale(target);
+  return {
+    id: target.id,
+    expectedVersionId: current.active_version_id,
+    expectedImpact: current.revision,
+  };
+}
 
 export class Automations {
   private readonly reads: JobReads;
@@ -77,8 +96,8 @@ export class Automations {
   }
 
   async capabilities(caller: Caller, surface: BuildSurface): Promise<AutomationCapabilities> {
-    const access = await this.permissions(caller, surface, true);
-    const [jobs, voice] = await Promise.all([
+    const [access, jobs, voice] = await Promise.all([
+      this.permissions(caller, surface, true),
       this.jobCapabilities?.(caller),
       this.availability.calling || this.voice.options.text ? this.voice.capabilities(caller) : null,
     ]);
@@ -129,7 +148,7 @@ export class Automations {
       return {
         ref: target,
         title: job.name,
-        revision: original?.revision ?? requestHash([id, job.versionId]),
+        revision: requestHash([id, job.versionId]),
         actions: { ...off, canReuse: !!original && !!access },
         job: original || admin(caller) ? job : { ...job, goal: '', completionCriteria: '' },
       };
@@ -142,6 +161,7 @@ export class Automations {
         const current = await planTarget(tx, workspace, id);
         const canPrepareEdit =
           access?.role === 'admin' && current.kind === 'shared' && current.status !== 'archived';
+        const definition = canPrepareEdit && (await planDefinition(tx, workspace, id));
         const setupRequestId = await setupForResource(
           tx,
           workspace,
@@ -157,7 +177,7 @@ export class Automations {
             plan,
             routing: current.routing.triggers,
             work: await planWork(tx, workspace, id),
-            ...(canPrepareEdit && current.definition && { definition: current.definition }),
+            ...(definition && { definition }),
           },
           ...(setupRequestId && { setupRequestId }),
         };
@@ -359,14 +379,13 @@ export class Automations {
             owner,
             true,
           );
-          automation.title = plan.definition?.name ?? 'Review selected records';
+          automation.title =
+            (await planDefinition(tx, workspace, plan.id))?.name ?? 'Review selected records';
           automation.target = input.target;
           automation.bulk_review_id = review.reviewId;
         } else {
-          automation.target =
-            'target' in input && input.intent === 'edit' ? input.target : automation.target;
-          automation.expected_revision =
-            'target' in input ? input.expectedRevision : automation.expected_revision;
+          if (input.intent === 'edit') automation.target = input.target;
+          if ('target' in input) automation.expected_revision = input.expectedRevision;
           await this.prepareStep(tx, caller, surface, input, role, automation);
         }
         const {
@@ -406,11 +425,7 @@ export class Automations {
     request: RequestRow,
   ) {
     const workspace = caller.workspaceId;
-    const candidate = automationCandidate.parse(
-      input.intent === 'create' && input.candidate.kind === 'voice_agent'
-        ? { kind: input.candidate.kind, definition: input.candidate.definition }
-        : input.candidate,
-    );
+    const candidate: z.output<typeof automationCandidate> = input.candidate;
     if (
       input.intent === 'continue' &&
       (input.step === 'voice_agent') !== (candidate.kind === 'voice_agent')
@@ -434,9 +449,7 @@ export class Automations {
       this.requireVoice();
       if (!candidate.definition.voice && !this.voice.options.text)
         throw invalid('A text channel is unavailable in this workspace.');
-      let target:
-        | { id: string; expectedVersionId: string | null; expectedImpact?: string }
-        | undefined;
+      let target: VoiceEditTarget | undefined;
       if (input.intent === 'edit') {
         if (
           input.target.kind !== 'voice_agent' ||
@@ -446,13 +459,7 @@ export class Automations {
           throw invalid('A Voice edit needs a Voice target and component.');
         if (role !== 'admin')
           throw forbidden('A workspace admin must prepare edits to a published Voice.');
-        const current = await voiceAutomationImpact(tx, workspace, input.target.id);
-        if (current.revision !== input.expectedRevision) throw stale(input.target);
-        target = {
-          id: input.target.id,
-          expectedVersionId: current.active_version_id,
-          expectedImpact: current.revision,
-        };
+        target = await voiceEditTarget(tx, workspace, input.target, input.expectedRevision);
       }
       if (input.intent === 'continue') {
         if (!request.voice_draft_id) throw invalid('This setup does not have a Voice step.');
@@ -467,13 +474,7 @@ export class Automations {
           if (request.target?.kind !== 'voice_agent')
             throw invalid('The original Voice target is missing.');
           if (role !== 'admin') throw forbidden('A workspace admin must edit a published Voice.');
-          const current = await voiceAutomationImpact(tx, workspace, request.target.id);
-          if (current.revision !== request.expected_revision) throw stale(request.target);
-          target = {
-            id: request.target.id,
-            expectedVersionId: current.active_version_id,
-            expectedImpact: current.revision,
-          };
+          target = await voiceEditTarget(tx, workspace, request.target, request.expected_revision);
         }
         await this.builds.retireAutomationVoice(
           tx,
@@ -494,14 +495,13 @@ export class Automations {
           throw invalid('A combined setup requires an available telephone Voice.');
         request.job_setup = input.candidate.jobSetup;
       }
-      const saved = await this.builds.prepareAutomationVoice(
+      request.voice_draft_id = await this.builds.prepareAutomationVoice(
         tx,
         caller,
         request.owner_id,
         candidate.definition,
         target,
       );
-      request.voice_draft_id = saved.id;
       request.title = candidate.definition.name;
       return;
     }
@@ -550,23 +550,21 @@ export class Automations {
         throw invalid('This setup does not have a Job step.');
       draft = await this.continueJob(tx, input, draft, request, workspace);
     }
-    if (
-      draft.version.grantCeiling.calls?.voiceVersionId === undefined &&
-      draft.version.grantCeiling.calls
-    )
+    const { calls } = draft.version.grantCeiling;
+    if (calls && calls.voiceVersionId === undefined)
       throw invalid('Use the exact published Voice version and number from capabilities.');
     if (
-      (draft.version.grantCeiling.calls ||
+      (calls ||
         (draft.kind === 'shared' &&
-          [
+          inboundSource([
             ...(draft.triggers ?? []),
             ...(draft.routing?.kind === 'replace' ? draft.routing.triggers : []),
-          ].some(({ source }) => source.kind === 'inbound_call'))) &&
+          ]))) &&
       !this.availability.phone
     )
       throw new AppError(503, 'calling_unavailable', 'Telephone calling is unavailable.');
     const saved = await this.jobs.proposeDraftInTransaction(tx, caller, surface, draft, {
-      requestRevision: request.revision,
+      portable: true,
       ...(expectedRoutingDigest && { expectedRoutingDigest }),
       ...(input.intent === 'continue' && input.replaceClosed && { replaceClosed: true }),
     });
@@ -581,8 +579,9 @@ export class Automations {
     request: RequestRow,
     workspace: string,
   ): Promise<JobDraftInput> {
-    const prior =
-      request.job_draft_id && (await findJobDraft(tx, workspace, { id: request.job_draft_id }));
+    const prior = request.job_draft_id
+      ? await findJobDraft(tx, workspace, { id: request.job_draft_id })
+      : undefined;
     if (prior && jobDraftState(prior) === 'withdrawn' && !input.replaceClosed)
       throw new AppError(
         409,
@@ -616,11 +615,7 @@ export class Automations {
     }
     if (draft.kind !== 'shared')
       throw invalid('An inbound call follow-up requires a dedicated shared plan.');
-    const previous = prior
-      ? prior.proposed_triggers.find(({ source }) => source.kind === 'inbound_call')?.source
-      : undefined;
-    const lineId =
-      input.lineId ?? (previous?.kind === 'inbound_call' ? previous.lineId : undefined);
+    const lineId = input.lineId ?? inboundSource(prior?.proposed_triggers)?.lineId;
     if (!lineId) throw invalid('Select the assigned line ID from capabilities.');
     if (draft.triggers?.length)
       throw invalid('Retainer builds the dedicated inbound rule from the selected line.');
@@ -716,10 +711,10 @@ export class Automations {
         explanation: 'A current Job draft and the Jobs runtime are required.',
       };
     if (component === 'routing') {
-      const effective = (await planTarget(tx, workspace, draft.plan_id)).routing.triggers;
-      const rule = (draft.proposed_triggers.length ? draft.proposed_triggers : effective)[
-        input.triggerIndex ?? 0
-      ];
+      const rules = draft.proposed_triggers.length
+        ? draft.proposed_triggers
+        : (await currentRouting(tx, workspace, draft.plan_id)).triggers;
+      const rule = rules[input.triggerIndex ?? 0];
       if (
         !rule ||
         rule.source.kind === 'inbound_call' ||
@@ -748,10 +743,9 @@ export class Automations {
       };
     }
     if (input.callSample) {
-      const rules = (await planTarget(tx, workspace, draft.plan_id)).routing.triggers;
-      const followUp = [...draft.proposed_triggers, ...rules].some(
-        ({ source }) => source.kind === 'inbound_call',
-      );
+      const followUp =
+        inboundSource(draft.proposed_triggers) ??
+        inboundSource((await currentRouting(tx, workspace, draft.plan_id)).triggers);
       if (!followUp) throw invalid('A synthetic call requires a call follow-up plan.');
       if (!input.callSample.identified || input.callSample.outcome !== 'answered')
         return {

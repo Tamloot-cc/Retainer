@@ -88,15 +88,21 @@ function reviewStatus(draft: JobDraftReview) {
   return undefined;
 }
 
-function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
+/** A decision changes the draft's Jobs data and the Automations that show it. */
+function useRefreshJobs() {
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const key = jobsKey(session.workspace.id);
-  const refresh = () =>
+  return () =>
     Promise.all([
-      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
     ]);
+}
+
+function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
+  const { session } = useWorkspace();
+  const key = jobsKey(session.workspace.id);
+  const refresh = useRefreshJobs();
   const { draftId, version, start } = draft;
   const replace = draft.routing?.kind === 'replace';
   const followUp = draft.proposals.find(({ input }) => input.source.kind === 'inbound_call');
@@ -327,9 +333,8 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
 }
 
 function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
-  const { session } = useWorkspace();
   const { objects } = useJobWords();
-  const client = useQueryClient();
+  const refresh = useRefreshJobs();
   const proposals = draft.proposals.filter(
     (p) => !draft.triggers.some((t) => t.id === p.triggerId),
   );
@@ -339,11 +344,7 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
       const selected = draft.routing?.kind === 'replace' ? indices.slice(0, 1) : indices;
       for (const index of selected) await api.activateJobDraftTrigger(draft.draftId, index);
     },
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-      ]),
+    onSettled: refresh,
   });
   return (
     <div className="min-w-0 w-full space-y-3">

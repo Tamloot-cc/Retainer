@@ -13,7 +13,6 @@ import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { automationCopy } from '../automations/copy.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
@@ -59,13 +58,11 @@ function KeptBuild({
   receipt,
   currentDraft,
   publication,
-  onContinue,
 }: {
   feature: FeatureBuildKind;
   receipt: FeatureBuildReceipt;
   currentDraft: string;
   publication?: VoicePublication;
-  onContinue?: (draftId: string) => void;
 }) {
   const { savedId } = receipt;
   const { session } = useWorkspace();
@@ -74,20 +71,6 @@ function KeptBuild({
     queryFn: ({ signal }) => api.view(savedId ?? '', signal),
     enabled: feature === 'view' && !!savedId,
   });
-  const continuation = useMutation({
-    mutationFn: async () => {
-      const live = await api.featureBuild(currentDraft);
-      if (
-        live.status !== 'kept' ||
-        live.receipt?.draftId !== currentDraft ||
-        live.voicePublication?.state !== 'published'
-      )
-        throw new Error(
-          'The reviewed voice has changed. Reopen the setup and check the active voice.',
-        );
-    },
-    onSuccess: () => onContinue?.(currentDraft),
-  });
   function statusText() {
     if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
     if (receipt.action === 'pin') return 'Pinned';
@@ -95,7 +78,7 @@ function KeptBuild({
     if (feature !== 'voice_agent') return 'Proposed for admin approval.';
     if (publication?.state === 'changed') return 'Voice proposal changed';
     if (publication?.state === 'published') return 'Voice published';
-    return onContinue ? automationCopy().followUpPending : 'Proposal saved';
+    return 'Proposal saved';
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -114,17 +97,6 @@ function KeptBuild({
           Open voice settings
         </Link>
       )}
-      {onContinue && publication?.state === 'published' && currentDraft === receipt.draftId && (
-        <Button
-          touch
-          variant="outline"
-          disabled={continuation.isPending}
-          onClick={() => continuation.mutate()}
-        >
-          {automationCopy().continueSetup}
-        </Button>
-      )}
-      {continuation.error && <Notice error>{continuation.error.message}</Notice>}
       {savedId && view.data && (
         <Link to="/o/$object" params={{ object: view.data.object }} search={{ view: savedId }}>
           Open saved view
@@ -141,7 +113,6 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
-  separatePublication = false,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -149,7 +120,6 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
-  separatePublication?: boolean;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -204,7 +174,6 @@ export function BuildPreview({
   const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
   const canPublish =
-    !separatePublication &&
     !data?.separatePublication &&
     data?.feature === 'voice_agent' &&
     !!data.voiceAgent &&

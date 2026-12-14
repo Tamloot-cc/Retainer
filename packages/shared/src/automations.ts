@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
-import { jobStartAt } from './job-start-time.js';
 import {
   type JobCapabilities,
   type JobDetail,
   type JobPlanDetail,
   type JobPreviewReport,
   type JobTriggerPreview,
+  jobAuthoringInput,
   jobBulkPrepareInput,
   jobEditRouting,
   jobPlanVersionInput,
   jobPreviewInput,
-  jobTriggerDraft,
+  type jobTriggerDraft,
 } from './jobs-api.js';
 import { customerOutcome, voiceAgentDefinition } from './voice-agents.js';
 
@@ -133,18 +133,10 @@ export const automationJobSetup = z.strictObject({
   start: z.string().trim().min(1).max(500),
   direction: z.enum(['inbound', 'outbound']),
 });
-const sharedPlan = z.strictObject({
-  kind: z.literal('shared'),
-  version: jobPlanVersionInput,
-  triggers: z.array(jobTriggerDraft).max(10).optional(),
-});
-const oneOff = z.strictObject({
-  kind: z.literal('one_off'),
-  version: jobPlanVersionInput,
-  focusRecordId: z.uuid().optional(),
-  input: jobPreviewInput.shape.input,
-  startAt: jobStartAt.optional(),
-});
+// A setup keeps its own revision and target, so its candidates carry only the definition.
+const [oneOffDraft, sharedDraft] = jobAuthoringInput.options;
+const sharedPlan = sharedDraft.pick({ kind: true, version: true, triggers: true });
+const oneOff = oneOffDraft.omit({ revisesDraftId: true });
 const voice = z.strictObject({
   kind: z.literal('voice_agent'),
   definition: voiceAgentDefinition,

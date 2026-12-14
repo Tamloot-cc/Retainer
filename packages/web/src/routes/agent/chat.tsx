@@ -33,6 +33,9 @@ import { chatTransport } from './transport.js';
 const ABOUT =
   'Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s.';
 
+const continueSetupPrompt = (id: string) =>
+  `Continue automation setup ${id}. Read its current status and carry on from the saved step.`;
+
 /** The column a chat's thread and message box share. */
 const COLUMN = 'mx-auto w-full max-w-3xl px-4 md:px-8';
 
@@ -148,7 +151,7 @@ export function ChatsPage() {
               ? { text: calendar.draft, mentions: [] }
               : search.setup
                 ? {
-                    text: `Continue automation setup ${search.setup}. Read its current status and carry on from the saved step.`,
+                    text: continueSetupPrompt(search.setup),
                     mentions: [],
                   }
                 : undefined)
@@ -474,10 +477,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   again.current = () => send(lastQuestion);
   const retry = useCallback(() => again.current(), []);
   const resumeSetup = useRef((_id: string) => {});
-  resumeSetup.current = (id) =>
-    send(
-      `Continue automation setup ${id}. Read its current status and carry on from the saved step.`,
-    );
+  resumeSetup.current = (id) => send(continueSetupPrompt(id));
   const continueSetup = useCallback((id: string) => resumeSetup.current(id), []);
   return (
     <Page

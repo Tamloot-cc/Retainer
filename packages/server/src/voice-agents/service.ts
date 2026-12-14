@@ -20,7 +20,7 @@ import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
-import { voiceAutomationImpact } from './automation-impact.js';
+import { requireVoiceImpact, type VoiceEditTarget } from './automation-impact.js';
 import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
 
@@ -271,23 +271,14 @@ export class VoiceAgents {
     tx: Tx,
     caller: Caller,
     definition: VoiceAgentDefinition,
-    target?: { id: string; expectedVersionId: string | null; expectedImpact?: string },
+    target?: VoiceEditTarget,
   ) {
     requireCustomerWrite(caller);
     requireDefinition(await this.checkInTransaction(tx, caller.workspaceId, definition));
     const agent = target ? await loadAgent(tx, target.id, true) : undefined;
     if (target && agent?.active_version_id !== target.expectedVersionId)
       throw new AppError(409, 'build_target_changed', 'Read the latest version before proposing');
-    if (
-      target?.expectedImpact &&
-      (await voiceAutomationImpact(tx, caller.workspaceId, target.id)).revision !==
-        target.expectedImpact
-    )
-      throw new AppError(
-        409,
-        'voice_uses_changed',
-        'Read the Voice and its current uses before preparing another review.',
-      );
+    if (target) await requireVoiceImpact(tx, caller.workspaceId, target.id, target.expectedImpact);
     // The consenting account owner can propose independently of the publishing admin.
     if (definition.actions.some((action) => 'accountOwner' in action && action.accountOwner)) {
       const version = agent?.active_version_id
@@ -396,16 +387,7 @@ export class VoiceAgents {
         from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
       if (!proposal) throw notFound('voice agent proposal');
       if (proposal.published_version_id) return { versionId: proposal.published_version_id };
-      if (
-        proposal.expected_impact &&
-        (await voiceAutomationImpact(tx, caller.workspaceId, id)).revision !==
-          proposal.expected_impact
-      )
-        throw new AppError(
-          409,
-          'voice_uses_changed',
-          'Read the Voice and its current uses before preparing another review.',
-        );
+      await requireVoiceImpact(tx, caller.workspaceId, id, proposal.expected_impact);
       if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
         throw new AppError(
           422,

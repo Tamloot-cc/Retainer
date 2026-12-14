@@ -1,7 +1,7 @@
 import type {
   AutomationItem,
   AutomationPage,
-  AutomationRef,
+  AutomationSetupSummary,
   automationListInput,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -48,9 +48,10 @@ export async function listAutomations(
   sql: Sql,
   caller: Caller,
   availability: AutomationAvailability,
-  { filter, q, limit, cursor }: Input,
+  input: Input,
   voiceId?: string,
 ): Promise<AutomationPage> {
+  const { filter, q, limit, cursor } = input;
   const jobsAvailable = availability.jobs && !caller.staff;
   const canPublishVoice =
     caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user';
@@ -58,13 +59,7 @@ export async function listAutomations(
   const unavailable = (['jobs', 'calling', 'chat'] as const).filter(
     (key) => !(key === 'jobs' ? jobsAvailable : availability[key]),
   );
-  if (filter === 'setups' && !voiceId)
-    return listSetups(
-      sql,
-      caller,
-      { filter, ...(q !== undefined && { q }), limit, ...(cursor !== undefined && { cursor }) },
-      unavailable,
-    );
+  if (filter === 'setups' && !voiceId) return listSetups(sql, caller, input, unavailable);
   const rows = await inWorkspace(
     sql,
     caller.workspaceId,
@@ -324,9 +319,7 @@ export async function listAutomations(
       )
       select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,follow_ups,priority,stamp::text,
         (select a.id ${setupSources(tx, caller)}
-          and (a.target=jsonb_build_object('kind',r.kind,'id',r.id) or
-            (r.kind='voice_agent' and coalesce(a.voice_receipt,voice.receipt)->>'savedId'=r.id::text) or
-            (r.kind='plan' and d.plan_id=r.id) or (r.kind='job' and d.started_job_id=r.id))
+          and ${setupMatches(tx, tx`r.kind`, tx`r.id`)}
           order by a.updated_at desc,a.id desc limit 1) as setup_request_id
       from ordered r
       where ${
@@ -379,6 +372,13 @@ export async function listAutomations(
   };
 }
 
+/** Whether a setup made or edits this resource: `voice` is its Voice draft, `d` its Job draft. */
+export function setupMatches(tx: Tx, kind: ReturnType<Tx>, id: ReturnType<Tx>) {
+  return tx`(a.target=jsonb_build_object('kind',${kind},'id',${id}) or
+    (${kind}='voice_agent' and coalesce(a.voice_receipt,voice.receipt)->>'savedId'=${id}::text) or
+    (${kind}='plan' and d.plan_id=${id}) or (${kind}='job' and d.started_job_id=${id}))`;
+}
+
 function setupSources(tx: Tx, caller: Caller) {
   const owner =
     caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
@@ -413,15 +413,7 @@ async function listSetups(
     await admitCaller(tx, caller);
     await lockPerson(tx, caller);
     const rows = await tx<
-      {
-        requestId: string;
-        revision: string;
-        title: string;
-        target: AutomationRef | null;
-        statusPath: string;
-        next: string;
-        stamp: string;
-      }[]
+      (AutomationSetupSummary & { stamp: string })[]
     >`select a.id as "requestId",a.revision,a.title,
       coalesce(a.target,case when pr.agent_id is not null then jsonb_build_object('kind','voice_agent','id',pr.agent_id)
         when d.plan_id is not null then jsonb_build_object('kind','plan','id',d.plan_id) end) as target,

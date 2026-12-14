@@ -130,14 +130,7 @@ export function AutomationSetup({
         setup.steps.map((step) => {
           if (!step.draftId) return null;
           if (step.kind === 'voice_agent' && step.state === 'waiting_for_review')
-            return (
-              <BuildPreview
-                key={step.draftId}
-                draftId={step.draftId}
-                feature="voice_agent"
-                separatePublication
-              />
-            );
+            return <BuildPreview key={step.draftId} draftId={step.draftId} feature="voice_agent" />;
           if (
             step.kind === 'job' &&
             [

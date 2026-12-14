@@ -1,7 +1,28 @@
 import type { VoiceAgentDefinition } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
-import { notFound } from '../errors.js';
+import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+
+export type VoiceEditTarget = {
+  id: string;
+  expectedVersionId: string | null;
+  expectedImpact?: string;
+};
+
+/** A review made against an older Voice, or older uses of it, cannot go live. */
+export async function requireVoiceImpact(
+  tx: Tx,
+  workspaceId: string,
+  id: string,
+  expected: string | null | undefined,
+) {
+  if (expected && (await voiceAutomationImpact(tx, workspaceId, id)).revision !== expected)
+    throw new AppError(
+      409,
+      'voice_uses_changed',
+      'Read the Voice and its current uses before preparing another review.',
+    );
+}
 
 export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: string) {
   const [voice] = await tx<

@@ -121,12 +121,15 @@ import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import {
+  draftCanActivate,
   draftStartInput,
   findJobDraft,
   type JobDraftRow,
   jobAuthoringDefinition,
   jobDraftReference,
   jobDraftState,
+  ownedOneOff,
+  routingReviewStale,
 } from './drafts.js';
 import { currentRouting, type RoutingReview, routingWork, staleRouting } from './edit-routing.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
@@ -203,6 +206,14 @@ async function requireReviewedVoice(tx: Tx, workspaceId: string, version: JobVer
   const current = await currentJobVoice(tx, workspaceId, calls);
   if (!current || (calls.voiceVersionId && calls.voiceVersionId !== current))
     throw changedJobVoice();
+}
+
+async function requireTriggerMember(tx: Tx, workspaceId: string, version: JobVersion) {
+  if (!(await triggerAvailable(tx, workspaceId, version)))
+    throw conflict(
+      'job_consent_required',
+      'The named member and approved accounts must still be available.',
+    );
 }
 
 async function requireInboundLine(
@@ -703,14 +714,9 @@ export class Jobs {
   reuseContext(caller: Caller, jobId: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId } = await this.authoringAccess(tx, caller, 'chat', true);
-      const [context] = await tx<{ name: string; goal: string; completionCriteria: string }[]>`
-        select v.name,v.goal,v.completion_criteria as "completionCriteria"
-        from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-        where j.workspace_id=${caller.workspaceId} and j.id=${jobId} and j.plan_kind='one_off'
-          and p.owner_user_id=${userId} and j.authority->>'principalUserId'=${userId}`;
-      if (!context) throw notFound('job');
-      return context;
+      const job = await ownedOneOff(tx, caller.workspaceId, jobId, userId);
+      if (!job) throw notFound('job');
+      return { name: job.name, goal: job.goal, completionCriteria: job.completion_criteria };
     });
   }
 
@@ -728,7 +734,8 @@ export class Jobs {
     draft: JobDraftInput,
     options: {
       key?: string | undefined;
-      requestRevision?: string;
+      /** The caller rechecks CLI access, and any of the member's credentials may revise. */
+      portable?: boolean;
       expectedRoutingDigest?: string;
       replaceClosed?: boolean;
     } = {},
@@ -744,7 +751,7 @@ export class Jobs {
     const admitted = await this.authoringAccess(tx, caller, surface, true);
     await lockJobConfiguration(tx, workspaceId, true);
     const access = await this.authoringAccess(tx, caller, surface, true);
-    if (!options.requestRevision) await recheckCliDataWrite(tx, workspaceId, admitted.cli);
+    if (!options.portable) await recheckCliDataWrite(tx, workspaceId, admitted.cli);
     if (prepareKey) {
       const existing = await findJobDraft(tx, workspaceId, {
         identity: access.identity,
@@ -765,7 +772,7 @@ export class Jobs {
     if (
       draft.revisesDraftId &&
       (!predecessor ||
-        (options.requestRevision
+        (options.portable
           ? predecessor.member_id !== access.userId
           : !this.ownsDraft(predecessor, access)))
     )
@@ -831,15 +838,12 @@ export class Jobs {
     if (routing && !isEdit) throw fieldError('routing applies to edits of live shared plans');
     if (isEdit && draft.kind === 'shared' && draft.triggers !== undefined)
       throw fieldError('use routing.replace to review changed rules on a live plan');
+    const decided = routing ?? predecessor?.routing_review;
     const routingReview: RoutingReview | null = current
       ? {
           digest: current.digest,
-          kind: routing?.kind ?? predecessor?.routing_review?.kind ?? 'preserve',
-          ...(routing?.kind === 'replace'
-            ? { pending: routing.pending }
-            : !routing && predecessor?.routing_review?.pending
-              ? { pending: predecessor.routing_review.pending }
-              : {}),
+          kind: decided?.kind ?? 'preserve',
+          ...(decided && 'pending' in decided && { pending: decided.pending }),
         }
       : null;
     if (
@@ -859,14 +863,12 @@ export class Jobs {
     const preserved = routingReview?.kind === 'preserve' ? current?.triggers : undefined;
     const inbound = inboundSource(triggers) ?? inboundSource(preserved);
     if (inbound) {
-      if ((preserved ?? triggers).length !== 1 || version.recordAction)
+      const rules = preserved ?? triggers;
+      if (rules.length !== 1 || version.recordAction)
         throw fieldError(
           'a call follow-up needs a dedicated plan without other triggers or a record button',
         );
-      if (
-        (preserved ?? triggers)[0]?.mode !== 'start' ||
-        (preserved ?? triggers)[0]?.keyMode !== 'record'
-      )
+      if (rules[0]?.mode !== 'start' || rules[0].keyMode !== 'record')
         throw fieldError('a call follow-up starts one job per contact');
       if (!version.grantCeiling.triggerMember)
         throw fieldError('a call follow-up needs a member to act for');
@@ -982,13 +984,7 @@ export class Jobs {
         ? await tx<Pick<JobView, 'authority'>[]>`select authority from jobs
           where workspace_id=${workspaceId} and id=${draft.started_job_id}`
         : [];
-      const routing = draft.routing_review
-        ? await currentRouting(tx, workspaceId, plan.id)
-        : undefined;
-      const routeStale =
-        !!routing &&
-        routing.digest !== draft.routing_review?.digest &&
-        plan.active_version_id !== version.id;
+      const routeStale = await routingReviewStale(tx, workspaceId, draft, plan.active_version_id);
       const ready =
         !routeStale && status.state === 'pending' && status.validation.status === 'valid';
       // Approving a shared plan's version moves its live jobs to it (§10.3).
@@ -1039,9 +1035,7 @@ export class Jobs {
           identity.admin &&
           status.state === 'approved' &&
           !routeStale &&
-          (plan.active_version_id === version.id ||
-            (draft.routing_review?.kind === 'replace' &&
-              plan.active_version_id === draft.base_version_id)),
+          draftCanActivate(draft, plan.active_version_id),
         canPreview:
           ready &&
           identity.canWrite &&
@@ -1247,18 +1241,13 @@ export class Jobs {
         'draftId' in target
           ? await findJobDraft(tx, workspaceId, { id: target.draftId })
           : undefined;
-      const candidatePlan = 'planId' in target ? target.planId : prior?.plan_id;
-      const candidateVersion = 'versionId' in target ? target.versionId : prior?.version_id;
-      if (!candidatePlan || !candidateVersion) throw notFound('job draft');
-      await this.lockCandidateGrant(tx, workspaceId, candidatePlan, candidateVersion);
+      const planId = 'planId' in target ? target.planId : prior?.plan_id;
+      const versionId = 'versionId' in target ? target.versionId : prior?.version_id;
+      if (!planId || !versionId) throw notFound('job draft');
+      await this.lockCandidateGrant(tx, workspaceId, planId, versionId);
       await lockJobConfiguration(tx, workspaceId, true);
       if (!cli) await this.human(tx, caller, 'admin');
-      const review =
-        'draftId' in target
-          ? await findJobDraft(tx, workspaceId, { id: target.draftId })
-          : await findJobDraft(tx, workspaceId, { versionId: candidateVersion });
-      const planId = candidatePlan;
-      const versionId = candidateVersion;
+      const review = await findJobDraft(tx, workspaceId, { versionId });
       await lockPlanRouting(tx, workspaceId, planId);
       const plan = await this.plan(tx, caller, planId, true);
       const version = await this.version(tx, workspaceId, planId, versionId);
@@ -1274,12 +1263,7 @@ export class Jobs {
           !('expectedActiveVersionId' in target) ||
           target.expectedActiveVersionId === version.id ||
           target.expectedActiveVersionId === review.base_version_id;
-        const canReplay =
-          correctBase &&
-          (plan.active_version_id === version.id ||
-            (review.routing_review?.kind === 'replace' &&
-              plan.active_version_id === review.base_version_id));
-        if (!canReplay) throw staleVersion();
+        if (!correctBase || !draftCanActivate(review, plan.active_version_id)) throw staleVersion();
         await recheckCliDataWrite(tx, workspaceId, cli, 'admin', false);
         return version;
       }
@@ -1597,14 +1581,8 @@ export class Jobs {
     const version = await this.version(tx, workspaceId, plan.id, draft.version_id);
     this.requireValidated(version);
     await requireReviewedVoice(tx, workspaceId, version);
-    if (
-      draft.proposed_triggers.some(({ mode }) => mode === 'start') &&
-      !(await triggerAvailable(tx, workspaceId, version))
-    )
-      throw conflict(
-        'job_consent_required',
-        'The named member and approved accounts must still be available.',
-      );
+    if (draft.proposed_triggers.some(({ mode }) => mode === 'start'))
+      await requireTriggerMember(tx, workspaceId, version);
     if (inboundSource(routing.triggers) || inboundSource(draft.proposed_triggers))
       await lockPhoneBudget(tx);
     const work = await routingWork(tx, workspaceId, plan.id);
@@ -1709,11 +1687,7 @@ export class Jobs {
     if (enabled) return enabled;
     if (input.mode === 'start') {
       await requireReviewedVoice(tx, caller.workspaceId, version);
-      if (!(await triggerAvailable(tx, caller.workspaceId, version)))
-        throw conflict(
-          'job_consent_required',
-          'The named member and approved accounts must still be available.',
-        );
+      await requireTriggerMember(tx, caller.workspaceId, version);
     }
     const [dedicated] = await tx<
       { id: string }[]
