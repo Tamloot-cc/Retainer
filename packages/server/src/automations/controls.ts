@@ -343,7 +343,7 @@ async function inspectVoice(
     )
   )
     out.channels.push('phone');
-  if (voice.lines.some((line) => line.number) && service.options.text) out.channels.push('text');
+  if (references.whatsapp && service.options.text) out.channels.push('text');
   if (usage.dependent && !usage.hiddenImpact) out.channels.push('outbound');
   if ((action === 'pause' && state !== 'active') || (action === 'resume' && state !== 'admin'))
     block(out, 'voice_state', 'This Voice is no longer in the right state for this action.');

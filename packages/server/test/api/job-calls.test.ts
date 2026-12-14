@@ -2568,7 +2568,9 @@ it('refreshes removal when a previously empty category gains work and fences cla
 });
 
 it('blocks scoped Voice retirement when another member has dependent work and retains conversation history', async () => {
-  const world = await clinicWorkspace();
+  const world = await clinicWorkspace({
+    text: { secret: 'fake-text-secret', model: { provider: 'fake', model: 'text' } },
+  });
   const automation = automationControls(world);
   const target = { kind: 'voice_agent', id: world.agentId } as const;
   const getChange = async (action: 'pause' | 'archive' | 'delete') => {
@@ -2585,6 +2587,18 @@ it('blocks scoped Voice retirement when another member has dependent work and re
   expect(before.change?.impact.blockers).toContainEqual(
     expect.objectContaining({ code: 'voice_lines_attached' }),
   );
+  const voiceOnly = await getChange('pause');
+  expect(voiceOnly.change?.impact.channels).toEqual(['phone']);
+  await db.owner`update customer_numbers set whatsapp=true where id=${world.numberId}`;
+  await expect(
+    automation.decideChange(world.owner, voiceOnly.requestId, {
+      decision: 'approve',
+      impact: required(voiceOnly.change).digest,
+      expectedRevision: voiceOnly.revision,
+      idempotencyKey: randomUUID(),
+    }),
+  ).rejects.toMatchObject({ code: 'automation_impact_changed' });
+  expect((await getChange('pause')).change?.impact.channels).toEqual(['phone', 'text']);
   const call = await inboundCall(world);
   await call.finish();
   const person = await world.person('Hidden caller', '+12025550197');

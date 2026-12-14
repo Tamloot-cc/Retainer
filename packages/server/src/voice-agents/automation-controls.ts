@@ -33,6 +33,7 @@ export async function voiceControlImpact(tx: Tx, workspace: string, id: string, 
       unsettled: number;
       triggerRefs: number;
       retainedLines: number;
+      whatsapp: boolean;
       versions: string[];
       proposals: string[];
       drafts: string[];
@@ -50,6 +51,10 @@ export async function voiceControlImpact(tx: Tx, workspace: string, id: string, 
        + (select count(*) from job_drafts d cross join lateral jsonb_array_elements(d.proposed_triggers) s
           where d.workspace_id=${workspace} and s->'source'->>'agentId'=${id}))::int as "triggerRefs",
       (select count(*) from voice_agent_lines where workspace_id=${workspace} and agent_id=${id})::int as "retainedLines",
+      exists(select 1 from voice_agent_lines l join customer_numbers n
+        on n.workspace_id=l.workspace_id and n.id=l.number_id
+        where l.workspace_id=${workspace} and l.agent_id=${id} and l.detached_at is null
+          and n.unassigned_at is null and n.whatsapp) as whatsapp,
       array(select id from voice_agent_versions where workspace_id=${workspace} and agent_id=${id} order by id) as versions,
       array(select id from voice_agent_proposals where workspace_id=${workspace} and agent_id=${id} order by id) as proposals,
       array(select id from feature_build_drafts d where d.workspace_id=${workspace} and d.feature='voice_agent'
@@ -71,7 +76,7 @@ export async function voiceControlImpact(tx: Tx, workspace: string, id: string, 
     hiddenHistory: hidden(plans),
     references,
     hasPlanHistory: plans.length > 0 || references.triggerRefs > 0,
-    revision: requestHash([voice.revision, dependent]),
+    revision: requestHash([voice.revision, dependent, references.whatsapp]),
     inventory,
     inventoryDigest: requestHash(references),
   };
