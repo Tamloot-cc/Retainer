@@ -743,7 +743,7 @@ export const GUIDES = {
       'Check the candidate with check_voice_agent {draft}. For workspace member authoring use prepare_automation with candidate kind voice_agent. A reviewer can try the draft by voice and text, then propose it. A workspace admin publishes it.',
       'Set voice.outboundGreeting only for an agent that should also place calls. Jobs decide whom it calls and give it a goal for each call (get_guide("jobs")). Write the greeting for someone who did not expect the call: the business and the reason, in one sentence. Prefer a separate agent for calling when its instructions differ from answering. Its actions then also need the voice channel. The name voicemail is reserved.',
       'When a person asks why a conversation went wrong, read it with get_voice_conversation before you change the agent. Compare what the customer asked with the brief, the actions and their results.',
-      'For a client without prepare_build, present the checked JSON in a retainer-voice-agent fence.',
+      'If prepare_automation is unavailable, present the checked JSON in a retainer-voice-agent fence for review.',
     ].join('\n'),
   },
   dashboards: {

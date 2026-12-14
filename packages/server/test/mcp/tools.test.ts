@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
-import { CUSTOMER_UNANSWERED, FIELD_TYPES, FIELD_VALUE_FORMATS } from '@retainer/shared';
+import {
+  AUTOMATION_TOOLS,
+  CUSTOMER_UNANSWERED,
+  FIELD_TYPES,
+  FIELD_VALUE_FORMATS,
+} from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
 import { schemaOperationSchema } from '../../src/schema-engine/operations.js';
@@ -50,7 +55,6 @@ const TOOLS = [
   'finalize_file',
   'get_automation',
   'get_automation_capabilities',
-  'get_automation_status',
   'get_build_status',
   'get_calendar',
   'get_change',
@@ -80,9 +84,7 @@ const TOOLS = [
   'log_event',
   'move_events',
   'name_speakers',
-  'prepare_automation',
   'prepare_build',
-  'preview_automation',
   'preview_bulk_delete',
   'preview_extension',
   'preview_record_action',
@@ -401,6 +403,7 @@ describe('the discover_schema guide', () => {
       const cardinalities = ['many_to_one', 'many_to_many', 'one_to_many'];
       const known = new Set<string>([
         ...TOOLS,
+        ...AUTOMATION_TOOLS,
         ...operations,
         ...FIELD_TYPES,
         ...GUIDE_NAMES,

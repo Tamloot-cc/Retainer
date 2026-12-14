@@ -72,7 +72,8 @@ export function createMcpServer(
   server.registerTool(
     'list_automations',
     {
-      description: 'Find visible one-time work, reusable plans, and automations that answer calls.',
+      description:
+        'Find visible one-time work, reusable plans, answering automations and, for connected workspace members, unfinished setups with the setups filter.',
       inputSchema: automationListInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

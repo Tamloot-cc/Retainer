@@ -6,6 +6,7 @@ import {
   automationStatusInput,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { missingScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
@@ -18,12 +19,6 @@ export function registerAutomationTools(
   surface: BuildSurface,
 ) {
   const readOnly = { readOnlyHint: true, openWorldHint: false };
-  const prepare = {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  };
   server.registerTool(
     'get_automation',
     {
@@ -44,6 +39,7 @@ export function registerAutomationTools(
     },
     () => run(caller, 'read', () => service.capabilities(caller, surface)),
   );
+  if (surface === 'mcp' && (!caller.person || caller.apiKey || caller.staff)) return;
   server.registerTool(
     'get_automation_status',
     {
@@ -54,12 +50,19 @@ export function registerAutomationTools(
     },
     ({ requestId }) => run(caller, 'read', () => service.status(caller, surface, requestId)),
   );
+  if (surface === 'mcp' && missingScope(caller, 'write')) return;
+  const prepare = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
   // MCP accepts an object at its tool boundary. The typed discriminated request is shared with REST.
   server.registerTool(
     'prepare_automation',
     {
       description:
-        'Save a complete typed candidate for create, continue, edit, reuse or repeat. A Voice create can save jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. A browser decision is required before live work changes.',
+        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. A Voice create can save a jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. A browser decision is required before live work changes.',
       inputSchema: z.strictObject({ request: automationPrepareInput }),
       annotations: prepare,
     },

@@ -365,7 +365,7 @@ function AutomationRow({
           aria-hidden
         />
       </AutomationLink>
-      {item.setupRequestId && (
+      {item.setupRequestId && item.setupRequestId !== origin.setup && (
         <Link
           className="ms-4 inline-flex min-h-11 items-center text-sm underline"
           to="/automations"
