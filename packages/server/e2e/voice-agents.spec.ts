@@ -269,13 +269,13 @@ for (const role of ['user', 'writer'] as const) {
     await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Open voice settings' }).click();
     await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
-    await page.getByRole('button', { name: 'Pause voice', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause answering', exact: true }).click();
     await page
-      .getByRole('dialog', { name: 'Pause this voice?' })
-      .getByRole('button', { name: 'Pause voice' })
+      .getByRole('dialog', { name: 'Pause answering?' })
+      .getByRole('button', { name: 'Pause answering' })
       .click();
-    await page.getByRole('button', { name: 'Resume voice', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pause voice', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Resume answering', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause answering', exact: true })).toBeEnabled();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Automations' })

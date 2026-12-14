@@ -109,12 +109,13 @@ export async function saveReceipt(
   jobId: string | null = null,
   actionId: string | null = null,
   credential: string | null = null,
+  ignoredReason: string | null = null,
 ) {
   const [row] = await tx<
     ReceiptRow[]
   >`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
-    request_hash,approval_credential_ref,disposition,result_job_id,result_action_id)
-    values(${workspaceId},${key.planId},${key.sourceKind},${key.sourceScope},${key.sourceId},${hash},${credential},${disposition},${jobId},${actionId}) returning *`;
+    request_hash,approval_credential_ref,disposition,result_job_id,result_action_id,ignored_reason)
+    values(${workspaceId},${key.planId},${key.sourceKind},${key.sourceScope},${key.sourceId},${hash},${credential},${disposition},${jobId},${actionId},${ignoredReason}) returning *`;
   if (!row) throw new Error('job receipt insert returned no row');
   return receipt(row);
 }

@@ -151,7 +151,12 @@ export type JobAccountLabel = { registrationId: string; provider: string; label:
  * or the verified Gmail address, else the source account, else the provider.
  * Where `visible` is false only the generic name is shown.
  */
-function accountLabels(tx: Tx, workspaceId: Fragment, bindings: Fragment, visible = tx`true`) {
+export function accountLabels(
+  tx: Tx,
+  workspaceId: Fragment,
+  bindings: Fragment,
+  visible = tx`true`,
+) {
   return tx`select coalesce(jsonb_agg(jsonb_build_object('registrationId',binding->>'registrationId',
       'provider',binding->>'provider','label',
       case when binding->>'registrationId'=${GOOGLE_CALENDAR_REGISTRATION_ID}
@@ -162,7 +167,7 @@ function accountLabels(tx: Tx, workspaceId: Fragment, bindings: Fragment, visibl
     from jsonb_array_elements(${bindings}) with ordinality as b(binding,ordinality)
     left join extension_connections c on c.workspace_id=${workspaceId} and c.id::text=binding->>'connectionId'
       and c.owner_id::text=binding->>'ownerId' and c.generation::text=binding->>'generation'
-    left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id and ${visible}
+    left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id and (${visible})
     left join calendars cal on cal.workspace_id=a.workspace_id and cal.source_account_id=a.id
       and cal.connection_id=c.id and cal.owner_id=c.owner_id and cal.state<>'disconnected'`;
 }
@@ -422,10 +427,22 @@ export async function readJobTriggers(
       key_mode: JobTrigger['keyMode'] | null;
       blocked_code: string | null;
       object_label: string | null;
+      last_skipped_reason: string | null;
     }[]
-  >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,t.blocked_code,o.label_singular as object_label
+  >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,t.blocked_code,coalesce(n.number,o.label_singular) as object_label,
+      skipped.ignored_reason as last_skipped_reason
         from job_triggers t left join object_types o on o.workspace_id=t.workspace_id
           and o.id::text=t.source_spec->>'objectTypeId'
+        left join voice_agent_lines l on l.workspace_id=t.workspace_id and t.source_kind='inbound_call'
+          and l.id::text=t.source_spec->>'lineId'
+        left join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+        left join lateral (
+          select r.ignored_reason from job_delivery_receipts r
+          where ${includeDisabled} and t.source_kind='inbound_call' and r.workspace_id=t.workspace_id
+            and r.plan_id=t.plan_id and r.source_kind='inbound_call' and r.disposition='ignored'
+            and r.accepted_at>=t.created_at
+          order by r.accepted_at desc,r.id desc limit 1
+        ) skipped on true
         where t.workspace_id=${workspaceId} and t.plan_id=${planId} and (${includeDisabled} or t.status='enabled')
         order by t.created_at,t.id`;
   return triggers.map((trigger) => ({
@@ -435,6 +452,7 @@ export async function readJobTriggers(
     source: trigger.source_spec,
     ...(trigger.object_label ? { sourceLabel: trigger.object_label } : {}),
     ...(trigger.key_mode ? { keyMode: trigger.key_mode } : {}),
+    ...(trigger.last_skipped_reason ? { lastSkippedReason: trigger.last_skipped_reason } : {}),
     ...(trigger.status === 'blocked' && trigger.blocked_code
       ? { blockedCode: trigger.blocked_code }
       : {}),
@@ -527,8 +545,17 @@ export class JobReads {
         labels.set(key, found);
         return found;
       };
+      const [held] =
+        canReview && plan.status === 'paused'
+          ? await tx<{ count: number }[]>`select count(*)::int as count
+              from job_trigger_occurrences o join job_triggers t
+                on t.workspace_id=o.workspace_id and t.plan_id=o.plan_id and t.id=o.trigger_id
+              where o.workspace_id=${caller.workspaceId} and o.plan_id=${id} and o.routed_at is null
+                and t.source_kind='inbound_call' and t.status='enabled'`
+          : [];
       return {
         ...presentPlan(plan),
+        ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: await Promise.all(

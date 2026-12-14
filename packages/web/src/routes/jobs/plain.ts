@@ -15,6 +15,7 @@ import {
   type SchemaDescription,
 } from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
+import { automationCopy } from '../automations/copy.js';
 import { describeFilter } from '../views/settings-summary.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -214,6 +215,7 @@ export function triggerText(
   mode = 'start',
   keyMode?: 'occurrence' | 'record',
 ) {
+  if (source.kind === 'inbound_call') return [automationCopy().afterAnsweredCall];
   if (source.kind === 'schedule') {
     const when = scheduleText(source.cron);
     const sweep = source.records;
@@ -340,6 +342,11 @@ export function wokeText(
 }
 
 const blockedWords: Record<string, string> = {
+  line_detached: 'The phone line was removed. Review the current line and enable follow-up again.',
+  voice_changed: 'The published voice changed. Review follow-up for its current version.',
+  plan_changed: 'The plan changed. Review and enable its follow-up rule again.',
+  schema_changed: 'The call or contact type changed. Review and enable a corrected rule.',
+
   invalid_filter:
     'Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.',
   cursor_expired:

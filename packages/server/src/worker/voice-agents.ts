@@ -14,6 +14,7 @@ import {
   customerActor,
 } from '../voice-agents/conversation.js';
 import { CustomerLines } from '../voice-agents/lines.js';
+import { logMissedCustomerEvent } from '../voice-agents/missed.js';
 import { endOutboundCall } from '../voice-agents/outbound.js';
 import { CUSTOMER_TEXT_MODEL, type CustomerMessageSender } from '../voice-agents/service.js';
 
@@ -44,10 +45,11 @@ export async function sweepVoiceAgents(sql: Sql, stopped?: () => boolean, lines?
     const due = await inWorkspace(
       sql,
       workspace,
-      (tx) => tx<{ id: string; status: string }[]>`
-      select c.id,c.status from customer_conversations c
+      (tx) => tx<{ id: string; status: string; outcome: string | null }[]>`
+      select c.id,c.status,c.outcome from customer_conversations c
       left join recordings r on r.workspace_id=c.workspace_id and r.id=c.id and r.source='call'
-      where (c.line_id is null or c.channel = 'voice') and (
+      where (c.status='ended' and c.preview_by is null and c.event_id is null and c.outcome='missed')
+        or (c.line_id is null or c.channel = 'voice') and (
         (c.status='ringing' and c.admission_expires_at<=now())
         or (c.status='open' and c.deadline+interval '1 minute'<=now())
         or (c.status='ended' and c.preview_by is null and c.event_id is null and r.status in ('failed','discarded')))
@@ -56,7 +58,10 @@ export async function sweepVoiceAgents(sql: Sql, stopped?: () => boolean, lines?
     for (const row of due) {
       if (stopped?.()) return;
       try {
-        if (row.status === 'ended') await logCallRecording(sql, workspace, row.id, transcriptBody);
+        if (row.status === 'ended' && row.outcome === 'missed')
+          await logMissedCustomerEvent(sql, workspace, row.id);
+        else if (row.status === 'ended')
+          await logCallRecording(sql, workspace, row.id, transcriptBody);
         else await endExpired(sql, workspace, row.id);
       } catch (error) {
         serverLog.error(

@@ -126,3 +126,13 @@ an early lease and a lease at or after closing.
 | `MutUnfencedEffect.cfg`          | `EffectAdmissionIsFenced`  | A replaced worker admits a new intent using its old token.                    |
 | `MutUnfencedSettlement.cfg`      | `FencedSettlement`         | A replaced worker settles the current batch using its old token.              |
 | `MutUnfencedTerminal.cfg`        | `TerminalAbsorbs`          | An issued token changes the job after it ends.                                |
+
+## Inbound follow-up
+
+Run `scripts/tlc.sh docs/tla/jobs/InboundFollowUp.tla -workers 2`.
+This upstream model covers two calls to one contact across repeated
+enablement, delayed logging, callback settlement, participant loss, line
+detachment and pause. A receipt and a capture share one transition.
+Dispatch rechecks the current rule and participant. The model reached
+4,950 distinct states to depth 16 with no violations. Postgres tests
+exercise the corresponding worker transactions and the call logger.

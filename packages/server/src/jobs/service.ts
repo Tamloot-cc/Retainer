@@ -56,7 +56,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
-import { jobExternalLabels } from '../job-runtime/calls.js';
+import { currentJobVoice, jobExternalLabels } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -69,6 +69,11 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
+import {
+  type InboundCallSource,
+  inboundLineProblem,
+  inboundSource,
+} from '../job-runtime/inbound-calls.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeMissedStart,
@@ -130,6 +135,7 @@ import {
   liveJobCount,
   lockJobFocus,
   sweepQuery,
+  triggerAvailable,
 } from './sources.js';
 import {
   changedJobAccount,
@@ -179,6 +185,30 @@ function jobNotice(version: JobVersion, records: string[] = []) {
     urgent: true,
     undo: `To pause: retainer job-plan pause ${version.plan_id} --expected-version ${version.id}`,
   };
+}
+
+function changedJobVoice() {
+  return conflict(
+    'job_voice_changed',
+    'The voice or number changed. Refresh capabilities and prepare the job again.',
+  );
+}
+
+async function requireReviewedVoice(tx: Tx, workspaceId: string, version: JobVersion) {
+  const calls = version.grant_ceiling.calls;
+  if (!calls) return;
+  const current = await currentJobVoice(tx, workspaceId, calls);
+  if (!current || (calls.voiceVersionId && calls.voiceVersionId !== current))
+    throw changedJobVoice();
+}
+
+async function requireInboundLine(tx: Tx, workspaceId: string, source: InboundCallSource) {
+  const reason = await inboundLineProblem(tx, workspaceId, source, true);
+  if (reason)
+    throw conflict(
+      reason,
+      'The reviewed voice, line or record types changed. Refresh capabilities and prepare the follow-up again.',
+    );
 }
 
 export type NewJobVersion = z.input<typeof sourceSchema>;
@@ -436,18 +466,12 @@ export class Jobs {
     )
       throw fieldError('record actions require a shared plan and a visible record type');
     const calls = version.grantCeiling.calls;
-    if (calls) {
-      const [found] = await tx<{ agent: boolean; number: boolean }[]>`select
-        exists(select 1 from voice_agents a join voice_agent_versions v
-          on v.workspace_id=a.workspace_id and v.id=a.active_version_id
-          where a.workspace_id=${caller.workspaceId} and a.id=${calls.agentId}
-            and v.definition->'voice' ? 'outboundGreeting') as agent,
-        exists(select 1 from customer_numbers where workspace_id=${caller.workspaceId}
-          and id=${calls.numberId} and provider='twilio' and unassigned_at is null) as number`;
-      if (!found?.agent)
-        throw fieldError('calls needs a published voice agent with an outbound greeting');
-      if (!found.number) throw fieldError('calls needs a phone number of this workspace');
-    }
+    const voiceVersionId = calls && (await currentJobVoice(tx, caller.workspaceId, calls));
+    if (calls && !voiceVersionId)
+      throw fieldError(
+        'calls needs a published voice with an outbound greeting and an assigned phone number',
+      );
+    if (calls?.voiceVersionId && calls.voiceVersionId !== voiceVersionId) throw changedJobVoice();
     const messages = version.grantCeiling.messages;
     if (messages) {
       const catalog = this.options.catalog ?? new ExtensionCatalog().runtime;
@@ -479,6 +503,7 @@ export class Jobs {
           },
         }
       : grant;
+    if (calls && voiceVersionId) grantCeiling.calls = { ...calls, voiceVersionId };
     const rules = version.rules && Object.keys(version.rules).length ? version.rules : null;
     const [saved] = await tx<
       JobVersion[]
@@ -688,22 +713,46 @@ export class Jobs {
     const target = draft.kind === 'shared' ? draft.target : undefined;
     if (legacyPlan && (target || draft.revisesDraftId))
       throw fieldError('use an explicit edit target to revise a draft');
-    const prepareKey = key === undefined ? null : keySchema.parse(key);
-    const hash = prepareKey ? requestHash(draft) : null;
+    const setupKey =
+      draft.voiceBuildId && !draft.revisesDraftId ? `voice-build:${draft.voiceBuildId}` : null;
+    const initialKey = setupKey ?? (key === undefined ? null : keySchema.parse(key));
+    const hash = initialKey ? requestHash(draft) : null;
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const admitted = await this.authoringAccess(tx, caller, surface, true);
+      await lockSchemaShared(tx, workspaceId);
       await lockJobConfiguration(tx, workspaceId, true);
       // A grant or CLI elevation can change while this request waits for the domain lock.
       const access = admitted.oauth
         ? await this.authoringAccess(tx, caller, surface, true)
         : admitted;
       await recheckCliDataWrite(tx, workspaceId, access.cli);
-      if (prepareKey) {
-        const existing = await findJobDraft(tx, workspaceId, {
+      let publication:
+        | { agent_id: string | null; active_version_id: string | null; published: boolean }
+        | undefined;
+      if (draft.voiceBuildId) {
+        if (surface !== 'chat' || !caller.agent)
+          throw forbidden('Resume a voice setup in the original chat.');
+        [publication] = await tx<
+          NonNullable<typeof publication>[]
+        >`select p.agent_id,a.active_version_id,
+          coalesce(p.published_version_id=a.active_version_id,false) as published
+          from feature_build_drafts d
+          join feature_build_drafts first on first.workspace_id=d.workspace_id and first.id=d.series_id
+          left join voice_agent_proposals p on p.workspace_id=d.workspace_id and p.id::text=first.receipt->>'revision'
+            and first.receipt->>'draftId'=d.id::text
+          left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+          where d.workspace_id=${workspaceId} and d.id=${draft.voiceBuildId} and d.chat_id=${caller.agent.sessionId}
+            and d.feature='voice_agent'`;
+        if (!publication) throw notFound('voice setup in this chat');
+      }
+      let prepareKey = initialKey;
+      while (prepareKey) {
+        let existing = await findJobDraft(tx, workspaceId, {
           identity: access.identity,
           key: prepareKey,
         });
-        if (existing) {
+        if (!existing) break;
+        if (!setupKey) {
           if (existing.prepare_hash !== hash)
             throw conflict(
               'idempotency_key_reused',
@@ -711,6 +760,19 @@ export class Jobs {
             );
           return { reference: jobDraftReference(existing, this.options.publicOrigin) };
         }
+        // A setup has one current draft. Reopen its latest revision, or use
+        // a new preparation key if it was withdrawn before any Start.
+        while (existing.successor_id) {
+          const successor = await findJobDraft(tx, workspaceId, { id: existing.successor_id });
+          if (!successor) throw notFound('job draft revision');
+          existing = successor;
+        }
+        const state = jobDraftState(existing);
+        if (state !== 'withdrawn')
+          return {
+            reference: { ...jobDraftReference(existing, this.options.publicOrigin), state },
+          };
+        prepareKey = `${setupKey}:${existing.id}`;
       }
       const predecessor = draft.revisesDraftId
         ? await findJobDraft(tx, workspaceId, { id: draft.revisesDraftId })
@@ -763,6 +825,31 @@ export class Jobs {
           ? await lockJobFocus(tx, workspaceId, draft.focusRecordId)
           : null;
       if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
+      const triggers = draft.kind === 'shared' ? (draft.triggers ?? []) : [];
+      const inbound = inboundSource(triggers);
+      if (inbound) {
+        if (triggers.length !== 1 || version.recordAction)
+          throw fieldError(
+            'a call follow-up needs a dedicated plan without other triggers or a record button',
+          );
+        if (triggers[0]?.mode !== 'start' || triggers[0].keyMode !== 'record')
+          throw fieldError('a call follow-up starts one job per contact');
+        if (!version.grantCeiling.triggerMember)
+          throw fieldError('a call follow-up needs a member to act for');
+        await requireInboundLine(tx, workspaceId, inbound);
+      }
+      if (publication) {
+        const dependency = inbound ?? version.grantCeiling.calls;
+        if (
+          !publication.published ||
+          dependency?.agentId !== publication.agent_id ||
+          dependency?.voiceVersionId !== publication.active_version_id
+        )
+          throw conflict(
+            'job_voice_changed',
+            'Publish the saved voice proposal and refresh capabilities before continuing setup.',
+          );
+      }
       const saved = await this.insertVersion(tx, caller, plan, version);
       const requestId = isOneOff ? randomUUID() : null;
       const timing = isOneOff && draft.startAt ? jobStartAt.parse(draft.startAt) : undefined;
@@ -775,7 +862,7 @@ export class Jobs {
           ${access.identity},${plan.active_version_id},${createsPlan},${predecessor?.id ?? null},${prepareKey},
           ${hash},${requestId},${startInput ? tx.json(startInput) : null},${focus},
           ${timing?.at ?? null},${timing?.timeZone ?? null},
-          ${tx.json(draft.kind === 'shared' ? (draft.triggers ?? []) : [])}) returning id`;
+          ${tx.json(triggers)}) returning id`;
       if (!inserted) throw new Error('job draft insert returned no row');
       const review = await findJobDraft(tx, workspaceId, { id: inserted.id });
       if (!review) throw new Error('job draft disappeared');
@@ -1101,6 +1188,7 @@ export class Jobs {
         await this.controlMember(tx, caller, 'admin');
       } else await this.human(tx, caller, 'admin');
       const { workspaceId } = caller;
+      await lockSchemaShared(tx, workspaceId);
       await lockJobConfiguration(tx, workspaceId, true);
       const review =
         'draftId' in target
@@ -1131,6 +1219,9 @@ export class Jobs {
       )
         throw staleVersion();
       this.requireValidated(version);
+      await requireReviewedVoice(tx, workspaceId, version);
+      const inbound = inboundSource(review?.proposed_triggers);
+      if (inbound) await requireInboundLine(tx, workspaceId, inbound);
       const named = version.grant_ceiling.triggerMember;
       if (
         named &&
@@ -1151,6 +1242,9 @@ export class Jobs {
           'enabled start triggers require a named consenting member',
         );
       await recheckCliDataWrite(tx, workspaceId, cli, 'admin', jobNotice(version));
+      if (plan.active_version_id !== version.id)
+        await tx`update job_triggers set status='blocked',blocked_code='plan_changed',updated_at=clock_timestamp()
+          where workspace_id=${workspaceId} and plan_id=${planId} and source_kind='inbound_call' and status='enabled'`;
       await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
         where workspace_id=${caller.workspaceId} and id=${versionId}`;
       await tx`update job_plans set active_version_id=${versionId},
@@ -1346,6 +1440,7 @@ export class Jobs {
   ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await this.human(tx, caller, 'admin');
+      await lockSchemaShared(tx, caller.workspaceId);
       await lockJobConfiguration(tx, caller.workspaceId, true);
       return this.insertTrigger(tx, caller, planId, input);
     });
@@ -1355,6 +1450,7 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await this.human(tx, caller, 'admin');
       const { workspaceId } = caller;
+      await lockSchemaShared(tx, workspaceId);
       await lockJobConfiguration(tx, workspaceId, true);
       const draft = await findJobDraft(tx, workspaceId, { id });
       const input = draft?.proposed_triggers[index];
@@ -1400,8 +1496,11 @@ export class Jobs {
     if (input.mode === 'start' && (!version.consented_by || version.consent_withdrawn_at))
       throw conflict('job_consent_required', 'a start trigger needs a consenting member');
     const eventStart = source.kind === 'record_event' && input.mode === 'start';
+    const inbound = source.kind === 'inbound_call';
+    const feedSource = source.kind === 'record_event' || inbound;
     const sweep = source.kind === 'schedule' && !!source.records;
     if (
+      (inbound && (input.mode !== 'start' || input.keyMode !== 'record')) ||
       (source.kind !== 'record_event' && input.mode === 'wake') ||
       (input.mode === 'wake' &&
         (input.keyMode || (source.kind === 'record_event' && source.focus))) ||
@@ -1425,7 +1524,9 @@ export class Jobs {
         ? source.filter && { objectTypeId: source.objectTypeId, filter: source.filter }
         : source.kind === 'record_event'
           ? source.focus
-          : source.records;
+          : source.kind === 'schedule'
+            ? source.records
+            : undefined;
     if (filtered) {
       const object = schema.objectsById.get(filtered.objectTypeId);
       if (!object || object.isEvent || !schema.visibleObjectIds.includes(object.id))
@@ -1443,12 +1544,46 @@ export class Jobs {
       and plan_id=${planId} and status='enabled' and mode=${input.mode}
       and source_spec=${tx.json(jsonValue(source))}::jsonb and key_mode is not distinct from ${keyMode}`;
     if (enabled) return enabled;
+    if (input.mode === 'start') await requireReviewedVoice(tx, caller.workspaceId, version);
+    const [dedicated] = await tx<
+      { id: string }[]
+    >`select id from job_triggers where workspace_id=${caller.workspaceId}
+      and plan_id=${planId} and status='enabled' and (${inbound} or source_kind='inbound_call') limit 1`;
+    if (dedicated)
+      throw conflict(
+        'call_followup_plan_conflict',
+        'This plan already has an enabled rule. Edit the existing setup.',
+      );
+    if (inbound) {
+      this.requireValidated(version);
+      if (version.record_action)
+        throw fieldError('a call follow-up plan cannot have a record button');
+      if (
+        version.consent_digest !== jobReviewDigest(version) ||
+        !(await triggerAvailable(tx, caller.workspaceId, version))
+      )
+        throw conflict(
+          'job_consent_required',
+          'The named member and their approved accounts must still be available.',
+        );
+      await requireInboundLine(tx, caller.workspaceId, source);
+      const [owner] = await tx<{ plan_id: string }[]>`select plan_id from job_triggers
+        where workspace_id=${caller.workspaceId} and status='enabled' and source_kind='inbound_call'
+          and source_spec->>'lineId'=${source.lineId}`;
+      if (owner)
+        throw new AppError(
+          409,
+          'call_followup_line_conflict',
+          'This line already has follow-up. Edit its plan or disable its existing rule.',
+          { planId: owner.plan_id },
+        );
+    }
     if (source.kind !== 'schedule') {
       const object = schema.objectsById.get(source.objectTypeId);
       if (
         !object ||
         !schema.visibleObjectIds.includes(object.id) ||
-        (source.kind === 'record_event' && !object.isEvent)
+        (feedSource && !object.isEvent)
       )
         throw fieldError('the trigger object type is unavailable');
       if (source.kind === 'record_change') {
@@ -1479,13 +1614,13 @@ export class Jobs {
     const [trigger] = await tx<
       { id: string }[]
     >`insert into job_triggers(workspace_id,plan_id,mode,source_kind,source_spec,key_mode,
-      after_position,next_tick_at,created_by) values(${caller.workspaceId},${planId},${input.mode},${source.kind},${tx.json(jsonValue(source))},
-      ${keyMode},${source.kind === 'record_event' ? (head?.position ?? '0') : null}::bigint,${next},${tx.json(jsonValue(caller.actor))}) returning id`;
+      after_position,next_tick_at,created_by,created_at) values(${caller.workspaceId},${planId},${input.mode},${source.kind},${tx.json(jsonValue(source))},
+      ${keyMode},${feedSource ? (head?.position ?? '0') : null}::bigint,${next},${tx.json(jsonValue(caller.actor))},clock_timestamp()) returning id`;
     if (!trigger) throw new Error('job trigger insert returned no row');
     if (next)
       await tx`update job_triggers set due_at=${dueWithJitter(trigger.id, next)} where id=${trigger.id}`;
-    if (source.kind === 'record_event')
-      await tx`update job_plans set feed_position=case when feed_error is not null then ${head?.position ?? '0'}::bigint
+    if (feedSource)
+      await tx`update job_plans set feed_position=case when ${inbound} or feed_error is not null then ${head?.position ?? '0'}::bigint
       else coalesce(feed_position,${head?.position ?? '0'}::bigint) end,feed_error=null where id=${planId}`;
     const [saved] = await tx`select * from job_triggers where id=${trigger.id}`;
     return saved;
@@ -1676,8 +1811,12 @@ export class Jobs {
       limits: version.limits,
       ...(startAt && { startAt }),
     };
+    const voiceVersionId = version.grant_ceiling.calls
+      ? await currentJobVoice(tx, caller.workspaceId, version.grant_ceiling.calls)
+      : undefined;
     return {
       ...prepared,
+      voiceVersionId,
       name: version.name,
       description: version.description,
       goal: version.goal,
@@ -1698,6 +1837,7 @@ export class Jobs {
         workspaceId: caller.workspaceId,
         credential: identity.credential,
         reviewed: jobReviewDigest(version),
+        voiceVersionId,
         input: normalizedInput,
         ...prepared,
       }),
@@ -1709,7 +1849,14 @@ export class Jobs {
     input: PrepareJobStart,
     requestId?: string,
   ) {
-    const { draft, focusRecordId, normalizedInput, startAt } = prepared;
+    const { draft, focusRecordId, normalizedInput, startAt, version, voiceVersionId } = prepared;
+    const calls = version.grant_ceiling.calls;
+    if (
+      calls &&
+      (!voiceVersionId ||
+        (draft && calls.voiceVersionId && calls.voiceVersionId !== voiceVersionId))
+    )
+      throw changedJobVoice();
     if (startAt && !draft) throw fieldError('a scheduled job needs a prepared draft');
     if (
       draft &&
@@ -1736,7 +1883,13 @@ export class Jobs {
       this.requireDraftStart(candidate, input);
       if (candidate.startAt && new Date(candidate.startAt.at) <= (await jobClock(tx)))
         throw startTimePassed();
-      const { version, normalizedInput: _input, draft: _draft, ...prepared } = candidate;
+      const {
+        version,
+        normalizedInput: _input,
+        draft: _draft,
+        voiceVersionId: _voice,
+        ...prepared
+      } = candidate;
       return { ...prepared, source: version.source, grant: version.grant_ceiling };
     });
   }
@@ -1772,16 +1925,21 @@ export class Jobs {
         and deleted_at is null and merged_into_id is null and private_to_user is null
       order by id for share`;
     if (records.length !== input.recordIds.length) throw notFound('one or more selected records');
+    const calls = version.grant_ceiling.calls;
+    const voiceVersionId = calls && (await currentJobVoice(tx, workspaceId, calls));
+    const voiceUnavailable = !!calls && !voiceVersionId;
     const principal = await liveJobMember(tx, workspaceId, identity.userId);
     const scope = {
       workspaceId,
       credential: identity.credential,
       version: jobReviewDigest(version),
+      voiceVersionId,
       accounts,
       recordIds: input.recordIds,
     };
     return {
       version,
+      voiceUnavailable,
       accounts,
       input: normalized,
       records: records.map((row) => ({ ...row, requestedId: row.id })),
@@ -1801,7 +1959,15 @@ export class Jobs {
   async prepareBulkStart(caller: Caller, planId: string, input: JobBulkPrepareInput) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.human(tx, caller, 'write');
-      return this.prepareRecordBatch(tx, caller, planId, bulkInput(input), identity);
+      const candidate = await this.prepareRecordBatch(
+        tx,
+        caller,
+        planId,
+        bulkInput(input),
+        identity,
+      );
+      if (candidate.voiceUnavailable) throw changedJobVoice();
+      return candidate;
     });
   }
 
@@ -1821,6 +1987,7 @@ export class Jobs {
         userId,
         credential: 'proposal-only',
       });
+      if (review.voiceUnavailable) throw changedJobVoice();
       await lockPlanRouting(tx, workspaceId, planId);
       const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
         from job_bulk_reviews where workspace_id=${workspaceId} and plan_id=${planId}
@@ -1941,10 +2108,14 @@ export class Jobs {
     await lockPlanRouting(tx, workspaceId, planId);
     const concurrent = await replay();
     if (concurrent) return concurrent;
+    if (prepared.voiceUnavailable) throw changedJobVoice();
     if (expiresAt && expiresAt <= (await jobClock(tx)))
       throw new AppError(410, 'job_review_expired', 'prepare the record action again');
     if (!matchApproval(input.approvalProof, prepared.approvalProof))
-      throw conflict('job_approval_changed', 'review these records and their exact accounts again');
+      throw conflict(
+        'job_approval_changed',
+        'review these records, the acting accounts, and any voice again',
+      );
     const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
       select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
         and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])
@@ -2408,6 +2579,8 @@ export class Jobs {
       if (!identity.canWrite) throw forbidden('previewing a trigger needs an editor');
       const plan = await this.plan(tx, caller, planId, identity.admin);
       const schema = await getSchema(tx, caller.workspaceId);
+      if (source.kind === 'inbound_call')
+        throw fieldError('call follow-up only starts from new answered calls');
       const spec =
         source.kind === 'schedule'
           ? source.records

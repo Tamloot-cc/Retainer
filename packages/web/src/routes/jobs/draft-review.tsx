@@ -94,6 +94,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   const key = jobsKey(session.workspace.id);
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const { draftId, version, start } = draft;
+  const followUp = draft.proposals.find(({ input }) => input.source.kind === 'inbound_call');
   const startAt = start?.input.startAt;
   const timing = jobTimingCopy();
   const [startLabel, startingLabel] = startAt
@@ -243,6 +244,29 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           </>
         }
       />
+      {followUp?.line && (
+        <p className="text-sm">
+          {automationCopy().followUpLine} · <bdi dir="ltr">{followUp.line}</bdi>
+        </p>
+      )}
+      {followUp?.overlaps && (
+        <Notice>
+          Another enabled event rule uses this event type. Review both plans for possible overlap.
+        </Notice>
+      )}
+      {followUp?.conflictingPlanId && (
+        <Notice error>
+          This line already has follow-up.{' '}
+          <Link
+            className="underline"
+            to="/jobs/plans/$planId"
+            params={{ planId: followUp.conflictingPlanId }}
+          >
+            Open the existing plan
+          </Link>
+          .
+        </Notice>
+      )}
       {draft.validation.problems?.length ? (
         <Notice error>
           <ul className="list-disc space-y-1 break-words ps-5">
@@ -337,7 +361,9 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
             {activate.isPending && activate.variables.length === remaining.length
               ? 'Enabling…'
               : remaining.length === 1
-                ? 'Enable trigger'
+                ? remaining[0]?.input.source.kind === 'inbound_call'
+                  ? automationCopy().enableFollowUp
+                  : 'Enable trigger'
                 : `Enable all ${remaining.length} triggers`}
           </Button>
         )}

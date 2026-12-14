@@ -47,6 +47,7 @@ export const test = base.extend<
     hostedOnboarding: boolean;
     platformAdmin: boolean;
     jobsAuthoring: boolean;
+    phoneFixture: boolean;
     accounts: {
       url: string;
       owner: ReturnType<typeof createSql>;
@@ -80,6 +81,7 @@ export const test = base.extend<
   hostedOnboarding: [false, { option: true }],
   platformAdmin: [false, { option: true }],
   jobsAuthoring: [false, { option: true }],
+  phoneFixture: [false, { option: true }],
   accounts: async (
     {
       browserName: _browserName,
@@ -88,6 +90,7 @@ export const test = base.extend<
       hostedOnboarding,
       platformAdmin,
       jobsAuthoring,
+      phoneFixture,
       fakeAnthropic,
     },
     use,
@@ -237,9 +240,26 @@ export const test = base.extend<
       publicOrigin: url,
       accountsSecret: AUTH_SECRET,
       ...(jobs
-        ? { jobs: createJobsApi(runtime, jobs, { catalog: jobCatalog, model: false, agent: true }) }
+        ? {
+            jobs: createJobsApi(runtime, jobs, {
+              catalog: jobCatalog,
+              model: false,
+              agent: true,
+              inboundCalls: phoneFixture,
+            }),
+          }
         : {}),
       platformAdmin,
+      ...(phoneFixture && {
+        voiceAgents: {
+          voice: {
+            origin: 'https://voice.example.test',
+            secret: 'fake-test-voice-secret',
+            model: { provider: 'fake', model: 'browser' },
+          },
+          twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fake-test-twilio-token' },
+        },
+      }),
       ...(agentOrigin && {
         agent: {
           runtimeSecret: RUNTIME_SECRET,

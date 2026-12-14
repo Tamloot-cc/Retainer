@@ -546,6 +546,14 @@ flowchart TD
 | Two plans have start triggers for the same person      | Each plan gets its own job. Accepted, as two listening jobs are today            |
 | An auto-reply answers each of the job's emails         | Each wakes the job. `maxSends` and `maxRuns` bound it, and the guide says to end |
 
+### Inbound voice
+
+[Automations §7](automations.md#7-incoming-calls-with-follow-up) adds the
+`inbound_call` discriminator. It uses the record-keyed occurrence path
+with an activation cutoff, exact conversation and original customer
+link. Calls that reached an originating job are already settled and
+stay outside event routing.
+
 ## 9. Change 3: the record's context in every run
 
 ### 9.1 Reads

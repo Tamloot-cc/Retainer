@@ -38,6 +38,7 @@ describe('chat tool-result cards', () => {
           feature: 'voice_agent',
           draftId: 'draft-3',
           title: 'Follow up',
+          hasJobSetup: true,
         }),
         result('aggregate_records', {
           ok: true,
@@ -50,7 +51,13 @@ describe('chat tool-result cards', () => {
     expect(toolCards(message)).toEqual([
       { type: 'build', feature: 'dashboard', draftId: 'draft-1', title: 'Dashboard' },
       { type: 'build', feature: 'view', draftId: 'draft-2', title: 'Pipeline' },
-      { type: 'build', feature: 'voice_agent', draftId: 'draft-3', title: 'Follow up' },
+      {
+        type: 'build',
+        feature: 'voice_agent',
+        draftId: 'draft-3',
+        title: 'Follow up',
+        hasJobSetup: true,
+      },
     ]);
   });
 });

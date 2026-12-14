@@ -93,6 +93,7 @@ it('titles the review card with the plan name and lists its schedule, limits and
     agent: false,
     calendar: true,
     calls: null,
+    inboundCalls: null,
     tools: [],
   });
   render(
@@ -204,6 +205,7 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
     agent: false,
     calendar: true,
     calls: null,
+    inboundCalls: null,
     tools: [],
   });
   const preview = vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({

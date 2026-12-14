@@ -186,6 +186,17 @@ an enabled trigger.
   status calls and use the draft ID for new calls. CLI text and JSON output
   include the review reference even when validation is still pending.
 
+### Combined calling setup
+
+An interactive Web or CLI Chat can use `prepare_build.jobSetup` for the
+private goal and start condition of a job that depends on a new voice.
+Keep and publish the voice through the existing admin review. Continue
+from `get_build_status` and fresh capabilities. When the proposal's
+published version is active, pass its build ID as `prepare_job.voiceBuildId`.
+Retainer returns the same initial job draft on retry. Refine that draft
+with `revisesDraftId`. The job, its member consent and its trigger have
+their own review decisions.
+
 ## 5. Acceptance
 
 1. From each surface, stage a one-off for a record, revise it, validate it,

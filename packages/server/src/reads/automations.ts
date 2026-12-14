@@ -9,7 +9,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
-import { admin, editor, jobVisible, member, planRows } from './jobs.js';
+import { accountLabels, admin, editor, jobVisible, member, planRows } from './jobs.js';
 
 type Input = z.output<typeof automationListInput>;
 export type AutomationAvailability = {
@@ -73,6 +73,7 @@ export async function listAutomations(
           attention: AutomationItem['attention'];
           exceptions: AutomationItem['exceptions'];
           counts: AutomationItem['counts'] | null;
+          follow_ups: AutomationItem['followUps'] | null;
           priority: number;
           stamp: string;
         }[]
@@ -184,9 +185,48 @@ export async function listAutomations(
         left join exception_groups ex on ex.plan_id=p.id and p.status<>'archived'
         left join exception_reasons er on er.plan_id=p.id and p.status<>'archived'
       ),
+      follow_up_plans as (
+        select distinct on (p.id) p.id as plan_id,a.id as agent_id,t.status,
+          l.detached_at is null and n.unassigned_at is null and n.id is not null as attached,
+          jsonb_build_object('planId',p.id,'name',p.name,'goal',v.goal,'line',n.number,
+            'member',m.user_name,'accounts',coalesce(jsonb_path_query_array(accounts.accounts,'$[*].label'),'[]'::jsonb),
+            'lastJobOutcome',latest.outcome,'attention',p.attention,
+            'state',case when t.status<>'enabled' then t.status
+              when p.state='paused' then 'paused' else 'active' end) as detail
+        from plan_rows p join visible_plans v on v.id=p.id
+        join job_triggers t on t.workspace_id=${caller.workspaceId} and t.plan_id=p.id
+          and t.source_kind='inbound_call'
+        join voice_agents a on a.workspace_id=t.workspace_id and a.id::text=t.source_spec->>'agentId'
+        left join voice_agent_lines l on l.workspace_id=t.workspace_id and l.id::text=t.source_spec->>'lineId'
+        left join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+        left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,
+          t.workspace_id,null) m on m.role is not null
+        left join lateral (${accountLabels(
+          tx,
+          tx`t.workspace_id`,
+          tx`v.grant_ceiling#>'{triggerMember,accounts}'`,
+          tx`${admin(caller)} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}`,
+        )}) accounts on ${!!voiceId}
+        left join lateral (
+          select outcome from visible_jobs where plan_id=p.id and ended_at is not null
+          order by ended_at desc,id desc limit 1
+        ) latest on true
+        where p.state<>'archived' and (t.status='enabled' or ${admin(caller)})
+        order by p.id,(t.status='enabled') desc,t.created_at desc,t.id desc
+      ),
+      -- Only an enabled follow-up on a visible answering line is nested on the main list.
+      nested_follow_ups as (
+        select f.agent_id,jsonb_agg(f.detail order by p.name,p.id) as items,array_agg(f.plan_id) as plan_ids,
+          max(p.changed_at) as changed_at,bool_or(p.active) as active,
+          bool_or(cardinality(p.attention)>0) as attention,bool_or(p.record_match or
+            ${match(tx, q, tx`p.name`, tx`p.description`)}) as record_match
+        from follow_up_plans f join plan_rows p on p.id=f.plan_id
+        where f.status='enabled' and f.attached group by f.agent_id
+      ),
       work_rows as (
         select * from job_rows
-        union all select * from plan_rows where ${filter !== 'completed'}
+        union all select p.* from plan_rows p where ${filter !== 'completed'} and (${!!voiceId}
+          or not exists (select 1 from nested_follow_ups n where p.id=any(n.plan_ids)))
       ),
       -- History counts as use. For one publication decision prefer a reusable
       -- plan, then a live job, with a stable tie-break before search and paging.
@@ -222,12 +262,16 @@ export async function listAutomations(
             when v.live then 'active' else 'ready' end as state,
           jsonb_build_object('kind',case when v.incoming then 'incoming' else 'voice' end) as start,
           array_remove(array[
-            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end
+            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
+            case when follow.attention then 'follow_up' end
           ],null) as attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
-          v.active_version_id is not null and v.pause_reason is null and v.live as active,
-          v.changed_at,null::timestamptz as ended_at,null::text as voice_id,false as record_match,v.review_at
-        from voices v where v.standalone
+          (v.active_version_id is not null and v.pause_reason is null and v.live)
+            or coalesce(follow.active,false) as active,
+          greatest(v.changed_at,follow.changed_at) as changed_at,null::timestamptz as ended_at,
+          null::text as voice_id,coalesce(follow.record_match,false) as record_match,v.review_at,
+          follow.items as follow_ups
+        from voices v left join nested_follow_ups follow on follow.agent_id=v.id where v.standalone
       ),
       question_rows as (
         select 'question'::text as kind,q.id,null::text as name,null::text as description,
@@ -238,10 +282,16 @@ export async function listAutomations(
         from assigned_questions q where not exists (select 1 from visible_jobs j where j.id=q.job_id)
       ),
       candidates as (
-        select w.*,v.review_at from work_rows w
+        select w.*,v.review_at,${
+          voiceId
+            ? tx`case when f.agent_id::text=${voiceId} then jsonb_build_array(f.detail) end`
+            : tx`null::jsonb`
+        } as follow_ups
+        from work_rows w
         left join voices v on not v.standalone and v.carrier_kind=w.kind and v.carrier_id=w.id
+        ${voiceId ? tx`left join follow_up_plans f on w.kind='plan' and f.plan_id=w.id` : tx``}
         union all select * from voice_rows where ${!voiceId}
-        union all select q.*,null from question_rows q where ${filter !== 'completed' && !voiceId}
+        union all select q.*,null,null from question_rows q where ${filter !== 'completed' && !voiceId}
       ),
       reviewed as (
         select *,case when review_at is null then attention else array_append(attention,'voice_review') end as reasons,
@@ -253,10 +303,10 @@ export async function listAutomations(
           when cardinality(reasons)>0 then 3 when active then 2 when ended_at is null then 1 else 0 end as priority
         from reviewed
         where ${filter === 'attention' ? tx`cardinality(reasons)>0` : filter === 'active' ? tx`active` : tx`true`}
-          and ${voiceId ? tx`voice_id=${voiceId}` : tx`true`}
+          and ${voiceId ? tx`(voice_id=${voiceId} or follow_ups is not null)` : tx`true`}
           and (record_match or ${match(tx, q, tx`name`, tx`description`, tx`label`)})
       )
-      select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,priority,stamp::text
+      select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,follow_ups,priority,stamp::text
       from ordered
       where ${
         boundary
@@ -271,7 +321,19 @@ export async function listAutomations(
   const last = items.at(-1);
   return {
     items: items.map(
-      ({ kind, id, name, description, label, state, start, attention, exceptions, counts }) => ({
+      ({
+        kind,
+        id,
+        name,
+        description,
+        label,
+        state,
+        start,
+        attention,
+        exceptions,
+        counts,
+        follow_ups,
+      }) => ({
         ref: { kind, id },
         name,
         description,
@@ -281,6 +343,7 @@ export async function listAutomations(
         attention,
         exceptions,
         ...(counts ? { counts } : {}),
+        ...(follow_ups ? { followUps: follow_ups } : {}),
       }),
     ),
     nextCursor:
@@ -311,7 +374,7 @@ function jobCandidates(tx: Tx, caller: Caller, available: boolean, visibleObject
     order by q.job_id,q.created_at desc,q.id desc
   ),
   visible_jobs as materialized (
-    select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,
+    select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,j.outcome,
       case when timing.status='missed_start' then 'expired' else coalesce(timing.status,j.state) end as state,
       case when timing.status='missed_start' then j.start_at+${startWindow(tx)}
         else j.ended_at end as ended_at,

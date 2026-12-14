@@ -20,6 +20,21 @@ export type CallForJobs = {
   created_at: Date;
 };
 
+/** The voice shown in a review. Admission still pins the version active when it dials. */
+export async function currentJobVoice(
+  tx: Tx,
+  workspaceId: string,
+  calls: NonNullable<JobGrantCeiling['calls']>,
+) {
+  const [voice] = await tx<{ id: string }[]>`select v.id from voice_agents a
+    join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+    join customer_numbers n on n.workspace_id=a.workspace_id and n.id=${calls.numberId}
+    where a.workspace_id=${workspaceId} and a.id=${calls.agentId}
+      and n.provider='twilio' and n.unassigned_at is null
+      and v.definition->'voice' ? 'outboundGreeting'`;
+  return voice?.id;
+}
+
 /** "Call people as Clinic follow-up, from +972…", for the reviews of a plan. */
 async function jobCallsLabel(tx: Tx, workspaceId: string, grant: Pick<JobGrantCeiling, 'calls'>) {
   if (!grant.calls) return undefined;
@@ -72,13 +87,12 @@ export async function deliverJobCall(
   call: CallForJobs,
   result: { outcome: CustomerOutcome; summary: string; eventId: string | null },
 ) {
-  // Nobody spoke on a missed call, so it answers nothing. It is also logged under the
-  // ingress lock, which is taken after a job.
+  // Nobody spoke on a missed call, so it answers nothing.
   if (call.channel !== 'voice' || result.outcome === 'missed') return;
   // An event that could not be logged may be logged by a later retry. The job heard once.
   const [settled] = await tx`select 1 from customer_conversations
     where id=${call.id} and settled_for_jobs`;
-  if (settled) return;
+  if (settled) return true;
   const outbound = call.direction === 'outbound';
   if (!outbound && (!call.caller_number || !call.line_id)) return;
   const [job] = outbound
@@ -116,6 +130,7 @@ export async function deliverJobCall(
       },
       jobIds: [job.id],
     }));
-  if (outbound || delivered?.disposition === 'delivered')
-    await tx`update customer_conversations set settled_for_jobs=true where id=${call.id}`;
+  if (!outbound && delivered?.disposition !== 'delivered') return false;
+  await tx`update customer_conversations set settled_for_jobs=true where id=${call.id}`;
+  return true;
 }

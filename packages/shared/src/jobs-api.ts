@@ -59,7 +59,7 @@ export const jobGrantCeiling = z.strictObject({
       'true lets the plan read calendar availability and meetings (retainer.calendar.get, or the get_calendar agent tool), as the member the job acts for could. Leave it out otherwise.',
     ),
   calls: z
-    .strictObject({ agentId: z.uuid(), numberId: z.uuid() })
+    .strictObject({ agentId: z.uuid(), numberId: z.uuid(), voiceVersionId: z.uuid().optional() })
     .optional()
     .describe(
       'Lets the plan phone people (retainer.calls.place, or the place_call agent tool): the published voice agent that speaks, and the workspace number it calls from. Leave it out otherwise.',
@@ -206,6 +206,14 @@ export const jobTriggerSource = z.discriminatedUnion('kind', [
       .optional(),
   }),
   z.strictObject({
+    kind: z.literal('inbound_call'),
+    agentId: z.uuid(),
+    voiceVersionId: z.uuid(),
+    lineId: z.uuid(),
+    objectTypeId: z.uuid(),
+    focus: z.strictObject({ objectTypeId: z.uuid() }),
+  }),
+  z.strictObject({
     kind: z.literal('schedule'),
     cron: z.string().trim().min(1).max(100),
     records: jobSweepSpec.optional(),
@@ -272,12 +280,14 @@ const oneOffDraft = z.strictObject({
   input: jsonObject,
   startAt: jobStartAt.optional(),
   revisesDraftId: z.uuid().optional(),
+  voiceBuildId: z.uuid().optional(),
 });
 const sharedDraft = z.strictObject({
   kind: z.literal('shared'),
   version: jobPlanVersionInput,
   triggers: z.array(jobTriggerDraft).max(10).optional(),
   revisesDraftId: z.uuid().optional(),
+  voiceBuildId: z.uuid().optional(),
   target: z
     .strictObject({ planId: z.uuid(), expectedActiveVersionId: z.uuid().nullable() })
     .optional(),
@@ -303,6 +313,8 @@ export const JOB_AUTHORING_TOOLS = [
 
 export const jobDraftTriggerInput = z.strictObject({ index: z.int().min(0).max(9) });
 
+const jobDraftPhase = z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']);
+
 export const jobDraftReference = z.strictObject({
   draftId: z.uuid(),
   planId: z.uuid(),
@@ -311,6 +323,7 @@ export const jobDraftReference = z.strictObject({
     status: z.enum(['pending', 'valid', 'invalid']),
     problems: z.array(z.string()).optional(),
   }),
+  state: jobDraftPhase.optional(),
   reviewPath: z.string(),
   reviewUrl: z.url().optional(),
 });
@@ -375,7 +388,7 @@ export type JobDraftCard = z.infer<typeof jobDraftCard>;
 export type JobAuthoringInput = z.infer<typeof jobAuthoringInput>;
 export type JobDraftReference = z.infer<typeof jobDraftReference>;
 export type JobDraftStatus = JobDraftReference & {
-  state: 'pending' | 'superseded' | 'withdrawn' | 'approved' | 'started';
+  state: z.infer<typeof jobDraftPhase>;
   successor?: JobDraftReference;
   startAt?: JobStartAt;
 };
@@ -397,7 +410,14 @@ export type JobDraftReview = JobDraftStatus & {
   start: { requestId: string; input: JobPrepareInput; focusLabel: string | null } | null;
   startedJobId: string | null;
   triggers: JobTrigger[];
-  proposals: { index: number; input: z.infer<typeof jobTriggerDraft>; triggerId: string | null }[];
+  proposals: {
+    index: number;
+    input: z.infer<typeof jobTriggerDraft>;
+    triggerId: string | null;
+    line?: string;
+    overlaps?: boolean;
+    conflictingPlanId?: string;
+  }[];
   /** Live jobs of a shared plan that will continue on this version once it is approved. */
   liveJobs?: number;
   canStart: boolean;
@@ -421,9 +441,20 @@ export type JobCapabilities = {
   calendar: boolean;
   /** Who can phone people and from which numbers (`grantCeiling.calls`). Null where calls are not set up. */
   calls: {
-    agents: { agentId: string; name: string }[];
+    agents: { agentId: string; name: string; voiceVersionId: string }[];
     numbers: { numberId: string; number: string; answeredBy: string | null }[];
   } | null;
+  inboundCalls:
+    | {
+        agentId: string;
+        voiceVersionId: string;
+        lineId: string;
+        objectTypeId: string;
+        focus: { objectTypeId: string };
+        name: string;
+        number: string;
+      }[]
+    | null;
   messages?: {
     numbers: { numberId: string; number: string; agent: string }[];
     templates: WhatsAppTemplate[];
@@ -482,10 +513,12 @@ export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
   /** Why a blocked trigger is blocked, such as `invalid_filter`. */
   blockedCode?: string;
   sourceLabel?: string;
+  lastSkippedReason?: string;
 };
 
 export type JobPlanDetail = JobPlan & {
   operatorPauses?: { at: string; actor: Actor; reason: string }[];
+  heldInboundCalls?: number;
   versions: JobPlanVersion[];
   triggers: JobTrigger[];
   /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */
@@ -599,7 +632,7 @@ export type JobRunView = {
   /**
    * What woke the run, one entry per kind of delivery it handled. `source`
    * says where a start came from (`manual_start`, `manual_schedule`,
-   * `schedule`, `record_change`, `record_event`); it is null otherwise.
+   * `schedule`, `record_change`, `record_event`, `inbound_call`); it is null otherwise.
    */
   woke: { kind: JobDeliveryKind; source: string | null }[];
   /** How the run ended, as its report said. Null until it settles. */

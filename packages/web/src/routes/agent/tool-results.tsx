@@ -27,6 +27,7 @@ type BuildResult = {
   draftId: string;
   feature: FeatureBuildKind;
   title: string;
+  hasJobSetup?: boolean;
 };
 
 export type ToolCard =
@@ -76,6 +77,7 @@ export function toolCards(message: ChatMessage): ToolCard[] {
         type: 'build',
         draftId: output.draftId,
         title: output.title,
+        ...(output.hasJobSetup === true && { hasJobSetup: true }),
         feature: output.feature as FeatureBuildKind,
       },
     ];
@@ -87,11 +89,13 @@ export function ToolResultCards({
   latest,
   chatId,
   answering,
+  onContinueSetup,
 }: {
   cards: ToolCard[];
   chatId: string;
   latest: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
+  onContinueSetup?: (draftId: string) => void;
 }) {
   return cards.map((card) => (
     <Suspense key={card.draftId} fallback={<Notice>Loading preview…</Notice>}>
@@ -102,6 +106,8 @@ export function ToolResultCards({
           title={card.title}
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
+          hasJobSetup={card.hasJobSetup}
+          onContinueSetup={onContinueSetup}
         />
       ) : answering ? null : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />

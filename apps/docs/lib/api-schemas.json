@@ -1916,6 +1916,11 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "voiceBuildId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           "required": ["kind", "version", "input"],
@@ -1939,6 +1944,11 @@
               }
             },
             "revisesDraftId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "voiceBuildId": {
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -3799,6 +3809,7 @@
                       "schedule",
                       "record_change",
                       "record_event",
+                      "inbound_call",
                       "incoming",
                       "voice",
                       "review"
@@ -3859,7 +3870,8 @@
                     "review",
                     "voice_blocked",
                     "voice_review",
-                    "missed_start"
+                    "missed_start",
+                    "follow_up"
                   ]
                 }
               },
@@ -3899,12 +3911,80 @@
                           "review",
                           "voice_blocked",
                           "voice_review",
-                          "missed_start"
+                          "missed_start",
+                          "follow_up"
                         ]
                       }
                     }
                   },
                   "required": ["ref", "recordLabel", "attention"]
+                }
+              },
+              "followUps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "planId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "goal": {
+                      "type": ["string", "null"]
+                    },
+                    "line": {
+                      "type": ["string", "null"]
+                    },
+                    "member": {
+                      "type": ["string", "null"]
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": ["active", "paused", "blocked", "disabled"]
+                    },
+                    "lastJobOutcome": {
+                      "type": ["string", "null"]
+                    },
+                    "attention": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "question",
+                          "stuck",
+                          "external_action",
+                          "blocked_trigger",
+                          "failure_pause",
+                          "review",
+                          "voice_blocked",
+                          "voice_review",
+                          "missed_start",
+                          "follow_up"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "planId",
+                    "name",
+                    "goal",
+                    "line",
+                    "member",
+                    "accounts",
+                    "state",
+                    "lastJobOutcome",
+                    "attention"
+                  ]
                 }
               },
               "counts": {
@@ -4033,6 +4113,11 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "numberId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "voiceVersionId": {
                   "type": "string",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -4402,6 +4487,49 @@
               "properties": {
                 "kind": {
                   "type": "string",
+                  "const": "inbound_call"
+                },
+                "agentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "voiceVersionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "objectTypeId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "focus": {
+                  "type": "object",
+                  "properties": {
+                    "objectTypeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["objectTypeId"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["kind", "agentId", "voiceVersionId", "lineId", "objectTypeId", "focus"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
                   "const": "schedule"
                 },
                 "cron": {
@@ -4537,6 +4665,10 @@
           "required": ["status"],
           "additionalProperties": false
         },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "superseded", "withdrawn", "approved", "started"]
+        },
         "reviewPath": {
           "type": "string"
         },
@@ -4583,16 +4715,16 @@
           "required": ["status"],
           "additionalProperties": false
         },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "superseded", "withdrawn", "approved", "started"]
+        },
         "reviewPath": {
           "type": "string"
         },
         "reviewUrl": {
           "type": "string",
           "format": "uri"
-        },
-        "state": {
-          "type": "string",
-          "enum": ["pending", "superseded", "withdrawn", "approved", "started"]
         },
         "successor": {
           "$ref": "#/components/schemas/JobDraftReference"
@@ -4616,7 +4748,7 @@
           "description": "One-off start time with an explicit offset matching the IANA time zone."
         }
       },
-      "required": ["draftId", "planId", "versionId", "validation", "reviewPath", "state"],
+      "required": ["draftId", "planId", "versionId", "validation", "state", "reviewPath"],
       "additionalProperties": false
     },
     "JobDraftReview": {
@@ -4654,16 +4786,16 @@
           "required": ["status"],
           "additionalProperties": false
         },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "superseded", "withdrawn", "approved", "started"]
+        },
         "reviewPath": {
           "type": "string"
         },
         "reviewUrl": {
           "type": "string",
           "format": "uri"
-        },
-        "state": {
-          "type": "string",
-          "enum": ["pending", "superseded", "withdrawn", "approved", "started"]
         },
         "successor": {
           "$ref": "#/components/schemas/JobDraftReference"
@@ -4771,6 +4903,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "numberId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "voiceVersionId": {
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -5365,6 +5502,56 @@
                     "properties": {
                       "kind": {
                         "type": "string",
+                        "const": "inbound_call"
+                      },
+                      "agentId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "voiceVersionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "lineId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "objectTypeId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "focus": {
+                        "type": "object",
+                        "properties": {
+                          "objectTypeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["objectTypeId"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "agentId",
+                      "voiceVersionId",
+                      "lineId",
+                      "objectTypeId",
+                      "focus"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
                         "const": "schedule"
                       },
                       "cron": {
@@ -5499,8 +5686,8 @@
         "planId",
         "versionId",
         "validation",
-        "reviewPath",
         "state",
+        "reviewPath",
         "kind",
         "version",
         "baseVersionId",

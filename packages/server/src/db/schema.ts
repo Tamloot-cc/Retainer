@@ -4726,6 +4726,8 @@ export const customerConversations = pgTable(
     finish: jsonb('finish'),
     outcome: text('outcome'),
     eventId: uuid('event_id'),
+    /** The resolved customer link at logging. A replacement must not inherit its eligibility. */
+    customerParticipantLinkId: uuid('customer_participant_link_id'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5289,6 +5291,12 @@ export const jobTriggers = pgTable(
     index('job_triggers_due_idx')
       .on(t.workspaceId, t.dueAt)
       .where(sql`${t.status}='enabled' and ${t.dueAt} is not null`),
+    uniqueIndex('job_triggers_inbound_line_uq')
+      .on(t.workspaceId, sql`(${t.sourceSpec}->>'lineId')`)
+      .where(sql`${t.sourceKind}='inbound_call' and ${t.status}='enabled'`),
+    uniqueIndex('job_triggers_inbound_plan_uq')
+      .on(t.workspaceId, t.planId)
+      .where(sql`${t.sourceKind}='inbound_call' and ${t.status}='enabled'`),
     check('job_trigger_status', sql`${t.status} in ('enabled','disabled','blocked')`),
     check(
       'job_trigger_mode',
@@ -5296,7 +5304,7 @@ export const jobTriggers = pgTable(
     or (${t.mode}='start' and ${t.keyMode} is not null and
     ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)
       or (${t.sourceKind}='record_change' and ${t.keyMode} in ('record','occurrence'))
-      or (${t.sourceKind}='record_event' and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus')))`,
+      or (${t.sourceKind} in ('record_event','inbound_call') and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus')))`,
     ),
     tenantPolicy('job_triggers_workspace', t.workspaceId),
   ],
@@ -5620,6 +5628,7 @@ export const jobDeliveryReceipts = pgTable(
     requestHash: text('request_hash').notNull(),
     approvalCredentialRef: text('approval_credential_ref'),
     disposition: text('disposition').notNull(),
+    ignoredReason: text('ignored_reason'),
     resultJobId: uuid('result_job_id'),
     resultActionId: uuid('result_action_id'),
     acceptedAt: timestamptz('accepted_at').notNull().default(sql`clock_timestamp()`),
@@ -5649,6 +5658,10 @@ export const jobDeliveryReceipts = pgTable(
     check(
       'job_receipt_disposition',
       sql`${t.disposition} in ('started','delivered','ignored','active_job_conflict')`,
+    ),
+    check(
+      'job_receipts_ignored_reason',
+      sql`${t.ignoredReason} is null or ${t.disposition}='ignored'`,
     ),
     tenantPolicy('job_receipts_workspace', t.workspaceId),
   ],

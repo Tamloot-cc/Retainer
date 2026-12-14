@@ -1,6 +1,6 @@
 # Automations
 
-**Status** · Workspace, reuse and Schedule once implemented. Combined call setup and inbound follow-up remain proposed. Based on Retainer
+**Status** · Workspace, reuse, Schedule once, combined call setup and inbound follow-up are implemented. The original proposal was based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
 Existing jobs, plans and published voices carry over as they are.
 
@@ -270,11 +270,16 @@ send tool, ask for an available alternative.
 
 1. **Voice draft.** Prepare the voice definition with `prepare_build` and
    keep the intended job's goal and start description in the private
-   conversation, never in the workspace voice proposal. Show “Follow-up
+   conversation in `prepare_build.jobSetup`. Show “Follow-up
    proposed · waiting for publication”. There is no job draft yet.
 2. **Published.** After an admin publishes the kept proposal, resolve the
    real voice, number or line and prepare the exact job with `prepare_job`.
-   For a voice that is already published, start here.
+   Supply `voiceBuildId` when resuming a voice prepared in this chat.
+   Retainer verifies the kept proposal's exact active version and returns
+   the current job review on retry, following any revisions. If the last
+   review was withdrawn before it went live, prepare a fresh job for approval.
+   For a voice already published before the chat, start here with its current
+   version from capabilities.
 3. **Job ready.** Review and Start once, or obtain any required consent,
    approve the reusable plan and enable its rule.
 
@@ -307,7 +312,7 @@ Otherwise list visible plans separately.
 ### Trigger and eligibility
 
 Use `mode: start`, `keyMode: record` and a source with `kind: inbound_call`,
-`agentId`, `lineId`, the event type's `objectTypeId` and the contact type's
+`agentId`, `voiceVersionId`, `lineId`, the event type's `objectTypeId` and the contact type's
 `focus.objectTypeId`.
 
 Bind one line assignment to one dedicated shared plan, with no other
@@ -366,12 +371,11 @@ generic event matching never treats it as an ordinary event.
   the current head. Calls logged later still qualify.
 - **Disable** prevents dispatch of held and future work. Live jobs continue.
   **Pause answering** stops new calls but leaves accepted follow-ups intact.
-- A detached line, invalid schema or incompatible publication blocks starts
+- A detached line, invalid schema, changed plan approval or incompatible publication blocks starts
   with a visible reason. Require review and a fresh boundary to re-enable.
 - An expired feed cursor uses the existing recovery and never replays past calls.
 
-Add a reason code to `ignored` receipts for skipped inbound candidates.
-Keep routing, phone and job outcomes separate.
+Skipped inbound candidates carry an `ignored_reason` on their receipt. Plan admins can see the latest skip reason. The answering page shows the last visible finished job outcome separately from call outcomes.
 
 ## 8. Read model and interfaces
 

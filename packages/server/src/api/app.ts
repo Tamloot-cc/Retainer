@@ -294,6 +294,12 @@ export function createApp(deps: AppDeps) {
   const calls = deps.restricted
     ? undefined
     : outboundCalls(deps.sql, voiceAgents, publicOrigin, jobRules);
+  const phone = !!(
+    publicOrigin &&
+    !deps.restricted &&
+    voiceAgents.options.voice &&
+    voiceAgents.options.twilio
+  );
   const jobs = deps.restricted
     ? undefined
     : (deps.jobs ??
@@ -311,16 +317,11 @@ export function createApp(deps: AppDeps) {
               agent: !!deps.jobRuntime.agentTool,
               ...(calls && { calls }),
               messages: !!deps.jobRuntime.whatsapp,
+              inboundCalls: phone,
             },
           )
         : undefined));
   const jobsAvailable = !!jobs;
-  const phone = !!(
-    publicOrigin &&
-    !deps.restricted &&
-    voiceAgents.options.voice &&
-    voiceAgents.options.twilio
-  );
   const web = !!(
     publicOrigin &&
     !deps.restricted &&

@@ -27,6 +27,14 @@ import {
   saveReceipt,
 } from '../job-runtime/delivery.js';
 import { routeJobEvent } from '../job-runtime/events.js';
+import {
+  blockInboundTrigger,
+  captureInboundCall,
+  type InboundTrigger,
+  ignoredInboundCall,
+  inboundDispatchProblem,
+  inboundLineProblem,
+} from '../job-runtime/inbound-calls.js';
 import { jobScheduleDueAt, latestJobScheduleTick } from '../job-runtime/schedule.js';
 import { jobClock } from '../job-runtime/state.js';
 import {
@@ -58,7 +66,7 @@ type StartSource = {
   eventId?: string | null;
   /** For a captured occurrence: every trigger that could take the record then, `triggerId` first. */
   triggerIds?: string[];
-  sourceKind: 'record_change' | 'schedule';
+  sourceKind: 'record_change' | 'schedule' | 'inbound_call';
   sourceScope: string;
   sourceId: string;
   cause: string[];
@@ -74,6 +82,7 @@ type Occurrence = {
   focus_record_id: string;
   event_id: string | null;
   trigger_ids: string[];
+  source_kind: string;
   cause: string[];
   cause_depth: number;
 };
@@ -107,10 +116,10 @@ const noSweepCounts: SweepCounts = {
   capped: 0,
 };
 
-const occurrenceSource = {
-  sourceKind: 'record_change',
-  sourceScope: 'job_trigger_occurrences',
-} as const;
+const occurrenceScope = 'job_trigger_occurrences';
+/** Part of an occurrence's receipt key, so discarding and dispatching must agree on it. */
+const occurrenceKind = (triggerKind: string) =>
+  triggerKind === 'inbound_call' ? 'inbound_call' : 'record_change';
 const startHash = (recordId: string | null, versionId: string) =>
   requestHash({ recordId, versionId });
 
@@ -213,7 +222,7 @@ async function reentryBlocks(
 }
 
 /** Whether the named member can still start jobs of this version, with every bound account. */
-async function triggerAvailable(tx: Tx, workspaceId: string, version: JobVersion) {
+export async function triggerAvailable(tx: Tx, workspaceId: string, version: JobVersion) {
   const member = version.grant_ceiling.triggerMember;
   if (!member) return false;
   const role = (await liveJobMember(tx, workspaceId, member.userId))?.role;
@@ -274,19 +283,22 @@ export class JobSources {
 
   async discardHeld(tx: Tx, workspaceId: string, planId: string) {
     const occurrences = await tx<
-      Pick<Occurrence, 'id' | 'version_id' | 'focus_record_id'>[]
-    >`update job_trigger_occurrences set routed_at=clock_timestamp()
-      where workspace_id=${workspaceId} and plan_id=${planId} and routed_at is null
-      returning id,version_id,focus_record_id`;
+      Pick<Occurrence, 'id' | 'version_id' | 'focus_record_id' | 'source_kind'>[]
+    >`update job_trigger_occurrences o set routed_at=clock_timestamp() from job_triggers t
+      where o.workspace_id=${workspaceId} and o.plan_id=${planId} and o.routed_at is null
+        and t.workspace_id=o.workspace_id and t.id=o.trigger_id
+      returning o.id,o.version_id,o.focus_record_id,t.source_kind`;
     if (occurrences.length) {
       const ids = occurrences.map((row) => row.id);
       const hashes = occurrences.map((row) => startHash(row.focus_record_id, row.version_id));
+      const kinds = occurrences.map((row) => occurrenceKind(row.source_kind));
       // One statement: callers hold the exclusive configuration lock that record writers wait on.
       await tx`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
-        request_hash,disposition)
-        select ${workspaceId}::uuid,${planId}::uuid,${occurrenceSource.sourceKind}::text,
-          ${occurrenceSource.sourceScope}::text,o.id,o.hash,'ignored'
-        from unnest(${ids}::text[],${hashes}::text[]) as o(id,hash)`;
+        request_hash,disposition,ignored_reason)
+        select ${workspaceId}::uuid,${planId}::uuid,o.kind,
+          ${occurrenceScope}::text,o.id,o.hash,'ignored',
+          case when o.kind='inbound_call' then 'discarded_by_admin' end
+        from unnest(${ids}::text[],${hashes}::text[],${kinds}::text[]) as o(id,hash,kind)`;
     }
     await tx`update job_plans p set feed_position=c.position from change_counters c
       where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
@@ -299,8 +311,9 @@ export class JobSources {
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
-      occurrences: await tx<Occurrence[]>`select o.* from job_trigger_occurrences o join job_plans p
-        on p.workspace_id=o.workspace_id and p.id=o.plan_id
+      occurrences: await tx<Occurrence[]>`select o.*,t.source_kind from job_trigger_occurrences o
+        join job_triggers t on t.workspace_id=o.workspace_id and t.id=o.trigger_id
+        join job_plans p on p.workspace_id=o.workspace_id and p.id=o.plan_id
         where o.workspace_id=${workspaceId} and o.routed_at is null and p.status<>'paused'
         order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
@@ -313,7 +326,7 @@ export class JobSources {
         { id: string }[]
       >`select p.id from job_plans p where p.workspace_id=${workspaceId} and p.status in ('active','paused')
         and p.feed_error is null and p.feed_position<(select position from change_counters where workspace_id=${workspaceId})
-        and exists(select 1 from job_triggers t where t.plan_id=p.id and t.status='enabled' and t.source_kind='record_event')
+        and exists(select 1 from job_triggers t where t.plan_id=p.id and t.status='enabled' and t.source_kind in ('record_event','inbound_call'))
         order by p.feed_position,p.id limit ${count}`,
       sweeps: await tx<{ id: string }[]>`select s.id from job_sweeps s join job_plans p
         on p.workspace_id=s.workspace_id and p.id=s.plan_id
@@ -330,7 +343,8 @@ export class JobSources {
         recordId: occurrence.focus_record_id,
         eventId: occurrence.event_id,
         triggerIds: occurrence.trigger_ids,
-        ...occurrenceSource,
+        sourceKind: occurrenceKind(occurrence.source_kind),
+        sourceScope: occurrenceScope,
         sourceId: occurrence.id,
         cause: occurrence.cause,
         causeDepth: occurrence.cause_depth,
@@ -514,8 +528,8 @@ export class JobSources {
     await lockJobConfiguration(tx, workspaceId);
     await lockPlanRouting(tx, workspaceId, planId);
     const [plan] = await tx<
-      { position: string; feed_error: string | null }[]
-    >`select feed_position::text as position,feed_error
+      { position: string; feed_error: string | null; active_version_id: string }[]
+    >`select feed_position::text as position,feed_error,active_version_id
       from job_plans where workspace_id=${workspaceId} and id=${planId}
       and status in ('active','paused') for update`;
     if (!plan || plan.feed_error) return 0;
@@ -528,9 +542,33 @@ export class JobSources {
     if (BigInt(plan.position) < BigInt(floor)) {
       await tx`update job_plans set feed_error='cursor_expired' where id=${planId}`;
       await tx`update job_triggers set status='blocked',blocked_code='cursor_expired'
-        where plan_id=${planId} and status='enabled' and source_kind='record_event'`;
+        where plan_id=${planId} and status='enabled' and source_kind in ('record_event','inbound_call')`;
       return 1;
     }
+    const [inbound] = await tx<
+      (InboundTrigger & { after_position: string })[]
+    >`select id,source_spec,after_position::text
+      from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
+        and source_kind='inbound_call' and status='enabled'`;
+    const invalid = inbound && (await inboundLineProblem(tx, workspaceId, inbound.source_spec));
+    if (invalid) await blockInboundTrigger(tx, workspaceId, inbound.id, invalid);
+    const sourceFilter = inbound
+      ? invalid
+        ? tx`false`
+        : tx`c.position>${inbound.after_position}::bigint
+            and c.object_type_id=${inbound.source_spec.objectTypeId}
+            and exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id
+              and v.event_id=c.record_id and v.agent_id=${inbound.source_spec.agentId}
+              and v.line_id=${inbound.source_spec.lineId})`
+      : tx`e.channel is distinct from 'gmail' and e.channel is distinct from ${WHATSAPP_TEMPLATE_CHANNEL}
+        and exists(select 1 from job_triggers t where t.workspace_id=c.workspace_id
+          and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
+          and t.after_position<c.position and t.source_spec->>'objectTypeId'=c.object_type_id::text)
+        and not exists(select 1 from gmail_deliveries g where g.workspace_id=c.workspace_id and g.message_id=c.record_id)
+        and not exists(select 1 from source_revisions s where s.workspace_id=c.workspace_id and s.event_id=c.record_id
+          and s.settled_for_jobs)
+        and not exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id and v.event_id=c.record_id
+          and v.settled_for_jobs)`;
     const events = await tx<
       {
         position: string;
@@ -543,17 +581,14 @@ export class JobSources {
     >`
       select c.position::text,c.record_id,c.object_type_id,c.related_record_ids,c.cause,coalesce(c.cause_depth,0) as cause_depth
       from record_changes c join event_records e on e.workspace_id=c.workspace_id and e.record_id=c.record_id
-      where e.channel is distinct from 'gmail' and e.channel is distinct from ${WHATSAPP_TEMPLATE_CHANNEL} and c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
-      and c.operation='create' and c.merged_from_id is null and exists(select 1 from job_triggers t where t.workspace_id=c.workspace_id
-        and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
-        and t.after_position<c.position and t.source_spec->>'objectTypeId'=c.object_type_id::text)
-      and not exists(select 1 from gmail_deliveries g where g.workspace_id=c.workspace_id and g.message_id=c.record_id)
-      and not exists(select 1 from source_revisions s where s.workspace_id=c.workspace_id and s.event_id=c.record_id
-        and s.settled_for_jobs)
-      and not exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id and v.event_id=c.record_id
-        and v.settled_for_jobs)
+      where c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
+        and c.operation='create' and c.merged_from_id is null and ${sourceFilter}
       order by c.position limit ${batch}`;
-    for (const event of events)
+    for (const event of events) {
+      if (inbound) {
+        await captureInboundCall(tx, workspaceId, planId, plan.active_version_id, inbound, event);
+        continue;
+      }
       await routeJobEvent(tx, workspaceId, {
         planId,
         source: {
@@ -568,6 +603,7 @@ export class JobSources {
         causeDepth: event.cause_depth,
         position: event.position,
       });
+    }
     const position =
       events.length === batch ? (events.at(-1)?.position ?? head.position) : head.position;
     const [current] = await tx<
@@ -611,7 +647,7 @@ export class JobSources {
       on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
     if (!current || current.plan_status === 'paused') return 0;
-    if (source.sourceKind === 'record_change') {
+    if (source.sourceKind !== 'schedule') {
       const [locked] =
         await tx`select 1 from job_trigger_occurrences where workspace_id=${workspaceId} and id=${source.sourceId} and routed_at is null for update`;
       if (!locked) return 0;
@@ -648,14 +684,26 @@ export class JobSources {
     }
     const hash = startHash(source.recordId, source.versionId);
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
-    const ignore = async () => {
-      await saveReceipt(tx, workspaceId, source, hash, 'ignored');
+    const inbound = source.sourceKind === 'inbound_call';
+    const ignore = async (reason: string) => {
+      if (inbound) await ignoredInboundCall(tx, workspaceId, source, hash, reason);
+      else await saveReceipt(tx, workspaceId, source, hash, 'ignored');
       return 1;
     };
-    if (!authority || !member || current.withdrawn_at || (source.recordId && !focus))
-      return ignore();
+    if (!authority || !member || current.withdrawn_at) return ignore('authority_unavailable');
+    if (source.recordId && !focus) return ignore('customer_unresolved');
+    if (inbound) {
+      const [trigger] = await tx<InboundTrigger[]>`select id,source_spec from job_triggers
+        where workspace_id=${workspaceId} and id=${source.triggerId} and plan_id=${source.planId}
+          and source_kind='inbound_call' and status='enabled'`;
+      if (!trigger || current.plan_status !== 'active') return ignore('trigger_inactive');
+      const reason = await inboundDispatchProblem(tx, workspaceId, trigger, source.eventId, focus);
+      if (reason) return ignore(reason);
+    }
     // A trigger's filter is checked against the record as it is now (§7.1, §8.1).
+    // An inbound call trigger has none.
     if (
+      !inbound &&
       focus &&
       !(await this.passesFilter(
         tx,
@@ -664,19 +712,18 @@ export class JobSources {
         focus,
       ))
     )
-      return ignore();
+      return ignore('filter_mismatch');
     const old =
       source.keyMode === 'record'
         ? await findLiveRecordJob(tx, workspaceId, source.planId, focus)
         : undefined;
-    if (current.plan_status === 'archived' && !old) return ignore();
-    if (
-      !old &&
-      ((await jobRules.stopMatches(tx, workspaceId, current.rules, focus)) ||
-        (await liveJobCount(tx, workspaceId, source.planId)) >= JOB_PLAN_LIVE_JOBS_MAX)
-    )
-      return ignore();
+    if (current.plan_status === 'archived' && !old) return ignore('plan_archived');
+    if ((!old || inbound) && (await jobRules.stopMatches(tx, workspaceId, current.rules, focus)))
+      return ignore('stop_rule');
+    if (!old && (await liveJobCount(tx, workspaceId, source.planId)) >= JOB_PLAN_LIVE_JOBS_MAX)
+      return ignore('plan_capacity');
     const available = await triggerAvailable(tx, workspaceId, current);
+    if (inbound && !available) return ignore('authority_unavailable');
     const job =
       old ??
       (await createJob(tx, workspaceId, {
@@ -699,13 +746,14 @@ export class JobSources {
       old ? 'delivered' : 'started',
       job.id,
     );
+    const followUp = inbound && old && source.eventId ? { recordId: source.eventId } : undefined;
     await appendJobInbox(
       tx,
       workspaceId,
       job,
       accepted,
-      'start',
-      {
+      followUp ? 'event' : 'start',
+      followUp ?? {
         triggerId: source.triggerId,
         focusRecordId: focus,
         ...(source.eventId ? { eventId: source.eventId } : {}),

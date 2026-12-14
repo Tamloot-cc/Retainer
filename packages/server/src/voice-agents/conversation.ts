@@ -33,6 +33,7 @@ import {
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import { requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
+import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
 import {
   type ConversationRow,
@@ -328,27 +329,27 @@ export class CustomerConversations {
           }
         }
         const finish: CustomerFinish = { outcome: 'missed', summary: '', transcript: [] };
-        const [missed] = await tx<ConversationRow[]>`insert into customer_conversations
+        const [missed] = await tx<{ id: string }[]>`insert into customer_conversations
           (workspace_id, agent_id, version_id, line_id, provider_call_sid, channel, caller_number,
            status, admission_expires_at, deadline, ended_at, model, outcome, finish)
           values (${workspace}, ${agent.id}, ${version.id}, ${line.id}, ${call.callSid}, 'voice',
             ${number}, 'ended', now(), now(), now(), '{}', 'missed', ${tx.json(jsonValue(finish))})
-          returning *`;
+          returning id`;
         if (!missed) throw new Error('Missed call insertion returned no row');
-        await logCustomerEvent(
-          tx,
-          missed,
-          version.definition,
-          customerActor(missed, version.definition.name),
-        );
-        return null;
+        return { missed: { workspace, id: missed.id } };
       });
     });
-    return admitted.catch((error: unknown) => {
+    const result = await admitted.catch((error: unknown) => {
       // A lock timeout rolls back the admission. The caller can retry.
       if ((error as { code?: string }).code === '55P03') return null;
       throw error;
     });
+    if (result && 'missed' in result && result.missed) {
+      const { workspace, id } = result.missed;
+      await tryLogMissedCustomerEvent(this.agents.sql, workspace, id);
+      return null;
+    }
+    return result && 'admission' in result ? result : null;
   }
 
   async claim(

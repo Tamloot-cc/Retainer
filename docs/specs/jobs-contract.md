@@ -129,6 +129,17 @@ row's cursor and counts. Generic record-event
 feed advancement commits with routing and receipts. Direct answers, notes,
 timers and starts write their inbox rows in their originating transaction.
 
+### Inbound call occurrences
+
+An `inbound_call` trigger uses its own `record_changes` receipts by feed
+position. Capture commits the receipt, occurrence and cursor together.
+The occurrence dispatcher writes a second receipt under
+`job_trigger_occurrences` and admits one Start or event delivery to the
+contact's record-keyed job. The original customer link survives merges by
+identity. Dispatch fails closed if the link is replaced, the call is
+settled for its originating job, or the reviewed rule is no longer
+eligible. See [Automations §7](automations.md#7-incoming-calls-with-follow-up).
+
 ### Trigger inputs and precedence
 
 - `record_change` matches a resolved object ID and `create` or `update`.

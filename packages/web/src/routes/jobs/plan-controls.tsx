@@ -12,6 +12,7 @@ import { Archive, Ellipsis, Pause, Play, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
+import { automationCopy } from '../automations/copy.js';
 import { JobAccess } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
@@ -22,6 +23,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const { session } = useWorkspace();
   const admin = canMutate(session, 'admin');
   const editable = plan.canEdit === true && canMutate(session);
+  const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
   const version = plan.versions.find(({ id }) => id === plan.activeVersionId);
   const control = plan.kind === 'shared' && admin && version;
   const client = useQueryClient();
@@ -49,8 +51,9 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
     selection === 'discard' && paused
       ? {
           label: 'Discard held work',
-          description:
-            'Stop the jobs held with work queued. Their history stays available and the plan stays paused.',
+          description: followUp
+            ? 'Discard queued calls and stop jobs held with work queued. New calls after this decision can still queue while follow-up is paused.'
+            : 'Stop the jobs held with work queued. Their history stays available and the plan stays paused.',
           decide: () => discard(version.id),
         }
       : selection === 'archive' && canArchive
@@ -83,7 +86,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
             onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
           >
             <Play size={15} aria-hidden />
-            Resume
+            {followUp ? automationCopy().resumeFollowUp : 'Resume'}
           </Button>
         ) : null}
         {active &&
@@ -100,7 +103,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
             onClick={() => setActive.mutate({ versionId: version.id, pause: true })}
           >
             <Pause size={15} aria-hidden />
-            Pause
+            {followUp ? automationCopy().pauseFollowUp : 'Pause'}
           </Button>
         )}
         {paused || canArchive ? (

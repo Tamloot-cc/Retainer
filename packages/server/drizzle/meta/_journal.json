@@ -1905,6 +1905,20 @@
       "when": 1797253557841,
       "tag": "0271_jobs_schedule_once_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 272,
+      "version": "7",
+      "when": 1797258514991,
+      "tag": "0272_automations_inbound_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 273,
+      "version": "7",
+      "when": 1797258517790,
+      "tag": "0273_automations_inbound_discovery",
+      "breakpoints": true
     }
   ]
 }
