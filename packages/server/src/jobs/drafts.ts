@@ -5,8 +5,9 @@ import type {
   JobPlanAuthoring,
   JobPrepareInput,
 } from '@retainer/shared';
-import { jobGrantCeiling, jobStartAtForInstant } from '@retainer/shared';
+import { jobGrantCeiling } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { startTiming } from '../job-runtime/start-time.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
 export type JobDraftRow = {
@@ -89,18 +90,12 @@ export function jobDraftState(row: JobDraftRow): JobDraftStatus['state'] {
   return 'pending';
 }
 
-export function draftStartTiming(row: JobDraftRow) {
-  return row.start_at && row.start_zone
-    ? { startAt: jobStartAtForInstant(row.start_at, row.start_zone) }
-    : {};
-}
-
 export function draftStartInput(row: JobDraftRow): JobPrepareInput {
   if (!row.start_input) throw new Error('one-off draft is missing its Start input');
   return {
     expectedVersionId: row.version_id,
     ...(row.focus_record_id ? { focusRecordId: row.focus_record_id } : {}),
-    ...draftStartTiming(row),
+    ...startTiming(row),
     input: row.start_input,
   };
 }

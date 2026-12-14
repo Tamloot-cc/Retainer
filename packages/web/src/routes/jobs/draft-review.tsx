@@ -8,6 +8,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { automationCopy } from '../automations/copy.js';
 import { QueryError } from '../state.js';
 import {
   approveLabel,
@@ -95,6 +96,9 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   const { draftId, version, start } = draft;
   const startAt = start?.input.startAt;
   const timing = jobTimingCopy();
+  const [startLabel, startingLabel] = startAt
+    ? [timing.schedule, timing.scheduling]
+    : ['Start job', 'Starting…'];
   const grant = version.consent;
   const prepared = useQuery({
     queryKey: [...key, 'draft', draftId, 'prepare'],
@@ -171,7 +175,13 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
             : {}),
         }}
         input={start?.input.input}
-        status={jobId ? (startAt ? timing.scheduled : 'Job started') : reviewStatus(draft)}
+        status={
+          jobId
+            ? startAt
+              ? automationCopy().states.scheduled
+              : 'Job started'
+            : reviewStatus(draft)
+        }
         error={error?.message}
         actions={
           <>
@@ -205,13 +215,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 disabled={confirm.isPending || prepared.isFetching}
                 onClick={() => confirm.mutate(currentProof.approvalProof)}
               >
-                {startAt
-                  ? confirm.isPending
-                    ? timing.scheduling
-                    : timing.schedule
-                  : confirm.isPending
-                    ? 'Starting…'
-                    : 'Start job'}
+                {confirm.isPending ? startingLabel : startLabel}
               </Button>
             ) : null}
             {canConsent && !draft.canApprove ? (

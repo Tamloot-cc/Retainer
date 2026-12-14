@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isIanaTimeZone } from './calendars.js';
 
 export const JOB_START_WINDOW_MINUTES = 60;
 
@@ -18,7 +19,7 @@ export const jobStartAt = z
   })
   .refine(
     ({ at, timeZone }) => {
-      if (/^[+-]/.test(timeZone)) return false;
+      if (!isIanaTimeZone(timeZone)) return false;
       try {
         const offset = at.endsWith('Z') ? '+00:00' : at.slice(-6);
         return offsetAt(new Date(at), timeZone) === offset;

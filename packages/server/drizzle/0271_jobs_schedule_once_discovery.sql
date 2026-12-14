@@ -9,9 +9,12 @@ RETURNS TABLE(workspace_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search
       AND ((j.final_due_at IS NULL AND j.expires_at<=now())
         OR (j.final_due_at IS NOT NULL AND coalesce(final_run.retry_until,
           j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + 15))<=now())
-        OR (j.runs_started=0 AND j.start_at<=now()-interval '60 minutes')
         OR (p.status<>'paused' AND j.state<>'stuck' AND least(j.next_run_at,j.timer_at)<=now()
           AND (j.start_at IS NULL OR j.runs_started>0 OR j.start_at<=now())))
+    UNION
+    SELECT j.workspace_id FROM public.jobs j
+      WHERE j.state IN ('running','waiting','needs_you','stuck')
+        AND j.runs_started=0 AND j.start_at<=now()-interval '60 minutes'
     UNION
     SELECT r.workspace_id FROM public.job_runs r
       JOIN public.jobs j ON j.workspace_id=r.workspace_id AND j.id=r.job_id

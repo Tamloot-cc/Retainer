@@ -71,10 +71,10 @@ import {
 } from '../job-runtime/delivery.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
 import {
-  canCloseMissedStart,
   closeMissedStart,
   missedStart,
   startTimePassed,
+  startTiming,
 } from '../job-runtime/start-time.js';
 import {
   closeJob,
@@ -115,7 +115,6 @@ import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import {
   draftStartInput,
-  draftStartTiming,
   findJobDraft,
   type JobDraftRow,
   jobAuthoringDefinition,
@@ -611,7 +610,7 @@ export class Jobs {
     return {
       ...jobDraftReference(draft, this.options.publicOrigin),
       state: jobDraftState(draft),
-      ...draftStartTiming(draft),
+      ...startTiming(draft),
       ...(successor && (!access || this.ownsDraft(successor, access))
         ? { successor: jobDraftReference(successor, this.options.publicOrigin) }
         : {}),
@@ -2521,7 +2520,7 @@ export class Jobs {
       if (job.plan_kind !== 'one_off' || job.authority.principalUserId !== identity.userId)
         throw notFound('job');
       if (job.state_reason !== 'missed_start') {
-        if (!canCloseMissedStart(job, await jobClock(tx)))
+        if (!missedStart(job, await jobClock(tx)))
           throw conflict('job_start_not_missed', 'Only a missed start can be acknowledged.');
         await closeMissedStart(tx, job);
       }

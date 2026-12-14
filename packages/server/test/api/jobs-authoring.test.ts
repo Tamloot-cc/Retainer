@@ -324,7 +324,7 @@ async function scheduledReview(f: Fixture, draft: JobDraftReference) {
 }
 
 async function waitForDatabaseTime(at: string) {
-  await db.owner`select pg_sleep(greatest(0, extract(epoch from ${at}::timestamptz-clock_timestamp())))`;
+  await db.owner`select pg_sleep_until(${at}::timestamptz)`;
 }
 
 it('signs timing outside executable input and replays concurrent Start confirmations after opening', async () => {

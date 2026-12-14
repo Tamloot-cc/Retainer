@@ -4,9 +4,6 @@ import { automationLanguage } from '../automations/copy.js';
 const english = {
   schedule: 'Schedule job',
   scheduling: 'Scheduling…',
-  scheduled: 'Scheduled',
-  queued: 'Queued',
-  missed: 'Missed start',
   newTime: 'Schedule again',
   acknowledge: 'Acknowledge missed start',
   cancel: 'Cancel scheduled job',
@@ -24,9 +21,6 @@ const english = {
 const hebrew: typeof english = {
   schedule: 'תזמון משימה',
   scheduling: 'מתזמן…',
-  scheduled: 'מתוזמנת',
-  queued: 'בתור',
-  missed: 'מועד ההתחלה הוחמץ',
   newTime: 'תזמון מחדש',
   acknowledge: 'אישור שמועד ההתחלה הוחמץ',
   cancel: 'ביטול משימה מתוזמנת',

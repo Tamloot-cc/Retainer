@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { JOB_START_WINDOW_MINUTES, jobStartDeadline } from '@retainer/shared';
+import { jobStartDeadline } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -8,7 +8,7 @@ import { requestHash } from '../idempotency.js';
 import { admitJob, checkLiveAuthority, lockAuthority, lockJobAdmission } from './authority.js';
 import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
 import { movedAuthority, PLAN_FAILURE_PAUSE } from './plan-rules.js';
-import { closeMissedStart, missedStart } from './start-time.js';
+import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
   closeJob,
@@ -131,7 +131,7 @@ export class JobEngine {
       where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
       and p.status<>'paused' and j.state in ('running','waiting','needs_you')
       and (j.start_at is null or j.runs_started>0 or
-        (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${JOB_START_WINDOW_MINUTES}*interval '1 minute'))
+        (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
       and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
         or (r.id is null and j.next_run_at<=clock_timestamp()))
       order by j.urgent_at is null,j.urgent_at,coalesce(r.lease_until,j.next_run_at,r.available_at),j.id limit 20`,
@@ -266,20 +266,20 @@ export class JobEngine {
       if (!pending.length) return null;
       const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
       const depth = Math.max(0, ...pending.map((row) => row.cause_depth));
-      [run] = await tx<JobRun[]>`with lease_time as (
-        select case when ${firstStart}::timestamptz is null then ${now}::timestamptz
-          else clock_timestamp() end as claimed_at
+      // A scheduled first lease samples the clock in the insert itself, after validation.
+      [run] = await tx<JobRun[]>`with lease as (
+        select claimed_at,
+          least(claimed_at+${windowMs}*interval '1 millisecond',${deadline}::timestamptz) as effects_until
+        from (select case when ${firstStart}::timestamptz is null then ${now}::timestamptz
+          else clock_timestamp() end as claimed_at) sample
       )
       insert into job_runs(workspace_id,job_id,number,version_id,state,lease_until,effects_until,retry_until,
         available_at,claimed_at,final_reason,timer_at_claim,timer_reason_at_claim,notes_at_claim,focus_at_claim,cause,cause_depth)
         select ${workspaceId},${jobId},${number},${job.version_id},'leased',
-          case when ${firstStart}::timestamptz is null then ${leaseUntil}::timestamptz else
-            least(claimed_at+${windowMs}*interval '1 millisecond',${deadline}::timestamptz)+${REPORT_GRACE_MS}*interval '1 millisecond' end,
-          case when ${firstStart}::timestamptz is null then ${effectsUntil}::timestamptz else
-            least(claimed_at+${windowMs}*interval '1 millisecond',${deadline}::timestamptz) end,
+          effects_until+${REPORT_GRACE_MS}*interval '1 millisecond',effects_until,
           ${deadline},claimed_at,claimed_at,${finalReason},
           ${job.timer_at},${job.timer_reason},${tx.json(jsonValue(job.notes))},${job.focus_record_id},${tx.json(cause)},${depth}
-        from lease_time where ${firstStart}::timestamptz is null
+        from lease where ${firstStart}::timestamptz is null
           or (claimed_at>=${firstStart} and claimed_at<${firstStart ? jobStartDeadline(firstStart) : null})
         returning *`;
       if (!run && firstStart) return null;
@@ -363,12 +363,12 @@ export class JobEngine {
       left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
       where j.workspace_id=${workspaceId} and j.state in ('running','waiting','needs_you','stuck')
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
-        or (j.runs_started=0 and j.start_at<=statement_timestamp()-${JOB_START_WINDOW_MINUTES}*interval '1 minute')
+        or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
         or (j.final_due_at is not null and coalesce(r.retry_until,
           j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
         or (p.status<>'paused' and j.state<>'stuck' and j.timer_at<=clock_timestamp()))
       order by least(j.timer_at,j.expires_at,
-        case when j.runs_started=0 then j.start_at+${JOB_START_WINDOW_MINUTES}*interval '1 minute' end),j.id
+        case when j.runs_started=0 then j.start_at+${startWindow(tx)} end),j.id
       limit ${Math.max(1, Math.min(limit, 500))}`,
     );
     let changed = 0;

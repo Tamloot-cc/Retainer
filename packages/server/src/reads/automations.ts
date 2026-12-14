@@ -1,5 +1,4 @@
 import type { AutomationItem, AutomationPage, automationListInput } from '@retainer/shared';
-import { JOB_START_WINDOW_MINUTES } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -7,7 +6,7 @@ import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { jobStartStatus } from '../job-runtime/start-time.js';
+import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { admin, editor, jobVisible, member, planRows } from './jobs.js';
@@ -314,7 +313,7 @@ function jobCandidates(tx: Tx, caller: Caller, available: boolean, visibleObject
   visible_jobs as materialized (
     select j.id,j.plan_id,j.plan_kind,v.name,v.description,r.label,
       case when timing.status='missed_start' then 'expired' else coalesce(timing.status,j.state) end as state,
-      case when timing.status='missed_start' then j.start_at+${JOB_START_WINDOW_MINUTES}*interval '1 minute'
+      case when timing.status='missed_start' then j.start_at+${startWindow(tx)}
         else j.ended_at end as ended_at,
       j.start_at,j.start_zone,timing.status='missed_start' as missed_start,
       case when j.state in ('waiting','needs_you') and timing.status is null then j.timer_at end as next_check,

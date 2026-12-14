@@ -18,7 +18,7 @@ import type {
   JobTrigger,
   JobView,
 } from '@retainer/shared';
-import { GOOGLE_CALENDAR_REGISTRATION_ID, jobStartAtForInstant } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -29,7 +29,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { jobExternalLabels } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
-import { jobStartStatus } from '../job-runtime/start-time.js';
+import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
 import {
   type JobAccountBinding,
   type JobAuthority,
@@ -285,10 +285,7 @@ function presentJob(row: JobRow): JobView {
     stateReason: row.state_reason,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
-    ...(row.start_at &&
-      row.start_zone && {
-        startAt: jobStartAtForInstant(row.start_at, row.start_zone),
-      }),
+    ...startTiming(row),
     ...(row.start_status && { startStatus: row.start_status }),
     ...(row.missed_start_acknowledged_at && {
       missedStartAcknowledgedAt: row.missed_start_acknowledged_at.toISOString(),

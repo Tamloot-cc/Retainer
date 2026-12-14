@@ -78,6 +78,15 @@ function workspaceRequest(context: BrowserContext, url: string, workspaceId: str
   };
 }
 
+/** An init script that runs `statements` as soon as the page has its root element. */
+const onRootElement = (statements: string) => `{
+  const apply = () => { ${statements} };
+  if (document.documentElement) apply();
+  else new MutationObserver((_records, observer) => {
+    if (document.documentElement) { apply(); observer.disconnect(); }
+  }).observe(document, { childList: true });
+}`;
+
 test('Schedule once survives reload, supports cancellation, and surfaces a missed start', async ({
   accounts,
   browser,
@@ -150,13 +159,7 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   try {
     await accounts.signIn(rtl, profile);
     const hebrew = await rtl.newPage();
-    await hebrew.addInitScript(`
-      const apply = () => { document.documentElement.dir = 'rtl'; };
-      if (document.documentElement) apply();
-      else new MutationObserver((_records, observer) => {
-        if (document.documentElement) { apply(); observer.disconnect(); }
-      }).observe(document, { childList: true });
-    `);
+    await hebrew.addInitScript(onRootElement("document.documentElement.dir = 'rtl';"));
     await hebrew.goto(new URL(missed.reviewPath, accounts.url).href);
     await expect(hebrew.getByText(/התחלה לפני/)).toBeVisible();
     await assertLayout(hebrew);
@@ -299,16 +302,11 @@ test('Automations keeps filters across details and recovers from a failed read o
         );
       }
     }
-    await page.addInitScript(`if (sessionStorage.getItem('automation-test-language') === 'he') {
-      const apply = () => {
-        document.documentElement.lang = 'he';
-        document.documentElement.dir = 'rtl';
-      };
-      if (document.documentElement) apply();
-      else new MutationObserver((_records, observer) => {
-        if (document.documentElement) { apply(); observer.disconnect(); }
-      }).observe(document, { childList: true });
-    }`);
+    await page.addInitScript(
+      `if (sessionStorage.getItem('automation-test-language') === 'he') ${onRootElement(
+        "document.documentElement.lang = 'he'; document.documentElement.dir = 'rtl';",
+      )}`,
+    );
     await page.evaluate("sessionStorage.setItem('automation-test-language', 'he')");
     await page.reload();
     await expect(page.getByRole('heading', { name: 'אוטומציות' })).toBeVisible();

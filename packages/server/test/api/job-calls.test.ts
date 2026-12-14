@@ -1478,7 +1478,7 @@ it('allows one scheduled WhatsApp intent after the first-lease window and never 
   const deadline = required(timing).deadline;
   const first = required(await world.engine.claim(world.workspaceId, onTime));
   expect(first.run.claimed_at.getTime()).toBeLessThan(deadline.getTime());
-  await db.owner`select pg_sleep(greatest(0,extract(epoch from ${deadline}::timestamptz-clock_timestamp())))`;
+  await db.owner`select pg_sleep_until(${deadline}::timestamptz)`;
   expect(await world.engine.tick(world.workspaceId)).toBe(0);
   const sent = await world.message(first.lease, person);
   expect(sent).toMatchObject({ status: 'done' });

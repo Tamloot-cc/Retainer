@@ -35,11 +35,9 @@ import {
   wokeText,
 } from './plain.js';
 import { JobStartWindow, jobTimingCopy } from './start-window.js';
-import { JobStateBadge } from './state.js';
+import { isLive, JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const isLive = (job: JobDetail) =>
-  job.startStatus !== 'missed_start' && !['done', 'stopped', 'expired'].includes(job.state);
 
 function JobTime({ value }: { value: string }) {
   return <time dateTime={value}>{date.format(new Date(value))}</time>;

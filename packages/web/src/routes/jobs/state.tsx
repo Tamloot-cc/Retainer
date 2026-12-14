@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge } from '../../ui/index.js';
+import { automationCopy } from '../automations/copy.js';
 import { stateReasonText } from './plain.js';
-import { jobTimingCopy } from './start-window.js';
 
 const states = {
   running: ['Running', 'neutral', CircleDot],
@@ -30,6 +30,10 @@ const states = {
 /** A job state in words, such as "Needs you". */
 export const jobStateLabel = (state: JobState) => states[state][0];
 
+/** Whether a job can still act. A missed start reads as ended even before the sweep closes it. */
+export const isLive = (job: Pick<JobView, 'endedAt' | 'startStatus'>) =>
+  !job.endedAt && job.startStatus !== 'missed_start';
+
 /** How many of a plan's jobs are live. */
 export const liveTotal = (stats: JobPlanStats) =>
   Object.values(stats.live).reduce((sum, value) => sum + value, 0);
@@ -43,10 +47,14 @@ export function JobStateBadge({
   startStatus,
   missedStartAcknowledgedAt,
 }: Pick<JobView, 'state' | 'startStatus' | 'missedStartAcknowledgedAt'>) {
-  const timing = jobTimingCopy();
+  const copy = automationCopy();
   if (startStatus === 'missed_start')
-    return <Badge tone={missedStartAcknowledgedAt ? 'neutral' : 'pending'}>{timing.missed}</Badge>;
-  if (startStatus) return <Badge>{timing[startStatus]}</Badge>;
+    return (
+      <Badge tone={missedStartAcknowledgedAt ? 'neutral' : 'pending'}>
+        {copy.reasons.missed_start}
+      </Badge>
+    );
+  if (startStatus) return <Badge>{copy.states[startStatus]}</Badge>;
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;
 }
@@ -91,7 +99,7 @@ export function LiveCounts({ stats }: { stats: Pick<JobPlanStats, 'live'> }) {
 export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record' | 'plan' }) {
   const [, , Icon] = states[job.state];
   const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
-  const live = !job.endedAt && job.startStatus !== 'missed_start';
+  const live = isLive(job);
   // A Stuck job's timer is held until it is retried, so it promises no look.
   const timer = live && job.state !== 'stuck' ? job.timer : null;
   const reason = job.state === 'done' ? null : stateReasonText(job);
