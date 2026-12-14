@@ -13,6 +13,7 @@ import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationSetup } from '../automations/setup.js';
 import { JobAccess } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
@@ -20,7 +21,7 @@ import { jobsKey } from './model.js';
 import { PlanStatusBadge } from './state.js';
 
 export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
-  const { session } = useWorkspace();
+  const { session, accounts } = useWorkspace();
   const admin = canMutate(session, 'admin');
   const editable = plan.canEdit === true && canMutate(session);
   const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
@@ -29,6 +30,21 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
   const [message, setMessage] = useState<string>();
+  const [reviewId, setReviewId] = useState<string>();
+  const review = useMutation({
+    mutationFn: async (action: 'pause' | 'resume' | 'archive') => {
+      const target = { kind: 'plan', id: plan.id } as const;
+      const detail = await api.getAutomation(target);
+      return api.requestAutomationChange({
+        target,
+        component: { kind: 'plan' },
+        action,
+        expectedRevision: detail.revision,
+        idempotencyKey: crypto.randomUUID(),
+      });
+    },
+    onSuccess: ({ requestId }) => setReviewId(requestId),
+  });
   const [selection, setSelection] = useState<'discard' | 'archive'>();
   const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
@@ -82,8 +98,12 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
           <Button
             variant="primary"
             touch
-            disabled={setActive.isPending}
-            onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
+            disabled={setActive.isPending || review.isPending}
+            onClick={() =>
+              accounts
+                ? review.mutate('resume')
+                : setActive.mutate({ versionId: version.id, pause: false })
+            }
           >
             <Play size={15} aria-hidden />
             {followUp ? automationCopy().resumeFollowUp : 'Resume'}
@@ -99,8 +119,12 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
         {active && (
           <Button
             touch
-            disabled={setActive.isPending}
-            onClick={() => setActive.mutate({ versionId: version.id, pause: true })}
+            disabled={setActive.isPending || review.isPending}
+            onClick={() =>
+              accounts
+                ? review.mutate('pause')
+                : setActive.mutate({ versionId: version.id, pause: true })
+            }
           >
             <Pause size={15} aria-hidden />
             {followUp ? automationCopy().pauseFollowUp : 'Pause'}
@@ -123,7 +147,10 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
               </MenuAction>
             ) : null}
             {canArchive ? (
-              <MenuAction destructive onSelect={() => setSelection('archive')}>
+              <MenuAction
+                destructive
+                onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
+              >
                 <Archive size={15} aria-hidden />
                 Archive plan…
               </MenuAction>
@@ -138,6 +165,8 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
           onClose={() => setSelection(undefined)}
         />
       ) : null}
+      {reviewId && <AutomationSetup requestId={reviewId} />}
+      {review.error && <Notice error>{review.error.message}</Notice>}
       {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
     </div>

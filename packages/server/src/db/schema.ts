@@ -5062,6 +5062,7 @@ export const jobPlans = pgTable(
       .default([]),
     /** Why a paused plan is paused: 'admin' or 'failures'. */
     pausedReason: text('paused_reason'),
+    stopOnRetirement: boolean('stop_on_retirement').notNull().default(false),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -5092,6 +5093,7 @@ export const jobPlans = pgTable(
       sql`${t.pausedReason} is null or ${t.pausedReason} in ('admin','failures')`,
     ),
     check('job_plans_failed_streak', sql`${t.failedStreak}>=0`),
+    check('job_plans_retirement_stop', sql`not ${t.stopOnRetirement} or ${t.status}='archived'`),
     tenantPolicy('job_plans_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5235,6 +5237,8 @@ export const automationRequests = pgTable(
     revision: uuid('revision').notNull(),
     target: jsonb('target'),
     expectedRevision: text('expected_revision'),
+    control: jsonb('control'),
+    controlPlanId: uuid('control_plan_id'),
     jobSetup: jsonb('job_setup'),
     voiceDraftId: uuid('voice_draft_id'),
     voiceReceipt: jsonb('voice_receipt'),

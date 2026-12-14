@@ -1,6 +1,6 @@
 {
   "name": "@retainer/shared",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Shared types for Retainer: field types, composite value shapes, actors and schema definitions.",
   "keywords": [
     "retainer",

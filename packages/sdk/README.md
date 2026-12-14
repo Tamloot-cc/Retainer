@@ -21,3 +21,32 @@ See the [SDK guide](https://github.com/Tamloot-cc/Retainer/blob/main/docs/sdk.md
 and the [REST API reference](https://github.com/Tamloot-cc/Retainer/blob/main/docs/rest-api.md).
 
 MIT licensed.
+
+## Automation change reviews
+
+Use a member credential in accounts mode. Inspect the exact target and pick
+a control from its detail. Separate review and confirmation lets a person
+check the impact, including which jobs are affected.
+
+```ts
+import { RetainerClient, type AutomationRef } from '@retainer/sdk';
+
+const client = new RetainerClient({ baseUrl, workspace, accessToken: memberToken });
+const reception: AutomationRef = { kind: 'voice_agent', id: voiceId };
+const detail = await client.getAutomation(reception);
+const selected = detail.controls?.find(
+  ({ action, component }) =>
+    action === 'remove_follow_up' && component.kind === 'follow_up' &&
+    component.lineId === selectedLineId,
+);
+if (!selected) throw new Error('The selected line has no removable follow-up');
+const review = await client.requestAutomationChange({
+  target: reception,
+  ...selected,
+  idempotencyKey: changeKey, // Persist this key with the original payload.
+});
+console.log(review.decisions[0]?.url ?? review.statusPath);
+```
+
+Open the review in a signed-in browser. Read `getAutomationStatus` for the
+current state, receipt and any cleanup still in progress.

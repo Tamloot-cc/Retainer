@@ -1933,6 +1933,27 @@
       "when": 1797279004625,
       "tag": "0275_automation_request_access",
       "breakpoints": true
+    },
+    {
+      "idx": 276,
+      "version": "7",
+      "when": 1797282846591,
+      "tag": "0276_automation_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 277,
+      "version": "7",
+      "when": 1797282908790,
+      "tag": "0277_automation_retirement_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 278,
+      "version": "7",
+      "when": 1797284924126,
+      "tag": "0278_automation_purge_traces",
+      "breakpoints": true
     }
   ]
 }

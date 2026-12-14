@@ -22,6 +22,7 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { useStartChat } from '../agent/use-start-chat.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
@@ -29,6 +30,7 @@ import { ConversationTrace } from './conversation-trace.js';
 import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
+  if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
   return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
 }
@@ -45,7 +47,7 @@ const reasonText: Readonly<Record<string, string>> = {
 export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
-  const { session } = useWorkspace();
+  const { session, accounts } = useWorkspace();
   const client = useQueryClient();
   const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
@@ -103,7 +105,10 @@ export function VoiceAgentPage() {
       title={agent.name}
       breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
       actions={
-        !failure && session.agentAvailable && canMutate(session) ? (
+        !failure &&
+        agent.pause_reason !== 'archived' &&
+        session.agentAvailable &&
+        canMutate(session) ? (
           <EditWithAgent
             pending={edit.isPending}
             onEdit={() =>
@@ -118,23 +123,26 @@ export function VoiceAgentPage() {
       <Stack>
         <div className="flex items-center justify-between gap-2">
           <Status agent={agent} />
-          {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
-            <Button
-              touch
-              variant={agent.pause_reason ? 'primary' : 'outline'}
-              disabled={pause.isPending || publish.isPending}
-              onClick={() => (agent.pause_reason ? pause.mutate(false) : setConfirmPause(true))}
-            >
-              {agent.pause_reason ? (
-                <Play size={15} aria-hidden />
-              ) : (
-                <Pause size={15} aria-hidden />
-              )}
-              {agent.pause_reason
-                ? automationCopy().resumeAnswering
-                : automationCopy().pauseAnswering}
-            </Button>
-          )}
+          {!accounts &&
+            admin &&
+            active &&
+            (!agent.pause_reason || agent.pause_reason === 'admin') && (
+              <Button
+                touch
+                variant={agent.pause_reason ? 'primary' : 'outline'}
+                disabled={pause.isPending || publish.isPending}
+                onClick={() => (agent.pause_reason ? pause.mutate(false) : setConfirmPause(true))}
+              >
+                {agent.pause_reason ? (
+                  <Play size={15} aria-hidden />
+                ) : (
+                  <Pause size={15} aria-hidden />
+                )}
+                {agent.pause_reason
+                  ? automationCopy().resumeAnswering
+                  : automationCopy().pauseAnswering}
+              </Button>
+            )}
         </div>
         {failure}
         <Dialog
@@ -159,14 +167,13 @@ export function VoiceAgentPage() {
             </Button>
           </div>
         </Dialog>
-        {agent.pause_reason && (
+        {!failure && <AutomationManagement key={id} target={{ kind: 'voice_agent', id }} />}
+        {agent.pause_reason && agent.pause_reason !== 'archived' && (
           <Muted>
             {reasonText[agent.pause_reason] ?? 'Review the voice settings before resuming.'}
           </Muted>
         )}
-        {(pause.error || edit.error) && (
-          <Notice error>{(pause.error ?? edit.error)?.message}</Notice>
-        )}
+        {edit.error && <Notice error>{edit.error.message}</Notice>}
         {current.length > 0 && active && (
           <div className="space-y-3">
             <Muted>
@@ -200,7 +207,7 @@ export function VoiceAgentPage() {
               !proposal.check.problems.length && (
                 <Button
                   variant="primary"
-                  disabled={publish.isPending || pause.isPending}
+                  disabled={publish.isPending}
                   onClick={() => publish.mutate(proposal.id)}
                 >
                   {publish.isPending && publish.variables === proposal.id

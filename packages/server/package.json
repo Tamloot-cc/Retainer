@@ -1,12 +1,24 @@
 {
   "name": "@retainer/server",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "extensionServerCompatibility": {
+    "0cdd71aaba3f93af11845d9911fe958e22113f67533122221e72b6611ca3d8ac": [
+      "3.0.0"
+    ],
+    "0d2acf047e1477498a69b7bf85a4965ee9daae2bace86f5424980d278d53ff00": [
+      "3.0.0"
+    ],
     "1e93deaef9e07cc67c80b8ce85ad2804186cef0ea06fb7c94309521b9b116212": [
       "1.0.0"
     ],
+    "165270290417a2218ca319e8bacac0fa0e3ebeb6fc25453bcdce391e4fc2b299": [
+      "3.0.0"
+    ],
     "31004ef75140990683a8933507859e94fc380156d642f14070f489f0d9038da5": [
       "1.1.0"
+    ],
+    "449ebba10c8899faceb98207cc8f39a5ea2f1603d47b2664a6c5efef044b0677": [
+      "3.0.0"
     ],
     "52bebca87157e9ff4deb196a228dec731696c51d77efe8dd612dce376c1f9310": [
       "1.0.0",
@@ -17,6 +29,9 @@
     ],
     "82621c78b09342a8336fc7ff282ee56a05811d0369fb6991677d069206dcac15": [
       "1.1.0"
+    ],
+    "a08ac265d047712c6114f2666a7c7b88dc316771c09d70d67b695448034764b3": [
+      "3.0.0"
     ],
     "ca62c10961bd1a1afbaa774375bbd338211d5b36f6567dda61ca8a49918df2b2": [
       "1.1.0"
@@ -32,6 +47,9 @@
     ],
     "dc17aec3b06e9e8efef27a77aa8ff4b75daf92ab5ea0d3107fe9042e703ae278": [
       "1.0.0"
+    ],
+    "f7b477d95f4ba76b9b3c4afb8979d99de84b16fd785d4d3656402ce2f4c082ef": [
+      "3.0.0"
     ]
   },
   "private": true,

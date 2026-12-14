@@ -336,6 +336,8 @@ describe('SECURITY DEFINER functions', () => {
     retainer_queue_file_deletion: null,
     retainer_prune_model_calls: 'retainer_executor',
     retainer_prune_model_call_payloads: 'retainer_executor',
+    // Removes model traces for one eligible plan in the current workspace during plan purge.
+    retainer_purge_job_plan_traces: RUNTIME_ROLE,
     // Removes expired standalone definitions and receipts in bounded batches.
     retainer_prune_feature_build_drafts: 'retainer_executor',
     retainer_lookup_api_key: RUNTIME_ROLE,

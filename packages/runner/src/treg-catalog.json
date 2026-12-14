@@ -135,7 +135,7 @@
     }
   },
   "treg.people.email.find.personal": {
-    "name": "people.email.find.personal — routed: best of 7 providers, own keys first",
+    "name": "people.email.find.personal — routed: best of 9 providers, own keys first",
     "summary": "Find someone's personal email from their LinkedIn URL or work email — treg picks the provider (own keys first, then cheapest per hit) and names the one that served",
     "from": "$0.0396 per hit",
     "params": {
@@ -198,24 +198,68 @@
   },
   "treg.companies.search": {
     "name": "companies.search — routed: best of 26 providers, own keys first",
-    "summary": "Find companies by a free-text description, a name, an industry, a technology they use, or a domain — provider-native rows in `companies`",
+    "summary": "Find companies by country, industry, size, place or keywords, or by a free-text description, a name, a technology they use, or a domain — provider-native rows in `companies`",
     "from": "$0 per call",
     "params": {
       "body": {
-        "q": { "type": "string", "required": false, "note": "identity" },
-        "name": { "type": "string", "required": false, "note": "identity" },
-        "industry": { "type": "string", "required": false, "note": "identity" },
-        "technology": { "type": "string", "required": false, "note": "identity" },
-        "domain": {
+        "q": {
           "type": "string",
           "required": false,
-          "note": "identity",
-          "example": "stripe.com"
+          "note": "identity; describe the companies in words ('B2B payments startups in Ireland'); a semantic search answers it"
+        },
+        "name": { "type": "string", "required": false, "note": "identity" },
+        "industry": {
+          "type": ["string", "array"],
+          "items": { "type": "string" },
+          "required": false,
+          "note": "identity; a LinkedIn industry name, current (v2) labels ('Software Development', 'IT Services and IT Consulting'), or a list of them, any of which matches; treg sends each provider its own spelling",
+          "example": "…"
+        },
+        "keywords": {
+          "type": ["string", "array"],
+          "items": { "type": "string" },
+          "required": false,
+          "note": "identity; what the companies do or sell ('payroll', 'cold chain logistics'), or a list, any of which matches"
         },
         "country": {
+          "type": ["string", "array"],
+          "items": { "type": "string" },
+          "required": false,
+          "note": "identity; the headquarters country: an ISO code or a name, or a list of them"
+        },
+        "technology": { "type": "string", "required": false, "note": "identity" },
+        "domain": { "type": "string", "required": false, "note": "identity" },
+        "state": {
           "type": "string",
           "required": false,
-          "note": "filter; ISO country code, where the provider supports it"
+          "note": "filter; headquarters state or region, spelled out ('California', 'Bavaria')"
+        },
+        "city": {
+          "type": "string",
+          "required": false,
+          "note": "filter; headquarters city ('Austin')"
+        },
+        "employees_min": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; at least this many employees; a provider with size bands gets every band that overlaps the range"
+        },
+        "employees_max": {
+          "type": "integer",
+          "required": false,
+          "note": "filter; at most this many employees"
+        },
+        "exclude_industry": {
+          "type": ["string", "array"],
+          "items": { "type": "string" },
+          "required": false,
+          "note": "filter; LinkedIn industry names to leave out"
+        },
+        "exclude_keywords": {
+          "type": ["string", "array"],
+          "items": { "type": "string" },
+          "required": false,
+          "note": "filter; words whose companies to leave out"
         },
         "limit": {
           "type": "integer",
@@ -229,8 +273,16 @@
           "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
         }
       },
-      "identity": [["q"], ["name"], ["industry"], ["technology"], ["domain"]],
-      "example": { "domain": "stripe.com" }
+      "identity": [
+        ["q"],
+        ["name"],
+        ["industry"],
+        ["keywords"],
+        ["country"],
+        ["technology"],
+        ["domain"]
+      ],
+      "example": { "industry": "…" }
     }
   },
   "treg.companies.similar": {

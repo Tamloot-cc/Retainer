@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
 import {
   AUTOMATION_TOOLS,
+  automationControlAction,
   CUSTOMER_UNANSWERED,
   FIELD_TYPES,
   FIELD_VALUE_FORMATS,
@@ -411,7 +412,9 @@ describe('the discover_schema guide', () => {
         'this_quarter',
         'voice_agent',
         'find_times',
-        ...(name === 'automations' ? ['inbound_call', 'one_off', 'voice_agent'] : []),
+        ...(name === 'automations'
+          ? ['inbound_call', 'one_off', 'voice_agent', ...automationControlAction.options]
+          : []),
         ...(name === 'jobs'
           ? [
               ...JOB_GUIDE_TOOLS,
@@ -443,6 +446,7 @@ describe('the discover_schema guide', () => {
           'get_automation_status',
           'prepare_automation',
           'preview_automation',
+          'request_automation_change',
           'inbound_call',
         ],
         dashboards: ['check_dashboard'],

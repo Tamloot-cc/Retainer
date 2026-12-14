@@ -282,11 +282,12 @@ export function sweepQuery(
 export class JobSources {
   constructor(private readonly sql: Sql) {}
 
-  async discardHeld(tx: Tx, workspaceId: string, planId: string) {
+  async discardHeld(tx: Tx, workspaceId: string, planId: string, triggerId?: string) {
     const occurrences = await tx<
       Pick<Occurrence, 'id' | 'version_id' | 'focus_record_id' | 'source_kind'>[]
     >`update job_trigger_occurrences o set routed_at=clock_timestamp() from job_triggers t
       where o.workspace_id=${workspaceId} and o.plan_id=${planId} and o.routed_at is null
+        and (${triggerId ?? null}::uuid is null or o.trigger_id=${triggerId ?? null}::uuid)
         and t.workspace_id=o.workspace_id and t.id=o.trigger_id
       returning o.id,o.version_id,o.focus_record_id,t.source_kind`;
     if (occurrences.length) {
@@ -298,15 +299,18 @@ export class JobSources {
         request_hash,disposition,ignored_reason)
         select ${workspaceId}::uuid,${planId}::uuid,o.kind,
           ${occurrenceScope}::text,o.id,o.hash,'ignored',
-          case when o.kind='inbound_call' then 'discarded_by_admin' end
+          case when o.kind='inbound_call' then ${triggerId ? 'trigger_inactive' : 'discarded_by_admin'} end
         from unnest(${ids}::text[],${hashes}::text[],${kinds}::text[]) as o(id,hash,kind)`;
     }
-    await tx`update job_plans p set feed_position=c.position from change_counters c
+    if (!triggerId)
+      await tx`update job_plans p set feed_position=c.position from change_counters c
       where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
         and p.feed_error is null and p.feed_position<c.position`;
     // A held sweep is discarded too. Pages take the configuration lock before the sweep row.
     await tx`update job_sweeps set finished_at=clock_timestamp()
-      where workspace_id=${workspaceId} and plan_id=${planId} and finished_at is null`;
+      where workspace_id=${workspaceId} and plan_id=${planId} and finished_at is null
+        and (${triggerId ?? null}::uuid is null or trigger_id=${triggerId ?? null}::uuid)`;
+    return occurrences.length;
   }
 
   async process(workspaceId: string, limit = 50) {

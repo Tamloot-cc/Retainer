@@ -5,6 +5,7 @@ import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { getWorkspace } from '../db/workspaces.js';
 import { AppError, notFound } from '../errors.js';
+import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { liveJobStates } from '../job-runtime/types.js';
 
@@ -15,6 +16,7 @@ export type JobPlanContents = {
   previews: number;
   bulkReviews: number;
   triggers: number;
+  sweeps: number;
   occurrences: number;
   receipts: number;
   jobs: number;
@@ -76,8 +78,25 @@ export async function purgeJobPlanInTransaction(
   workspace: { id: string; name: string; slug: string },
   input: { plan: string; confirmWorkspace?: string },
 ) {
-  const workspaceId = workspace.id;
-  const planId = input.plan;
+  const inventory = await inspectJobPlanPurge(tx, workspace.id, input.plan);
+  const { plan, contents } = inventory;
+  if (input.confirmWorkspace !== workspace.id) {
+    throw new AppError(
+      400,
+      'job_plan_purge_confirmation_required',
+      `Confirm removing the ${plan.status} job plan ${input.plan}${plan.goal ? ` ("${plan.goal}")` : ''} from "${workspace.name}" for good, with ${describeContents(contents)}. Re-run with --confirm-workspace ${workspace.id}.`,
+    );
+  }
+  await inventory.remove();
+  return {
+    workspace: { id: workspace.id, slug: workspace.slug },
+    plan: { id: input.plan, status: plan.status, goal: plan.goal },
+    removed: contents,
+  };
+}
+
+/** A review uses the same inventory and locks as the purge itself. */
+export async function inspectJobPlanPurge(tx: Tx, workspaceId: string, planId: string) {
   await lockJobConfiguration(tx, workspaceId, true);
   await lockPlanRouting(tx, workspaceId, planId);
   const [plan] = await tx<{ status: string; approved: boolean; goal: string | null }[]>`
@@ -161,6 +180,29 @@ export async function purgeJobPlanInTransaction(
       `the plan still has ${busy.map(([count, what]) => `${count} ${what}`).join(', ')}; try again once they finish`,
     );
 
+  const [providerWork] = await tx<{ busy: boolean }[]>`select exists(
+    select 1 from job_actions a join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where j.workspace_id=${workspaceId} and j.plan_id=${planId}
+      and a.dispatch_state='submitted' and a.status in ('pending','unknown')
+  ) or exists(
+    select 1 from customer_conversations c join job_actions a
+      on a.workspace_id=c.workspace_id and a.id=c.job_action_id
+    join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where j.workspace_id=${workspaceId} and j.plan_id=${planId}
+      and c.status in ('waiting','ringing','open')
+  ) as busy`;
+  if (providerWork?.busy)
+    throw new AppError(
+      409,
+      'job_provider_work_unsettled',
+      'The plan still has unsettled provider work.',
+    );
+
+  // A model report holds its owner row for key share. Wait for those reports
+  // before inventorying traces, then keep later reports out until the owner rows are gone.
+  await tx`select id from job_runs where workspace_id=${workspaceId} and id=any(${runs}::uuid[])
+    order by id for update`;
+
   const traces = tx`
       from model_calls where workspace_id = ${workspaceId}
         and ((owner_kind = 'job' and owner_id = any(${runs}::uuid[]))
@@ -177,6 +219,8 @@ export async function purgeJobPlanInTransaction(
           as "bulkReviews",
         (select count(*) from job_triggers where workspace_id = ${workspaceId} and plan_id = ${planId})::int
           as triggers,
+        (select count(*) from job_sweeps where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as sweeps,
         (select count(*) from job_trigger_occurrences where workspace_id = ${workspaceId} and plan_id = ${planId})::int
           as occurrences,
         (select count(*) from job_delivery_receipts where workspace_id = ${workspaceId} and plan_id = ${planId})::int
@@ -198,6 +242,7 @@ export async function purgeJobPlanInTransaction(
     previews: counts.previews,
     bulkReviews: counts.bulkReviews,
     triggers: counts.triggers,
+    sweeps: counts.sweeps,
     occurrences: counts.occurrences,
     receipts: counts.receipts,
     jobs: counts.jobs,
@@ -211,29 +256,49 @@ export async function purgeJobPlanInTransaction(
     modelTraces: counts.modelTraces,
   };
 
-  if (input.confirmWorkspace !== workspaceId) {
-    throw new AppError(
-      400,
-      'job_plan_purge_confirmation_required',
-      `Confirm removing the ${plan.status} job plan ${planId}${plan.goal ? ` ("${plan.goal}")` : ''} from "${workspace.name}" for good, with ${describeContents(contents)}. Re-run with --confirm-workspace ${workspaceId}.`,
-    );
-  }
-
-  // Mastra's tables have no workspace column: erase while the sessions still map them.
-  if (sessions.length > 0) await eraseAgentContent(tx, workspaceId, sessions);
-  await tx`delete from job_plans where workspace_id = ${workspaceId} and id = ${planId}`;
-  if (sessions.length > 0)
-    await tx`delete from agent_sessions where workspace_id = ${workspaceId}
-        and id = any(${sessions}::uuid[]) and kind = 'task'`;
-  if (toolCalls.length > 0)
-    await tx`delete from extension_jobs where workspace_id = ${workspaceId}
-        and id = any(${toolCallIds}::uuid[])`;
-  // Last: a trace report holds its owner's row (model/trace.ts), so the
-  // deletes above waited for any in flight, and this removes what it wrote.
-  await tx`delete ${traces}`;
+  // Work counts alone miss a replacement that leaves the number of rows unchanged.
+  const [membership] = await tx<{ digest: string }[]>`
+    with plan_jobs as (select id from jobs where workspace_id=${workspaceId} and plan_id=${planId}),
+    ids as (
+      select id::text as key from plan_jobs
+      union all select id::text from job_plan_versions where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_drafts where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_previews where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_bulk_reviews where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_sweeps where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_trigger_occurrences where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_delivery_receipts where workspace_id=${workspaceId} and plan_id=${planId}
+      union all select id::text from job_actions where workspace_id=${workspaceId} and job_id in (select id from plan_jobs)
+      union all select id::text from job_inbox where workspace_id=${workspaceId} and job_id in (select id from plan_jobs)
+      union all select id::text from job_questions where workspace_id=${workspaceId} and job_id in (select id from plan_jobs)
+      union all select jsonb_build_array(provider,account_id,provider_thread_id,job_id)::text from job_threads where workspace_id=${workspaceId} and job_id in (select id from plan_jobs)
+      union all select id::text ${traces}
+    )
+    select encode(sha256(convert_to(coalesce(string_agg(key,',' order by key),''),'UTF8')),'hex') as digest from ids`;
+  const digest = requestHash([
+    plan.status,
+    contents,
+    membership?.digest,
+    runs.sort(),
+    sessions.sort(),
+    toolCallIds,
+  ]);
   return {
-    workspace: { id: workspaceId, slug: workspace.slug },
-    plan: { id: planId, status: plan.status, goal: plan.goal },
-    removed: contents,
+    plan,
+    contents,
+    digest,
+    remove: async () => {
+      // Mastra's tables have no workspace column: erase while the sessions still map them.
+      if (sessions.length > 0) await eraseAgentContent(tx, workspaceId, sessions);
+      await tx`select retainer_purge_job_plan_traces(${workspaceId}::uuid,${planId}::uuid)`;
+      await tx`delete from job_plans where workspace_id = ${workspaceId} and id = ${planId}`;
+      if (sessions.length > 0)
+        await tx`delete from agent_sessions where workspace_id = ${workspaceId}
+        and id = any(${sessions}::uuid[]) and kind = 'task'`;
+      if (toolCalls.length > 0)
+        await tx`delete from extension_jobs where workspace_id = ${workspaceId}
+        and id = any(${toolCallIds}::uuid[])`;
+    },
   };
 }

@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
+  automationChangeInput,
   automationDetailInput,
   automationPrepareInput,
   automationPreviewInput,
@@ -67,6 +68,16 @@ export function registerAutomationTools(
       annotations: prepare,
     },
     ({ request }) => run(caller, 'write', () => service.prepare(caller, surface, request)),
+  );
+  server.registerTool(
+    'request_automation_change',
+    {
+      description:
+        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Return the impact and browser review link. Preparing the review changes no live work.',
+      inputSchema: automationChangeInput,
+      annotations: prepare,
+    },
+    (input) => run(caller, 'write', () => service.requestChange(caller, surface, input)),
   );
   server.registerTool(
     'preview_automation',

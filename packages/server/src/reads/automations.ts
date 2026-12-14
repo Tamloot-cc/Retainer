@@ -268,12 +268,13 @@ export async function listAutomations(
       ),
       voice_rows as (
         select 'voice_agent'::text as kind,v.id,v.name,null::text as description,null::text as label,
-          case when v.pause_reason is not null then 'paused'
+          case when v.pause_reason='archived' then 'archived'
+            when v.pause_reason is not null then 'paused'
             when v.active_version_id is null then 'awaiting_publication'
             when v.live then 'active' else 'ready' end as state,
           jsonb_build_object('kind',case when v.incoming then 'incoming' else 'voice' end) as start,
           array_remove(array[
-            case when v.pause_reason<>'admin' and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
+            case when v.pause_reason not in ('admin','archived') and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
             case when follow.attention then 'follow_up' end
           ],null) as attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,

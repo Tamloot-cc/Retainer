@@ -92,6 +92,18 @@ const onRootElement = (statements: string) => `{
   }).observe(document, { childList: true });
 }`;
 
+const tool = (name: string, input: unknown) => ({
+  blocks: [
+    { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
+  ],
+  stopReason: 'tool_use',
+});
+
+const reply = (text: string) => ({
+  blocks: [{ type: 'text' as const, text }],
+  stopReason: 'end_turn',
+});
+
 test.describe('Calls and follow-up', () => {
   test.use({ phoneFixture: true });
 
@@ -108,24 +120,17 @@ test.describe('Calls and follow-up', () => {
     const [event] = await accounts.owner<
       { id: string }[]
     >`select universal_id as id from object_types where name_singular='conversation'`;
+    const [match] = await accounts.owner<{ id: string }[]>`
+      select f.universal_id as id from fields f join object_types o on o.id=f.object_type_id
+      where o.name_singular='person' and f.name='phones'`;
     const [member] = await accounts.owner<
       { id: string }[]
     >`select id from users where email=${profile.email}`;
-    if (!ws || !event || !member || !accounts.anthropic)
+    if (!ws || !event || !match || !member || !accounts.anthropic)
       throw new Error('Missing combined setup fixtures');
     const model = accounts.anthropic;
     const app = `${accounts.url}/app/w/browser-jobs`;
     const request = workspaceRequest(context, accounts.url, ws.id);
-    const tool = (name: string, input: unknown) => ({
-      blocks: [
-        { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
-      ],
-      stopReason: 'tool_use',
-    });
-    const reply = (text: string) => ({
-      blocks: [{ type: 'text' as const, text }],
-      stopReason: 'end_turn',
-    });
     model.enqueue(
       tool('prepare_automation', {
         request: {
@@ -138,6 +143,7 @@ test.describe('Calls and follow-up', () => {
               language: 'English',
               instructions: 'Answer incoming calls.',
               event: event.id,
+              records: { match: [match.id] },
               voice: { greeting: 'Hello, this is reception.' },
             },
             jobSetup: {
@@ -349,6 +355,80 @@ test.describe('Calls and follow-up', () => {
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /אחרי השיחה.*Check the booking/ })).toBeVisible();
     expect(await accounts.owner`select id from jobs`).toEqual([]);
+    await accounts.signIn(context, profile);
+    const from = '+12025550123';
+    await request('/v1/objects/person/records', {
+      values: { name: { first: 'Dana' }, phones: { primary: { number: from } } },
+    });
+    expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+    const current = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
+    const control = current.controls?.find(({ action }) => action === 'remove_follow_up');
+    if (!control) throw new Error('No follow-up control');
+    const remove = { ...control, target: current.ref, idempotencyKey: randomUUID() };
+    model.enqueue(
+      tool('request_automation_change', remove),
+      reply('Review removing the follow-up. Reception will keep answering.'),
+    );
+    await page.goto(`${app}/chat?new=automation`);
+    await send(page, 'Remove the follow-up. Keep answering.');
+    await expect(page.getByRole('heading', { name: 'הסרת מעקב' })).toBeVisible();
+    const review = await request<AutomationStatus>('/v1/automations/changes', remove);
+    const desktop = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 },
+      storageState: await context.storageState(),
+    });
+    const phone = await browser.newContext({
+      locale: 'he-IL',
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      storageState: await context.storageState(),
+    });
+    try {
+      const desktopPage = await desktop.newPage();
+      const phonePage = await phone.newPage();
+      await phonePage.addInitScript(
+        onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
+      );
+      await Promise.all(
+        [desktopPage, phonePage].map((p) => p.goto(`${accounts.url}${review.statusPath}`)),
+      );
+      const desktopReview = desktopPage.getByRole('region', { name: 'Remove follow-up' });
+      const phoneReview = phonePage.getByRole('region', { name: 'הסרת מעקב' });
+      await expect(desktopReview.getByText('1 live job')).toBeVisible();
+      await expect(phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' })).toBeVisible();
+      await expect(desktopReview.getByRole('radio', { name: 'Let them finish' })).not.toBeChecked();
+      await expect(phonePage.locator('html')).toHaveAttribute('dir', 'rtl');
+      expect(await phonePage.locator('html').evaluate((root) => root.scrollWidth)).toBe(390);
+      const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+      if (screenshots) {
+        await desktopReview.screenshot({ path: `${screenshots}/remove-follow-up-desktop.png` });
+        await phoneReview.screenshot({ path: `${screenshots}/remove-follow-up-hebrew-mobile.png` });
+      }
+      await phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' }).tap();
+      await phoneReview.getByRole('button', { name: 'הסרת מעקב', exact: true }).tap();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await phonePage.reload();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await desktopPage.goto(`${app}/voice-agents/${agent.id}`);
+      await expect(desktopPage.getByText('Change history', { exact: true })).toBeVisible();
+      await desktopPage.getByText('Change history', { exact: true }).click();
+      await expect(desktopPage.getByRole('link', { name: 'Remove follow-up' })).toBeVisible();
+      expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+      expect(await accounts.owner`select id from jobs`).toHaveLength(1);
+      expect(await accounts.owner`select id,status from job_triggers`).toEqual([
+        { id: binding.triggerId, status: 'disabled' },
+      ]);
+      expect(
+        await accounts.owner`select active_version_id from voice_agents where id=${agent.id}`,
+      ).toEqual([{ active_version_id: agent.active_version_id }]);
+      const after = await request<AutomationPage>('/v1/automations?filter=attention');
+      expect(after.items.some(({ ref }) => ref.id === agent.id)).toBe(false);
+    } finally {
+      await desktop.close();
+      await phone.close();
+    }
   });
 });
 
@@ -461,6 +541,32 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   } finally {
     await rtl.close();
   }
+
+  const jobUrl = page.url();
+  await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
+  const archiveButton = page.getByRole('button', { name: 'Archive', exact: true });
+  await expect(archiveButton).toBeVisible();
+  await archiveButton.click();
+  const archive = page.getByRole('region', { name: 'Archive', exact: true });
+  await archive.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(archive.getByRole('status')).toHaveText('Change applied.');
+  await page.goto(jobUrl);
+  const deleteButton = page.getByRole('button', { name: 'Delete permanently', exact: true });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  const deletion = page.getByRole('region', { name: 'Delete permanently' });
+  const irreversible = deletion.getByRole('checkbox', {
+    name: 'I understand this deletion is permanent.',
+  });
+  await expect(irreversible).not.toBeChecked();
+  const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+  if (screenshots) await deletion.screenshot({ path: `${screenshots}/delete-one-off-job.png` });
+  await irreversible.check();
+  await deletion.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await expect(deletion.getByRole('status')).toHaveText('Change applied.');
+  expect(await accounts.owner`select state from jobs where workspace_id=${workspace.id}`).toEqual([
+    { state: 'expired' },
+  ]);
 });
 
 test('Automations keeps filters across details and recovers from a failed read or role loss', async ({
@@ -948,6 +1054,9 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.goBack();
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+    const disable = page.getByRole('region', { name: 'Disable rule' });
+    await disable.getByRole('button', { name: 'Disable rule', exact: true }).click();
+    await expect(disable.getByRole('status')).toHaveText('Change applied.');
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
       proposals: [{ triggerId: expect.any(String) }],
@@ -1142,6 +1251,35 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.goto(new URL(output.reviewPath, accounts.url).href);
     await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+
+    const detail = JSON.parse(await run(['automation', 'show', `plan:${base.planId}`, ...sequence]))
+      .result as AutomationDetail;
+    const pause = detail.controls?.find(({ action }) => action === 'pause');
+    if (!pause) throw new Error('Missing the plan pause control');
+    const change = { ...pause, target: detail.ref, idempotencyKey: randomUUID() };
+    accounts.anthropic?.enqueue(
+      tool('request_automation_change', change),
+      reply('Open Retainer to review the plan pause.'),
+    );
+    const chatChange = await run(['agent', 'chat', '--message', 'Pause this plan', ...sequence]);
+    const prepared = chatChange
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .find((chunk) => chunk.type === 'tool-output-available' && chunk.output?.change)?.output as
+      | AutomationStatus
+      | undefined;
+    if (!prepared) throw new Error('The CLI Chat did not return a change review');
+    expect(prepared.change).toMatchObject({ action: 'pause', state: 'pending' });
+    expect(
+      JSON.parse(await run(['automation', 'change', '--file', '-', ...sequence], 0, change)).result,
+    ).toMatchObject({ requestId: prepared.requestId, revision: prepared.revision });
+    await page.goto(new URL(prepared.statusPath, accounts.url).href);
+    const review = page.getByRole('region', { name: 'Pause', exact: true });
+    await review.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(review.getByRole('status')).toHaveText('Change applied.');
+    expect(
+      JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ change: { state: 'applied', receipt: { state: 'paused' } }, decisions: [] });
   } finally {
     await rm(config, { recursive: true, force: true });
   }

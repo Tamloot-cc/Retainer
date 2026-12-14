@@ -80,7 +80,12 @@ async function setup(slug: string) {
       version = randomUUID();
     await db.owner`insert into job_plans (id,workspace_id,kind,owner_user_id,created_by)
       values (${id},${ws},${kind},${person},${db.owner.json(actor)})`;
-    const grant = voiceId ? { calls: { agentId: voiceId } } : {};
+    const grant = {
+      records: [],
+      tools: [],
+      model: false,
+      ...(voiceId && { calls: { agentId: voiceId } }),
+    };
     await db.owner`insert into job_plan_versions (id,workspace_id,plan_id,number,name,description,goal,
       completion_criteria,source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
       values (${version},${ws},${id},1,${name},'Shared description','Goal','Done','SECRET_SOURCE','digest','2',
@@ -308,6 +313,13 @@ it('keeps historical uses nested unless the caller can act on a current proposal
   await db.owner`update voice_agents set active_version_id=${version} where id=${voice}`;
   expect((await admin.listAutomations({ filter: 'attention' })).items).toEqual([]);
   expect((await admin.listAutomations({ q: 'Outbound' })).items).toEqual([]);
+
+  const privatePlan = await plan('Private check', 'one_off', editor.userId, 'active');
+  const privateRef = { kind: 'plan', id: privatePlan.id } as const;
+  expect((await admin.getAutomation(privateRef)).controls).toEqual([]);
+  expect((await client(editor).getAutomation(privateRef)).controls).toMatchObject([
+    { action: 'archive' },
+  ]);
 });
 
 it('shows one publication decision per voice across jobs, reusable plans and answering lines', async () => {
@@ -354,4 +366,77 @@ it('shows one publication decision per voice across jobs, reusable plans and ans
   expect((await client(viewer).listAutomations({ q: 'Outreach' })).items).toMatchObject([
     { ref: { id: voice }, start: { kind: 'incoming' }, attention: [] },
   ]);
+});
+
+it('binds destructive reviews to an exact inventory and keeps a minimal retry receipt after deletion', async () => {
+  const { client, owner, editor, ws, plan } = await setup('automation-purge-review');
+  const admin = client(owner);
+  const draft = await plan('Temporary plan', 'shared', null, 'draft');
+  const target = { kind: 'plan', id: draft.id } as const;
+  const inspect = async () => {
+    const detail = await admin.getAutomation(target);
+    return {
+      target,
+      component: { kind: 'plan' as const },
+      action: 'delete' as const,
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+    };
+  };
+  const initial = await inspect();
+  const old = await admin.requestAutomationChange(initial);
+  expect(old.change?.impact.inventory).toMatchObject({ versions: 1 });
+  await expect(client(editor).requestAutomationChange(initial)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(client(editor).getAutomationStatus(old.requestId)).rejects.toMatchObject({
+    status: 404,
+  });
+  await db.owner`insert into job_plan_versions (workspace_id,plan_id,number,name,goal,completion_criteria,
+    source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+    select workspace_id,plan_id,2,'A second draft',goal,completion_criteria,source,source_digest,
+      sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by
+    from job_plan_versions where workspace_id=${ws} and id=${draft.version}`;
+  if (!old.change) throw new Error('Missing deletion review');
+  const oldDecision = {
+    decision: 'approve',
+    expectedRevision: old.revision,
+    impact: old.change.digest,
+    irreversible: true,
+    idempotencyKey: randomUUID(),
+  } as const;
+  await expect(admin.decideAutomationChange(old.requestId, oldDecision)).rejects.toMatchObject({
+    status: 409,
+    code: 'automation_impact_changed',
+  });
+  const current = await admin.requestAutomationChange(await inspect());
+  if (!current.change) throw new Error('Missing current deletion review');
+  expect(current.change.impact.inventory).toMatchObject({ versions: 2 });
+  const decision = {
+    ...oldDecision,
+    expectedRevision: current.revision,
+    impact: current.change.digest,
+    idempotencyKey: randomUUID(),
+  };
+  const { irreversible, ...unconfirmed } = decision;
+  expect(irreversible).toBe(true);
+  await expect(admin.decideAutomationChange(current.requestId, unconfirmed)).rejects.toMatchObject({
+    status: 422,
+    code: 'automation_choice_required',
+  });
+  const done = await admin.decideAutomationChange(current.requestId, decision);
+  expect(done).toMatchObject({ state: 'deleted', irreversible: true });
+  expect(await admin.decideAutomationChange(current.requestId, decision)).toEqual(done);
+  await expect(admin.getAutomation(target)).rejects.toMatchObject({ status: 404 });
+  expect(await admin.getAutomationStatus(old.requestId)).toMatchObject({
+    title: 'Deleted automation',
+    complete: true,
+  });
+  expect(await admin.requestAutomationChange(initial)).toMatchObject({
+    title: 'Deleted automation',
+    complete: true,
+  });
+  expect(
+    await db.owner`select id from job_plan_versions where workspace_id=${ws} and plan_id=${draft.id}`,
+  ).toEqual([]);
 });

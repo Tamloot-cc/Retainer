@@ -276,6 +276,8 @@ export class VoiceAgents {
     requireCustomerWrite(caller);
     requireDefinition(await this.checkInTransaction(tx, caller.workspaceId, definition));
     const agent = target ? await loadAgent(tx, target.id, true) : undefined;
+    if (agent?.pause_reason === 'archived')
+      throw new AppError(409, 'voice_agent_archived', 'This voice agent is archived');
     if (target && agent?.active_version_id !== target.expectedVersionId)
       throw new AppError(409, 'build_target_changed', 'Read the latest version before proposing');
     if (target) await requireVoiceImpact(tx, caller.workspaceId, target.id, target.expectedImpact);
@@ -382,6 +384,8 @@ export class VoiceAgents {
     return this.decision(caller, async (tx) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const agent = await loadAgent(tx, id, true);
+      if (agent.pause_reason === 'archived')
+        throw new AppError(409, 'voice_agent_archived', 'This voice agent is archived');
       const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id, expected_impact
         from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
@@ -434,6 +438,7 @@ export class VoiceAgents {
         'Web links need a voice runtime and Turnstile keys',
       );
     return this.decision(caller, async (tx) => {
+      await lockJobConfiguration(tx, caller.workspaceId, true);
       const agent = await loadAgent(tx, id, true);
       if (!agent.active_version_id)
         throw new AppError(409, 'voice_agent_unpublished', 'Publish the agent first');
@@ -449,6 +454,7 @@ export class VoiceAgents {
   /** Detaching ends later starts; a call already started finishes. */
   removeWebLink(caller: Caller, id: string, lineId: string) {
     return this.decision(caller, async (tx) => {
+      await lockJobConfiguration(tx, caller.workspaceId, true);
       const [line] = await tx<{ id: string }[]>`update voice_agent_lines set detached_at = now(),
           detached_by = ${tx.json(caller.actor)}
         where id = ${lineId} and agent_id = ${id} and slug is not null and detached_at is null
@@ -536,13 +542,20 @@ export class VoiceAgents {
 
   pause(caller: Caller, id: string, paused: boolean) {
     return this.decision(caller, async (tx) => {
-      const agent = await loadAgent(tx, id, true);
-      if (!paused && agent.pause_reason && agent.pause_reason !== 'admin')
-        throw new AppError(409, 'republish_required', 'Publish a new version to resume this agent');
-      await tx`update voice_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
-        updated_at = now() where id = ${id}`;
-      return { paused };
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      return this.setPause(tx, id, paused);
     });
+  }
+
+  async setPause(tx: Tx, id: string, paused: boolean) {
+    const agent = await loadAgent(tx, id, true);
+    if (!agent.active_version_id || agent.pause_reason === 'archived')
+      throw new AppError(409, 'voice_agent_unavailable', 'This voice agent is unavailable');
+    if (!paused && agent.pause_reason && agent.pause_reason !== 'admin')
+      throw new AppError(409, 'republish_required', 'Publish a new version to resume this agent');
+    await tx`update voice_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
+      updated_at = clock_timestamp() where id = ${id}`;
+    return { paused };
   }
 
   private async authority(

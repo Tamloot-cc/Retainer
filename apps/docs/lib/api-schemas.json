@@ -4703,6 +4703,164 @@
         }
       ]
     },
+    "request-automation-change": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["job", "plan", "voice_agent", "question"]
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["kind", "id"],
+          "additionalProperties": false
+        },
+        "component": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["job", "plan", "voice_agent"]
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "follow_up"
+                },
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "triggerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["kind", "lineId", "triggerId"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "rule"
+                },
+                "triggerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["kind", "triggerId"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "expectedRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["pause", "resume", "stop", "disable", "remove_follow_up", "archive", "delete"]
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": ["target", "component", "expectedRevision", "action", "idempotencyKey"],
+      "additionalProperties": false
+    },
+    "decide-automation-change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "type": "string",
+              "const": "approve"
+            },
+            "expectedRevision": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "impact": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "live": {
+              "type": "string",
+              "enum": ["finish", "stop"]
+            },
+            "held": {
+              "type": "string",
+              "enum": ["run", "discard"]
+            },
+            "resumeLive": {
+              "type": "boolean",
+              "const": true
+            },
+            "irreversible": {
+              "type": "boolean",
+              "const": true
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["decision", "expectedRevision", "impact", "idempotencyKey"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "type": "string",
+              "const": "decline"
+            },
+            "expectedRevision": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "impact": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["decision", "expectedRevision", "impact", "idempotencyKey"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "preview-automation": {
       "type": "object",
       "properties": {
@@ -7017,6 +7175,157 @@
       },
       "required": ["items", "nextCursor", "unavailable"]
     },
+    "AutomationChangeReceipt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "actor": {},
+        "at": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["approve", "decline"]
+        },
+        "live": {
+          "type": "string",
+          "enum": ["finish", "stop"]
+        },
+        "held": {
+          "type": "string",
+          "enum": ["run", "discard"]
+        },
+        "resumeLive": {
+          "type": "boolean",
+          "const": true
+        },
+        "irreversible": {
+          "type": "boolean",
+          "const": true
+        },
+        "impact": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "line": {
+              "type": "string"
+            },
+            "live": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "scheduled": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "held": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "admitted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "lateCalls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "unread": {
+              "type": "boolean"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["phone", "web", "text", "outbound"]
+              }
+            },
+            "keepsAnswering": {
+              "type": "boolean"
+            },
+            "liveChoice": {
+              "type": "boolean"
+            },
+            "heldChoice": {
+              "type": "boolean"
+            },
+            "finishResumesLive": {
+              "type": "boolean"
+            },
+            "inventory": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "blockers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "state",
+            "live",
+            "scheduled",
+            "held",
+            "admitted",
+            "lateCalls",
+            "unread",
+            "lines",
+            "channels",
+            "keepsAnswering",
+            "liveChoice",
+            "heldChoice",
+            "finishResumesLive",
+            "blockers"
+          ],
+          "additionalProperties": false
+        },
+        "stopped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "actor", "at", "decision", "impact", "stopped", "state"],
+      "additionalProperties": false
+    },
     "AutomationDetail": {
       "type": "object",
       "properties": {
@@ -7060,6 +7369,176 @@
             }
           },
           "required": ["canPrepareEdit", "canApprove", "canReuse"],
+          "additionalProperties": false
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "pause",
+                  "resume",
+                  "stop",
+                  "disable",
+                  "remove_follow_up",
+                  "archive",
+                  "delete"
+                ]
+              },
+              "component": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["job", "plan", "voice_agent"]
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "follow_up"
+                      },
+                      "lineId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "triggerId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["kind", "lineId", "triggerId"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "rule"
+                      },
+                      "triggerId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["kind", "triggerId"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": ["action", "component", "expectedRevision"],
+            "additionalProperties": false
+          }
+        },
+        "history": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "pause",
+                      "resume",
+                      "stop",
+                      "disable",
+                      "remove_follow_up",
+                      "archive",
+                      "delete"
+                    ]
+                  },
+                  "component": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["job", "plan", "voice_agent"]
+                          }
+                        },
+                        "required": ["kind"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "follow_up"
+                          },
+                          "lineId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "triggerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["kind", "lineId", "triggerId"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "rule"
+                          },
+                          "triggerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["kind", "triggerId"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "receipt": {
+                    "$ref": "#/components/schemas/AutomationChangeReceipt"
+                  }
+                },
+                "required": ["id", "action", "component", "receipt"],
+                "additionalProperties": false
+              }
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["items", "nextCursor"],
           "additionalProperties": false
         },
         "plan": {
@@ -8138,7 +8617,15 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["propose_voice", "publish_voice", "consent", "approve", "enable", "start"]
+                "enum": [
+                  "propose_voice",
+                  "publish_voice",
+                  "consent",
+                  "approve",
+                  "enable",
+                  "start",
+                  "change"
+                ]
               },
               "role": {
                 "type": "string",
@@ -8163,7 +8650,15 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["propose_voice", "publish_voice", "consent", "approve", "enable", "start"]
+                "enum": [
+                  "propose_voice",
+                  "publish_voice",
+                  "consent",
+                  "approve",
+                  "enable",
+                  "start",
+                  "change"
+                ]
               },
               "id": {
                 "type": "string",
@@ -8195,6 +8690,221 @@
               "type": "null"
             }
           ]
+        },
+        "change": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "stop",
+                "disable",
+                "remove_follow_up",
+                "archive",
+                "delete"
+              ]
+            },
+            "component": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["job", "plan", "voice_agent"]
+                    }
+                  },
+                  "required": ["kind"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "follow_up"
+                    },
+                    "lineId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "triggerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["kind", "lineId", "triggerId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "rule"
+                    },
+                    "triggerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["kind", "triggerId"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "planId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "role": {
+              "type": "string",
+              "enum": ["owner", "admin"]
+            },
+            "impact": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "scheduled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "held": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "admitted": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lateCalls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "unread": {
+                  "type": "boolean"
+                },
+                "lines": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "channels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": ["phone", "web", "text", "outbound"]
+                  }
+                },
+                "keepsAnswering": {
+                  "type": "boolean"
+                },
+                "liveChoice": {
+                  "type": "boolean"
+                },
+                "heldChoice": {
+                  "type": "boolean"
+                },
+                "finishResumesLive": {
+                  "type": "boolean"
+                },
+                "inventory": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "blockers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["code", "message"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "live",
+                "scheduled",
+                "held",
+                "admitted",
+                "lateCalls",
+                "unread",
+                "lines",
+                "channels",
+                "keepsAnswering",
+                "liveChoice",
+                "heldChoice",
+                "finishResumesLive",
+                "blockers"
+              ],
+              "additionalProperties": false
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["pending", "stale", "blocked", "cancelled", "declined", "applied"]
+            },
+            "cleanup": {
+              "type": "object",
+              "properties": {
+                "stopped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "remaining": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["stopped", "remaining"],
+              "additionalProperties": false
+            },
+            "receipt": {
+              "$ref": "#/components/schemas/AutomationChangeReceipt"
+            }
+          },
+          "required": ["action", "component", "role", "impact", "digest", "state"],
+          "additionalProperties": false
         }
       },
       "required": [

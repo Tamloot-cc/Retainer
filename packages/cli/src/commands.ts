@@ -300,6 +300,12 @@ export const commandGroups = [
         'automation prepare --file setup.json --idempotency-key setup-1',
       ],
       [
+        'automation change',
+        '--file <path|-> [--idempotency-key <key>]',
+        'Workspace · elevation. Review impact and confirm in Retainer.',
+        'automation change --file change.json --idempotency-key remove-follow-up-1',
+      ],
+      [
         'automation status',
         '<request-id>',
         'Same workspace member · read',

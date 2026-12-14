@@ -1,7 +1,7 @@
 {
   "name": "retainer",
-  "version": "0.4.2",
-  "description": "Connects Claude Code to Retainer, the memory of your CRM, and logs what your chats teach it about your customers and work.",
+  "version": "0.5.0",
+  "description": "Connects Claude Code to Retainer to manage automations and remember what your chats teach it about your customers.",
   "author": { "name": "Tamloot", "url": "https://github.com/Tamloot-cc" },
   "homepage": "https://github.com/Tamloot-cc/Retainer/tree/main/plugins/retainer#readme",
   "repository": "https://github.com/Tamloot-cc/Retainer",

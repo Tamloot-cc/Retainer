@@ -1411,6 +1411,12 @@ signed approval bound to that session and the exact review.
   rules together. For an unchanged inbound rule, dispatch resolves the
   current version and locks its authority before consuming the occurrence.
   The feed position, trigger ID and original cutoff remain in place.
+  A scoped retirement commits rule disablement, pending-start disposition
+  and the member’s decision under that configuration lock. An archived
+  plan may finish previously started jobs. Stop-on-retirement fences
+  claims, settlements and fresh admissions immediately; the existing Jobs
+  worker closes remaining jobs in bounded transactions. A provider outcome
+  can still settle through its admitted dispatch receipt.
 - **Execution.** Postgres stores the inbox, timer, run fence and action
   ledger. The worker claims a stable batch and starts a fresh sandbox. A
   settlement commits its ending, notes, timer and handled deliveries

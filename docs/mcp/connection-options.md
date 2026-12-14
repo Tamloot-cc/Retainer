@@ -9,6 +9,8 @@ claude mcp add --transport http retainer http://localhost:8787/mcp \
   --header "Authorization: Bearer ${RETAINER_API_KEY}"
 ```
 
+For the full Automation lifecycle, use a workspace OAuth connection in accounts mode. API keys and the stdio bridge provide supported reads and standalone checks.
+
 The client must be able to reach the server URL. Use HTTPS for connections beyond localhost.
 
 ## Claude on the web

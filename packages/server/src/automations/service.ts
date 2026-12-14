@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AutomationCapabilities,
+  AutomationChangeDecision,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
+  AutomationChangeReview,
+  AutomationControlOption,
   AutomationDetail,
   AutomationDetailInput,
   AutomationPreviewInput,
@@ -22,6 +27,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
+import { liveJobStates } from '../job-runtime/types.js';
 import { findJobDraft, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting } from '../jobs/edit-routing.js';
 import type { Jobs } from '../jobs/service.js';
@@ -29,8 +35,22 @@ import { type AutomationAvailability, listAutomations } from '../reads/automatio
 import { admin, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
+import {
+  controlChanged,
+  inspectControl,
+  requireControlChoices,
+  type SavedControl,
+  staleControl,
+} from './controls.js';
 import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
-import { ownedJob, planDefinition, planTarget, planWork, setupForResource } from './targets.js';
+import {
+  controlHistory,
+  ownedJob,
+  planDefinition,
+  planTarget,
+  planWork,
+  setupForResource,
+} from './targets.js';
 
 type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
 
@@ -123,7 +143,7 @@ export class Automations {
   async detail(
     caller: Caller,
     surface: BuildSurface,
-    { target, cursor, limit = 30 }: AutomationDetailInput,
+    { target, cursor, historyCursor, limit = 30 }: AutomationDetailInput,
   ): Promise<AutomationDetail> {
     const workspace = caller.workspaceId;
     const id = target.id;
@@ -139,18 +159,40 @@ export class Automations {
       };
     }
     const access = await this.permissions(caller, surface);
+    const history = (tx: Tx) =>
+      access && controlHistory(tx, workspace, access.userId, target, limit, historyCursor);
     if (target.kind === 'job') {
       this.requireJobs();
       const job = await this.reads.job(caller, id);
-      const original = await inWorkspace(this.sql, workspace, (tx) =>
-        ownedJob(tx, workspace, id, member(caller)),
-      );
+      const view = await inWorkspace(this.sql, workspace, async (tx) => {
+        const original = await ownedJob(tx, workspace, id, member(caller));
+        const controls: AutomationControlOption[] = [];
+        const revision = requestHash([id, job.versionId]);
+        if (access) {
+          const [record] = await tx<{ owner: string; kind: string; plan: string }[]>`
+            select j.authority->>'principalUserId' as owner,j.plan_kind as kind,p.status as plan
+            from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+            where j.workspace_id=${workspace} and j.id=${id}`;
+          if (record && (record.owner === access.userId || access.role === 'admin')) {
+            const offer = (action: AutomationControlOption['action']) =>
+              controls.push({ action, component: { kind: 'job' }, expectedRevision: revision });
+            if (!job.endedAt) offer('stop');
+            else if (record.kind === 'one_off') {
+              if (record.plan !== 'archived') offer('archive');
+              else if (access.role === 'admin') offer('delete');
+            }
+          }
+        }
+        return { original, history: await history(tx), controls, revision };
+      });
       return {
         ref: target,
         title: job.name,
-        revision: requestHash([id, job.versionId]),
-        actions: { ...off, canReuse: !!original && !!access },
-        job: original || admin(caller) ? job : { ...job, goal: '', completionCriteria: '' },
+        revision: view.revision,
+        actions: { ...off, canReuse: !!view.original && !!access },
+        job: view.original || admin(caller) ? job : { ...job, goal: '', completionCriteria: '' },
+        controls: view.controls,
+        ...(view.history && { history: view.history }),
       };
     }
     if (target.kind === 'plan') {
@@ -162,6 +204,28 @@ export class Automations {
         const canPrepareEdit =
           access?.role === 'admin' && current.kind === 'shared' && current.status !== 'archived';
         const definition = canPrepareEdit && (await planDefinition(tx, workspace, id));
+        const controls: AutomationControlOption[] = [];
+        const sharedAdmin = current.kind === 'shared' && access?.role === 'admin';
+        const privateOwner = current.kind === 'one_off' && access?.userId === current.owner_user_id;
+        if (sharedAdmin || privateOwner) {
+          const option = (
+            action: AutomationControlOption['action'],
+            component: AutomationControlOption['component'] = { kind: 'plan' },
+          ) => controls.push({ action, component, expectedRevision: current.revision });
+          if (current.status !== 'archived') option('archive');
+          if (
+            access?.role === 'admin' &&
+            (current.status === 'archived' || current.status === 'draft')
+          )
+            option('delete');
+          if (sharedAdmin) {
+            if (current.status === 'active') option('pause');
+            if (current.status === 'paused') option('resume');
+            for (const rule of current.routing.triggers)
+              option('disable', { kind: 'rule', triggerId: rule.id });
+          }
+        }
+        const changes = await history(tx);
         const setupRequestId = await setupForResource(
           tx,
           workspace,
@@ -172,6 +236,8 @@ export class Automations {
           ref: target,
           title: plan.name ?? 'Job plan',
           revision: current.revision,
+          controls,
+          ...(changes && { history: changes }),
           actions: { ...off, canPrepareEdit, canApprove: admin(caller) && canPrepareEdit },
           plan: {
             plan,
@@ -189,10 +255,10 @@ export class Automations {
         await lockJobConfiguration(tx, workspace);
         const voice = await voiceAutomationImpact(tx, workspace, id);
         const followUps = await Promise.all(
-          voice.bindings.slice(0, 100).map(async (binding) => ({
-            ...binding,
-            revision: (await planTarget(tx, workspace, binding.planId)).revision,
-          })),
+          voice.bindings.slice(0, 100).map(async (binding) => {
+            const plan = await planTarget(tx, workspace, binding.planId);
+            return { ...binding, revision: plan.revision, paused: plan.status === 'paused' };
+          }),
         );
         const setupRequestId = await setupForResource(
           tx,
@@ -200,7 +266,7 @@ export class Automations {
           caller.apiKey ? null : member(caller),
           target,
         );
-        return { ...voice, followUps, setupRequestId };
+        return { ...voice, followUps, setupRequestId, history: await history(tx) };
       }),
       listAutomations(
         this.sql,
@@ -213,11 +279,47 @@ export class Automations {
     // An unpublished Voice definition remains with its draft and browser reviewer.
     if (!current.active_version_id && !current.setupRequestId && !admin(caller))
       throw notFound('voice automation');
+    const controls: AutomationControlOption[] = [];
+    if (access?.role === 'admin') {
+      const voiceOption = (action: AutomationControlOption['action']) =>
+        controls.push({
+          action,
+          component: { kind: 'voice_agent' },
+          expectedRevision: current.revision,
+        });
+      if (current.active_version_id && !current.pause_reason) voiceOption('pause');
+      if (current.pause_reason === 'admin' && current.active_version_id) voiceOption('resume');
+      if (current.pause_reason !== 'archived') voiceOption('archive');
+      voiceOption('delete');
+      for (const binding of current.followUps) {
+        const component = {
+          kind: 'follow_up' as const,
+          lineId: binding.lineId,
+          triggerId: binding.triggerId,
+        };
+        controls.push({
+          action: binding.paused ? 'resume' : 'pause',
+          component,
+          expectedRevision: binding.revision,
+        });
+        controls.push({
+          action: 'remove_follow_up',
+          component,
+          expectedRevision: binding.revision,
+        });
+      }
+    }
     return {
       ref: target,
       title: current.name,
       revision: current.revision,
-      actions: { ...off, canPrepareEdit: access?.role === 'admin', canApprove: admin(caller) },
+      actions: {
+        ...off,
+        canPrepareEdit: access?.role === 'admin' && current.pause_reason !== 'archived',
+        canApprove: admin(caller) && current.pause_reason !== 'archived',
+      },
+      controls,
+      ...(current.history && { history: current.history }),
       voice: {
         versionId: current.active_version_id,
         status: current.pause_reason ?? (current.active_version_id ? 'active' : 'draft'),
@@ -247,21 +349,19 @@ export class Automations {
   status(caller: Caller, surface: BuildSurface, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId } = await this.access(tx, caller, surface);
-      await lockJobConfiguration(tx, caller.workspaceId);
-      await this.access(tx, caller, surface);
-      return requestStatus(
-        tx,
-        caller.workspaceId,
-        await loadRequest(tx, caller.workspaceId, userId, id),
-        this.publicOrigin,
-      );
+      const initial = await loadRequest(tx, caller.workspaceId, userId, id);
+      await lockJobConfiguration(tx, caller.workspaceId, !!initial.control);
+      const identity = await this.access(tx, caller, surface);
+      const row = await loadRequest(tx, caller.workspaceId, userId, id);
+      if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
+      return requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
     });
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
     caller: Caller,
     surface: BuildSurface,
-    operation: 'prepare' | 'preview',
+    operation: 'prepare' | 'preview' | 'change',
     key: string,
     payload: unknown,
     work: (tx: Tx, ownerId: string, role: string) => Promise<{ row: RequestRow; result: T }>,
@@ -277,7 +377,9 @@ export class Automations {
         request_id,payload_digest,result from automation_request_steps where workspace_id=${workspace}
         and owner_id=${userId} and operation=${operation} and key=${key}`;
       if (prior) {
-        await loadRequest(tx, workspace, userId, prior.request_id);
+        const request = await loadRequest(tx, workspace, userId, prior.request_id);
+        if (request.control?.role === 'admin' && role !== 'admin')
+          throw forbidden('A workspace admin must read this change.');
         if (prior.payload_digest !== hash)
           throw new AppError(
             409,
@@ -288,13 +390,220 @@ export class Automations {
         return prior.result;
       }
       const { row, result } = await work(tx, userId, role);
-      const kind = operation === 'prepare' ? 'Prepared automation' : 'Previewed automation';
+      const kind = operation === 'preview' ? 'Previewed automation' : 'Prepared automation';
       await this.access(tx, caller, surface, true);
       await recheckCliDataWrite(tx, workspace, cli, 'editor', { kind, detail: kind });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
         values(${workspace},${row.id},${userId},${operation},${key},${hash},${row.revision},
           ${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
       return result;
+    });
+  }
+
+  requestChange(caller: Caller, surface: BuildSurface, input: AutomationChangeInput) {
+    const workspace = caller.workspaceId;
+    return this.mutate(
+      caller,
+      surface,
+      'change',
+      input.idempotencyKey,
+      input,
+      async (tx, userId, role) => {
+        const { action, component, target, expectedRevision } = input;
+        if (target.kind !== 'voice_agent' || component.kind === 'follow_up') this.requireJobs();
+        if (target.kind === 'voice_agent') this.requireVoice();
+        const scope = { action, component, target };
+        const current = await inspectControl(
+          tx,
+          workspace,
+          { userId, role },
+          scope,
+          this.resources,
+        );
+        if (current.revision !== expectedRevision) throw staleControl();
+        const control: SavedControl = {
+          scope,
+          configuration: current.configuration,
+          role: current.role,
+          impact: current.impact,
+          digest: requestHash([current.configuration, current.impact]),
+        };
+        const [row] = await tx<RequestRow[]>`insert into automation_requests
+        (workspace_id,owner_id,origin,title,intent,revision,target,expected_revision,control,control_plan_id)
+        values(${workspace},${userId},${tx.json(caller.actor)},${current.title},'change',${randomUUID()},
+          ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null}) returning *`;
+        if (!row) throw new Error('Automation change insertion returned no row');
+        return {
+          row,
+          result: await this.controlStatus(tx, workspace, row, { userId, role }, true),
+        };
+      },
+    );
+  }
+
+  private get resources() {
+    return { jobs: this.jobs, voice: this.voice };
+  }
+
+  private async controlStatus(
+    tx: Tx,
+    workspace: string,
+    row: RequestRow,
+    identity: { userId: string; role: string },
+    fresh = false,
+  ): Promise<AutomationStatus> {
+    const base = await requestStatus(tx, workspace, row, this.publicOrigin);
+    const control = row.control;
+    if (!control) return base;
+    const { scope, receipt, digest, role, impact } = control;
+    if (role === 'admin' && identity.role !== 'admin')
+      throw forbidden('A workspace admin must read this change.');
+    let state: AutomationChangeReview['state'] = receipt
+      ? receipt.decision === 'approve'
+        ? 'applied'
+        : 'declined'
+      : row.cancelled_at
+        ? 'cancelled'
+        : impact.blockers.length
+          ? 'blocked'
+          : 'pending';
+    if (!fresh && state === 'pending') {
+      try {
+        const current = await inspectControl(tx, workspace, identity, scope, this.resources);
+        if (controlChanged(control, current)) state = 'stale';
+      } catch (error) {
+        if (!(error instanceof AppError) || ![404, 409].includes(error.status)) throw error;
+        state = 'stale';
+      }
+    }
+    const [cleanup] =
+      receipt?.live === 'stop' && row.control_plan_id
+        ? await tx<{ stopped: number; remaining: number }[]>`select
+          count(*) filter (where state='stopped' and state_reason='plan_retired')::int as stopped,
+          count(*) filter (where state=any(${[...liveJobStates]}::text[]))::int as remaining
+          from jobs where workspace_id=${workspace} and plan_id=${row.control_plan_id}`
+        : [];
+    const path = base.statusPath;
+    const url = this.publicOrigin && new URL(path, this.publicOrigin).href;
+    return {
+      ...base,
+      target: scope.target,
+      complete: state !== 'pending' && !cleanup?.remaining,
+      next:
+        state === 'pending'
+          ? 'Review the change in Retainer.'
+          : state === 'stale'
+            ? 'The automation changed. Prepare a fresh review.'
+            : state === 'blocked'
+              ? 'Resolve the blockers before preparing another review.'
+              : cleanup?.remaining
+                ? 'Stopping existing jobs.'
+                : state === 'applied'
+                  ? 'Change applied.'
+                  : 'Review closed.',
+      decisions: state === 'pending' ? [{ kind: 'change', role, path, ...(url && { url }) }] : [],
+      receipts: receipt
+        ? [{ kind: 'change', id: receipt.id, at: receipt.at, actor: receipt.actor }]
+        : [],
+      change: {
+        action: scope.action,
+        component: scope.component,
+        ...(row.control_plan_id && receipt?.state !== 'deleted' && { planId: row.control_plan_id }),
+        digest,
+        role,
+        state,
+        impact,
+        ...(cleanup && { cleanup }),
+        ...(receipt && { receipt }),
+      },
+    };
+  }
+
+  decideChange(caller: Caller, id: string, input: AutomationChangeDecision) {
+    if (caller.person?.check.kind !== 'session' || caller.actor.type !== 'user' || caller.staff)
+      throw forbidden('A signed-in workspace member must confirm this automation change.');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const workspace = caller.workspaceId;
+      const { userId } = await this.access(tx, caller, 'rest', true);
+      await lockJobConfiguration(tx, workspace, true);
+      const identity = await this.access(tx, caller, 'rest', true);
+      const row = await loadRequest(tx, workspace, userId, id);
+      if (row.intent !== 'change') throw notFound('automation change');
+      const hash = requestHash([id, input]);
+      const [prior] = await tx<
+        { payload_digest: string; result: AutomationChangeReceipt; request_id: string }[]
+      >`
+        select payload_digest,result,request_id from automation_request_steps where workspace_id=${workspace}
+          and owner_id=${userId} and operation='change_decision' and key=${input.idempotencyKey}`;
+      if ((!row.control || row.control.role === 'admin') && identity.role !== 'admin')
+        throw forbidden('A workspace admin must confirm this automation change.');
+      if (prior) {
+        if (prior.request_id !== id || prior.payload_digest !== hash)
+          throw new AppError(
+            409,
+            'idempotency_key_reused',
+            'Use the original decision and request with this key.',
+          );
+        return prior.result;
+      }
+      const control = row.control;
+      if (
+        !control ||
+        control.receipt ||
+        row.cancelled_at ||
+        row.revision !== input.expectedRevision ||
+        control.digest !== input.impact
+      )
+        throw staleControl();
+      let actual = control.impact;
+      let result = { state: 'declined', stopped: 0 };
+      if (input.decision === 'approve') {
+        const current = await inspectControl(
+          tx,
+          workspace,
+          identity,
+          control.scope,
+          this.resources,
+        ).catch((error: unknown) => {
+          if (error instanceof AppError && error.status === 404) throw staleControl();
+          throw error;
+        });
+        if (controlChanged(control, current) || current.impact.blockers.length)
+          throw staleControl();
+        requireControlChoices(control.impact, control.scope.action, input);
+        actual = current.impact;
+        result = await current.apply(input);
+      }
+      const [clock] = await tx<{ at: Date }[]>`select clock_timestamp() as at`;
+      if (!clock) throw new Error('Database clock unavailable');
+      const choices =
+        input.decision === 'approve'
+          ? {
+              ...(input.held && { held: input.held }),
+              ...(input.live && { live: input.live }),
+              ...(input.resumeLive && { resumeLive: input.resumeLive }),
+              ...(input.irreversible && { irreversible: input.irreversible }),
+            }
+          : {};
+      const receipt: AutomationChangeReceipt = {
+        id: randomUUID(),
+        actor: caller.actor,
+        at: clock.at.toISOString(),
+        decision: input.decision,
+        impact: actual,
+        ...choices,
+        ...result,
+      };
+      const saved = { ...control, receipt };
+      await tx`update automation_requests set control=${tx.json(jsonValue(saved))},
+        title=${result.state === 'deleted' ? 'Deleted automation' : row.title},
+        cancelled_at=null,updated_at=clock_timestamp()
+        where workspace_id=${workspace} and owner_id=${userId} and id=${id}`;
+      await tx`insert into automation_request_steps
+        (workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
+        values(${workspace},${id},${userId},'change_decision',${input.idempotencyKey},${hash},
+          ${row.revision},${tx.json(caller.actor)},${tx.json(jsonValue(receipt))})`;
+      return receipt;
     });
   }
 

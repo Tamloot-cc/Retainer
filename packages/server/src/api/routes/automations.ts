@@ -1,4 +1,6 @@
 import {
+  automationChangeDecision,
+  automationChangeInput,
   automationDetailInput,
   automationListInput,
   automationPrepareInput,
@@ -46,6 +48,16 @@ export function automationRoutes(
     c.header('Cache-Control', 'no-store');
     return c.json(await service.status(c.get('caller'), 'rest', idParam(c)));
   });
+  app.post('/automations/changes', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationChangeInput, 16 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.requestChange(c.get('caller'), 'rest', input), 202);
+  });
+  app.post('/automations/requests/:id/decision', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationChangeDecision, 16 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.decideChange(c.get('caller'), idParam(c), input));
+  });
   app.post('/automations/prepare', requireScope('write'), async (c) => {
     const input = await readBody(c, automationPrepareInput, 256 * 1024);
     c.header('Cache-Control', 'no-store');
@@ -59,6 +71,7 @@ export function automationRoutes(
   app.get('/automations/:kind/:id', requireScope('read'), async (c) => {
     const input = automationDetailInput.safeParse({
       target: { kind: c.req.param('kind'), id: idParam(c) },
+      historyCursor: c.req.query('historyCursor'),
       limit: limitParam(c, 30, 100),
       cursor: c.req.query('cursor'),
     });
