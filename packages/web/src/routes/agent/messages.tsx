@@ -647,22 +647,20 @@ export function ChatMessages({
   const { cardsByMessage, latestCards } = useMemo(() => {
     const latestCards: Partial<Record<FeatureBuildKind, string>> = {};
     const cardsByMessage = new Map<string, ToolCard[]>();
-    const latestReviewTurn = new Map<string, string>();
+    const latestReview = new Map<string, ToolCard>();
     for (const message of messages) {
       if (message.role !== 'assistant') continue;
       const cards = toolCards(message);
       if (cards.length) cardsByMessage.set(message.id, cards);
       for (const card of cards) {
         if (card.type === 'build') latestCards[card.feature] = card.draftId;
-        else latestReviewTurn.set(card.draftId, message.id);
+        else latestReview.set(card.draftId, card);
       }
     }
     for (const [messageId, cards] of cardsByMessage)
       cardsByMessage.set(
         messageId,
-        cards.filter(
-          (card) => card.type === 'build' || latestReviewTurn.get(card.draftId) === messageId,
-        ),
+        cards.filter((card) => card.type === 'build' || latestReview.get(card.draftId) === card),
       );
     return { cardsByMessage, latestCards };
   }, [messages]);

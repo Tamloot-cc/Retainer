@@ -276,8 +276,10 @@ send tool, ask for an available alternative.
    real voice, number or line and prepare the exact job with `prepare_job`.
    Supply `voiceBuildId` when resuming a voice prepared in this chat.
    Retainer verifies the kept proposal's exact active version and returns
-   the same initial job review on retry. For a voice already published
-   before the chat, start here with its current version from capabilities.
+   the current job review on retry, following any revisions. If the last
+   review was withdrawn before it went live, prepare a fresh job for approval.
+   For a voice already published before the chat, start here with its current
+   version from capabilities.
 3. **Job ready.** Review and Start once, or obtain any required consent,
    approve the reusable plan and enable its rule.
 

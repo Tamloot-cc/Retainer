@@ -404,7 +404,7 @@ describe('the discover_schema guide', () => {
         'voice_agent',
         'find_times',
         ...(name === 'automations'
-          ? ['get_job_capabilities', 'get_job_reuse_context', 'prepare_job']
+          ? ['get_job_capabilities', 'get_job_reuse_context', 'prepare_job', 'inbound_call']
           : []),
         ...(name === 'jobs'
           ? [
@@ -436,6 +436,9 @@ describe('the discover_schema guide', () => {
           'get_voice_agent_capabilities',
           'get_job_reuse_context',
           'prepare_job',
+          'prepare_build',
+          'get_build_status',
+          'inbound_call',
         ],
         dashboards: ['check_dashboard'],
         views: ['check_view'],

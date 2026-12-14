@@ -711,8 +711,8 @@ export class Jobs {
       throw fieldError('use an explicit edit target to revise a draft');
     const setupKey =
       draft.voiceBuildId && !draft.revisesDraftId ? `voice-build:${draft.voiceBuildId}` : null;
-    const prepareKey = setupKey ?? (key === undefined ? null : keySchema.parse(key));
-    const hash = prepareKey ? requestHash(draft) : null;
+    const initialKey = setupKey ?? (key === undefined ? null : keySchema.parse(key));
+    const hash = initialKey ? requestHash(draft) : null;
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const admitted = await this.authoringAccess(tx, caller, surface, true);
       await lockSchemaShared(tx, workspaceId);
@@ -722,19 +722,53 @@ export class Jobs {
         ? await this.authoringAccess(tx, caller, surface, true)
         : admitted;
       await recheckCliDataWrite(tx, workspaceId, access.cli);
-      if (prepareKey) {
-        const existing = await findJobDraft(tx, workspaceId, {
+      let publication:
+        | { agent_id: string | null; active_version_id: string | null; published: boolean }
+        | undefined;
+      if (draft.voiceBuildId) {
+        if (surface !== 'chat' || !caller.agent)
+          throw forbidden('Resume a voice setup in the original chat.');
+        [publication] = await tx<
+          NonNullable<typeof publication>[]
+        >`select p.agent_id,a.active_version_id,
+          coalesce(p.published_version_id=a.active_version_id,false) as published
+          from feature_build_drafts d
+          join feature_build_drafts first on first.workspace_id=d.workspace_id and first.id=d.series_id
+          left join voice_agent_proposals p on p.workspace_id=d.workspace_id and p.id::text=first.receipt->>'revision'
+            and first.receipt->>'draftId'=d.id::text
+          left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+          where d.workspace_id=${workspaceId} and d.id=${draft.voiceBuildId} and d.chat_id=${caller.agent.sessionId}
+            and d.feature='voice_agent'`;
+        if (!publication) throw notFound('voice setup in this chat');
+      }
+      let prepareKey = initialKey;
+      while (prepareKey) {
+        let existing = await findJobDraft(tx, workspaceId, {
           identity: access.identity,
           key: prepareKey,
         });
-        if (existing) {
-          if (!setupKey && existing.prepare_hash !== hash)
+        if (!existing) break;
+        if (!setupKey) {
+          if (existing.prepare_hash !== hash)
             throw conflict(
               'idempotency_key_reused',
               'this preparation key was used for a different job draft',
             );
           return { reference: jobDraftReference(existing, this.options.publicOrigin) };
         }
+        // A setup has one current draft. Reopen its latest revision, or use
+        // a new preparation key if it was withdrawn before any Start.
+        while (existing.successor_id) {
+          const successor = await findJobDraft(tx, workspaceId, { id: existing.successor_id });
+          if (!successor) throw notFound('job draft revision');
+          existing = successor;
+        }
+        const state = jobDraftState(existing);
+        if (state !== 'withdrawn')
+          return {
+            reference: { ...jobDraftReference(existing, this.options.publicOrigin), state },
+          };
+        prepareKey = `${setupKey}:${existing.id}`;
       }
       const predecessor = draft.revisesDraftId
         ? await findJobDraft(tx, workspaceId, { id: draft.revisesDraftId })
@@ -800,23 +834,13 @@ export class Jobs {
           throw fieldError('a call follow-up needs a member to act for');
         await requireInboundLine(tx, workspaceId, inbound.source);
       }
-      if (draft.voiceBuildId) {
-        if (surface !== 'chat' || !caller.agent)
-          throw forbidden('Resume a voice setup in the original chat.');
-        const [publication] = await tx<{ agent_id: string; active_version_id: string }[]>`
-          select p.agent_id,a.active_version_id from feature_build_drafts d
-          join feature_build_drafts first on first.workspace_id=d.workspace_id and first.id=d.series_id
-          join voice_agent_proposals p on p.workspace_id=d.workspace_id and p.id::text=first.receipt->>'revision'
-          join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
-          where d.workspace_id=${workspaceId} and d.id=${draft.voiceBuildId} and d.chat_id=${caller.agent.sessionId}
-            and d.feature='voice_agent' and first.receipt->>'draftId'=d.id::text
-            and p.published_version_id=a.active_version_id`;
+      if (publication) {
         const dependency =
           inbound?.source.kind === 'inbound_call' ? inbound.source : version.grantCeiling.calls;
         if (
-          !publication ||
+          !publication.published ||
           dependency?.agentId !== publication.agent_id ||
-          dependency.voiceVersionId !== publication.active_version_id
+          dependency?.voiceVersionId !== publication.active_version_id
         )
           throw conflict(
             'job_voice_changed',
@@ -1520,6 +1544,7 @@ export class Jobs {
       and plan_id=${planId} and status='enabled' and mode=${input.mode}
       and source_spec=${tx.json(jsonValue(source))}::jsonb and key_mode is not distinct from ${keyMode}`;
     if (enabled) return enabled;
+    if (input.mode === 'start') await requireReviewedVoice(tx, caller.workspaceId, version);
     const [dedicated] = await tx<
       { id: string }[]
     >`select id from job_triggers where workspace_id=${caller.workspaceId}
@@ -1900,16 +1925,21 @@ export class Jobs {
         and deleted_at is null and merged_into_id is null and private_to_user is null
       order by id for share`;
     if (records.length !== input.recordIds.length) throw notFound('one or more selected records');
+    const calls = version.grant_ceiling.calls;
+    const voiceVersionId = calls && (await currentJobVoice(tx, workspaceId, calls));
+    const voiceUnavailable = !!calls && !voiceVersionId;
     const principal = await liveJobMember(tx, workspaceId, identity.userId);
     const scope = {
       workspaceId,
       credential: identity.credential,
       version: jobReviewDigest(version),
+      voiceVersionId,
       accounts,
       recordIds: input.recordIds,
     };
     return {
       version,
+      voiceUnavailable,
       accounts,
       input: normalized,
       records: records.map((row) => ({ ...row, requestedId: row.id })),
@@ -1929,7 +1959,15 @@ export class Jobs {
   async prepareBulkStart(caller: Caller, planId: string, input: JobBulkPrepareInput) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.human(tx, caller, 'write');
-      return this.prepareRecordBatch(tx, caller, planId, bulkInput(input), identity);
+      const candidate = await this.prepareRecordBatch(
+        tx,
+        caller,
+        planId,
+        bulkInput(input),
+        identity,
+      );
+      if (candidate.voiceUnavailable) throw changedJobVoice();
+      return candidate;
     });
   }
 
@@ -1949,6 +1987,7 @@ export class Jobs {
         userId,
         credential: 'proposal-only',
       });
+      if (review.voiceUnavailable) throw changedJobVoice();
       await lockPlanRouting(tx, workspaceId, planId);
       const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
         from job_bulk_reviews where workspace_id=${workspaceId} and plan_id=${planId}
@@ -2069,10 +2108,14 @@ export class Jobs {
     await lockPlanRouting(tx, workspaceId, planId);
     const concurrent = await replay();
     if (concurrent) return concurrent;
+    if (prepared.voiceUnavailable) throw changedJobVoice();
     if (expiresAt && expiresAt <= (await jobClock(tx)))
       throw new AppError(410, 'job_review_expired', 'prepare the record action again');
     if (!matchApproval(input.approvalProof, prepared.approvalProof))
-      throw conflict('job_approval_changed', 'review these records and their exact accounts again');
+      throw conflict(
+        'job_approval_changed',
+        'review these records, the acting accounts, and any voice again',
+      );
     const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
       select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
         and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])

@@ -17,6 +17,7 @@ import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { tryLogMissedCustomerEvent } from './missed.js';
 import {
   type ConversationRow,
   conversationVersion,
@@ -188,7 +189,7 @@ export class CustomerLines {
     const to = customerNumber(message.to);
     const from = customerNumber(message.from);
     if (!to || !from) return null;
-    return this.sql.begin(async (transaction) => {
+    const received = await this.sql.begin(async (transaction) => {
       const tx = transaction as unknown as Tx;
       const destination = async () => {
         const [route] = await tx<{ workspace: string | null }[]>`
@@ -291,11 +292,13 @@ export class CustomerLines {
           returning *`;
         if (!row) throw new Error('Missed conversation insertion returned no row');
         await this.file(tx, workspace, row.id, message.sid, text, attachment, 'failed');
-        const { definition } = await conversationVersion(tx, row);
-        await logCustomerEvent(tx, row, definition, customerActor(row, definition.name));
-        return { workspace, conversation: row.id };
+        return { workspace, conversation: row.id, logMissed: true };
       });
     });
+    if (!received) return null;
+    const { workspace, conversation } = received;
+    if (received.logMissed) await tryLogMissedCustomerEvent(this.sql, workspace, conversation);
+    return { workspace, conversation };
   }
 
   /** The sender's live conversation, locked so a closing one cannot take new messages. */

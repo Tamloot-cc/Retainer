@@ -313,6 +313,8 @@ export const JOB_AUTHORING_TOOLS = [
 
 export const jobDraftTriggerInput = z.strictObject({ index: z.int().min(0).max(9) });
 
+const jobDraftPhase = z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']);
+
 export const jobDraftReference = z.strictObject({
   draftId: z.uuid(),
   planId: z.uuid(),
@@ -321,6 +323,7 @@ export const jobDraftReference = z.strictObject({
     status: z.enum(['pending', 'valid', 'invalid']),
     problems: z.array(z.string()).optional(),
   }),
+  state: jobDraftPhase.optional(),
   reviewPath: z.string(),
   reviewUrl: z.url().optional(),
 });
@@ -385,7 +388,7 @@ export type JobDraftCard = z.infer<typeof jobDraftCard>;
 export type JobAuthoringInput = z.infer<typeof jobAuthoringInput>;
 export type JobDraftReference = z.infer<typeof jobDraftReference>;
 export type JobDraftStatus = JobDraftReference & {
-  state: 'pending' | 'superseded' | 'withdrawn' | 'approved' | 'started';
+  state: z.infer<typeof jobDraftPhase>;
   successor?: JobDraftReference;
   startAt?: JobStartAt;
 };

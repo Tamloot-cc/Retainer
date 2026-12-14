@@ -286,7 +286,10 @@ identity. Previews log no event and simulate writes and extension tools.
 `customer_numbers` and `voice_agent_lines` bind an operator's Twilio
 number to a published agent. Assignment is serialized with admission.
 Each inbound call binds the line and provider Call SID to one conversation,
-including calls the API could not admit and logged as missed.
+including calls the API could not admit. Admission uses the line lock
+independently of Jobs configuration. A missed call is stored before the
+API tries to log its CRM event. The voice worker retries if event logging
+was blocked.
 A job can also have an agent call someone. That is a `job_actions` row of kind
 `call` and a conversation with `direction` `outbound`, stored together and
 dialed once, after they commit. The conversation is locked before the job.

@@ -184,13 +184,24 @@ test.describe('Calls and follow-up', () => {
     expect(await accounts.owner`select id from job_drafts`).toEqual([]);
     await page.reload();
     await expect(resume).toBeEnabled();
-    model.enqueue(tool('prepare_job', plan), reply('Review the follow-up plan.'));
+    model.enqueue(
+      {
+        blocks: [...tool('prepare_job', plan).blocks, ...tool('prepare_job', plan).blocks],
+        stopReason: 'tool_use',
+      },
+      reply('Review the follow-up plan.'),
+    );
     await resume.click();
     await expect(page.getByText('Review the follow-up plan.')).toBeVisible();
     await accounts.checkJobDrafts(ws.id);
     await expect(page.getByText('Call follow-up line', { exact: false })).toBeVisible();
     const review = page.getByRole('link', { name: 'Open review', exact: true });
-    await expect(review).toBeVisible();
+    await expect(review).toHaveCount(1);
+    const [original] = await accounts.owner<
+      { plan_id: string; version_id: string }[]
+    >`select plan_id,version_id from job_drafts`;
+    if (!original) throw new Error('Missing the original job draft');
+    const originalPath = await review.getAttribute('href');
     // Replay the same setup in another turn. Even a changed payload opens the saved review.
     model.enqueue(
       tool('prepare_job', { ...plan, version: { ...plan.version, name: 'A duplicate' } }),
@@ -200,8 +211,15 @@ test.describe('Calls and follow-up', () => {
     await expect(page.getByText('The saved review is ready.')).toBeVisible();
     expect(await accounts.owner`select id from job_drafts`).toHaveLength(1);
     expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
-    await expect(review).toHaveCount(1);
-    await review.click();
+    await expect(review).toHaveAttribute('href', originalPath ?? '');
+    await request(`/v1/job-plans/${original.plan_id}/versions/${original.version_id}/withdraw`, {});
+    model.enqueue(tool('prepare_job', plan), reply('The replacement is ready for review.'));
+    await resume.click();
+    await expect(page.getByText('The replacement is ready for review.')).toBeVisible();
+    expect(await accounts.owner`select id from job_drafts`).toHaveLength(2);
+    await accounts.checkJobDrafts(ws.id);
+    await expect(review.last()).not.toHaveAttribute('href', originalPath ?? '');
+    await review.last().click();
     await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
     await page
       .getByRole('button', { name: 'Allow account access and approve', exact: true })

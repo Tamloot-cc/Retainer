@@ -51,12 +51,15 @@ export async function assignCustomerNumber(
 
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
-    const [workspace] = await tx<{ id: string; name: string }[]>`
-      select id, name from workspaces
+    const [candidate] = await tx<{ id: string }[]>`
+      select id from workspaces
       where ${isUuid(input.workspace) ? tx`id = ${input.workspace}` : tx`slug = ${input.workspace}`}
-        and deletion_scheduled_at is null for share`;
+        and deletion_scheduled_at is null`;
+    if (!candidate) throw notFound('workspace');
+    await lockJobConfiguration(tx, candidate.id, true);
+    const [workspace] = await tx<{ id: string; name: string }[]>`select id,name from workspaces
+      where id=${candidate.id} and deletion_scheduled_at is null for share`;
     if (!workspace) throw notFound('workspace');
-    await lockJobConfiguration(tx, workspace.id, true);
     await lockPhoneIngress(tx);
     const [agent] = await tx<{ id: string; name: string }[]>`
       select id, name from voice_agents

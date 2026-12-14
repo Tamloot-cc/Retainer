@@ -22,6 +22,7 @@ import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { readAction } from '../../src/job-runtime/actions.js';
+import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import { sendAllowedAt } from '../../src/job-runtime/plan-rules.js';
 import { jobReviewDigest } from '../../src/job-runtime/review.js';
@@ -275,6 +276,7 @@ type PlanOptions = {
   records?: boolean;
   maxSends?: number;
   rules?: JobPlanRules;
+  recordAction?: JobPlanVersionInput['recordAction'];
   source?: string;
   intentSteps?: Record<string, { scope: 'job' | 'batch'; operation: string }>;
 };
@@ -313,6 +315,7 @@ async function plan(
     limits: { maxRuns: 20, maxDays: 5, maxSends: options.maxSends ?? 5, runSeconds: 60 },
     intentSteps: options.intentSteps ?? { call: { scope: 'job', operation: JOB_CALL_OPERATION } },
     ...(options.rules ? { rules: options.rules } : {}),
+    ...(options.recordAction ? { recordAction: options.recordAction } : {}),
   };
   const draft =
     schedule &&
@@ -1194,6 +1197,117 @@ it('keeps call follow-up disabled for missed, web and text conversations', async
   expect(await db.owner`select id from job_trigger_occurrences`).toEqual([]);
   expect(await db.owner`select id from jobs`).toEqual([]);
   expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('admits an incoming call while Jobs settings wait and recovers a missed event later', async () => {
+  const world = await clinicWorkspace({ limits: { simultaneousCalls: 1 } });
+  const shared = await holdLock(db, (tx) => lockJobConfiguration(tx, world.workspaceId));
+  const exclusive = holdLock(db, (tx) => lockJobConfiguration(tx, world.workspaceId, true));
+  const call = (from: string) =>
+    world.conversations.admitPhone({ to: clinic, from, callSid: sid(), key: 'fixture' });
+  try {
+    await lockWaiters(db, 1);
+    expect(await call(dana)).toMatchObject({ admission: expect.any(String) });
+    expect(await call('+12025550124')).toBeNull();
+    expect(
+      await db.owner`select status,event_id from customer_conversations where outcome='missed'`,
+    ).toEqual([{ status: 'ended', event_id: null }]);
+  } finally {
+    await shared.release();
+    await (await exclusive).release();
+  }
+  await sweepVoiceAgents(world.sql);
+  expect(
+    await db.owner`select status,event_id from customer_conversations where outcome='missed'`,
+  ).toEqual([{ status: 'logged', event_id: expect.any(String) }]);
+});
+
+async function republishAnsweringVoice(world: World) {
+  const { agent } = await world.agents.read(world.owner, world.agentId);
+  const proposal = await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    world.agents.propose(
+      tx,
+      world.owner,
+      {
+        ...world.definition,
+        voice: { ...world.definition.voice, greeting: 'Reception updated.' },
+      },
+      { id: world.agentId, expectedVersionId: agent.active_version_id },
+    ),
+  );
+  return world.agents.publish(world.owner, world.agentId, proposal.updatedAt);
+}
+
+it('requires a fresh voice review before an outbound start, trigger or bulk confirmation', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const one = await plan(
+    world,
+    {},
+    {
+      focusRecordId: contact,
+      startAt: { at: new Date(Date.now() + 86_400_000).toISOString(), timeZone: 'UTC' },
+    },
+  );
+  const start = required(
+    (await world.api.reviewDraft(world.owner, required(one.draft).draftId)).start,
+  );
+  const approved = await world.api.prepare(world.owner, one.planId, start.input);
+  const schedule = await plan(world, { shared: true, triggerMember: true });
+  const manual = await plan(world, {
+    shared: true,
+    recordAction: { objectTypeId: world.personObject, label: 'Call the customer' },
+  });
+  const batch = { expectedVersionId: manual.version.id, recordIds: [contact], input: {} };
+  const bulk = await world.jobs.prepareBulkStart(world.owner, manual.planId, batch);
+  await republishAnsweringVoice(world);
+  await expect(
+    world.jobs.start(
+      world.owner,
+      one.planId,
+      { ...start.input, approvalProof: approved.approvalProof },
+      start.requestId,
+    ),
+  ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  await expect(
+    world.jobs.createTrigger(world.owner, schedule.planId, {
+      expectedVersionId: schedule.version.id,
+      mode: 'start',
+      source: { kind: 'schedule', cron: '0 9 * * *' },
+    }),
+  ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  await expect(
+    world.jobs.startBulk(
+      world.owner,
+      manual.planId,
+      { ...batch, approvalProof: bulk.approvalProof },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ code: 'job_approval_changed' });
+  expect(await db.owner`select id from jobs`).toEqual([]);
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('answers with the new voice and rejects an inbound review queued behind republishing', async () => {
+  const world = await clinicWorkspace();
+  const followUp = await receptionistFollowUp(world);
+  const shared = await holdLock(db, (tx) => lockJobConfiguration(tx, world.workspaceId));
+  const republish = republishAnsweringVoice(world);
+  let enabled: ReturnType<typeof followUp.enable> | undefined;
+  try {
+    await lockWaiters(db, 1);
+    enabled = followUp.enable();
+    void enabled.catch(() => {});
+    await lockWaiters(db, 2);
+  } finally {
+    await shared.release();
+  }
+  await republish;
+  await expect(required(enabled)).rejects.toMatchObject({ code: 'voice_changed' });
+  await world.person('Dana', dana);
+  const call = await inboundCall(world);
+  expect(await call.finish()).toMatchObject({ outcome: 'answered' });
+  expect(await db.owner`select id from job_triggers`).toEqual([]);
 });
 
 it('serializes competing follow-up enables with phone line detachment', async () => {
