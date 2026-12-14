@@ -62,8 +62,8 @@ test('reviews the sender and template and shows delivery on the job and event', 
     voice: { greeting: 'Hello, Smile Clinic.' },
   });
   const [published] = await sql<{ id: string }[]>`insert into voice_agent_versions
-    (workspace_id,agent_id,definition,published_by) values(${workspaceId},${agent?.id ?? ''},
-      ${sql.json(definition)},${sql.json(actor)}) returning id`;
+    (workspace_id,agent_id,definition,contracts,published_by) values(${workspaceId},${agent?.id ?? ''},
+      ${sql.json(definition)},${sql.json({ tools: {}, owners: {} })},${sql.json(actor)}) returning id`;
   await sql`update voice_agents set active_version_id=${published?.id ?? ''} where id=${agent?.id ?? ''}`;
   const [number] = await sql<{ id: string }[]>`insert into customer_numbers
     (workspace_id,number,provider,provider_id,assigned_by,whatsapp)
@@ -126,6 +126,7 @@ test('reviews the sender and template and shows delivery on the job and event', 
   ).toBeVisible();
   await expect(page.getByText('הפגישה שלך נקבעה ליום {{1}}.').first()).toBeVisible();
   await expect(page.getByText(/https:\/\/clinic.example\/visit\/\{\{2\}\}/).first()).toBeVisible();
+  await expect(page.getByText(/3 WhatsApp messages/)).toBeVisible();
   await capture('template-approval');
   await page.getByRole('button', { name: /approve/i }).click();
   await expect(page.getByText('Version approved')).toBeVisible();

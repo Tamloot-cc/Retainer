@@ -89,9 +89,10 @@ export function scheduleText(cron: string) {
 export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
 /** What a send is called on this plan: an email when every send tool is Gmail, a call when it only calls. */
-export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls'>) {
+export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>) {
   const sends = grant.tools.filter(({ effectClass }) => effectClass === 'send');
-  if (grant.calls) return sends.length ? 'message or call' : 'call';
+  if (grant.calls) return sends.length || grant.messages ? 'message or call' : 'call';
+  if (grant.messages) return sends.length ? 'message' : 'WhatsApp message';
   if (!sends.length) return null;
   return sends.every(({ operation }) => operation === 'gmail_send_email') ? 'email' : 'message';
 }
