@@ -32,10 +32,13 @@ by `retainer use`. Use `--org` for organization commands, and keep the same
 6. Run `retainer elevate --end` with the same workspace or organization
    when the person's review is done.
 
-For a combined voice and job setup, use the same Chat. Check the exact
-saved voice proposal with `get_build_status` and refresh job capabilities
-after publication. Present the saved job review URL. Follow-up approval
-and enabling the line's rule each require a browser decision.
+For automation work, start with `retainer automation list` and
+`retainer automation capabilities`, or the corresponding MCP tools.
+`retainer automation list --filter setups` finds the member’s saved requests.
+Read `automation status <request-id>` before continuing from any authorized
+client for the same member. Use `automation prepare --file <path|->` with
+an idempotency key and share the returned review links. The member uses
+Retainer to consent, approve, activate or confirm Start.
 
 ## Unattended work
 

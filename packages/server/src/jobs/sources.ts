@@ -117,6 +117,7 @@ const noSweepCounts: SweepCounts = {
 };
 
 const occurrenceScope = 'job_trigger_occurrences';
+const versionMoved = Symbol('inbound route version moved');
 /** Part of an occurrence's receipt key, so discarding and dispatching must agree on it. */
 const occurrenceKind = (triggerKind: string) =>
   triggerKind === 'inbound_call' ? 'inbound_call' : 'record_change';
@@ -619,9 +620,15 @@ export class JobSources {
 
   private async runSource(workspaceId: string, source: StartSource) {
     try {
-      return await inWorkspace(this.sql, workspaceId, (tx) =>
-        this.routeStart(tx, workspaceId, source),
-      );
+      // A fresh transaction takes the new grant's locks in order. Leave
+      // the occurrence queued for the next pass if edits keep winning.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await inWorkspace(this.sql, workspaceId, (tx) =>
+          this.routeStart(tx, workspaceId, source),
+        );
+        if (result !== versionMoved) return result;
+      }
+      return 0;
     } catch (error) {
       if (error instanceof AppError && error.code === 'job_focus_moved') return 0;
       throw error;
@@ -630,10 +637,12 @@ export class JobSources {
 
   private async routeStart(tx: Tx, workspaceId: string, source: StartSource) {
     await lockSchemaShared(tx, workspaceId);
-    const [version] = await tx<
-      JobVersion[]
-    >`select * from job_plan_versions where workspace_id=${workspaceId}
-      and plan_id=${source.planId} and id=${source.versionId}`;
+    const inbound = source.sourceKind === 'inbound_call';
+    const [version] = await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
+      on v.workspace_id=p.workspace_id and v.plan_id=p.id
+      and v.id=case when ${inbound} then coalesce(p.active_version_id,${source.versionId}::uuid)
+        else ${source.versionId}::uuid end
+      where p.workspace_id=${workspaceId} and p.id=${source.planId}`;
     if (!version) return 0;
     const member = version.grant_ceiling.triggerMember;
     const authority = member && authorityFor(version, member.userId, true, member.accounts);
@@ -642,11 +651,13 @@ export class JobSources {
     const focus = await lockJobFocus(tx, workspaceId, source.recordId);
     await lockPlanRouting(tx, workspaceId, source.planId);
     const [current] = await tx<
-      (JobVersion & { plan_status: string })[]
-    >`select v.*,p.status as plan_status from job_plan_versions v join job_plans p
+      (JobVersion & { plan_status: string; active_version_id: string | null })[]
+    >`select v.*,p.status as plan_status,p.active_version_id from job_plan_versions v join job_plans p
       on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
     if (!current || current.plan_status === 'paused') return 0;
+    if (inbound && current.active_version_id && current.active_version_id !== version.id)
+      return versionMoved;
     if (source.sourceKind !== 'schedule') {
       const [locked] =
         await tx`select 1 from job_trigger_occurrences where workspace_id=${workspaceId} and id=${source.sourceId} and routed_at is null for update`;
@@ -684,7 +695,6 @@ export class JobSources {
     }
     const hash = startHash(source.recordId, source.versionId);
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
-    const inbound = source.sourceKind === 'inbound_call';
     const ignore = async (reason: string) => {
       if (inbound) await ignoredInboundCall(tx, workspaceId, source, hash, reason);
       else await saveReceipt(tx, workspaceId, source, hash, 'ignored');

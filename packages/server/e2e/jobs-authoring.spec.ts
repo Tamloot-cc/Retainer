@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { BrowserContext, Page } from '@playwright/test';
 import type {
+  AutomationDetail,
+  AutomationPage,
+  AutomationStatus,
   JobBulkReviewLink,
   JobCapabilities,
   JobDraftReference,
@@ -94,6 +97,7 @@ test.describe('Calls and follow-up', () => {
 
   test('continues the saved voice setup after a failed review and enables follow-up separately', async ({
     accounts,
+    browser,
     context,
     page,
   }) => {
@@ -123,36 +127,47 @@ test.describe('Calls and follow-up', () => {
       stopReason: 'end_turn',
     });
     model.enqueue(
-      tool('prepare_build', {
-        feature: 'voice_agent',
-        definition: {
-          name: 'Reception',
-          language: 'English',
-          instructions: 'Answer incoming calls.',
-          event: event.id,
-          voice: { greeting: 'Hello, this is reception.' },
+      tool('prepare_automation', {
+        request: {
+          intent: 'create',
+          idempotencyKey: randomUUID(),
+          candidate: {
+            kind: 'voice_agent',
+            definition: {
+              name: 'Reception',
+              language: 'English',
+              instructions: 'Answer incoming calls.',
+              event: event.id,
+              voice: { greeting: 'Hello, this is reception.' },
+            },
+            jobSetup: {
+              goal: 'Check for a booking after the call.',
+              start: 'After an answered call',
+              direction: 'inbound',
+            },
+          },
         },
-        jobSetup: { goal: 'Check for a booking after the call.', start: 'After an answered call' },
       }),
       reply('The voice is ready to review.'),
     );
     await page.goto(`${app}/automations`);
     await page.getByRole('link', { name: 'New automation', exact: true }).click();
     await send(page, 'Set up reception and check bookings after answered calls.');
-    await expect(page.getByText('Follow-up proposed · waiting for publication')).toBeVisible();
+    await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Save proposal', exact: true }).click();
-    await page.getByRole('link', { name: 'Open voice settings', exact: true }).click();
-    const publish = page.getByRole('button', { name: 'Publish proposal', exact: true });
-    await publish.click();
+    await page.getByRole('button', { name: 'Propose for approval', exact: true }).click();
+    const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
+    if (!setup) throw new Error('Missing durable setup');
+    await expect(page.getByRole('link', { name: 'Review publication', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Review publication', exact: true }).click();
+    await page.getByRole('button', { name: 'Publish proposal', exact: true }).click();
     await expect(page.getByText('Published version', { exact: true })).toBeVisible();
-    await page.goBack();
-    const resume = page.getByRole('button', { name: 'Continue setup', exact: true });
-    await expect(resume).toBeVisible();
-    const [build] = await accounts.owner<{ id: string; definition: Record<string, unknown> }[]>`
-      select id,definition from feature_build_drafts where feature='voice_agent'`;
+    await page.goto(`${accounts.url}${setup.statusPath}`);
+    await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
+    const [build] = await accounts.owner<{ definition: Record<string, unknown> }[]>`
+      select definition from feature_build_drafts where workspace_id=${ws.id} and feature='voice_agent'`;
     const [agent] = await accounts.owner<{ id: string; active_version_id: string }[]>`
-      select id,active_version_id from voice_agents where name='Reception'`;
+      select id,active_version_id from voice_agents where workspace_id=${ws.id} and name='Reception'`;
     if (!build || !agent) throw new Error('Missing the published voice');
     expect(build.definition).not.toHaveProperty('jobSetup');
     await assignCustomerNumber(accounts.owner, {
@@ -162,77 +177,131 @@ test.describe('Calls and follow-up', () => {
       agent: agent.id,
       providerId: `PN${'c'.repeat(32)}`,
     });
+    await expect(page.getByText('Ready to prepare', { exact: true })).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS) {
+      await page.screenshot({
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-setup.png`,
+      });
+      const mobile = await browser.newContext({
+        locale: 'he-IL',
+        viewport: { width: 390, height: 860 },
+        isMobile: true,
+        hasTouch: true,
+        storageState: await context.storageState(),
+      });
+      const phone = await mobile.newPage();
+      await phone.goto(`${accounts.url}${setup.statusPath}`);
+      await expect(phone.getByText('אפשר להמשיך בהכנה', { exact: true })).toBeVisible();
+      await phone.screenshot({
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-mobile.png`,
+      });
+      await mobile.close();
+    }
     const [available] =
       (await request<JobCapabilities>('/v1/jobs/capabilities')).inboundCalls ?? [];
     if (!available) throw new Error('Missing eligible line');
-    const { name: _name, number: _number, ...line } = available;
-    const plan = {
-      kind: 'shared',
-      voiceBuildId: build.id,
-      version: {
-        ...version,
-        name: 'Check the booking',
-        goal: 'Check the booking after an answered call.',
-        grantCeiling: { ...version.grantCeiling, triggerMember: { userId: member.id } },
+    const prepare = {
+      intent: 'continue',
+      requestId: setup.requestId,
+      expectedRevision: setup.revision,
+      step: 'job',
+      lineId: available.lineId,
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'shared',
+        version: {
+          ...version,
+          name: 'Check the booking',
+          goal: 'Check the booking after an answered call.',
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: member.id } },
+        },
       },
-      triggers: [{ mode: 'start', keyMode: 'record', source: { kind: 'inbound_call', ...line } }],
     };
+    // Reopen from the saved setup in a new Chat. A malformed replacement cannot create a Job.
+    await page
+      .getByRole('link', { name: 'Continue setup', exact: true })
+      .and(page.locator('a[href*="chat?"]'))
+      .click();
     model.enqueue(
-      tool('get_build_status', { draftId: build.id }),
-      tool('prepare_job', { ...plan, triggers: [{ ...plan.triggers[0], mode: 'wake' }] }),
+      tool('get_automation_status', { requestId: setup.requestId }),
+      tool('prepare_automation', { request: { ...prepare, lineId: randomUUID() } }),
       reply('Reception is live. The follow-up still needs review.'),
     );
-    await resume.click();
+    await send(page, 'Continue this saved setup.');
     await expect(
       page.getByText('Reception is live. The follow-up still needs review.'),
     ).toBeVisible();
     expect(await accounts.owner`select id from job_drafts`).toEqual([]);
-    await page.reload();
-    await expect(resume).toBeEnabled();
     model.enqueue(
       {
-        blocks: [...tool('prepare_job', plan).blocks, ...tool('prepare_job', plan).blocks],
+        blocks: [
+          ...tool('prepare_automation', { request: prepare }).blocks,
+          ...tool('prepare_automation', { request: prepare }).blocks,
+        ],
         stopReason: 'tool_use',
       },
       reply('Review the follow-up plan.'),
     );
-    await resume.click();
+    await send(page, 'Use the assigned line.');
     await expect(page.getByText('Review the follow-up plan.')).toBeVisible();
-    await accounts.checkJobDrafts(ws.id);
-    await expect(page.getByText('Call follow-up line', { exact: false })).toBeVisible();
-    const review = page.getByRole('link', { name: 'Open review', exact: true });
-    await expect(review).toHaveCount(1);
-    const [original] = await accounts.owner<
-      { plan_id: string; version_id: string }[]
-    >`select plan_id,version_id from job_drafts`;
-    if (!original) throw new Error('Missing the original job draft');
-    const originalPath = await review.getAttribute('href');
-    // Replay the same setup in another turn. Even a changed payload opens the saved review.
-    model.enqueue(
-      tool('prepare_job', { ...plan, version: { ...plan.version, name: 'A duplicate' } }),
-      reply('The saved review is ready.'),
-    );
-    await resume.click();
-    await expect(page.getByText('The saved review is ready.')).toBeVisible();
     expect(await accounts.owner`select id from job_drafts`).toHaveLength(1);
-    expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
-    await expect(review).toHaveAttribute('href', originalPath ?? '');
-    await request(`/v1/job-plans/${original.plan_id}/versions/${original.version_id}/withdraw`, {});
-    model.enqueue(tool('prepare_job', plan), reply('The replacement is ready for review.'));
-    await resume.click();
-    await expect(page.getByText('The replacement is ready for review.')).toBeVisible();
+    const status = () =>
+      request<AutomationStatus>(`/v1/automations/requests/${setup.requestId}/status`);
+    const first = await status();
+    const initial = first.steps.find(({ kind }) => kind === 'job');
+    if (!initial?.ref || !initial.revisionId) throw new Error('No Job to inspect');
+    await request(`/v1/job-plans/${initial.ref.id}/versions/${initial.revisionId}/withdraw`, {});
+    const replacement = await request<AutomationStatus>('/v1/automations/prepare', {
+      ...prepare,
+      expectedRevision: first.revision,
+      idempotencyKey: randomUUID(),
+      replaceClosed: true,
+    });
     expect(await accounts.owner`select id from job_drafts`).toHaveLength(2);
+    expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
     await accounts.checkJobDrafts(ws.id);
-    await expect(review.last()).not.toHaveAttribute('href', originalPath ?? '');
-    await review.last().click();
+    await page.goto(`${accounts.url}${replacement.statusPath}`);
+    await page.getByRole('link', { name: 'Review access', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
-    await page
-      .getByRole('button', { name: 'Allow account access and approve', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
+    const approve = page.getByRole('button', { name: 'Approve version', exact: true });
+    await expect(approve).toBeEnabled();
+    await approve.click();
     await expect(page.getByRole('button', { name: 'Enable follow-up' })).toBeVisible();
     expect(await accounts.owner`select id from job_triggers`).toEqual([]);
     await page.getByRole('button', { name: 'Enable follow-up' }).click();
     await expect(page.getByRole('button', { name: 'Disable follow-up' })).toBeVisible();
+    const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
+    const binding = detail.voice?.followUps[0];
+    if (!binding) throw new Error('No active follow-up');
+    const edit = await request<AutomationStatus>('/v1/automations/prepare', {
+      intent: 'edit',
+      idempotencyKey: randomUUID(),
+      target: detail.ref,
+      component: { kind: 'follow_up', lineId: binding.lineId, triggerId: binding.triggerId },
+      expectedRevision: binding.revision,
+      candidate: {
+        ...prepare.candidate,
+        version: { ...prepare.candidate.version, goal: 'Check the booking at 14:00 tomorrow.' },
+      },
+    });
+    await accounts.checkJobDrafts(ws.id);
+    await page.goto(`${accounts.url}${edit.statusPath}`);
+    await page.getByRole('link', { name: 'Review access', exact: true }).click();
+    await expect(
+      page.getByText('The current start rules and their cutoffs continue with this version.'),
+    ).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-edit.png`,
+        fullPage: true,
+      });
+    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
+    await approve.click();
+    await expect(page.getByText('Version approved', { exact: true })).toBeVisible();
+    expect(await accounts.owner`select id,status from job_triggers`).toEqual([
+      { id: binding.triggerId, status: 'enabled' },
+    ]);
     await page.goto(`${app}/automations`);
     await expect(
       page.getByRole('link', { name: /After the call.*Check the booking/ }),
@@ -832,7 +901,11 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
           triggerMember: { userId: memberId, accounts: [] },
         },
       },
-      triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+      routing: {
+        kind: 'replace',
+        pending: 'drain',
+        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+      },
     });
     await accounts.checkJobDrafts(workspaceId);
     await page.goto(new URL(draft.reviewPath, accounts.url).href);
@@ -845,7 +918,8 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(page.getByText('0 8 * * *')).toHaveCount(0);
     await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
+    const activate = page.getByRole('button', { name: 'Activate replacement', exact: true });
+    await expect(activate).toHaveCount(0);
 
     const consent = await member.newPage();
     await consent.goto(new URL(draft.reviewPath, accounts.url).href);
@@ -858,7 +932,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     expect(
       await accounts.owner`select id from job_triggers where plan_id=${draft.planId}`,
     ).toHaveLength(0);
-    await page.getByRole('button', { name: 'Enable trigger' }).click();
+    await activate.click();
     await expect(
       page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
     ).toBeVisible();
@@ -866,7 +940,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(
       page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
+    await expect(activate).toHaveCount(0);
     // This admin cannot edit the schedule owner's inputs. No empty form or repeated review.
     await page.getByRole('link', { name: 'View plan' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
@@ -920,7 +994,9 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     select id,slug from workspaces where slug='browser-jobs'`;
   if (!workspace) throw new Error('Missing the browser workspace');
   const config = await mkdtemp(join(tmpdir(), 'retainer-jobs-authoring-cli-'));
-  const bin = fileURLToPath(new URL('../../cli/dist/index.js', import.meta.url));
+  const bin =
+    process.env.RETAINER_TEST_CLI_PATH ??
+    fileURLToPath(new URL('../../cli/dist/index.js', import.meta.url));
   const invoke = promisify(execFile);
   const sequence = ['--workspace', workspace.slug];
   async function run(args: string[], status = 0, input?: unknown) {
@@ -942,6 +1018,9 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.getByRole('button', { name: 'Allow connection' }).click();
     await expect(page.getByRole('heading', { name: 'Retainer CLI is connected' })).toBeVisible();
     await run(['wait', login.id]);
+    expect(
+      JSON.parse(await run(['automation', 'list', '--filter', 'setups', ...sequence])),
+    ).toMatchObject({ result: { setups: [] } });
     const elevation = JSON.parse(await run(['elevate', ...sequence], 6)) as {
       id: string;
       url: string;
@@ -950,6 +1029,38 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
     await run(['wait', elevation.id]);
+
+    const candidate = {
+      intent: 'create',
+      candidate: { kind: 'one_off', version, input: { reason: 'CLI automation sample' } },
+    };
+    const key = randomUUID();
+    const stageAutomation = async () =>
+      JSON.parse(
+        await run(
+          ['automation', 'prepare', '--file', '-', '--idempotency-key', key, ...sequence],
+          0,
+          candidate,
+        ),
+      ).result as AutomationStatus;
+    const setup = await stageAutomation();
+    expect(await stageAutomation()).toEqual(setup);
+    expect(
+      JSON.parse(await run(['automation', 'list', '--filter', 'setups', ...sequence])),
+    ).toMatchObject({ result: { setups: [{ requestId: setup.requestId }] } });
+    expect(
+      JSON.parse(await run(['automation', 'status', setup.requestId, ...sequence])),
+    ).toMatchObject({ result: { requestId: setup.requestId } });
+    await accounts.checkJobDrafts(workspace.id);
+    const sample = JSON.parse(
+      await run(['automation', 'preview', setup.requestId, '--file', '-', ...sequence], 0, {
+        expectedRevision: setup.revision,
+        idempotencyKey: randomUUID(),
+        component: 'job',
+      }),
+    );
+    expect(sample).toMatchObject({ result: { state: 'queued' } });
+    expect(await accounts.runJobPreview(workspace.id)).toBe(true);
 
     const stage = async (input: object) =>
       JSON.parse(

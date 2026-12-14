@@ -1,0 +1,779 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  AutomationCapabilities,
+  AutomationDetail,
+  AutomationDetailInput,
+  AutomationPreviewInput,
+  AutomationPreviewResult,
+  AutomationRef,
+  AutomationStatus,
+  automationCandidate,
+  automationPrepareInput,
+  JobCapabilities,
+  JobDraftInput,
+} from '@retainer/shared';
+import type { z } from 'zod';
+import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
+import type { Caller } from '../caller.js';
+import { hasElevation, recheckCliDataWrite } from '../db/cli.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { inboundSource } from '../job-runtime/inbound-calls.js';
+import { findJobDraft, jobDraftState } from '../jobs/drafts.js';
+import { currentRouting } from '../jobs/edit-routing.js';
+import type { Jobs } from '../jobs/service.js';
+import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
+import { admin, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
+import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+import type { VoiceAgents } from '../voice-agents/service.js';
+import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
+import { ownedJob, planDefinition, planTarget, planWork, setupForResource } from './targets.js';
+
+type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
+
+const stale = (target: AutomationRef) =>
+  new AppError(
+    409,
+    'automation_target_changed',
+    'Read the current automation and prepare a fresh edit.',
+    { target },
+  );
+const invalid = (message: string) => new AppError(422, 'invalid_automation', message);
+
+async function voiceEditTarget(
+  tx: Tx,
+  workspace: string,
+  target: AutomationRef,
+  expectedRevision: string | null,
+): Promise<VoiceEditTarget> {
+  const current = await voiceAutomationImpact(tx, workspace, target.id);
+  if (current.revision !== expectedRevision) throw stale(target);
+  return {
+    id: target.id,
+    expectedVersionId: current.active_version_id,
+    expectedImpact: current.revision,
+  };
+}
+
+export class Automations {
+  private readonly reads: JobReads;
+
+  constructor(
+    private readonly sql: Sql,
+    private readonly jobs: Jobs,
+    private readonly voice: VoiceAgents,
+    private readonly builds: FeatureBuilds,
+    readonly availability: AutomationAvailability,
+    private readonly jobCapabilities: ((caller: Caller) => Promise<JobCapabilities>) | undefined,
+    private readonly accounts: boolean,
+    private readonly publicOrigin?: string,
+  ) {
+    this.reads = new JobReads(sql);
+  }
+
+  private async access(tx: Tx, caller: Caller, surface: BuildSurface, write = false) {
+    if (!this.accounts)
+      throw forbidden('Automation requests need an accounts-mode workspace member.');
+    return this.jobs.authoringAccess(tx, caller, surface, write);
+  }
+
+  private async permissions(caller: Caller, surface: BuildSurface, checkElevation = false) {
+    if (!this.accounts || !caller.person || caller.apiKey || caller.staff) return null;
+    try {
+      return await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+        const access = await this.access(tx, caller, surface, true);
+        return checkElevation && access.cli && !(await hasElevation(tx, access.cli, 'editor'))
+          ? null
+          : access;
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.status === 403) return null;
+      throw error;
+    }
+  }
+
+  async capabilities(caller: Caller, surface: BuildSurface): Promise<AutomationCapabilities> {
+    const [access, jobs, voice] = await Promise.all([
+      this.permissions(caller, surface, true),
+      this.jobCapabilities?.(caller),
+      this.availability.calling || this.voice.options.text ? this.voice.capabilities(caller) : null,
+    ]);
+    return {
+      authoring: {
+        available: this.accounts,
+        write: !!access,
+        ...(!access && {
+          reason:
+            'An authorized workspace member with write access is required to prepare a request. CLI writes also require elevation.',
+        }),
+      },
+      jobs: jobs ?? null,
+      voice: voice && {
+        ...voice,
+        phone: !!this.availability.phone,
+        web: !!this.availability.web,
+        text: !!this.voice.options.text,
+      },
+    };
+  }
+
+  async detail(
+    caller: Caller,
+    surface: BuildSurface,
+    { target, cursor, limit = 30 }: AutomationDetailInput,
+  ): Promise<AutomationDetail> {
+    const workspace = caller.workspaceId;
+    const id = target.id;
+    const off = { canPrepareEdit: false, canApprove: false, canReuse: false };
+    if (target.kind === 'question') {
+      const question = await getAssignedQuestion(this.sql, caller, id);
+      return {
+        ref: target,
+        title: 'Needs a decision',
+        revision: requestHash(question),
+        actions: off,
+        question,
+      };
+    }
+    const access = await this.permissions(caller, surface);
+    if (target.kind === 'job') {
+      this.requireJobs();
+      const job = await this.reads.job(caller, id);
+      const original = await inWorkspace(this.sql, workspace, (tx) =>
+        ownedJob(tx, workspace, id, member(caller)),
+      );
+      return {
+        ref: target,
+        title: job.name,
+        revision: requestHash([id, job.versionId]),
+        actions: { ...off, canReuse: !!original && !!access },
+        job: original || admin(caller) ? job : { ...job, goal: '', completionCriteria: '' },
+      };
+    }
+    if (target.kind === 'plan') {
+      this.requireJobs();
+      const plan = await this.reads.plan(caller, id);
+      return inWorkspace(this.sql, workspace, async (tx) => {
+        await lockJobConfiguration(tx, workspace);
+        const current = await planTarget(tx, workspace, id);
+        const canPrepareEdit =
+          access?.role === 'admin' && current.kind === 'shared' && current.status !== 'archived';
+        const definition = canPrepareEdit && (await planDefinition(tx, workspace, id));
+        const setupRequestId = await setupForResource(
+          tx,
+          workspace,
+          caller.apiKey ? null : member(caller),
+          target,
+        );
+        return {
+          ref: target,
+          title: plan.name ?? 'Job plan',
+          revision: current.revision,
+          actions: { ...off, canPrepareEdit, canApprove: admin(caller) && canPrepareEdit },
+          plan: {
+            plan,
+            routing: current.routing.triggers,
+            work: await planWork(tx, workspace, id),
+            ...(definition && { definition }),
+          },
+          ...(setupRequestId && { setupRequestId }),
+        };
+      });
+    }
+    this.requireVoice();
+    const [current, usedBy] = await Promise.all([
+      inWorkspace(this.sql, workspace, async (tx) => {
+        await lockJobConfiguration(tx, workspace);
+        const voice = await voiceAutomationImpact(tx, workspace, id);
+        const followUps = await Promise.all(
+          voice.bindings.slice(0, 100).map(async (binding) => ({
+            ...binding,
+            revision: (await planTarget(tx, workspace, binding.planId)).revision,
+          })),
+        );
+        const setupRequestId = await setupForResource(
+          tx,
+          workspace,
+          caller.apiKey ? null : member(caller),
+          target,
+        );
+        return { ...voice, followUps, setupRequestId };
+      }),
+      listAutomations(
+        this.sql,
+        caller,
+        this.availability,
+        { filter: 'all', limit, ...(cursor && { cursor }) },
+        id,
+      ),
+    ]);
+    // An unpublished Voice definition remains with its draft and browser reviewer.
+    if (!current.active_version_id && !current.setupRequestId && !admin(caller))
+      throw notFound('voice automation');
+    return {
+      ref: target,
+      title: current.name,
+      revision: current.revision,
+      actions: { ...off, canPrepareEdit: access?.role === 'admin', canApprove: admin(caller) },
+      voice: {
+        versionId: current.active_version_id,
+        status: current.pause_reason ?? (current.active_version_id ? 'active' : 'draft'),
+        lines: current.lines,
+        followUps: current.followUps,
+        usedBy,
+        ...(access?.role === 'admin' && current.definition && { definition: current.definition }),
+      },
+      ...(current.setupRequestId && { setupRequestId: current.setupRequestId }),
+    };
+  }
+
+  private requireJobs() {
+    if (!this.availability.jobs)
+      throw new AppError(503, 'jobs_unavailable', 'Jobs are unavailable in this workspace.');
+  }
+
+  private requireVoice() {
+    if (!this.availability.calling && !this.voice.options.text)
+      throw new AppError(
+        503,
+        'voice_agents_unavailable',
+        'Voice agents are unavailable in this workspace.',
+      );
+  }
+
+  status(caller: Caller, surface: BuildSurface, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId } = await this.access(tx, caller, surface);
+      await lockJobConfiguration(tx, caller.workspaceId);
+      await this.access(tx, caller, surface);
+      return requestStatus(
+        tx,
+        caller.workspaceId,
+        await loadRequest(tx, caller.workspaceId, userId, id),
+        this.publicOrigin,
+      );
+    });
+  }
+
+  private mutate<T extends AutomationStatus | AutomationPreviewResult>(
+    caller: Caller,
+    surface: BuildSurface,
+    operation: 'prepare' | 'preview',
+    key: string,
+    payload: unknown,
+    work: (tx: Tx, ownerId: string, role: string) => Promise<{ row: RequestRow; result: T }>,
+  ) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const workspace = caller.workspaceId;
+      const { userId, cli } = await this.access(tx, caller, surface, true);
+      // Steps, source selection and Jobs/Voice configuration use one lock order.
+      await lockJobConfiguration(tx, workspace, true);
+      const { role } = await this.access(tx, caller, surface, true);
+      const hash = requestHash(payload);
+      const [prior] = await tx<{ request_id: string; payload_digest: string; result: T }[]>`select
+        request_id,payload_digest,result from automation_request_steps where workspace_id=${workspace}
+        and owner_id=${userId} and operation=${operation} and key=${key}`;
+      if (prior) {
+        await loadRequest(tx, workspace, userId, prior.request_id);
+        if (prior.payload_digest !== hash)
+          throw new AppError(
+            409,
+            'idempotency_key_reused',
+            'Use the original payload with this key, or use a new key for new work.',
+          );
+        await recheckCliDataWrite(tx, workspace, cli, 'editor', false);
+        return prior.result;
+      }
+      const { row, result } = await work(tx, userId, role);
+      const kind = operation === 'prepare' ? 'Prepared automation' : 'Previewed automation';
+      await this.access(tx, caller, surface, true);
+      await recheckCliDataWrite(tx, workspace, cli, 'editor', { kind, detail: kind });
+      await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
+        values(${workspace},${row.id},${userId},${operation},${key},${hash},${row.revision},
+          ${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
+      return result;
+    });
+  }
+
+  private async exactRequest(
+    tx: Tx,
+    workspace: string,
+    owner: string,
+    id: string,
+    revision: string,
+  ) {
+    const row = await loadRequest(tx, workspace, owner, id);
+    if (row.revision !== revision || row.cancelled_at)
+      throw new AppError(
+        409,
+        'automation_request_changed',
+        'Read the current setup status before continuing.',
+        {
+          requestId: row.id,
+          revision: row.revision,
+        },
+      );
+    return row;
+  }
+
+  prepare(caller: Caller, surface: BuildSurface, input: PrepareRequest) {
+    const workspace = caller.workspaceId;
+    return this.mutate(
+      caller,
+      surface,
+      'prepare',
+      input.idempotencyKey,
+      input,
+      async (tx, owner, role) => {
+        const previous =
+          input.intent === 'continue' || input.intent === 'cancel'
+            ? await this.exactRequest(tx, workspace, owner, input.requestId, input.expectedRevision)
+            : undefined;
+        const id = previous?.id ?? randomUUID();
+        const revision = randomUUID();
+        const automation =
+          previous ??
+          ({
+            id,
+            owner_id: owner,
+            title: '',
+            revision,
+            target: null,
+            intent: input.intent,
+            expected_revision: null,
+            job_setup: null,
+            job_draft_id: null,
+            voice_draft_id: null,
+            voice_receipt: null,
+            bulk_review_id: null,
+            cancelled_at: null,
+          } satisfies RequestRow);
+        if (input.intent === 'cancel') {
+          if (automation.voice_draft_id)
+            await this.builds.retireAutomationVoice(
+              tx,
+              workspace,
+              automation.voice_draft_id,
+              true,
+              automation.voice_receipt,
+            );
+          if (automation.job_draft_id)
+            await this.jobs.cancelAutomationDraft(tx, workspace, automation.job_draft_id, owner);
+          automation.cancelled_at = new Date();
+        } else if (input.intent === 'start') {
+          this.requireJobs();
+          const plan = await planTarget(tx, workspace, input.target.id);
+          if (
+            plan.revision !== input.expectedRevision ||
+            plan.active_version_id !== input.candidate.expectedVersionId
+          )
+            throw stale(input.target);
+          const review = await this.jobs.stageBulkReviewInTransaction(
+            tx,
+            caller,
+            plan.id,
+            input.candidate,
+            owner,
+            true,
+          );
+          automation.title =
+            (await planDefinition(tx, workspace, plan.id))?.name ?? 'Review selected records';
+          automation.target = input.target;
+          automation.bulk_review_id = review.reviewId;
+        } else {
+          if (input.intent === 'edit') automation.target = input.target;
+          if ('target' in input) automation.expected_revision = input.expectedRevision;
+          await this.prepareStep(tx, caller, surface, input, role, automation);
+        }
+        const {
+          title,
+          target,
+          job_setup,
+          job_draft_id,
+          voice_draft_id,
+          voice_receipt,
+          bulk_review_id,
+          expected_revision,
+          cancelled_at,
+        } = automation;
+        await tx`insert into automation_requests(id,workspace_id,owner_id,origin,title,intent,revision,target,
+        expected_revision,job_setup,job_draft_id,voice_draft_id,voice_receipt,bulk_review_id,cancelled_at)
+        values(${id},${workspace},${owner},${tx.json(caller.actor)},${title},${automation.intent},${revision},
+          ${target && tx.json(target)},${expected_revision},${job_setup && tx.json(job_setup)},
+          ${job_draft_id},${voice_draft_id},${voice_receipt && tx.json(jsonValue(voice_receipt))},${bulk_review_id},${cancelled_at})
+        on conflict(id) do update set title=excluded.title,revision=excluded.revision,target=excluded.target,
+          job_draft_id=excluded.job_draft_id,voice_draft_id=excluded.voice_draft_id,voice_receipt=excluded.voice_receipt,
+          cancelled_at=excluded.cancelled_at,updated_at=clock_timestamp()`;
+        automation.revision = revision;
+        return {
+          row: automation,
+          result: await requestStatus(tx, workspace, automation, this.publicOrigin),
+        };
+      },
+    );
+  }
+
+  private async prepareStep(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    input: Exclude<PrepareRequest, { intent: 'cancel' | 'start' }>,
+    role: string,
+    request: RequestRow,
+  ) {
+    const workspace = caller.workspaceId;
+    const candidate: z.output<typeof automationCandidate> = input.candidate;
+    if (
+      input.intent === 'continue' &&
+      (input.step === 'voice_agent') !== (candidate.kind === 'voice_agent')
+    )
+      throw invalid('Use a complete candidate for the selected step.');
+    if (input.intent === 'reuse' || input.intent === 'repeat') {
+      const original =
+        input.target.kind === 'job' &&
+        (await ownedJob(tx, workspace, input.target.id, request.owner_id));
+      if (!original) throw notFound('owned one-off');
+      if (original.revision !== input.expectedRevision) throw stale(input.target);
+      if (
+        (input.intent === 'repeat' && candidate.kind !== 'one_off') ||
+        (input.intent === 'reuse' && candidate.kind !== 'shared')
+      )
+        throw invalid(
+          'Repeat with a fresh one-off, or generalize the one-off into a fresh shared plan.',
+        );
+    }
+    if (candidate.kind === 'voice_agent') {
+      this.requireVoice();
+      if (!candidate.definition.voice && !this.voice.options.text)
+        throw invalid('A text channel is unavailable in this workspace.');
+      let target: VoiceEditTarget | undefined;
+      if (input.intent === 'edit') {
+        if (
+          input.target.kind !== 'voice_agent' ||
+          input.component.kind !== 'voice_agent' ||
+          input.routing
+        )
+          throw invalid('A Voice edit needs a Voice target and component.');
+        if (role !== 'admin')
+          throw forbidden('A workspace admin must prepare edits to a published Voice.');
+        target = await voiceEditTarget(tx, workspace, input.target, input.expectedRevision);
+      }
+      if (input.intent === 'continue') {
+        if (!request.voice_draft_id) throw invalid('This setup does not have a Voice step.');
+        const prior = await voiceStep(tx, workspace, request);
+        if ((!prior || prior.expired) && !input.replaceClosed)
+          throw new AppError(
+            409,
+            'automation_step_closed',
+            'Explicitly replace the expired or missing Voice draft.',
+          );
+        if (request.intent === 'edit') {
+          if (request.target?.kind !== 'voice_agent')
+            throw invalid('The original Voice target is missing.');
+          if (role !== 'admin') throw forbidden('A workspace admin must edit a published Voice.');
+          target = await voiceEditTarget(tx, workspace, request.target, request.expected_revision);
+        }
+        await this.builds.retireAutomationVoice(
+          tx,
+          workspace,
+          request.voice_draft_id,
+          false,
+          request.voice_receipt,
+        );
+        request.voice_receipt = null;
+      }
+      if (
+        input.intent === 'create' &&
+        input.candidate.kind === 'voice_agent' &&
+        input.candidate.jobSetup
+      ) {
+        this.requireJobs();
+        if (!candidate.definition.voice || !this.availability.phone)
+          throw invalid('A combined setup requires an available telephone Voice.');
+        request.job_setup = input.candidate.jobSetup;
+      }
+      request.voice_draft_id = await this.builds.prepareAutomationVoice(
+        tx,
+        caller,
+        request.owner_id,
+        candidate.definition,
+        target,
+      );
+      request.title = candidate.definition.name;
+      return;
+    }
+    this.requireJobs();
+    let draft: JobDraftInput = candidate;
+    let expectedRoutingDigest: string | undefined;
+    if (input.intent === 'edit') {
+      if (candidate.kind !== 'shared' || role !== 'admin')
+        throw forbidden('A workspace admin must edit a shared plan.');
+      let planId = input.target.id;
+      if (input.component.kind === 'follow_up') {
+        if (input.target.kind !== 'voice_agent')
+          throw invalid('A follow-up edit needs a Voice target.');
+        const component = input.component;
+        const current = await voiceAutomationImpact(tx, workspace, input.target.id);
+        const binding = current.bindings.find(
+          (item) => item.lineId === component.lineId && item.triggerId === component.triggerId,
+        );
+        if (!binding) throw stale(input.target);
+        planId = binding.planId;
+      } else if (input.component.kind !== 'plan' || input.target.kind !== 'plan') {
+        throw invalid('A plan edit needs a Plan target or the exact Voice follow-up binding.');
+      }
+      const current = await planTarget(tx, workspace, planId);
+      if (current.revision !== input.expectedRevision) throw stale(input.target);
+      if (current.kind !== 'shared' || !current.active_version_id || current.status === 'archived')
+        throw stale(input.target);
+      expectedRoutingDigest = current.routing.digest;
+      if (
+        input.component.kind === 'follow_up' &&
+        input.routing?.kind === 'replace' &&
+        (input.routing.triggers.length !== 1 ||
+          input.routing.triggers.some(
+            ({ source }) => source.kind !== 'inbound_call' || source.agentId !== input.target.id,
+          ))
+      )
+        throw invalid('A follow-up replacement must stay attached to the same Voice.');
+      draft = {
+        ...candidate,
+        target: { planId, expectedActiveVersionId: current.active_version_id },
+        ...(input.routing && { routing: input.routing }),
+      };
+    }
+    if (input.intent === 'continue') {
+      if (!request.job_draft_id && !request.job_setup)
+        throw invalid('This setup does not have a Job step.');
+      draft = await this.continueJob(tx, input, draft, request, workspace);
+    }
+    const { calls } = draft.version.grantCeiling;
+    if (calls && calls.voiceVersionId === undefined)
+      throw invalid('Use the exact published Voice version and number from capabilities.');
+    if (
+      (calls ||
+        (draft.kind === 'shared' &&
+          inboundSource([
+            ...(draft.triggers ?? []),
+            ...(draft.routing?.kind === 'replace' ? draft.routing.triggers : []),
+          ]))) &&
+      !this.availability.phone
+    )
+      throw new AppError(503, 'calling_unavailable', 'Telephone calling is unavailable.');
+    const saved = await this.jobs.proposeDraftInTransaction(tx, caller, surface, draft, {
+      portable: true,
+      ...(expectedRoutingDigest && { expectedRoutingDigest }),
+      ...(input.intent === 'continue' && input.replaceClosed && { replaceClosed: true }),
+    });
+    request.job_draft_id = saved.reference.draftId;
+    if (!request.voice_draft_id) request.title = candidate.version.name;
+  }
+
+  private async continueJob(
+    tx: Tx,
+    input: Extract<PrepareRequest, { intent: 'continue' }>,
+    draft: JobDraftInput,
+    request: RequestRow,
+    workspace: string,
+  ): Promise<JobDraftInput> {
+    const prior = request.job_draft_id
+      ? await findJobDraft(tx, workspace, { id: request.job_draft_id })
+      : undefined;
+    if (prior && jobDraftState(prior) === 'withdrawn' && !input.replaceClosed)
+      throw new AppError(
+        409,
+        'automation_step_closed',
+        'Explicitly replace the withdrawn Job draft.',
+      );
+    if (request.job_draft_id && !prior && !input.replaceClosed)
+      throw new AppError(
+        409,
+        'automation_step_closed',
+        'Explicitly replace the missing Job draft.',
+      );
+    const revise = prior ? { revisesDraftId: prior.id } : {};
+    if (!request.job_setup || !request.voice_draft_id) return { ...draft, ...revise };
+    const voice = await voiceStep(tx, workspace, request);
+    const versionId = voice?.published_version_id;
+    const agentId = voice?.receipt?.savedId;
+    if (!agentId || !versionId || voice.active_version_id !== versionId)
+      throw new AppError(
+        409,
+        'voice_publication_required',
+        'Publish the exact reviewed Voice proposal before preparing its Job.',
+      );
+    if (request.job_setup.direction === 'outbound') {
+      const calls = draft.version.grantCeiling.calls;
+      if (calls?.agentId !== agentId || calls.voiceVersionId !== versionId)
+        throw invalid(
+          'Select this setup’s published Voice version and an eligible outbound number from capabilities.',
+        );
+      return { ...draft, ...revise };
+    }
+    if (draft.kind !== 'shared')
+      throw invalid('An inbound call follow-up requires a dedicated shared plan.');
+    const lineId = input.lineId ?? inboundSource(prior?.proposed_triggers)?.lineId;
+    if (!lineId) throw invalid('Select the assigned line ID from capabilities.');
+    if (draft.triggers?.length)
+      throw invalid('Retainer builds the dedicated inbound rule from the selected line.');
+    const [binding] = await tx<{ event_id: string; contact_id: string }[]>`
+      select o.id as event_id,w.workspace_bindings->'contact'->>'object' as contact_id
+      from workspaces w join voice_agent_lines l on l.workspace_id=w.id and l.id=${lineId}
+      join customer_numbers n on n.workspace_id=w.id and n.id=l.number_id
+      join voice_agent_versions v on v.workspace_id=w.id and v.id=${versionId} and v.agent_id=l.agent_id
+      join object_types o on o.workspace_id=w.id and
+        (o.id::text=v.definition->>'event' or o.universal_id::text=v.definition->>'event')
+      where w.id=${workspace} and l.agent_id=${agentId} and l.detached_at is null and n.unassigned_at is null
+        and n.provider='twilio' and v.definition->'voice' is not null`;
+    if (!binding?.contact_id)
+      throw new AppError(
+        409,
+        'automation_line_unavailable',
+        'An operator must assign an eligible line to this published Voice.',
+      );
+    return {
+      ...draft,
+      ...revise,
+      triggers: [
+        {
+          mode: 'start',
+          keyMode: 'record',
+          source: {
+            kind: 'inbound_call',
+            agentId,
+            voiceVersionId: versionId,
+            lineId,
+            objectTypeId: binding.event_id,
+            focus: { objectTypeId: binding.contact_id },
+          },
+        },
+      ],
+    };
+  }
+
+  preview(caller: Caller, surface: BuildSurface, id: string, input: AutomationPreviewInput) {
+    const workspace = caller.workspaceId;
+    return this.mutate(
+      caller,
+      surface,
+      'preview',
+      input.idempotencyKey,
+      { id, ...input },
+      async (tx, owner) => {
+        const row = await this.exactRequest(tx, workspace, owner, id, input.expectedRevision);
+        const result = await this.previewStep(tx, caller, surface, row, input);
+        return { row, result };
+      },
+    );
+  }
+
+  private async previewStep(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    row: RequestRow,
+    input: AutomationPreviewInput,
+  ): Promise<AutomationPreviewResult> {
+    const component = input.component;
+    const workspace = caller.workspaceId;
+    if (input.callSample && component !== 'job') throw invalid('A synthetic call is a Job sample.');
+    if (component === 'voice_agent') {
+      const draft = row.voice_draft_id && (await voiceStep(tx, workspace, row));
+      if (draft && !draft.withdrawn_at && draft.receipt) {
+        const [ws] = await tx<
+          { slug: string }[]
+        >`select slug from workspaces where id=${workspace}`;
+        return {
+          component,
+          state: 'available',
+          explanation: 'Try the current Voice or proposal in its browser test session.',
+          path: `/app/w/${encodeURIComponent(ws?.slug ?? '')}/voice-agents/${draft.receipt.savedId}`,
+        };
+      }
+      return draft && !draft.expired && row.voice_draft_id
+        ? {
+            component,
+            state: 'available',
+            explanation:
+              'Open the Voice review and try a browser test session. Preview actions are simulated.',
+            path: buildPreviewLink(workspace, row.voice_draft_id, this.publicOrigin).previewPath,
+          }
+        : { component, state: 'unavailable', explanation: 'Prepare a current Voice review first.' };
+    }
+    const draft = row.job_draft_id && (await findJobDraft(tx, workspace, { id: row.job_draft_id }));
+    if (!draft || !this.availability.jobs)
+      return {
+        component,
+        state: 'unavailable',
+        explanation: 'A current Job draft and the Jobs runtime are required.',
+      };
+    if (component === 'routing') {
+      const rules = draft.proposed_triggers.length
+        ? draft.proposed_triggers
+        : (await currentRouting(tx, workspace, draft.plan_id)).triggers;
+      const rule = rules[input.triggerIndex ?? 0];
+      if (
+        !rule ||
+        rule.source.kind === 'inbound_call' ||
+        (rule.source.kind === 'schedule' && !rule.source.records) ||
+        rule.mode === 'wake'
+      )
+        return {
+          component,
+          state: 'skipped',
+          explanation:
+            'This rule has no record sample. Incoming calls qualify only after the reviewed boundary.',
+        };
+      const match = await this.jobs.previewTriggerInTransaction(
+        tx,
+        caller,
+        draft.plan_id,
+        rule.source,
+        row.owner_id,
+        draft.version_id,
+      );
+      return {
+        component,
+        state: 'available',
+        explanation: 'Checked current matching records. No work was started.',
+        match,
+      };
+    }
+    if (input.callSample) {
+      const followUp =
+        inboundSource(draft.proposed_triggers) ??
+        inboundSource((await currentRouting(tx, workspace, draft.plan_id)).triggers);
+      if (!followUp) throw invalid('A synthetic call requires a call follow-up plan.');
+      if (!input.callSample.identified || input.callSample.outcome !== 'answered')
+        return {
+          component,
+          state: 'skipped',
+          explanation:
+            'The synthetic call did not meet the answered and identified caller requirements.',
+        };
+    }
+    const sample = input.sample ?? {
+      input: draft.start_input ?? {},
+      ...(draft.focus_record_id && { focusRecordId: draft.focus_record_id }),
+    };
+    const preview = await this.jobs.previewInTransaction(
+      tx,
+      caller,
+      draft.plan_id,
+      draft.version_id,
+      sample,
+      surface,
+      true,
+      input.callSample,
+    );
+    return {
+      component,
+      state: 'queued',
+      explanation: 'Jobs will check the sample in its sandbox. Read setup status for the result.',
+      previewId: preview.id,
+    };
+  }
+}

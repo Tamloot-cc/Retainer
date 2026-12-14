@@ -5,7 +5,7 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
-import { JOB_AUTHORING_TOOLS } from '@retainer/shared';
+import { AUTOMATION_TOOLS, JOB_AUTHORING_TOOLS } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -77,7 +77,9 @@ export async function pinnedTools(
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
-    ...(web || cli ? [...CHAT_BUILD_TOOLS, 'list_automations'] : []),
+    ...(web || cli
+      ? [...CHAT_BUILD_TOOLS, ...(caller.person ? AUTOMATION_TOOLS : ['list_automations'])]
+      : []),
     ...(jobs ? JOB_AUTHORING_TOOLS : []),
     ...(jobs && (web || cli) ? ['get_job_reuse_context'] : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Actor,
+  type AutomationCallSample,
   JOB_CALL_OPERATION,
   JOB_CHECK_SECONDS,
   JOB_WHATSAPP_OPERATION,
@@ -32,6 +33,7 @@ type PreviewRow = {
   oauth_client: string | null;
   focus_record_id: string | null;
   input: JobInput;
+  call_sample: AutomationCallSample | null;
   permissions: string[];
   attempt_id: string;
   attempts: number;
@@ -88,11 +90,12 @@ export async function createJobPreview(
   input: JobInput,
   permissions: string[],
   oauthClient?: string,
+  callSample?: AutomationCallSample,
 ) {
   const [row] = await tx<PreviewRow[]>`
-    insert into job_previews(workspace_id,plan_id,version_id,requester_id,focus_record_id,input,permissions,oauth_client)
+    insert into job_previews(workspace_id,plan_id,version_id,requester_id,focus_record_id,input,permissions,oauth_client,call_sample)
     values(${workspaceId},${version.plan_id},${version.id},${requesterId},${focusRecordId},
-      ${tx.json(input)},${tx.json(permissions)},${oauthClient ?? ''}) returning *`;
+      ${tx.json(input)},${tx.json(permissions)},${oauthClient ?? ''},${callSample ? tx.json(callSample) : null}) returning *`;
   if (!row) throw new Error('job preview insert returned no row');
   return present({
     ...row,
@@ -160,7 +163,7 @@ async function finish(
 ) {
   await tx`update job_previews set status=${outcome.evidence.status},
     evidence=${tx.json(outcome.evidence)},problems=${tx.json(outcome.problems ?? [])},
-    attempt_id=null,input=null where workspace_id=${workspaceId} and id=${id}
+    attempt_id=null,input=null,call_sample=null where workspace_id=${workspaceId} and id=${id}
     and status='running' and attempt_id=${attemptId}`;
 }
 
@@ -189,7 +192,11 @@ async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: Job
       {
         id: row.id,
         kind: 'start',
-        payload: { receiptId: row.id, ...(focus ? { focusRecordId: focus } : {}) },
+        payload: {
+          receiptId: row.id,
+          ...(focus ? { focusRecordId: focus } : {}),
+          ...(row.call_sample ? { sampleCall: row.call_sample } : {}),
+        },
         receivedAt: now,
       },
     ],

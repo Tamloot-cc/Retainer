@@ -3,6 +3,11 @@
 > Historical design note. [Jobs](jobs.md) replaced Routines. The original
 > Routine APIs, enrollments and runner described below have been removed.
 
+Current automation authoring uses `retainer automation list|show|capabilities|prepare|status|preview`.
+Discovery works with an ordinary CLI login. Preparing and previewing require
+workspace elevation. The same member can use the saved request from another
+authorized client. See the [command reference](../cli/commands.mdx#automations).
+
 Status: **proposed**, 2026-11-23. Nothing here is built. The product owner
 decided these things: there will be a command-line tool for admins and
 developers; its main users are their AI agents (Claude Code, Codex and others

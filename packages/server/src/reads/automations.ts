@@ -1,4 +1,9 @@
-import type { AutomationItem, AutomationPage, automationListInput } from '@retainer/shared';
+import type {
+  AutomationItem,
+  AutomationPage,
+  AutomationSetupSummary,
+  automationListInput,
+} from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -8,6 +13,7 @@ import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
+import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { accountLabels, admin, editor, jobVisible, member, planRows } from './jobs.js';
 
@@ -42,9 +48,10 @@ export async function listAutomations(
   sql: Sql,
   caller: Caller,
   availability: AutomationAvailability,
-  { filter, q, limit, cursor }: Input,
+  input: Input,
   voiceId?: string,
 ): Promise<AutomationPage> {
+  const { filter, q, limit, cursor } = input;
   const jobsAvailable = availability.jobs && !caller.staff;
   const canPublishVoice =
     caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user';
@@ -52,6 +59,7 @@ export async function listAutomations(
   const unavailable = (['jobs', 'calling', 'chat'] as const).filter(
     (key) => !(key === 'jobs' ? jobsAvailable : availability[key]),
   );
+  if (filter === 'setups' && !voiceId) return listSetups(sql, caller, input, unavailable);
   const rows = await inWorkspace(
     sql,
     caller.workspaceId,
@@ -74,6 +82,7 @@ export async function listAutomations(
           exceptions: AutomationItem['exceptions'];
           counts: AutomationItem['counts'] | null;
           follow_ups: AutomationItem['followUps'] | null;
+          setup_request_id: string | null;
           priority: number;
           stamp: string;
         }[]
@@ -84,7 +93,7 @@ export async function listAutomations(
           max(proposal.created_at) filter (where ${canPublishVoice}) as review_at
         from voice_agents v join voice_agent_proposals proposal
           on proposal.workspace_id=v.workspace_id and proposal.agent_id=v.id
-          and proposal.published_version_id is null
+          and proposal.published_version_id is null and proposal.withdrawn_at is null
           and proposal.base_version_id is not distinct from v.active_version_id
         where v.workspace_id=${caller.workspaceId}
         group by v.id
@@ -254,6 +263,8 @@ export async function listAutomations(
         left join voice_proposals proposals on proposals.agent_id=v.id
         left join voice_uses u on u.voice_id=v.id::text
         where v.workspace_id=${caller.workspaceId} and ${filter !== 'completed'}
+          and not (v.pause_reason is not distinct from 'admin' and v.active_version_id is null
+            and not lines.incoming and proposals.changed_at is null)
       ),
       voice_rows as (
         select 'voice_agent'::text as kind,v.id,v.name,null::text as description,null::text as label,
@@ -306,8 +317,11 @@ export async function listAutomations(
           and ${voiceId ? tx`(voice_id=${voiceId} or follow_ups is not null)` : tx`true`}
           and (record_match or ${match(tx, q, tx`name`, tx`description`, tx`label`)})
       )
-      select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,follow_ups,priority,stamp::text
-      from ordered
+      select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,follow_ups,priority,stamp::text,
+        (select a.id ${setupSources(tx, caller)}
+          and ${setupMatches(tx, tx`r.kind`, tx`r.id`)}
+          order by a.updated_at desc,a.id desc limit 1) as setup_request_id
+      from ordered r
       where ${
         boundary
           ? tx`(priority,stamp,kind,id)<(${boundary[0]}::int,${boundary[1]}::timestamptz,${boundary[2]},${boundary[3]}::uuid)`
@@ -333,6 +347,7 @@ export async function listAutomations(
         exceptions,
         counts,
         follow_ups,
+        setup_request_id,
       }) => ({
         ref: { kind, id },
         name,
@@ -344,6 +359,7 @@ export async function listAutomations(
         exceptions,
         ...(counts ? { counts } : {}),
         ...(follow_ups ? { followUps: follow_ups } : {}),
+        ...(setup_request_id && { setupRequestId: setup_request_id }),
       }),
     ),
     nextCursor:
@@ -354,6 +370,78 @@ export async function listAutomations(
         : null,
     unavailable,
   };
+}
+
+/** Whether a setup made or edits this resource: `voice` is its Voice draft, `d` its Job draft. */
+export function setupMatches(tx: Tx, kind: ReturnType<Tx>, id: ReturnType<Tx>) {
+  return tx`(a.target=jsonb_build_object('kind',${kind},'id',${id}) or
+    (${kind}='voice_agent' and coalesce(a.voice_receipt,voice.receipt)->>'savedId'=${id}::text) or
+    (${kind}='plan' and d.plan_id=${id}) or (${kind}='job' and d.started_job_id=${id}))`;
+}
+
+function setupSources(tx: Tx, caller: Caller) {
+  const owner =
+    caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
+  return tx`from automation_requests a
+    left join feature_build_drafts voice on voice.workspace_id=a.workspace_id and voice.id=a.voice_draft_id
+    left join voice_agent_proposals pr on pr.workspace_id=a.workspace_id and pr.id::text=coalesce(a.voice_receipt,voice.receipt)->>'revision'
+    left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+    left join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
+    where a.workspace_id=${caller.workspaceId} and a.owner_id=${owner} and a.cancelled_at is null
+      and (a.voice_draft_id is not null or a.job_draft_id is not null or a.bulk_review_id is not null)
+      and (
+        exists (select 1 from job_bulk_reviews br where br.workspace_id=a.workspace_id and br.id=a.bulk_review_id and br.receipt is null)
+        or (a.voice_draft_id is not null and (pr.published_version_id is null or (a.job_setup is not null and a.job_draft_id is null)))
+        or (a.job_draft_id is not null and d.started_job_id is null
+          and (v.approved_at is null or jsonb_array_length(d.proposed_triggers) >
+            (select count(*) from jsonb_object_keys(d.applied_triggers))))
+      )`;
+}
+
+async function listSetups(
+  sql: Sql,
+  caller: Caller,
+  { q, limit, cursor }: Input,
+  unavailable: AutomationPage['unavailable'],
+): Promise<AutomationPage> {
+  if (!caller.person || caller.apiKey || caller.staff || caller.agent?.task)
+    return { items: [], setups: [], nextCursor: null, unavailable };
+  const boundary = readCursor(cursor);
+  if (boundary && boundary[2] !== 'setup')
+    throw new AppError(400, 'invalid_cursor', 'pass nextCursor from the setup list');
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    await admitCaller(tx, caller);
+    await lockPerson(tx, caller);
+    const rows = await tx<
+      (AutomationSetupSummary & { stamp: string })[]
+    >`select a.id as "requestId",a.revision,a.title,
+      coalesce(a.target,case when pr.agent_id is not null then jsonb_build_object('kind','voice_agent','id',pr.agent_id)
+        when d.plan_id is not null then jsonb_build_object('kind','plan','id',d.plan_id) end) as target,
+      '/app/w/'||(select slug from workspaces where id=a.workspace_id)||'/automations?setup='||a.id as "statusPath",
+      case when a.voice_draft_id is not null and pr.published_version_id is null
+        then case when pr.id is null then 'Review the Voice draft' else 'Review publication' end
+        when a.job_draft_id is null then 'Continue the Job step'
+        when v.validation->>'status'='pending' then 'Checking Job draft'
+        when v.approved_at is not null then 'Review activation'
+        else 'Review the Job draft' end as next,
+      a.updated_at::text as stamp
+      ${setupSources(tx, caller)} and ${match(tx, q, tx`a.title`)}
+      ${boundary ? tx`and (a.updated_at,a.id)<(${boundary[1]}::timestamptz,${boundary[3]}::uuid)` : tx``}
+      order by a.updated_at desc,a.id desc limit ${limit + 1}`;
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: [],
+      setups: page.map(({ stamp: _, ...rest }) => rest),
+      unavailable,
+      nextCursor:
+        rows.length > limit && last
+          ? Buffer.from(JSON.stringify([0, last.stamp, 'setup', last.requestId])).toString(
+              'base64url',
+            )
+          : null,
+    };
+  });
 }
 
 function match(tx: Tx, query: string | undefined, ...columns: ReturnType<Tx>[]) {

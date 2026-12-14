@@ -141,11 +141,15 @@ function endpoint({
           : 'Retainer identifier.',
     example: name === 'object' ? 'company' : name === 'name' ? 'starter' : simpleId,
     schema:
-      name === 'object' ||
-      name === 'name' ||
-      (name === 'id' && /\/(facts|context|timeline)$/.test(path) && path.startsWith('/v1/records/'))
-        ? text
-        : id,
+      name === 'kind'
+        ? choice('job', 'plan', 'voice_agent', 'question')
+        : name === 'object' ||
+            name === 'name' ||
+            (name === 'id' &&
+              /\/(facts|context|timeline)$/.test(path) &&
+              path.startsWith('/v1/records/'))
+          ? text
+          : id,
   }));
   const accessText =
     access === 'public'
@@ -1356,11 +1360,11 @@ endpoint({
   summary: 'List visible automations',
   access: 'read',
   description:
-    'Returns reusable plans, one-time jobs, calling automations and assigned questions. Completed pages through finished jobs.',
+    'Returns reusable plans, one-time jobs, calling automations and assigned questions. Completed pages through finished jobs. Setups returns unfinished requests for the credential’s workspace member.',
   parameters: [
-    query('filter', 'Choose all, attention, active or completed.', {
+    query('filter', 'Choose all, attention, active, completed or setups.', {
       type: 'string',
-      enum: ['all', 'attention', 'active', 'completed'],
+      enum: ['all', 'attention', 'active', 'completed', 'setups'],
       default: 'all',
     }),
     query(
@@ -1383,6 +1387,69 @@ endpoint({
   ],
   response: { schema: ref('AutomationPage') },
 });
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/automations/capabilities',
+  operationId: 'get-automation-capabilities',
+  summary: 'Read authoring capabilities',
+  access: 'read',
+  description:
+    'Returns available Jobs and Voice features, workspace time zone, object and line IDs, and tool access.',
+  response: { schema: ref('AutomationCapabilities') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/automations/{kind}/{id}',
+  operationId: 'get-automation',
+  summary: 'Inspect an automation',
+  access: 'read',
+  description:
+    'Returns the permitted component details and revision for an edit. The Voice usage list accepts a cursor.',
+  parameters: [
+    query('cursor', 'Continue reading Voice dependencies.', text),
+    query('limit', 'Maximum Voice uses per page.', bound(1, 100, 30)),
+  ],
+  response: { schema: ref('AutomationDetail') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/automations/requests/{id}/status',
+  operationId: 'get-automation-status',
+  summary: 'Resume a saved automation setup',
+  security: jobAuthorSecurity,
+  access: 'read',
+  description:
+    'Returns a request owned by the same workspace member, its current steps, review links and receipts.',
+  response: { schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/prepare',
+  operationId: 'prepare-automation',
+  summary: 'Prepare an exact automation review',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Creates or continues a durable typed request. Retry a lost response using the original idempotencyKey and identical body. A browser review controls customer-facing activation.',
+  response: { status: 202, schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/preview',
+  operationId: 'preview-automation',
+  summary: 'Preview a component of a saved request',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Previews an exact request revision without customer calls or messages. Read request status for queued preview results.',
+  response: { status: 202, schema: ref('AutomationPreviewResult') },
+});
+
 endpoint({
   tag: 'Jobs',
   method: 'get',

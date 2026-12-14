@@ -4,6 +4,8 @@ import { checkJobPlan } from '@retainer/runner/job';
 import { RetainerClient } from '@retainer/sdk';
 import {
   type AutomationPage,
+  type AutomationPrepareInput,
+  type AutomationStatus,
   JOB_AUTHORING_TOOLS,
   type JobAuthoringInput,
   type JobDetail,
@@ -28,6 +30,7 @@ import { jobSdkDescription } from '../../src/jobs/check.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -70,6 +73,14 @@ async function fixture() {
     fetchClientMetadata,
     jobs: service,
     agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url },
+    voiceAgents: {
+      voice: {
+        secret: 'fixture-voice-runtime-secret',
+        origin: 'https://voice.example.test',
+        model: { provider: 'fake', model: 'fixture' },
+      },
+      twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fixture' },
+    },
   });
   const org = await createOrganization(db.owner, { name: 'Jobs authoring' });
   const workspace = await createWorkspace(db.owner, {
@@ -790,7 +801,11 @@ it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
               triggerMember: { userId: f.named.userId, accounts: [] },
             },
           },
-          triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+          routing: {
+            kind: 'replace',
+            pending: 'drain',
+            triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+          },
         }),
       );
       expect((await editable(proposed.planId, edit.draftId)).versionId).toBe(edit.versionId);
@@ -821,6 +836,16 @@ it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
       expect(await db.owner`select version_id from jobs where id=${original.jobId}`).toEqual([
         { version_id: proposed.versionId },
       ]);
+      expect(
+        await db.owner`select active_version_id from job_plans where id=${edit.planId}`,
+      ).toEqual([{ active_version_id: proposed.versionId }]);
+      const activate = () =>
+        json<{ triggerId: string }>(
+          f.browser(`/v1/job-drafts/${edit.draftId}/triggers`, { index: 0 }),
+          201,
+        );
+      const [first, repeat] = await Promise.all([activate(), activate()]);
+      expect(first).toEqual(repeat);
       const next = await json<JobStartReceipt>(
         f.browser(
           `/v1/job-plans/${edit.planId}/jobs`,
@@ -836,13 +861,6 @@ it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
       expect(await db.owner`select version_id from jobs where id=${next.jobId}`).toEqual([
         { version_id: edit.versionId },
       ]);
-      const activate = () =>
-        json<{ triggerId: string }>(
-          f.browser(`/v1/job-drafts/${edit.draftId}/triggers`, { index: 0 }),
-          201,
-        );
-      const [first, repeat] = await Promise.all([activate(), activate()]);
-      expect(first).toEqual(repeat);
       expect(await review(f, edit)).toMatchObject({
         state: 'approved',
         proposals: [{ triggerId: first.triggerId }],
@@ -1253,4 +1271,306 @@ it('requires a short name on every draft and shows it with the description in re
   } finally {
     await connection.client.close();
   }
+});
+
+it('recovers a combined setup across OAuth, CLI and Chat and stages only one follow-up under concurrent retries', async () => {
+  const f = await fixture();
+  const claude = await oauth(f);
+  const codex = await oauth(f, f.admin.cookie, true);
+  const cli = await cliAccess(f);
+  expect((await cli.client.listAutomations({ filter: 'setups' })).setups).toEqual([]);
+  try {
+    const [event] = await db.owner<{ id: string }[]>`select universal_id as id from object_types
+      where workspace_id=${f.workspace.id} and name_singular='conversation'`;
+    if (!event) throw new Error('Missing fixture event');
+    const initial = {
+      intent: 'create',
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'voice_agent',
+        definition: {
+          name: 'Reception across clients',
+          language: 'English',
+          instructions: 'Answer calls for the test clinic.',
+          event: event.id,
+          voice: { greeting: 'Hello, this is the test clinic.', style: '' },
+        },
+        jobSetup: {
+          goal: 'Check booking before following up',
+          start: 'After answered calls',
+          direction: 'inbound',
+        },
+      },
+    } as const;
+    const first = await callTool<AutomationStatus>(claude.client, 'prepare_automation', {
+      request: initial,
+    });
+    expect(first.isError, JSON.stringify(first.body)).toBe(false);
+    const { requestId } = first.body;
+    const [step] = first.body.steps;
+    expect(step).toMatchObject({ state: 'waiting_for_review', kind: 'voice_agent' });
+    const visible = await cli.client.listAutomations({ filter: 'setups', q: 'reception' });
+    expect(visible.setups).toMatchObject([{ requestId }]);
+    expect((await cli.client.getAutomationStatus(requestId)).jobSetup).toMatchObject({
+      direction: 'inbound',
+    });
+    expect(
+      (await f.browser(`/v1/automations/requests/${requestId}/status`, undefined, f.named.cookie))
+        .status,
+    ).toBe(404);
+    expect(await db.owner`select id from job_drafts where workspace_id=${f.workspace.id}`).toEqual(
+      [],
+    );
+    const kept = await json<{ savedId: string; revision: string }>(
+      f.browser(`/v1/builds/${step?.draftId}/keep`, { action: 'propose' }),
+    );
+    const publication = await json<{ versionId: string }>(
+      f.browser(`/v1/voice-agents/${kept.savedId}/publish`, { proposalId: kept.revision }),
+    );
+    await db.owner`update feature_build_drafts
+      set receipt=jsonb_set(receipt,'{keptAt}',to_jsonb(now()-interval '31 days'))
+      where id=${step?.draftId ?? null}`;
+    await db.owner`select retainer_prune_feature_build_drafts()`;
+    expect(
+      await db.owner`select id from feature_build_drafts where id=${step?.draftId ?? null}`,
+    ).toEqual([]);
+    const missing = await callTool<AutomationStatus>(codex.client, 'get_automation_status', {
+      requestId,
+    });
+    expect(missing.body.steps).toMatchObject([{ state: 'active' }, { state: 'waiting_for_line' }]);
+    expect(missing.body.receipts).toMatchObject([
+      { kind: 'propose_voice', id: kept.revision },
+      { kind: 'publish_voice', id: publication.versionId },
+    ]);
+    await assignCustomerNumber(db.owner, {
+      number: '+12025550138',
+      providerId: `PN${randomUUID().replaceAll('-', '')}`,
+      workspace: f.workspace.id,
+      confirmWorkspace: f.workspace.id,
+      agent: kept.savedId,
+    });
+    const [line] = await db.owner<{ id: string }[]>`select id from voice_agent_lines
+      where workspace_id=${f.workspace.id} and agent_id=${kept.savedId}`;
+    if (!line) throw new Error('No assigned fixture line');
+    const input = {
+      intent: 'continue',
+      requestId,
+      expectedRevision: first.body.revision,
+      step: 'job',
+      idempotencyKey: randomUUID(),
+      lineId: line.id,
+      candidate: {
+        kind: 'shared',
+        version: {
+          ...version,
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.admin.userId } },
+        },
+      },
+    } satisfies AutomationPrepareInput;
+    await expect(cli.client.prepareAutomation(input)).rejects.toMatchObject({
+      code: 'elevation_required',
+    });
+    await cli.elevate();
+    const competing = { ...input, idempotencyKey: randomUUID() };
+    const result = await Promise.all([
+      callTool<AutomationStatus>(codex.client, 'prepare_automation', { request: input }),
+      callTool<AutomationStatus>(codex.client, 'prepare_automation', { request: input }),
+      cli.client.prepareAutomation(competing).then(
+        (body) => ({ isError: false, body }),
+        (error) => ({
+          isError: true,
+          body: { error: { code: error.code } },
+        }),
+      ),
+    ]);
+    const reading = await cli.client.getAutomationStatus(requestId);
+    expect(result.some((value) => !value.isError)).toBe(true);
+    const replay = await cli.client.prepareAutomation(result[2].isError ? input : competing);
+    expect(replay).toMatchObject({ requestId, revision: reading.revision });
+    await expect(
+      cli.client.prepareAutomation({
+        ...(result[2].isError ? input : competing),
+        candidate: { ...input.candidate, version: { ...version, name: 'Different payload' } },
+      }),
+    ).rejects.toMatchObject({ code: 'idempotency_key_reused' });
+    expect(reading.steps).toMatchObject([
+      { revisionId: publication.versionId },
+      { state: 'checking' },
+    ]);
+    expect(
+      await db.owner`select id from job_drafts where workspace_id=${f.workspace.id}`,
+    ).toHaveLength(1);
+    const cliChat = await chat(f, cli);
+    expect(await cliChat('get_automation_status', { requestId })).toMatchObject({
+      revision: reading.revision,
+    });
+    const webChat = await chat(f);
+    expect(await webChat('get_automation_status', { requestId })).toMatchObject({
+      revision: reading.revision,
+    });
+    const draft = reading.steps.find(({ kind }) => kind === 'job');
+    if (!draft?.draftId || !draft.revisionId || !draft.ref) throw new Error('Missing Job draft');
+    await validate(f, {
+      draftId: draft.draftId,
+      versionId: draft.revisionId,
+      planId: draft.ref.id,
+      reviewPath: '',
+      validation: { status: 'pending' },
+    });
+    const preview = await cli.client.previewAutomation(requestId, {
+      expectedRevision: reading.revision,
+      component: 'job',
+      idempotencyKey: randomUUID(),
+      callSample: { outcome: 'answered', identified: true },
+    });
+    expect(preview.state).toBe('queued');
+    expect(
+      await db.owner`select call_sample from job_previews where id=${preview.previewId ?? null}`,
+    ).toEqual([{ call_sample: { outcome: 'answered', identified: true } }]);
+    const after = await cli.client.getAutomationStatus(requestId);
+    expect(after.steps.at(-1)?.state).toBe('needs_consent');
+    expect((await cli.request(`/v1/job-drafts/${draft.draftId}/approve`, {})).status).toBe(403);
+    const review = await json<JobDraftReview>(f.browser(`/v1/job-drafts/${draft.draftId}/review`));
+    await json(
+      f.browser(`/v1/job-plans/${draft.ref.id}/versions/${draft.revisionId}/consent`, {
+        bindingDigest: review.version.consent?.bindingDigest,
+      }),
+    );
+    await json(f.browser(`/v1/job-drafts/${draft.draftId}/approve`, {}));
+    expect((await cli.client.getAutomationStatus(requestId)).steps.at(-1)?.state).toBe(
+      'needs_activation',
+    );
+    const [a, b] = await Promise.all(
+      [0, 1].map(() =>
+        json<{ triggerId: string }>(
+          f.browser(`/v1/job-drafts/${draft.draftId}/triggers`, { index: 0 }),
+          201,
+        ),
+      ),
+    );
+    expect(a).toEqual(b);
+    expect((await cli.client.getAutomationStatus(requestId)).steps.at(-1)?.state).toBe('enabled');
+    const detail = await cli.client.getAutomation({ kind: 'voice_agent', id: kept.savedId });
+    expect(detail.voice?.followUps).toMatchObject([{ triggerId: a?.triggerId, lineId: line.id }]);
+    const edit = {
+      intent: 'edit',
+      target: { kind: 'voice_agent', id: kept.savedId },
+      component: { kind: 'voice_agent' },
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'voice_agent',
+        definition: {
+          ...initial.candidate.definition,
+          instructions: 'Use the updated test clinic reception instructions.',
+        },
+      },
+    } satisfies AutomationPrepareInput;
+    const newVoice = await cli.client.prepareAutomation(edit);
+    const draftId = newVoice.steps[0]?.draftId;
+    if (!draftId) throw new Error('Missing Voice edit draft');
+    await db.owner`update feature_build_drafts set expires_at=now()-interval '31 days' where id=${draftId}`;
+    await db.owner`select retainer_prune_feature_build_drafts()`;
+    expect((await cli.client.getAutomationStatus(newVoice.requestId)).steps[0]?.state).toBe(
+      'expired',
+    );
+    const replacement = await cli.client.prepareAutomation({
+      intent: 'continue',
+      requestId: newVoice.requestId,
+      expectedRevision: newVoice.revision,
+      step: 'voice_agent',
+      replaceClosed: true,
+      idempotencyKey: randomUUID(),
+      candidate: edit.candidate,
+    });
+    const proposed = await json<{ savedId: string; revision: string }>(
+      f.browser(`/v1/builds/${replacement.steps[0]?.draftId}/keep`, { action: 'propose' }),
+    );
+    expect(proposed.savedId).toBe(kept.savedId);
+    await json(
+      f.browser(`/v1/voice-agents/${proposed.savedId}/publish`, {
+        proposalId: proposed.revision,
+      }),
+    );
+    expect(await cli.client.getAutomationStatus(requestId)).toMatchObject({
+      complete: true,
+      decisions: [],
+      steps: [{ state: 'superseded' }, {}],
+    });
+    await json(
+      f.browser(`/v1/automations/prepare`, {
+        intent: 'cancel',
+        requestId,
+        expectedRevision: reading.revision,
+        idempotencyKey: randomUUID(),
+      }),
+      202,
+    );
+    expect((await cli.client.getAutomationStatus(requestId)).complete).toBe(true);
+    expect(
+      await db.owner`select status from job_triggers where id=${a?.triggerId ?? null}`,
+    ).toEqual([{ status: 'enabled' }]);
+  } finally {
+    await Promise.all([claude.client.close(), codex.client.close()]);
+  }
+});
+
+it('stages an exact record Start as a durable request and cancels it before browser confirmation', async () => {
+  const f = await fixture();
+  const [object] = await db.owner<{ id: string }[]>`select id from object_types
+    where workspace_id=${f.workspace.id} and name_singular='task'`;
+  if (!object) throw new Error('Missing record type');
+  const draft = await prepare(
+    f,
+    shared({
+      version: {
+        ...version,
+        recordAction: { objectTypeId: object.id, label: 'Check selected tasks' },
+      },
+    }),
+  );
+  await validate(f, draft);
+  await json(f.browser(`/v1/job-drafts/${draft.draftId}/approve`, {}));
+  const cli = await cliAccess(f);
+  const target = { kind: 'plan', id: draft.planId } as const;
+  const detail = await cli.client.getAutomation(target);
+  await cli.elevate();
+  const input = {
+    intent: 'start',
+    target,
+    expectedRevision: detail.revision,
+    idempotencyKey: randomUUID(),
+    candidate: {
+      expectedVersionId: draft.versionId,
+      recordIds: [f.record],
+      input: { reason: 'fixture' },
+    },
+  } satisfies AutomationPrepareInput;
+  const [first, second] = await Promise.all([
+    cli.client.prepareAutomation(input),
+    cli.client.prepareAutomation(input),
+  ]);
+  expect(first).toEqual(second);
+  expect(first.decisions).toMatchObject([{ kind: 'start', role: 'owner' }]);
+  expect(
+    await db.owner`select id from job_bulk_reviews where workspace_id=${f.workspace.id}`,
+  ).toHaveLength(1);
+  expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toEqual([]);
+  const id = new URL(first.decisions[0]?.path ?? '/', ORIGIN).searchParams.get('bulkReview');
+  if (!id) throw new Error('Missing exact browser review');
+  const { approvalProof } = await json<{ approvalProof: string }>(
+    f.browser(`/v1/job-plans/${draft.planId}/jobs/bulk-prepare`, input.candidate),
+  );
+  await cli.client.prepareAutomation({
+    intent: 'cancel',
+    requestId: first.requestId,
+    expectedRevision: first.revision,
+    idempotencyKey: randomUUID(),
+  });
+  expect((await cli.client.getAutomationStatus(first.requestId)).decisions).toEqual([]);
+  const result = await f.browser(`/v1/job-plans/${draft.planId}/jobs/bulk-reviews/${id}/confirm`, {
+    approvalProof,
+  });
+  expect(await json(result, 410)).toMatchObject({ error: { code: 'job_review_expired' } });
+  expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toEqual([]);
 });

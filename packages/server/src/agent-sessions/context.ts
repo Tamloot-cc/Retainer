@@ -46,6 +46,7 @@ export function chatContext(input: {
   client?: 'web' | 'cli' | 'whatsapp' | 'task' | null;
   jobs?: boolean;
   jobAuthoring?: boolean;
+  automations?: boolean;
   jobBatchReview?: boolean;
   builds?: boolean;
   date: { words: string; zone: string };
@@ -57,19 +58,20 @@ export function chatContext(input: {
     `- Workspace: ${input.workspaceName}.`,
     `- Objects: ${list(input.objects)}. Event types: ${list(input.eventTypes)}.`,
     `- ${datePart(input.date)}`,
-    ...(input.jobs
+    ...(input.automations
       ? [
-          '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job. Check the exact version with get_job_draft_status when available. A staged draft can still be checking or invalid. Only say the review is ready after validation passes.',
+          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. Only say a review is ready after validation passes.',
         ]
-      : []),
-    ...((input.client === 'web' || input.client === 'cli') && (input.jobs || input.builds)
-      ? [
-          '- For automation requests use get_guide("automations"). It covers choosing between Jobs and calling, and preparing reusable work with the owner.',
-        ]
-      : []),
+      : input.jobs
+        ? [
+            '- Use get_job_capabilities and prepare_job for new work. Use get_job_draft_status to check validation before offering a review.',
+          ]
+        : []),
     ...(input.jobAuthoring
       ? [
-          '- Find shared plans with list_job_plans and read the edit base with get_job_plan_for_edit. Check draft status by draftId before any refinement. Use preview_job_plan when asked to dry-run a validated version.',
+          input.automations
+            ? '- Resume from the saved request ID and exact revision. Use preview_automation for previews.'
+            : '- Find plans with list_job_plans and open the edit base with get_job_plan_for_edit.',
           input.client === 'cli'
             ? '- Include the returned browser review link in your reply. The person uses Retainer to approve or Start.'
             : '- Retainer renders the exact review inline for the person to approve or Start.',
@@ -83,12 +85,12 @@ export function chatContext(input: {
     ...(input.client === 'web'
       ? [
           input.builds
-            ? `- This chat can render prepared dashboards, views and voice agents. Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.`
+            ? `- This chat can render prepared dashboards, views and voice agents. Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting one or suggesting ideas for one. ${input.automations ? 'Use prepare_build for dashboards and views, and prepare_automation for Voice or Jobs.' : 'Use prepare_build to prepare a draft.'}`
             : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
       : (input.client === 'cli' || input.client === 'whatsapp') && input.builds
         ? [
-            `- Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
+            `- Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting or suggesting ideas. Present the returned review link. ${input.automations ? 'Use prepare_automation for Voice or Jobs and prepare_build for dashboards or views.' : 'Use prepare_build to prepare a draft.'}`,
           ]
         : []),
     ...(input.client === 'whatsapp'

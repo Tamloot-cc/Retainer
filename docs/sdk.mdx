@@ -393,3 +393,21 @@ and an optional `focusRecordId`. Refine an unapproved draft by passing
 `previewJob(planId, versionId, sample)` and `jobPreview(planId, versionId, previewId)`
 run and read a sandbox preview. Send the review link to the person who will decide
 in their browser. See the [Jobs authoring REST reference](rest-api.md#jobs-authoring).
+
+## Automations
+
+In accounts mode, a person-bound client can prepare durable requests. Use
+`automationCapabilities()` and `listAutomations({ filter: 'setups' })` to
+find prerequisites or resume work. Read `getAutomation({ kind, id })` for
+an edit, then pass the returned target revision to `prepareAutomation`.
+
+```typescript
+const status = await client.getAutomationStatus(requestId);
+for (const decision of status.decisions) {
+  console.log(decision.kind, decision.url ?? decision.path);
+}
+```
+
+Use a unique `idempotencyKey` for every new preparation or preview. On a
+network failure, repeat the same input and key. Approval and operation
+status can change independently of the saved receipt.

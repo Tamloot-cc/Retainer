@@ -88,12 +88,23 @@ function reviewStatus(draft: JobDraftReview) {
   return undefined;
 }
 
-function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
+/** A decision changes the draft's Jobs data and the Automations that show it. */
+function useRefreshJobs() {
   const { session } = useWorkspace();
   const client = useQueryClient();
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
+    ]);
+}
+
+function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
+  const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = useRefreshJobs();
   const { draftId, version, start } = draft;
+  const replace = draft.routing?.kind === 'replace';
   const followUp = draft.proposals.find(({ input }) => input.source.kind === 'inbound_call');
   const startAt = start?.input.startAt;
   const timing = jobTimingCopy();
@@ -118,7 +129,10 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     onSettled: refresh,
   });
   const approve = useMutation({
-    mutationFn: () => approveWithConsent(draft.planId, version, () => api.approveJobDraft(draftId)),
+    mutationFn: () =>
+      draft.separateDecisions
+        ? api.approveJobDraft(draftId)
+        : approveWithConsent(draft.planId, version, () => api.approveJobDraft(draftId)),
     onSettled: refresh,
   });
   const consent = useMutation({
@@ -127,7 +141,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   });
   const jobId = draft.startedJobId ?? confirm.data?.jobId;
   const sources = [
-    ...draft.triggers.filter(({ status }) => status === 'enabled'),
+    ...(replace ? [] : draft.triggers.filter(({ status }) => status === 'enabled')),
     ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input),
   ];
   const { objects } = useJobWords();
@@ -219,7 +233,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 {confirm.isPending ? startingLabel : startLabel}
               </Button>
             ) : null}
-            {canConsent && !draft.canApprove ? (
+            {canConsent && (!draft.canApprove || draft.separateDecisions) ? (
               <Button
                 variant="primary"
                 disabled={consent.isPending || consent.isSuccess}
@@ -234,16 +248,51 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 disabled={
                   approve.isPending ||
                   approve.isSuccess ||
-                  (!!grant && !grant.granted && !canConsent)
+                  (!!grant && !grant.granted && (!canConsent || draft.separateDecisions))
                 }
                 onClick={() => approve.mutate()}
               >
-                {approve.isPending ? 'Approving…' : approveLabel(canConsent)}
+                {approve.isPending
+                  ? 'Approving…'
+                  : approveLabel(canConsent && !draft.separateDecisions)}
               </Button>
             ) : null}
           </>
         }
       />
+      {draft.routing && (
+        <section className="space-y-2 text-sm" aria-label="Start rules">
+          {replace ? (
+            <>
+              <p className="font-medium">
+                Current rules stay live until you activate the replacement.
+              </p>
+              {draft.triggers
+                .filter(({ status }) => status !== 'disabled')
+                .map((rule) => (
+                  <p key={rule.id}>
+                    {triggerText(rule.source, objects, rule.mode, rule.keyMode).join(' ')}
+                  </p>
+                ))}
+              <p>Replacement rules start from the activation time.</p>
+              <p>
+                {draft.routing.work.captured} captured calls or record changes,{' '}
+                {draft.routing.work.sweeps} open sweeps, {draft.routing.work.lateCalls} calls
+                awaiting logging
+                {draft.routing.work.unread ? ', plus unread work' : ''}.
+              </p>
+              <p>
+                {draft.routing.pending === 'discard'
+                  ? 'Activation discards pending work on the old rules.'
+                  : 'Pending work must finish dispatching before activation.'}
+              </p>
+            </>
+          ) : (
+            <p>The current start rules and their cutoffs continue with this version.</p>
+          )}
+          <p>Existing wake times stay scheduled. In-flight runs finish on their current version.</p>
+        </section>
+      )}
       {followUp?.line && (
         <p className="text-sm">
           {automationCopy().followUpLine} · <bdi dir="ltr">{followUp.line}</bdi>
@@ -284,18 +333,18 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
 }
 
 function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
-  const { session } = useWorkspace();
   const { objects } = useJobWords();
-  const client = useQueryClient();
+  const refresh = useRefreshJobs();
   const proposals = draft.proposals.filter(
     (p) => !draft.triggers.some((t) => t.id === p.triggerId),
   );
   const remaining = proposals.filter((p) => !p.triggerId);
   const activate = useMutation({
     mutationFn: async (indices: number[]) => {
-      for (const index of indices) await api.activateJobDraftTrigger(draft.draftId, index);
+      const selected = draft.routing?.kind === 'replace' ? indices.slice(0, 1) : indices;
+      for (const index of selected) await api.activateJobDraftTrigger(draft.draftId, index);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+    onSettled: refresh,
   });
   return (
     <div className="min-w-0 w-full space-y-3">
@@ -322,7 +371,9 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
                   </div>
                   {triggerId ? (
                     <Badge>Applied</Badge>
-                  ) : draft.canActivate && remaining.length > 1 ? (
+                  ) : draft.canActivate &&
+                    draft.routing?.kind !== 'replace' &&
+                    remaining.length > 1 ? (
                     <Button
                       touch
                       size="small"
@@ -360,11 +411,13 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
           >
             {activate.isPending && activate.variables.length === remaining.length
               ? 'Enabling…'
-              : remaining.length === 1
-                ? remaining[0]?.input.source.kind === 'inbound_call'
-                  ? automationCopy().enableFollowUp
-                  : 'Enable trigger'
-                : `Enable all ${remaining.length} triggers`}
+              : draft.routing?.kind === 'replace'
+                ? 'Activate replacement'
+                : remaining.length === 1
+                  ? remaining[0]?.input.source.kind === 'inbound_call'
+                    ? automationCopy().enableFollowUp
+                    : 'Enable trigger'
+                  : `Enable all ${remaining.length} triggers`}
           </Button>
         )}
       </ActionGroup>

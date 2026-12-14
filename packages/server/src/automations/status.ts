@@ -1,0 +1,426 @@
+import type {
+  Actor,
+  AutomationPreviewResult,
+  AutomationRef,
+  AutomationStatus,
+  automationJobSetup,
+} from '@retainer/shared';
+import type { z } from 'zod';
+import { type BuildReceipt, buildPreviewLink } from '../builds/service.js';
+import type { Tx } from '../db/tx.js';
+import { AppError, notFound } from '../errors.js';
+import { loadBulkReview } from '../jobs/bulk-reviews.js';
+import {
+  draftCanActivate,
+  findJobDraft,
+  jobDraftReference,
+  jobDraftState,
+  routingReviewStale,
+} from '../jobs/drafts.js';
+import { readJobPreview } from '../jobs/previews.js';
+import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+
+export type RequestRow = {
+  id: string;
+  owner_id: string;
+  title: string;
+  intent: string;
+  revision: string;
+  target: AutomationRef | null;
+  expected_revision: string | null;
+  job_setup: z.infer<typeof automationJobSetup> | null;
+  voice_draft_id: string | null;
+  voice_receipt: BuildReceipt | null;
+  job_draft_id: string | null;
+  bulk_review_id: string | null;
+  cancelled_at: Date | null;
+};
+
+export async function loadRequest(tx: Tx, workspaceId: string, ownerId: string, id: string) {
+  const [row] = await tx<RequestRow[]>`
+    select * from automation_requests where workspace_id=${workspaceId} and owner_id=${ownerId} and id=${id}`;
+  if (!row) throw notFound('automation request');
+  return row;
+}
+
+export async function voiceStep(tx: Tx, workspaceId: string, row: RequestRow) {
+  const [step] = await tx<
+    {
+      expired: boolean;
+      expected_impact: string | null;
+      receipt: BuildReceipt | null;
+      proposal_id: string | null;
+      proposal_current: boolean;
+      withdrawn_at: Date | null;
+      active_version_id: string | null;
+      published_version_id: string | null;
+      published_by: Actor | null;
+      published_at: Date | null;
+      pause_reason: string | null;
+    }[]
+  >`
+    select coalesce(d.expires_at<=clock_timestamp(),true) as expired,
+      coalesce(r.voice_receipt,d.receipt) as receipt,p.id as proposal_id,p.expected_impact,
+      p.base_version_id is not distinct from a.active_version_id as proposal_current,p.withdrawn_at,
+      a.active_version_id,p.published_version_id,v.published_by,v.created_at as published_at,a.pause_reason
+    from automation_requests r left join feature_build_drafts d
+      on d.workspace_id=r.workspace_id and d.id=r.voice_draft_id
+    left join voice_agent_proposals p on p.workspace_id=r.workspace_id and p.id::text=coalesce(r.voice_receipt,d.receipt)->>'revision'
+    left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+    left join voice_agent_versions v on v.workspace_id=p.workspace_id and v.id=p.published_version_id
+    where r.workspace_id=${workspaceId} and r.id=${row.id} and r.voice_draft_id is not null`;
+  return step;
+}
+
+export async function requestStatus(
+  tx: Tx,
+  workspaceId: string,
+  row: RequestRow,
+  publicOrigin?: string,
+): Promise<AutomationStatus> {
+  const [workspace] = await tx<
+    { slug: string }[]
+  >`select slug from workspaces where id=${workspaceId}`;
+  if (!workspace) throw notFound('workspace');
+  const base = `/app/w/${encodeURIComponent(workspace.slug)}`;
+  const steps: AutomationStatus['steps'] = [];
+  const decisions: AutomationStatus['decisions'] = [];
+  const receipts: AutomationStatus['receipts'] = [];
+  let target = row.target;
+  let next = 'Setup complete.';
+  let complete = true;
+  const requireStep = (message: string) => {
+    if (complete) next = message;
+    complete = false;
+  };
+  const decide = (
+    kind: AutomationStatus['decisions'][number]['kind'],
+    role: AutomationStatus['decisions'][number]['role'],
+    path: string,
+  ) => {
+    decisions.push({
+      kind,
+      role,
+      path,
+      ...(publicOrigin && { url: new URL(path, publicOrigin).href }),
+    });
+  };
+  const receipt = (
+    kind: AutomationStatus['receipts'][number]['kind'],
+    id: string,
+    actor: Actor | null,
+    at: Date | string | null,
+  ) => {
+    receipts.push({ kind, id, actor, at: at instanceof Date ? at.toISOString() : at });
+  };
+
+  if (row.voice_draft_id) {
+    const draftId = row.voice_draft_id;
+    const voice = await voiceStep(tx, workspaceId, row);
+    let state: AutomationStatus['steps'][number]['state'] = 'unavailable';
+    const ref = voice?.receipt && {
+      kind: 'voice_agent' as const,
+      id: voice.receipt.savedId,
+    };
+    if (ref && !target) target = ref;
+    const kept = voice?.receipt;
+    if (kept) receipt('propose_voice', kept.revision, kept.reviewer, kept.keptAt);
+    if (voice?.published_version_id)
+      receipt('publish_voice', voice.published_version_id, voice.published_by, voice.published_at);
+    const changedImpact = !!(
+      voice?.expected_impact &&
+      kept &&
+      !voice.published_version_id &&
+      voice.proposal_id &&
+      !voice.withdrawn_at &&
+      voice.expected_impact !==
+        (await voiceAutomationImpact(tx, workspaceId, kept.savedId)).revision
+    );
+    if (voice?.published_version_id && voice.published_version_id === voice.active_version_id) {
+      state = voice.pause_reason ? 'paused' : 'active';
+    } else if (row.cancelled_at) {
+      state = 'cancelled';
+    } else if (!voice) {
+      requireStep('The Voice draft is unavailable. Explicitly replace it.');
+    } else if (voice.published_version_id) {
+      state = 'superseded';
+      if (row.job_setup && !row.job_draft_id)
+        requireStep(
+          'The reviewed Voice changed before the Job was prepared. Read the current Voice before starting a fresh review.',
+        );
+    } else if (
+      kept &&
+      (!voice.proposal_current || !voice.proposal_id || voice.withdrawn_at || changedImpact)
+    ) {
+      state = 'superseded';
+      requireStep(
+        'The reviewed Voice or its uses changed. Read the current Voice and prepare a fresh review.',
+      );
+    } else if (kept && ref) {
+      state = 'waiting_for_publication';
+      requireStep('A workspace admin must publish the exact Voice proposal.');
+      decide('publish_voice', 'admin', `${base}/voice-agents/${ref.id}?proposal=${kept.revision}`);
+    } else if (voice.expired) {
+      state = 'expired';
+      requireStep('The Voice review expired. Explicitly replace it.');
+    } else {
+      state = 'waiting_for_review';
+      requireStep('Review the Voice draft and propose publication.');
+      decide(
+        'propose_voice',
+        'owner',
+        buildPreviewLink(workspaceId, draftId, publicOrigin, false).previewPath,
+      );
+    }
+    steps.push({
+      kind: 'voice_agent',
+      state,
+      draftId,
+      ...(ref && { ref }),
+      ...(voice?.published_version_id && { revisionId: voice.published_version_id }),
+      ...(voice?.proposal_id && { proposalId: voice.proposal_id }),
+    });
+
+    if (
+      !row.job_draft_id &&
+      row.job_setup &&
+      !row.cancelled_at &&
+      (state === 'active' || state === 'paused')
+    ) {
+      const [line] =
+        row.job_setup.direction === 'inbound'
+          ? await tx`select 1 from voice_agent_lines l join customer_numbers n
+            on n.workspace_id=l.workspace_id and n.id=l.number_id
+            where l.workspace_id=${workspaceId} and l.agent_id=${ref?.id ?? null}
+              and l.detached_at is null and n.unassigned_at is null and n.provider='twilio' limit 1`
+          : await tx`select 1 from customer_numbers where workspace_id=${workspaceId}
+            and provider='twilio' and unassigned_at is null limit 1`;
+      steps.push({ kind: 'job', state: line ? 'ready_to_prepare' : 'waiting_for_line' });
+      requireStep(
+        line
+          ? 'Refresh capabilities and prepare the saved Job step.'
+          : 'An operator must make a telephone number available before the Job step.',
+      );
+    }
+  }
+
+  const draft = row.job_draft_id
+    ? await findJobDraft(tx, workspaceId, { id: row.job_draft_id })
+    : undefined;
+  if (row.job_draft_id) {
+    if (!draft) {
+      steps.push({ kind: 'job', state: 'unavailable', draftId: row.job_draft_id });
+      if (!row.cancelled_at) requireStep('The Job draft is unavailable.');
+    } else {
+      const [version] = await tx<
+        {
+          approved_at: Date | null;
+          approved_by: Actor | null;
+          consented_at: Date | null;
+          consented_by: string | null;
+          consent_withdrawn_at: Date | null;
+          active_version_id: string | null;
+          status: string;
+          started_by: Actor | null;
+          started_at: Date | null;
+          job_state: string | null;
+          named: boolean;
+        }[]
+      >`
+        select v.approved_at,v.approved_by,v.consented_at,v.consented_by,v.consent_withdrawn_at,
+          p.active_version_id,p.status,j.started_by,j.started_at,j.state as job_state,
+          v.grant_ceiling ? 'triggerMember' as named
+        from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+        left join jobs j on j.workspace_id=v.workspace_id and j.id=${draft.started_job_id}
+        where v.workspace_id=${workspaceId} and v.id=${draft.version_id}`;
+      if (!version) throw new Error('job draft version query returned no row');
+      const live = version.active_version_id === draft.version_id;
+      const ref: AutomationRef = draft.started_job_id
+        ? { kind: 'job', id: draft.started_job_id }
+        : { kind: 'plan', id: draft.plan_id };
+      if (!target || (target.id === draft.plan_id && draft.started_job_id)) target = ref;
+      const triggerIds = Object.values(draft.applied_triggers);
+      const rules = await tx<
+        {
+          id: string;
+          status: string;
+          blocker: string | null;
+          created_at: Date;
+          created_by: Actor;
+        }[]
+      >`select id,status,blocked_code as blocker,created_at,created_by from job_triggers
+        where workspace_id=${workspaceId} and plan_id=${draft.plan_id}
+          and (status<>'disabled' or id=any(${triggerIds}::uuid[])) order by created_at,id`;
+      if (version.consented_by)
+        receipt(
+          'consent',
+          draft.version_id,
+          {
+            type: 'user',
+            id: version.consented_by,
+          },
+          version.consented_at,
+        );
+      if (version.approved_at)
+        receipt('approve', draft.version_id, version.approved_by, version.approved_at);
+      for (const rule of rules)
+        if (triggerIds.includes(rule.id))
+          receipt('enable', rule.id, rule.created_by, rule.created_at);
+      if (draft.started_job_id)
+        receipt('start', draft.started_job_id, version.started_by, version.started_at);
+      const domainState = jobDraftState(draft);
+      const review = jobDraftReference(draft, publicOrigin);
+      const staleRouting = await routingReviewStale(
+        tx,
+        workspaceId,
+        draft,
+        version.active_version_id,
+      );
+      let state: AutomationStatus['steps'][number]['state'] = 'approved';
+      if (domainState === 'started') {
+        state =
+          version.job_state === 'expired'
+            ? 'expired'
+            : version.job_state === 'done' || version.job_state === 'stopped'
+              ? 'finished'
+              : draft.start_at && draft.start_at.getTime() > Date.now()
+                ? 'scheduled'
+                : 'active';
+      } else if (row.cancelled_at) {
+        state = !live ? 'cancelled' : version.status === 'paused' ? 'paused' : 'active';
+      } else if (domainState === 'superseded' || domainState === 'withdrawn') {
+        state = domainState;
+        requireStep('The Job draft closed. Read the current setup before replacing it.');
+      } else if (
+        staleRouting &&
+        (domainState === 'pending' ||
+          draft.proposed_triggers.some((_, index) => !draft.applied_triggers[index]))
+      ) {
+        state = 'superseded';
+        requireStep(
+          'The routing, schema or Voice changed. Read the current automation and prepare a fresh edit.',
+        );
+      } else if (domainState === 'approved') {
+        const allApplied = draft.proposed_triggers.every(
+          (_, index) => !!draft.applied_triggers[index],
+        );
+        if (!allApplied && draftCanActivate(draft, version.active_version_id)) {
+          state = 'needs_activation';
+          requireStep('An admin must review and enable the proposed start rules.');
+          decide('enable', 'admin', review.reviewPath);
+        } else if (!live) {
+          state = 'superseded';
+          if (!allApplied)
+            requireStep('The active plan changed before activation. Prepare a fresh edit.');
+        } else if (version.status === 'paused') {
+          state = 'paused';
+        } else if (rules.some((rule) => rule.status === 'blocked')) {
+          state = 'blocked';
+        } else if (rules.some((rule) => rule.status === 'enabled')) {
+          state = 'enabled';
+        } else if (triggerIds.length) {
+          state = 'removed';
+        }
+      } else if (draft.base_version_id !== version.active_version_id && !draft.start_request_id) {
+        state = 'superseded';
+        requireStep('The active plan changed. Prepare a fresh edit from its detail.');
+      } else if (review.validation.status !== 'valid') {
+        state = review.validation.status === 'pending' ? 'checking' : 'invalid';
+        requireStep(
+          state === 'checking'
+            ? 'Wait for Jobs to check the draft.'
+            : 'Fix the Job validation issues.',
+        );
+      } else if (draft.start_request_id) {
+        state = 'needs_start';
+        requireStep('The owner must review the exact Start.');
+        decide('start', 'owner', review.reviewPath);
+      } else if (version.named && (!version.consented_by || version.consent_withdrawn_at)) {
+        state = 'needs_consent';
+        requireStep('The named member must review the plan grants and consent.');
+        decide('consent', 'member', review.reviewPath);
+      } else {
+        state = 'needs_approval';
+        requireStep('A workspace admin must approve the Job version.');
+        decide('approve', 'admin', review.reviewPath);
+      }
+      steps.push({
+        kind: 'job',
+        state,
+        ref,
+        draftId: draft.id,
+        revisionId: draft.version_id,
+        triggers: rules.map(({ id, status, blocker }) => ({ id, status, blocker })),
+        ...(review.validation.problems && { problems: review.validation.problems }),
+      });
+    }
+  }
+
+  if (row.bulk_review_id && target?.kind === 'plan') {
+    try {
+      const review = await loadBulkReview(
+        tx,
+        workspaceId,
+        row.owner_id,
+        target.id,
+        row.bulk_review_id,
+      );
+      let state: AutomationStatus['steps'][number]['state'] = 'needs_start';
+      if (review.receipt) {
+        state = 'active';
+        const ids = review.receipt.items.map(({ jobId }) => jobId);
+        const jobs = await tx<{ id: string; started_by: Actor; started_at: Date }[]>`
+          select id,started_by,started_at from jobs
+          where workspace_id=${workspaceId} and id=any(${ids}::uuid[])`;
+        const started = new Map(jobs.map((job) => [job.id, job]));
+        for (const id of ids) {
+          const job = started.get(id);
+          receipt('start', id, job?.started_by ?? null, job?.started_at ?? null);
+        }
+      } else if (row.cancelled_at) {
+        state = 'cancelled';
+      } else if (review.status === 'expired') {
+        state = 'expired';
+        requireStep('The Start review expired. Prepare a fresh review.');
+      } else {
+        decide('start', 'owner', review.path);
+        requireStep('Review the exact records and confirm Start.');
+      }
+      steps.push({ kind: 'job', ref: target, revisionId: review.versionId, state });
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 404) throw error;
+      steps.push({ kind: 'job', ref: target, state: 'unavailable' });
+      requireStep('The Start review is unavailable.');
+    }
+  }
+
+  const [previous] = await tx<{ result: AutomationPreviewResult }[]>`select result
+    from automation_request_steps where workspace_id=${workspaceId} and request_id=${row.id} and owner_id=${row.owner_id}
+      and revision=${row.revision} and operation='preview' order by created_at desc,id desc limit 1`;
+  const preview = previous?.result ?? null;
+  if (preview?.previewId && draft)
+    preview.report = await readJobPreview(
+      tx,
+      workspaceId,
+      row.owner_id,
+      draft.plan_id,
+      draft.version_id,
+      preview.previewId,
+    );
+  return {
+    requestId: row.id,
+    revision: row.revision,
+    statusPath: `${base}/automations?setup=${row.id}`,
+    title: row.title,
+    ownerId: row.owner_id,
+    target,
+    intent: row.intent,
+    jobSetup: row.job_setup,
+    complete: complete || !!row.cancelled_at,
+    next: row.cancelled_at ? 'Setup cancelled. Live work remains available.' : next,
+    steps,
+    decisions,
+    receipts,
+    preview,
+  };
+}

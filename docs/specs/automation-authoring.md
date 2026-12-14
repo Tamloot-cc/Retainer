@@ -485,7 +485,7 @@ restarts, retries, concurrent edits and interrupted sessions.
   approvals, setup state and test Voices. Discard incompatible Chat tool
   sessions. No converters, compatibility aliases, dual writes, backfills
   of old authoring state, mixed-version serving or rollout flags.
-- Document and test the reset against a populated test workspace. Scope
+- Use the [cutover procedure](automation-v1-cutover.md) and test the reset against a populated test workspace. Scope
   it to test automations and owned artifacts. Preserve unrelated records,
   accounts, credentials, workspaces and purchased numbers. Explicitly
   detach obsolete assignments. If retained history needs an old Voice

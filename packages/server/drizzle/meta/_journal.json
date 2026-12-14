@@ -1919,6 +1919,20 @@
       "when": 1797258517790,
       "tag": "0273_automations_inbound_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 274,
+      "version": "7",
+      "when": 1797279001883,
+      "tag": "0274_automation_authoring",
+      "breakpoints": true
+    },
+    {
+      "idx": 275,
+      "version": "7",
+      "when": 1797279004625,
+      "tag": "0275_automation_request_access",
+      "breakpoints": true
     }
   ]
 }

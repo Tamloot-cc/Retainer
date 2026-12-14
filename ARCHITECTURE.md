@@ -1406,6 +1406,11 @@ signed approval bound to that session and the exact review.
   phone assignment and enabling a follow-up share the Jobs configuration
   lock. Publication and line changes preserve the distinction between
   answering and follow-up.
+  Shared-plan approval preserves the reviewed routing. A replacement stays
+  staged until activation switches the active version and all proposed
+  rules together. For an unchanged inbound rule, dispatch resolves the
+  current version and locks its authority before consuming the occurrence.
+  The feed position, trigger ID and original cutoff remain in place.
 - **Execution.** Postgres stores the inbox, timer, run fence and action
   ledger. The worker claims a stable batch and starts a fresh sandbox. A
   settlement commits its ending, notes, timer and handled deliveries
@@ -1424,6 +1429,15 @@ signed approval bound to that session and the exact review.
 - **Deployment.** The sandbox launcher checks a plan in a container with
   networking disabled. Runs reach the API over an isolated network. The
   hosted product entry uses the same runner protocol and Postgres engine.
+
+**Automation authoring.** A workspace member’s request stores the private
+intent and references to the current Voice, Jobs draft or record Start
+review. Step rows store idempotency keys, result receipts and credential-
+derived actors. The coordinator takes the Jobs configuration lock before
+changing the request or its linked drafts. The browser decides through
+the existing domain review routes, which bind consent and activation to
+the reviewed version. Status reads the domain rows to distinguish a decision
+receipt from live operation. See [Automation authoring](docs/specs/automation-authoring.md).
 
 ## 5. Read paths
 
@@ -2286,7 +2300,7 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |

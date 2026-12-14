@@ -12,6 +12,7 @@ import {
 } from '../auth/oauth-token.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { authenticateV1 } from '../auth/v1.js';
+import { Automations } from '../automations/service.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -27,6 +28,7 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
+import { jobCapabilities } from '../jobs/capabilities.js';
 import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
@@ -300,26 +302,24 @@ export function createApp(deps: AppDeps) {
     voiceAgents.options.voice &&
     voiceAgents.options.twilio
   );
+  const jobService = new Jobs(deps.sql, {
+    approvalSecret: deps.accountsSecret,
+    publicOrigin,
+    catalog: extensions.catalog.runtime,
+  });
+  const jobCapabilityOptions = {
+    catalog: extensions.catalog.runtime,
+    model: deps.execution?.modelAvailable ?? !!deps.model?.apiKey,
+    agent: !!deps.jobRuntime?.agentTool,
+    ...(calls && { calls }),
+    messages: !!deps.jobRuntime?.whatsapp,
+    inboundCalls: phone,
+  };
   const jobs = deps.restricted
     ? undefined
     : (deps.jobs ??
       (deps.jobRuntime && deps.accountsSecret && deps.runTokens
-        ? createJobsApi(
-            deps.sql,
-            new Jobs(deps.sql, {
-              approvalSecret: deps.accountsSecret,
-              publicOrigin,
-              catalog: extensions.catalog.runtime,
-            }),
-            {
-              catalog: extensions.catalog.runtime,
-              model: deps.execution?.modelAvailable ?? !!deps.model?.apiKey,
-              agent: !!deps.jobRuntime.agentTool,
-              ...(calls && { calls }),
-              messages: !!deps.jobRuntime.whatsapp,
-              inboundCalls: phone,
-            },
-          )
+        ? createJobsApi(deps.sql, jobService, jobCapabilityOptions)
         : undefined));
   const jobsAvailable = !!jobs;
   const web = !!(
@@ -329,6 +329,29 @@ export function createApp(deps: AppDeps) {
     voiceAgents.options.turnstile
   );
   const calling = phone || web;
+  const builds = new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, voiceAgents);
+  const automationAvailability = {
+    jobs: jobsAvailable,
+    calling,
+    phone,
+    web,
+    chat: !!deps.agent?.readStoreUrl && !!runtimeSecret && !!customerOrigin,
+  };
+  const automations = deps.restricted
+    ? undefined
+    : new Automations(
+        deps.sql,
+        jobService,
+        voiceAgents,
+        builds,
+        automationAvailability,
+        jobsAvailable
+          ? (caller) =>
+              jobCapabilities(deps.sql, caller, { ...jobCapabilityOptions, calls: !!calls })
+          : undefined,
+        !!deps.accountsSecret,
+        publicOrigin,
+      );
   const toolOptions: InProcessMcpOptions = {
     publicOrigin,
     extensionCatalog: deps.extensionCatalog,
@@ -336,13 +359,8 @@ export function createApp(deps: AppDeps) {
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
     jobs,
-    automationAvailability: {
-      jobs: jobsAvailable,
-      calling,
-      phone,
-      web,
-      chat: !!deps.agent?.readStoreUrl && !!runtimeSecret && !!customerOrigin,
-    },
+    automationAvailability,
+    automations,
     accounts: !!deps.accountsSecret,
   };
 
@@ -463,13 +481,7 @@ export function createApp(deps: AppDeps) {
     restricted: deps.restricted !== undefined,
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
-  automationRoutes(v1, deps.sql, {
-    jobs: jobsAvailable,
-    calling,
-    phone,
-    web,
-    chat: agentAvailable,
-  });
+  automationRoutes(v1, deps.sql, { ...automationAvailability, chat: agentAvailable }, automations);
   workspaceTimeZoneRoutes(v1, deps.sql);
   if (jobs) {
     jobRoutes(v1, jobs);
@@ -485,7 +497,6 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
-  const builds = new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, voiceAgents);
   buildRoutes(v1, builds);
   voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);

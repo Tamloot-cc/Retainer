@@ -49,6 +49,26 @@ itself: it files one request in the Review inbox and returns its link, for a
 person to approve or decline. `record merge` shows impact and opens a browser
 review flow. Bulk delete impact is available with `records delete-impact`.
 
+### Automations
+
+Find existing work and unfinished setups with an ordinary browser-based CLI
+login. Use exact resource references from the results. Prepare and preview
+require workspace elevation. Pass `--file -` to read the request from stdin.
+
+```sh
+retainer automation list --filter setups
+retainer automation capabilities
+retainer automation show voice_agent:<id>
+retainer automation prepare --file setup.json --idempotency-key reception-1
+retainer automation status <request-id>
+retainer automation preview <request-id> --file sample.json --idempotency-key sample-1
+```
+
+Open the returned review links for decisions. Reuse the same key and payload
+after a lost response. The same authorized member can resume the request from
+another client. Read the [automation guide](../guides/automations.mdx) for
+working with combined setup and live edits.
+
 ### Jobs authoring
 
 Use `retainer agent chat` to draft conversationally. For a JSON workflow,

@@ -20,6 +20,7 @@ import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { requireVoiceImpact, type VoiceEditTarget } from './automation-impact.js';
 import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
 
@@ -108,6 +109,7 @@ type ProposalRow = {
   id: string;
   proposed_by: Actor;
   proposed_by_staff: boolean;
+  expected_impact: string | null;
   definition: VoiceAgentDefinition;
   base_version_id: string | null;
   published_version_id: string | null;
@@ -269,13 +271,14 @@ export class VoiceAgents {
     tx: Tx,
     caller: Caller,
     definition: VoiceAgentDefinition,
-    target?: { id: string; expectedVersionId: string | null },
+    target?: VoiceEditTarget,
   ) {
     requireCustomerWrite(caller);
     requireDefinition(await this.checkInTransaction(tx, caller.workspaceId, definition));
     const agent = target ? await loadAgent(tx, target.id, true) : undefined;
     if (target && agent?.active_version_id !== target.expectedVersionId)
       throw new AppError(409, 'build_target_changed', 'Read the latest version before proposing');
+    if (target) await requireVoiceImpact(tx, caller.workspaceId, target.id, target.expectedImpact);
     // The consenting account owner can propose independently of the publishing admin.
     if (definition.actions.some((action) => 'accountOwner' in action && action.accountOwner)) {
       const version = agent?.active_version_id
@@ -295,9 +298,9 @@ export class VoiceAgents {
       insert into voice_agents(workspace_id, name) values (${caller.workspaceId}, ${definition.name}) returning id`;
     if (!created) throw new Error('Voice agent insertion returned no id');
     const [proposal] = await tx<{ id: string }[]>`insert into voice_agent_proposals
-      (workspace_id,agent_id,base_version_id,definition,proposed_by,proposed_by_staff) values
+      (workspace_id,agent_id,base_version_id,definition,proposed_by,proposed_by_staff,expected_impact) values
       (${caller.workspaceId},${created.id},${agent?.active_version_id ?? null},
-       ${tx.json(jsonValue(definition))},${tx.json(caller.actor)},${!!caller.staff}) returning id`;
+       ${tx.json(jsonValue(definition))},${tx.json(caller.actor)},${!!caller.staff},${target?.expectedImpact ?? null}) returning id`;
     if (!proposal) throw new Error('Voice agent proposal insertion returned no id');
     return { id: created.id, updatedAt: proposal.id };
   }
@@ -305,7 +308,10 @@ export class VoiceAgents {
   list(caller: Caller) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => ({
       agents: await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
-        from voice_agents order by name, id`,
+        from voice_agents a where a.active_version_id is not null or a.pause_reason is distinct from 'admin' or exists (
+          select 1 from voice_agent_proposals p where p.workspace_id=a.workspace_id and p.agent_id=a.id
+            and p.published_version_id is null and p.withdrawn_at is null
+        ) order by name, id`,
       availability: { voice: !!this.options.voice, text: !!this.options.text },
     }));
   }
@@ -318,7 +324,7 @@ export class VoiceAgents {
       const proposals = await tx<
         ProposalRow[]
       >`select id,definition,proposed_by,base_version_id,published_version_id
-        from voice_agent_proposals where agent_id = ${id} and published_version_id is null
+        from voice_agent_proposals where agent_id = ${id} and published_version_id is null and withdrawn_at is null
         order by created_at desc,id desc`;
       const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
           from voice_agent_lines l join customer_numbers n
@@ -377,10 +383,11 @@ export class VoiceAgents {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const agent = await loadAgent(tx, id, true);
       const [proposal] = await tx<ProposalRow[]>`
-        select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id
-        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
+        select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id, expected_impact
+        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
       if (!proposal) throw notFound('voice agent proposal');
       if (proposal.published_version_id) return { versionId: proposal.published_version_id };
+      await requireVoiceImpact(tx, caller.workspaceId, id, proposal.expected_impact);
       if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
         throw new AppError(
           422,

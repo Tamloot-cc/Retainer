@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   type Actor,
+  type AutomationCallSample,
   checkInputSchema,
   inputSchema,
   JOB_CALL_OPERATION,
@@ -116,16 +117,21 @@ import {
 } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import {
+  draftCanActivate,
   draftStartInput,
   findJobDraft,
   type JobDraftRow,
   jobAuthoringDefinition,
   jobDraftReference,
   jobDraftState,
+  ownedOneOff,
+  routingReviewStale,
 } from './drafts.js';
+import { currentRouting, type RoutingReview, routingWork, staleRouting } from './edit-routing.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { checkJobFilter, jobFilterClause, jobFilterObject, jobRules } from './rules.js';
 import {
@@ -202,8 +208,21 @@ async function requireReviewedVoice(tx: Tx, workspaceId: string, version: JobVer
     throw changedJobVoice();
 }
 
-async function requireInboundLine(tx: Tx, workspaceId: string, source: InboundCallSource) {
-  const reason = await inboundLineProblem(tx, workspaceId, source, true);
+async function requireTriggerMember(tx: Tx, workspaceId: string, version: JobVersion) {
+  if (!(await triggerAvailable(tx, workspaceId, version)))
+    throw conflict(
+      'job_consent_required',
+      'The named member and approved accounts must still be available.',
+    );
+}
+
+async function requireInboundLine(
+  tx: Tx,
+  workspaceId: string,
+  source: InboundCallSource,
+  exactVersion = true,
+) {
+  const reason = await inboundLineProblem(tx, workspaceId, source, exactVersion);
   if (reason)
     throw conflict(
       reason,
@@ -533,7 +552,7 @@ export class Jobs {
     return member;
   }
 
-  private async authoringAccess(
+  async authoringAccess(
     tx: Tx,
     caller: Caller,
     surface: BuildSurface,
@@ -592,7 +611,8 @@ export class Jobs {
       const [chat] = await tx<{ legacy: boolean }[]>`
         select not tools @> '[{"name":"get_job_plan_for_edit"}]'::jsonb as legacy
         from agent_sessions where workspace_id=${workspaceId} and id=${binding.sessionId}
-          and client=${binding.cli ? 'cli' : 'web'} and tools @> '[{"name":"prepare_job"}]'::jsonb`;
+          and client=${binding.cli ? 'cli' : 'web'}
+          and (tools @> '[{"name":"prepare_job"}]'::jsonb or tools @> '[{"name":"prepare_automation"}]'::jsonb)`;
       const member = await liveJobMember(tx, workspaceId, userId);
       if (!chat || !member || (write && member.role === 'viewer'))
         throw forbidden('the interactive chat cannot author jobs');
@@ -694,194 +714,206 @@ export class Jobs {
   reuseContext(caller: Caller, jobId: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId } = await this.authoringAccess(tx, caller, 'chat', true);
-      const [context] = await tx<{ name: string; goal: string; completionCriteria: string }[]>`
-        select v.name,v.goal,v.completion_criteria as "completionCriteria"
-        from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-        where j.workspace_id=${caller.workspaceId} and j.id=${jobId} and j.plan_kind='one_off'
-          and p.owner_user_id=${userId} and j.authority->>'principalUserId'=${userId}`;
-      if (!context) throw notFound('job');
-      return context;
+      const job = await ownedOneOff(tx, caller.workspaceId, jobId, userId);
+      if (!job) throw notFound('job');
+      return { name: job.name, goal: job.goal, completionCriteria: job.completion_criteria };
     });
   }
 
   /** The candidate and its exact review reference commit together. */
-  async proposeDraft(caller: Caller, surface: BuildSurface, draft: JobDraftInput, key?: string) {
+  proposeDraft(caller: Caller, surface: BuildSurface, draft: JobDraftInput, key?: string) {
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.proposeDraftInTransaction(tx, caller, surface, draft, { key }),
+    );
+  }
+
+  async proposeDraftInTransaction(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    draft: JobDraftInput,
+    options: {
+      key?: string | undefined;
+      /** The caller rechecks CLI access, and any of the member's credentials may revise. */
+      portable?: boolean;
+      expectedRoutingDigest?: string;
+      replaceClosed?: boolean;
+    } = {},
+  ) {
     const { workspaceId } = caller;
     const version = normalizeVersion({ ...draft.version, sdkVersion: String(JOB_SDK_VERSION) });
     const legacyPlan = draft.kind === 'shared' ? draft.planId : undefined;
     const target = draft.kind === 'shared' ? draft.target : undefined;
     if (legacyPlan && (target || draft.revisesDraftId))
       throw fieldError('use an explicit edit target to revise a draft');
-    const setupKey =
-      draft.voiceBuildId && !draft.revisesDraftId ? `voice-build:${draft.voiceBuildId}` : null;
-    const initialKey = setupKey ?? (key === undefined ? null : keySchema.parse(key));
-    const hash = initialKey ? requestHash(draft) : null;
-    return inWorkspace(this.sql, workspaceId, async (tx) => {
-      const admitted = await this.authoringAccess(tx, caller, surface, true);
-      await lockSchemaShared(tx, workspaceId);
-      await lockJobConfiguration(tx, workspaceId, true);
-      // A grant or CLI elevation can change while this request waits for the domain lock.
-      const access = admitted.oauth
-        ? await this.authoringAccess(tx, caller, surface, true)
-        : admitted;
-      await recheckCliDataWrite(tx, workspaceId, access.cli);
-      let publication:
-        | { agent_id: string | null; active_version_id: string | null; published: boolean }
-        | undefined;
-      if (draft.voiceBuildId) {
-        if (surface !== 'chat' || !caller.agent)
-          throw forbidden('Resume a voice setup in the original chat.');
-        [publication] = await tx<
-          NonNullable<typeof publication>[]
-        >`select p.agent_id,a.active_version_id,
-          coalesce(p.published_version_id=a.active_version_id,false) as published
-          from feature_build_drafts d
-          join feature_build_drafts first on first.workspace_id=d.workspace_id and first.id=d.series_id
-          left join voice_agent_proposals p on p.workspace_id=d.workspace_id and p.id::text=first.receipt->>'revision'
-            and first.receipt->>'draftId'=d.id::text
-          left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
-          where d.workspace_id=${workspaceId} and d.id=${draft.voiceBuildId} and d.chat_id=${caller.agent.sessionId}
-            and d.feature='voice_agent'`;
-        if (!publication) throw notFound('voice setup in this chat');
-      }
-      let prepareKey = initialKey;
-      while (prepareKey) {
-        let existing = await findJobDraft(tx, workspaceId, {
-          identity: access.identity,
-          key: prepareKey,
-        });
-        if (!existing) break;
-        if (!setupKey) {
-          if (existing.prepare_hash !== hash)
-            throw conflict(
-              'idempotency_key_reused',
-              'this preparation key was used for a different job draft',
-            );
-          return { reference: jobDraftReference(existing, this.options.publicOrigin) };
-        }
-        // A setup has one current draft. Reopen its latest revision, or use
-        // a new preparation key if it was withdrawn before any Start.
-        while (existing.successor_id) {
-          const successor = await findJobDraft(tx, workspaceId, { id: existing.successor_id });
-          if (!successor) throw notFound('job draft revision');
-          existing = successor;
-        }
-        const state = jobDraftState(existing);
-        if (state !== 'withdrawn')
-          return {
-            reference: { ...jobDraftReference(existing, this.options.publicOrigin), state },
-          };
-        prepareKey = `${setupKey}:${existing.id}`;
-      }
-      const predecessor = draft.revisesDraftId
-        ? await findJobDraft(tx, workspaceId, { id: draft.revisesDraftId })
-        : undefined;
-      if (draft.revisesDraftId && (!predecessor || !this.ownsDraft(predecessor, access)))
-        throw notFound('job draft');
-      const planId = target?.planId ?? legacyPlan ?? predecessor?.plan_id;
-      if (
-        predecessor &&
-        (planId !== predecessor.plan_id ||
-          (draft.kind === 'one_off') !== !!predecessor.start_request_id)
-      )
-        throw fieldError('a refinement must keep the previous draft plan and kind');
-      const plan = planId
-        ? await this.plan(tx, caller, planId, false, access.userId)
-        : await this.insertPlan(tx, caller, draft.kind, access.userId);
-      if (plan.kind !== draft.kind) throw fieldError('the draft must match the plan kind');
-      if (predecessor && jobDraftState(predecessor) !== 'pending') {
-        const status = await this.draftStatus(tx, workspaceId, predecessor, access);
-        throw new AppError(
-          409,
-          'job_draft_closed',
-          `this draft is ${status.state}`,
-          status.successor ? { successor: status.successor } : undefined,
-        );
-      }
-      const createsPlan = predecessor?.creates_plan ?? !planId;
-      if (
-        draft.kind === 'shared' &&
-        planId &&
-        !(predecessor && createsPlan && (await this.neverApproved(tx, plan))) &&
-        access.role !== 'admin'
-      )
-        throw forbidden('only an admin can edit this shared job plan');
-      if (target && target.expectedActiveVersionId !== plan.active_version_id)
-        throw staleEditBase();
-      if (
-        predecessor &&
-        draft.kind === 'shared' &&
-        !target &&
-        (!createsPlan || predecessor.base_version_id !== plan.active_version_id)
-      )
-        throw staleEditBase();
-      const isOneOff = draft.kind === 'one_off';
-      const startInput = isOneOff
-        ? normalizedStartInput({ input_schema: version.inputSchema }, draft.input)
-        : null;
-      const focus =
-        isOneOff && draft.focusRecordId
-          ? await lockJobFocus(tx, workspaceId, draft.focusRecordId)
-          : null;
-      if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
-      const triggers = draft.kind === 'shared' ? (draft.triggers ?? []) : [];
-      const inbound = inboundSource(triggers);
-      if (inbound) {
-        if (triggers.length !== 1 || version.recordAction)
-          throw fieldError(
-            'a call follow-up needs a dedicated plan without other triggers or a record button',
-          );
-        if (triggers[0]?.mode !== 'start' || triggers[0].keyMode !== 'record')
-          throw fieldError('a call follow-up starts one job per contact');
-        if (!version.grantCeiling.triggerMember)
-          throw fieldError('a call follow-up needs a member to act for');
-        await requireInboundLine(tx, workspaceId, inbound);
-      }
-      if (publication) {
-        const dependency = inbound ?? version.grantCeiling.calls;
-        if (
-          !publication.published ||
-          dependency?.agentId !== publication.agent_id ||
-          dependency?.voiceVersionId !== publication.active_version_id
-        )
+    const prepareKey = options.key === undefined ? null : keySchema.parse(options.key);
+    const hash = prepareKey ? requestHash(draft) : null;
+    const admitted = await this.authoringAccess(tx, caller, surface, true);
+    await lockJobConfiguration(tx, workspaceId, true);
+    const access = await this.authoringAccess(tx, caller, surface, true);
+    if (!options.portable) await recheckCliDataWrite(tx, workspaceId, admitted.cli);
+    if (prepareKey) {
+      const existing = await findJobDraft(tx, workspaceId, {
+        identity: access.identity,
+        key: prepareKey,
+      });
+      if (existing) {
+        if (existing.prepare_hash !== hash)
           throw conflict(
-            'job_voice_changed',
-            'Publish the saved voice proposal and refresh capabilities before continuing setup.',
+            'idempotency_key_reused',
+            'this preparation key was used for a different job draft',
           );
+        return { reference: jobDraftReference(existing, this.options.publicOrigin) };
       }
-      const saved = await this.insertVersion(tx, caller, plan, version);
-      const requestId = isOneOff ? randomUUID() : null;
-      const timing = isOneOff && draft.startAt ? jobStartAt.parse(draft.startAt) : undefined;
-      if (timing && new Date(timing.at) <= (await jobClock(tx))) throw startTimePassed();
-      const [inserted] = await tx<{ id: string }[]>`
+    }
+    const predecessor = draft.revisesDraftId
+      ? await findJobDraft(tx, workspaceId, { id: draft.revisesDraftId })
+      : undefined;
+    if (
+      draft.revisesDraftId &&
+      (!predecessor ||
+        (options.portable
+          ? predecessor.member_id !== access.userId
+          : !this.ownsDraft(predecessor, access)))
+    )
+      throw notFound('job draft');
+    const planId = target?.planId ?? legacyPlan ?? predecessor?.plan_id;
+    if (
+      predecessor &&
+      (planId !== predecessor.plan_id ||
+        (draft.kind === 'one_off') !== !!predecessor.start_request_id)
+    )
+      throw fieldError('a refinement must keep the previous draft plan and kind');
+    const plan = planId
+      ? await this.plan(tx, caller, planId, false, access.userId)
+      : await this.insertPlan(tx, caller, draft.kind, access.userId);
+    if (plan.kind !== draft.kind) throw fieldError('the draft must match the plan kind');
+    if (
+      predecessor &&
+      jobDraftState(predecessor) !== 'pending' &&
+      !(
+        options.replaceClosed &&
+        jobDraftState(predecessor) === 'withdrawn' &&
+        plan.status !== 'archived'
+      )
+    ) {
+      const status = await this.draftStatus(tx, workspaceId, predecessor, access);
+      throw new AppError(
+        409,
+        'job_draft_closed',
+        `this draft is ${status.state}`,
+        status.successor ? { successor: status.successor } : undefined,
+      );
+    }
+    const createsPlan = predecessor?.creates_plan ?? !planId;
+    if (
+      draft.kind === 'shared' &&
+      planId &&
+      !(predecessor && createsPlan && (await this.neverApproved(tx, plan))) &&
+      access.role !== 'admin'
+    )
+      throw forbidden('only an admin can edit this shared job plan');
+    if (target && target.expectedActiveVersionId !== plan.active_version_id) throw staleEditBase();
+    if (
+      predecessor &&
+      draft.kind === 'shared' &&
+      !target &&
+      predecessor.base_version_id !== plan.active_version_id
+    )
+      throw staleEditBase();
+    const isOneOff = draft.kind === 'one_off';
+    const startInput = isOneOff
+      ? normalizedStartInput({ input_schema: version.inputSchema }, draft.input)
+      : null;
+    const focus =
+      isOneOff && draft.focusRecordId
+        ? await lockJobFocus(tx, workspaceId, draft.focusRecordId)
+        : null;
+    if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
+    const isEdit = draft.kind === 'shared' && planId && !!plan.active_version_id;
+    const routing = draft.kind === 'shared' ? draft.routing : undefined;
+    const current = isEdit ? await currentRouting(tx, workspaceId, plan.id) : undefined;
+    if (options.expectedRoutingDigest && current?.digest !== options.expectedRoutingDigest)
+      throw staleRouting();
+    if (routing && !isEdit) throw fieldError('routing applies to edits of live shared plans');
+    if (isEdit && draft.kind === 'shared' && draft.triggers !== undefined)
+      throw fieldError('use routing.replace to review changed rules on a live plan');
+    const decided = routing ?? predecessor?.routing_review;
+    const routingReview: RoutingReview | null = current
+      ? {
+          digest: current.digest,
+          kind: decided?.kind ?? 'preserve',
+          ...(decided && 'pending' in decided && { pending: decided.pending }),
+        }
+      : null;
+    if (
+      !target &&
+      predecessor?.routing_review &&
+      current?.digest !== predecessor.routing_review.digest
+    )
+      throw staleRouting();
+    const triggers =
+      draft.kind !== 'shared' || routing?.kind === 'preserve'
+        ? []
+        : routing?.kind === 'replace'
+          ? routing.triggers
+          : (draft.triggers ?? predecessor?.proposed_triggers ?? []);
+    if (routingReview?.kind === 'replace' && !triggers.length)
+      throw fieldError('a routing replacement needs at least one proposed rule');
+    const preserved = routingReview?.kind === 'preserve' ? current?.triggers : undefined;
+    const inbound = inboundSource(triggers) ?? inboundSource(preserved);
+    if (inbound) {
+      const rules = preserved ?? triggers;
+      if (rules.length !== 1 || version.recordAction)
+        throw fieldError(
+          'a call follow-up needs a dedicated plan without other triggers or a record button',
+        );
+      if (rules[0]?.mode !== 'start' || rules[0].keyMode !== 'record')
+        throw fieldError('a call follow-up starts one job per contact');
+      if (!version.grantCeiling.triggerMember)
+        throw fieldError('a call follow-up needs a member to act for');
+      await requireInboundLine(tx, workspaceId, inbound, !preserved);
+    }
+    const saved = await this.insertVersion(tx, caller, plan, version);
+    const requestId = isOneOff ? randomUUID() : null;
+    const timing = isOneOff && draft.startAt ? jobStartAt.parse(draft.startAt) : undefined;
+    if (timing && new Date(timing.at) <= (await jobClock(tx))) throw startTimePassed();
+    const [inserted] = await tx<{ id: string }[]>`
         insert into job_drafts(workspace_id,plan_id,version_id,prepared_by,member_id,identity,
           base_version_id,creates_plan,predecessor_id,prepare_key,prepare_hash,start_request_id,
-          start_input,focus_record_id,start_at,start_zone,proposed_triggers)
+          start_input,focus_record_id,start_at,start_zone,proposed_triggers,routing_review)
         values(${workspaceId},${plan.id},${saved.id},${tx.json(jsonValue(caller.actor))},${access.userId},
           ${access.identity},${plan.active_version_id},${createsPlan},${predecessor?.id ?? null},${prepareKey},
           ${hash},${requestId},${startInput ? tx.json(startInput) : null},${focus},
           ${timing?.at ?? null},${timing?.timeZone ?? null},
-          ${tx.json(triggers)}) returning id`;
-      if (!inserted) throw new Error('job draft insert returned no row');
-      const review = await findJobDraft(tx, workspaceId, { id: inserted.id });
-      if (!review) throw new Error('job draft disappeared');
-      const reference = jobDraftReference(review, this.options.publicOrigin);
-      const legacy: JobDraftCard | undefined =
-        access.legacyChat && !timing
-          ? requestId
-            ? { kind: 'job_start', planId: plan.id, requestId, start: draftStartInput(review) }
-            : {
-                kind: 'job_plan',
-                planId: plan.id,
-                versionId: saved.id,
-                name: saved.name,
-                goal: saved.goal,
-                ...(draft.kind === 'shared' && draft.triggers ? { triggers: draft.triggers } : {}),
-              }
-          : undefined;
-      return { reference, legacy };
-    });
+          ${tx.json(triggers)},${routingReview ? tx.json(routingReview) : null}) returning id`;
+    if (!inserted) throw new Error('job draft insert returned no row');
+    const review = await findJobDraft(tx, workspaceId, { id: inserted.id });
+    if (!review) throw new Error('job draft disappeared');
+    const reference = jobDraftReference(review, this.options.publicOrigin);
+    const legacy: JobDraftCard | undefined =
+      access.legacyChat && !timing
+        ? requestId
+          ? { kind: 'job_start', planId: plan.id, requestId, start: draftStartInput(review) }
+          : {
+              kind: 'job_plan',
+              planId: plan.id,
+              versionId: saved.id,
+              name: saved.name,
+              goal: saved.goal,
+              ...(draft.kind === 'shared' && draft.triggers ? { triggers: draft.triggers } : {}),
+            }
+        : undefined;
+    return { reference, legacy };
+  }
+
+  async cancelAutomationDraft(tx: Tx, workspaceId: string, id: string, ownerId: string) {
+    const draft = await findJobDraft(tx, workspaceId, { id });
+    if (!draft || draft.member_id !== ownerId) return;
+    await tx`update job_drafts set cancelled_at=coalesce(cancelled_at,clock_timestamp())
+      where workspace_id=${workspaceId} and id=${id}`;
+    await tx`update job_plan_versions set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())
+      where workspace_id=${workspaceId} and id=${draft.version_id} and approved_at is null`;
   }
 
   async getDraftStatus(caller: Caller, surface: BuildSurface, draftId: string) {
@@ -952,14 +984,19 @@ export class Jobs {
         ? await tx<Pick<JobView, 'authority'>[]>`select authority from jobs
           where workspace_id=${workspaceId} and id=${draft.started_job_id}`
         : [];
-      const ready = status.state === 'pending' && status.validation.status === 'valid';
+      const routeStale = await routingReviewStale(tx, workspaceId, draft, plan.active_version_id);
+      const ready =
+        !routeStale && status.state === 'pending' && status.validation.status === 'valid';
       // Approving a shared plan's version moves its live jobs to it (§10.3).
       const liveJobs = plan.kind === 'shared' ? await liveJobCount(tx, workspaceId, plan.id) : 0;
+      const [linked] = await tx`select 1 from automation_requests
+        where workspace_id=${workspaceId} and job_draft_id=${draft.id}`;
       return {
         version,
         status,
         draft,
         liveJobs,
+        ...(linked && { separateDecisions: true }),
         currentRole: identity.admin
           ? ('admin' as const)
           : identity.canWrite
@@ -968,9 +1005,17 @@ export class Jobs {
         kind: plan.kind,
         activeVersionId: plan.active_version_id,
         stale:
-          plan.kind === 'shared' &&
-          status.state === 'pending' &&
-          draft.base_version_id !== plan.active_version_id,
+          routeStale ||
+          (plan.kind === 'shared' &&
+            status.state === 'pending' &&
+            draft.base_version_id !== plan.active_version_id),
+        ...(draft.routing_review && {
+          routing: {
+            kind: draft.routing_review.kind,
+            pending: draft.routing_review.pending,
+            work: await routingWork(tx, workspaceId, plan.id),
+          },
+        }),
         member: { id: principal, name: member?.user_name ?? principal },
         accounts: started?.authority.accounts ?? named?.accounts ?? [],
         start: draft.start_request_id
@@ -987,7 +1032,10 @@ export class Jobs {
           ready &&
           draft.base_version_id === plan.active_version_id,
         canActivate:
-          identity.admin && status.state === 'approved' && plan.active_version_id === version.id,
+          identity.admin &&
+          status.state === 'approved' &&
+          !routeStale &&
+          draftCanActivate(draft, plan.active_version_id),
         canPreview:
           ready &&
           identity.canWrite &&
@@ -1146,7 +1194,7 @@ export class Jobs {
       }
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const review = await findJobDraft(tx, caller.workspaceId, { versionId });
-      if (!withdraw && review?.successor_id) throw staleVersion();
+      if (!withdraw && (review?.successor_id || review?.cancelled_at)) throw staleVersion();
       const [saved] = withdraw
         ? await tx<
             JobVersion[]
@@ -1189,26 +1237,33 @@ export class Jobs {
       } else await this.human(tx, caller, 'admin');
       const { workspaceId } = caller;
       await lockSchemaShared(tx, workspaceId);
-      await lockJobConfiguration(tx, workspaceId, true);
-      const review =
+      const prior =
         'draftId' in target
           ? await findJobDraft(tx, workspaceId, { id: target.draftId })
-          : await findJobDraft(tx, workspaceId, { versionId: target.versionId });
-      const planId = 'planId' in target ? target.planId : review?.plan_id;
-      const versionId = 'versionId' in target ? target.versionId : review?.version_id;
+          : undefined;
+      const planId = 'planId' in target ? target.planId : prior?.plan_id;
+      const versionId = 'versionId' in target ? target.versionId : prior?.version_id;
       if (!planId || !versionId) throw notFound('job draft');
+      await this.lockCandidateGrant(tx, workspaceId, planId, versionId);
+      await lockJobConfiguration(tx, workspaceId, true);
+      if (!cli) await this.human(tx, caller, 'admin');
+      const review = await findJobDraft(tx, workspaceId, { versionId });
+      await lockPlanRouting(tx, workspaceId, planId);
       const plan = await this.plan(tx, caller, planId, true);
       const version = await this.version(tx, workspaceId, planId, versionId);
-      if (plan.kind !== 'shared' || plan.status === 'archived' || review?.successor_id)
+      if (
+        plan.kind !== 'shared' ||
+        plan.status === 'archived' ||
+        review?.successor_id ||
+        review?.cancelled_at
+      )
         throw staleVersion();
       if (review && version.approved_at) {
-        // The committed approval remains replayable while this exact version is active.
-        const canReplay =
-          plan.active_version_id === version.id &&
-          (!('expectedActiveVersionId' in target) ||
-            target.expectedActiveVersionId === review.base_version_id ||
-            target.expectedActiveVersionId === version.id);
-        if (!canReplay) throw staleVersion();
+        const correctBase =
+          !('expectedActiveVersionId' in target) ||
+          target.expectedActiveVersionId === version.id ||
+          target.expectedActiveVersionId === review.base_version_id;
+        if (!correctBase || !draftCanActivate(review, plan.active_version_id)) throw staleVersion();
         await recheckCliDataWrite(tx, workspaceId, cli, 'admin', false);
         return version;
       }
@@ -1218,10 +1273,28 @@ export class Jobs {
         target.expectedActiveVersionId !== plan.active_version_id
       )
         throw staleVersion();
+      const routing = await currentRouting(tx, workspaceId, planId);
+      const binding = review?.routing_review;
+      if (binding && routing.digest !== binding.digest) throw staleRouting();
+      const existingInbound = inboundSource(routing.triggers);
+      if ((cli && binding) || (existingInbound && !binding))
+        throw new AppError(
+          409,
+          'job_routing_review_required',
+          'Open the plan draft review to decide routing.',
+        );
       this.requireValidated(version);
       await requireReviewedVoice(tx, workspaceId, version);
-      const inbound = inboundSource(review?.proposed_triggers);
-      if (inbound) await requireInboundLine(tx, workspaceId, inbound);
+      const proposedInbound = inboundSource(review?.proposed_triggers);
+      if (proposedInbound) await requireInboundLine(tx, workspaceId, proposedInbound);
+      if (existingInbound && binding?.kind === 'preserve') {
+        if (routing.triggers.some((trigger) => trigger.status !== 'enabled'))
+          throw conflict(
+            'job_routing_blocked',
+            'Prepare an explicit replacement for the blocked rule.',
+          );
+        await requireInboundLine(tx, workspaceId, existingInbound, false);
+      }
       const named = version.grant_ceiling.triggerMember;
       if (
         named &&
@@ -1233,25 +1306,41 @@ export class Jobs {
           'job_consent_required',
           'the named member must consent to this exact version',
         );
-      const [trigger] =
-        await tx`select 1 from job_triggers where plan_id=${planId} and status='enabled' and mode='start' limit 1`;
-      if (trigger) validateInput(inputSchema.parse(version.input_schema), {});
-      if (trigger && !named)
-        throw conflict(
-          'job_consent_required',
-          'enabled start triggers require a named consenting member',
-        );
+      const startRules =
+        binding?.kind === 'replace'
+          ? (review?.proposed_triggers ?? [])
+          : [...routing.triggers, ...(review?.proposed_triggers ?? [])];
+      if (startRules.some((trigger) => trigger.mode === 'start')) {
+        validateInput(inputSchema.parse(version.input_schema), {});
+        if (!named || !(await triggerAvailable(tx, workspaceId, version)))
+          throw conflict(
+            'job_consent_required',
+            'Start rules need the named member and approved accounts.',
+          );
+      }
       await recheckCliDataWrite(tx, workspaceId, cli, 'admin', jobNotice(version));
-      if (plan.active_version_id !== version.id)
-        await tx`update job_triggers set status='blocked',blocked_code='plan_changed',updated_at=clock_timestamp()
-          where workspace_id=${workspaceId} and plan_id=${planId} and source_kind='inbound_call' and status='enabled'`;
       await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
-        where workspace_id=${caller.workspaceId} and id=${versionId}`;
-      await tx`update job_plans set active_version_id=${versionId},
-        status=case when status='paused' then status else 'active' end,
-        updated_at=clock_timestamp() where id=${planId}`;
+        where workspace_id=${workspaceId} and id=${versionId}`;
+      if (binding?.kind !== 'replace') await this.selectVersion(tx, workspaceId, planId, versionId);
       return this.version(tx, caller.workspaceId, planId, versionId);
     });
+  }
+
+  private async selectVersion(tx: Tx, workspaceId: string, planId: string, versionId: string) {
+    await tx`update job_plans set active_version_id=${versionId},
+      status=case when status='paused' then status else 'active' end,
+      updated_at=clock_timestamp() where workspace_id=${workspaceId} and id=${planId}`;
+  }
+
+  private async lockCandidateGrant(tx: Tx, workspaceId: string, planId: string, versionId: string) {
+    const version = await this.version(tx, workspaceId, planId, versionId);
+    const member = version.grant_ceiling.triggerMember;
+    if (member)
+      await lockAuthority(
+        tx,
+        workspaceId,
+        authorityFor(version, member.userId, true, member.accounts),
+      );
   }
 
   async archive(caller: Caller, planId: string) {
@@ -1422,7 +1511,7 @@ export class Jobs {
           await this.sources.discardHeld(tx, caller.workspaceId, planId);
         }
         await tx`update job_plans set status=${versionId ? 'draft' : 'archived'},active_version_id=null,updated_at=clock_timestamp() where id=${planId}`;
-        await tx`update job_triggers set status='disabled',updated_at=clock_timestamp() where plan_id=${planId} and status<>'disabled'`;
+        await tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp() where plan_id=${planId} and status<>'disabled'`;
       }
       return this.plan(tx, caller, planId, admin);
     });
@@ -1451,13 +1540,20 @@ export class Jobs {
       await this.human(tx, caller, 'admin');
       const { workspaceId } = caller;
       await lockSchemaShared(tx, workspaceId);
+      const candidate = await findJobDraft(tx, workspaceId, { id });
+      if (!candidate) throw notFound('job trigger proposal');
+      await this.lockCandidateGrant(tx, workspaceId, candidate.plan_id, candidate.version_id);
       await lockJobConfiguration(tx, workspaceId, true);
+      await this.human(tx, caller, 'admin');
+      await lockPlanRouting(tx, workspaceId, candidate.plan_id);
       const draft = await findJobDraft(tx, workspaceId, { id });
       const input = draft?.proposed_triggers[index];
       if (!draft || !input) throw notFound('job trigger proposal');
       const existing = draft.applied_triggers[index];
       if (existing) return { triggerId: existing };
       if (jobDraftState(draft) !== 'approved') throw staleVersion();
+      if (draft.routing_review?.kind === 'replace')
+        return this.replaceDraftRouting(tx, caller, draft, index);
       const trigger = await this.insertTrigger(tx, caller, draft.plan_id, {
         ...input,
         expectedVersionId: draft.version_id,
@@ -1469,6 +1565,51 @@ export class Jobs {
         where workspace_id=${workspaceId} and id=${id}`;
       return { triggerId };
     });
+  }
+
+  private async replaceDraftRouting(tx: Tx, caller: Caller, draft: JobDraftRow, index: number) {
+    const { workspaceId } = caller;
+    const plan = await this.plan(tx, caller, draft.plan_id, true);
+    const binding = draft.routing_review;
+    const routing = await currentRouting(tx, workspaceId, plan.id);
+    if (
+      !binding ||
+      binding.digest !== routing.digest ||
+      draft.base_version_id !== plan.active_version_id
+    )
+      throw staleRouting();
+    const version = await this.version(tx, workspaceId, plan.id, draft.version_id);
+    this.requireValidated(version);
+    await requireReviewedVoice(tx, workspaceId, version);
+    if (draft.proposed_triggers.some(({ mode }) => mode === 'start'))
+      await requireTriggerMember(tx, workspaceId, version);
+    if (inboundSource(routing.triggers) || inboundSource(draft.proposed_triggers))
+      await lockPhoneBudget(tx);
+    const work = await routingWork(tx, workspaceId, plan.id);
+    if (work.captured || work.sweeps || work.lateCalls || work.unread) {
+      if (binding.pending !== 'discard')
+        throw new AppError(
+          409,
+          'job_routing_work_pending',
+          'Let the previous rule finish dispatching before switching.',
+          work,
+        );
+      await this.sources.discardHeld(tx, workspaceId, plan.id);
+    }
+    await tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp()
+      where workspace_id=${workspaceId} and plan_id=${plan.id} and status<>'disabled'`;
+    await this.selectVersion(tx, workspaceId, plan.id, version.id);
+    const applied: Record<string, string> = {};
+    for (const [position, proposed] of draft.proposed_triggers.entries()) {
+      const trigger = await this.insertTrigger(tx, caller, plan.id, {
+        ...proposed,
+        expectedVersionId: version.id,
+      });
+      if (typeof trigger?.id !== 'string') throw new Error('job trigger insert returned no row');
+      applied[position] = trigger.id;
+    }
+    await tx`update job_drafts set applied_triggers=${tx.json(applied)} where workspace_id=${workspaceId} and id=${draft.id}`;
+    return { triggerId: applied[index] as string };
   }
 
   private async insertTrigger(
@@ -1544,7 +1685,10 @@ export class Jobs {
       and plan_id=${planId} and status='enabled' and mode=${input.mode}
       and source_spec=${tx.json(jsonValue(source))}::jsonb and key_mode is not distinct from ${keyMode}`;
     if (enabled) return enabled;
-    if (input.mode === 'start') await requireReviewedVoice(tx, caller.workspaceId, version);
+    if (input.mode === 'start') {
+      await requireReviewedVoice(tx, caller.workspaceId, version);
+      await requireTriggerMember(tx, caller.workspaceId, version);
+    }
     const [dedicated] = await tx<
       { id: string }[]
     >`select id from job_triggers where workspace_id=${caller.workspaceId}
@@ -1630,7 +1774,8 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await this.human(tx, caller, 'admin');
       await lockJobConfiguration(tx, caller.workspaceId, true);
-      const [row] = await tx`update job_triggers set status='disabled',updated_at=clock_timestamp()
+      const [row] =
+        await tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp()
         where workspace_id=${caller.workspaceId} and plan_id=${planId} and id=${triggerId} returning id`;
       if (!row) throw notFound('job trigger');
     });
@@ -1677,53 +1822,77 @@ export class Jobs {
     input: JobPreviewInput,
     surface: BuildSurface = 'rest',
   ) {
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const access = await this.authoringAccess(tx, caller, surface);
-      if (access.role === 'viewer')
-        throw forbidden('the workspace role cannot request a job preview');
-      const { workspaceId } = caller;
-      await lockJobConfiguration(tx, workspaceId);
-      const plan = await this.plan(tx, caller, planId, false, access.userId);
-      const version = await this.version(tx, workspaceId, planId, versionId);
-      const { draft } = await this.previewVersion(tx, caller, plan, version, access, surface);
-      if (draft) this.requireValidated(version);
-      const data = normalizedStartInput(version, input.input);
-      const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
-      if (input.focusRecordId && !focus) throw notFound('job preview focus');
-      await lockPlanRouting(tx, workspaceId, planId);
-      if (access.oauth)
-        await this.authoringAccess(
-          tx,
-          caller,
-          surface,
-          !!draft && jobDraftState(draft) === 'pending',
-        );
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.previewInTransaction(tx, caller, planId, versionId, input, surface),
+    );
+  }
+
+  async previewInTransaction(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+    surface: BuildSurface,
+    portable = false,
+    callSample?: AutomationCallSample,
+  ) {
+    const access = await this.authoringAccess(tx, caller, surface);
+    if (access.role === 'viewer')
+      throw forbidden('the workspace role cannot request a job preview');
+    const { workspaceId } = caller;
+    await lockJobConfiguration(tx, workspaceId);
+    const plan = await this.plan(tx, caller, planId, false, access.userId);
+    const version = await this.version(tx, workspaceId, planId, versionId);
+    const draft = portable
+      ? await findJobDraft(tx, workspaceId, { versionId })
+      : (await this.previewVersion(tx, caller, plan, version, access, surface)).draft;
+    if (
+      portable &&
+      (!draft ||
+        draft.member_id !== access.userId ||
+        ['superseded', 'withdrawn'].includes(jobDraftState(draft)))
+    )
+      throw notFound('current job draft');
+    if (draft) this.requireValidated(version);
+    const data = normalizedStartInput(version, input.input);
+    const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
+    if (input.focusRecordId && !focus) throw notFound('job preview focus');
+    await lockPlanRouting(tx, workspaceId, planId);
+    if (access.oauth)
+      await this.authoringAccess(
+        tx,
+        caller,
+        surface,
+        !!draft && jobDraftState(draft) === 'pending',
+      );
+    if (!portable)
       await recheckCliDataWrite(tx, workspaceId, access.cli, 'editor', {
         kind: 'Previewed job plans',
         detail: `Queued a preview for plan ${planId}, version ${versionId}`,
       });
-      const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
+    const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
         from job_previews where workspace_id=${workspaceId} and plan_id=${planId}
         and requester_id=${access.userId} and status in ('queued','running')`;
-      if ((pending?.count ?? 0) >= 3)
-        throw new AppError(429, 'job_preview_limit', 'wait for one of your pending previews');
-      const permissions = jobAccess(
-        await getSchema(tx, workspaceId),
-        version.grant_ceiling,
-        undefined,
-        await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
-      );
-      return createJobPreview(
-        tx,
-        workspaceId,
-        access.userId,
-        version,
-        focus,
-        data,
-        permissions,
-        access.oauth,
-      );
-    });
+    if ((pending?.count ?? 0) >= 3)
+      throw new AppError(429, 'job_preview_limit', 'wait for one of your pending previews');
+    const permissions = jobAccess(
+      await getSchema(tx, workspaceId),
+      version.grant_ceiling,
+      undefined,
+      await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
+    );
+    return createJobPreview(
+      tx,
+      workspaceId,
+      access.userId,
+      version,
+      focus,
+      data,
+      permissions,
+      access.oauth,
+      callSample,
+    );
   }
 
   getPreview(
@@ -1900,6 +2069,7 @@ export class Jobs {
     planId: string,
     input: JobBulkPrepareInput,
     identity: { userId: string; credential: string },
+    lockAccounts = true,
   ) {
     const { workspaceId } = caller;
     if ((await this.plan(tx, caller, planId)).kind !== 'shared') throw notFound('job plan');
@@ -1911,6 +2081,7 @@ export class Jobs {
       workspaceId,
       version.grant_ceiling.tools,
       identity.userId,
+      { lock: lockAccounts },
     );
     await lockJobConfiguration(tx, workspaceId);
     const plan = await this.plan(tx, caller, planId);
@@ -1983,19 +2154,42 @@ export class Jobs {
     const input = bulkInput(raw);
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       await this.proposer(tx, caller, surface, userId, 'the member cannot prepare a record action');
-      const review = await this.prepareRecordBatch(tx, caller, planId, input, {
+      return this.stageBulkReviewInTransaction(tx, caller, planId, input, userId);
+    });
+  }
+
+  /** Portable callers already hold the configuration lock. The browser rechecks all accounts at Start. */
+  async stageBulkReviewInTransaction(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    input: JobBulkPrepareInput,
+    userId: string,
+    portable = false,
+  ) {
+    const { workspaceId } = caller;
+    input = bulkInput(input);
+    const review = await this.prepareRecordBatch(
+      tx,
+      caller,
+      planId,
+      input,
+      {
         userId,
         credential: 'proposal-only',
-      });
-      if (review.voiceUnavailable) throw changedJobVoice();
-      await lockPlanRouting(tx, workspaceId, planId);
-      const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
-        from job_bulk_reviews where workspace_id=${workspaceId} and plan_id=${planId}
-        and requester_id=${userId} and receipt is null and expires_at>clock_timestamp()`;
-      if ((pending?.count ?? 0) >= 10)
-        throw new AppError(429, 'job_review_limit', 'finish a pending review first');
-      return saveBulkReview(tx, workspaceId, userId, planId, { ...input, input: review.input });
-    });
+      },
+      !portable,
+    );
+    if (review.voiceUnavailable) throw changedJobVoice();
+    await lockPlanRouting(tx, workspaceId, planId);
+    const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
+        from job_bulk_reviews b where b.workspace_id=${workspaceId} and b.plan_id=${planId}
+        and b.requester_id=${userId} and b.receipt is null and b.expires_at>clock_timestamp()
+        and not exists(select 1 from automation_requests a where a.workspace_id=b.workspace_id
+          and a.bulk_review_id=b.id and a.cancelled_at is not null)`;
+    if ((pending?.count ?? 0) >= 10)
+      throw new AppError(429, 'job_review_limit', 'finish a pending review first');
+    return saveBulkReview(tx, workspaceId, userId, planId, { ...input, input: review.input });
   }
 
   async getBulkStartReview(caller: Caller, planId: string, id: string) {
@@ -2031,6 +2225,9 @@ export class Jobs {
       if (review.status === 'expired')
         throw new AppError(410, 'job_review_expired', 'prepare the record action again');
       if (cli) {
+        const [authoring] = await tx`select 1 from automation_requests
+          where workspace_id=${caller.workspaceId} and bulk_review_id=${id}`;
+        if (authoring) throw forbidden('Open the browser review to start these jobs.');
         const prepared = await this.prepareRecordBatch(tx, caller, planId, review.input, identity);
         approvalProof = prepared.approvalProof;
       }
@@ -2109,6 +2306,12 @@ export class Jobs {
     const concurrent = await replay();
     if (concurrent) return concurrent;
     if (prepared.voiceUnavailable) throw changedJobVoice();
+    if (source === 'review') {
+      const [cancelled] = await tx`select 1 from automation_requests
+        where workspace_id=${workspaceId} and bulk_review_id=${key} and cancelled_at is not null`;
+      if (cancelled)
+        throw new AppError(410, 'job_review_expired', 'This automation request was cancelled.');
+    }
     if (expiresAt && expiresAt <= (await jobClock(tx)))
       throw new AppError(410, 'job_review_expired', 'prepare the record action again');
     if (!matchApproval(input.approvalProof, prepared.approvalProof))
@@ -2577,42 +2780,55 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.controlMember(tx, caller, 'read');
       if (!identity.canWrite) throw forbidden('previewing a trigger needs an editor');
-      const plan = await this.plan(tx, caller, planId, identity.admin);
-      const schema = await getSchema(tx, caller.workspaceId);
-      if (source.kind === 'inbound_call')
-        throw fieldError('call follow-up only starts from new answered calls');
-      const spec =
-        source.kind === 'schedule'
-          ? source.records
-          : source.kind === 'record_event'
-            ? source.focus && { ...source.focus, reenter: 'always' as const }
-            : {
-                objectTypeId: source.objectTypeId,
-                filter: source.filter,
-                reenter: 'always' as const,
-              };
-      if (!spec) throw fieldError('only a trigger that names records can be previewed');
-      const query = sweepQuery(tx, caller.workspaceId, schema, spec);
-      if (query.object.isEvent) throw fieldError('a trigger filter needs a visible record type');
-      const [version] = plan.active_version_id
-        ? await tx<
-            JobVersion[]
-          >`select * from job_plan_versions where workspace_id=${caller.workspaceId}
-            and id=${plan.active_version_id}`
-        : [];
-      const stop = version?.rules?.stopWhen;
-      let stopClause = tx`false`;
-      if (stop) {
-        try {
-          const stopObject = jobFilterObject(schema, stop.objectTypeId);
-          stopClause = tx`exists (select 1 from records r where ${jobFilterClause(tx, caller.workspaceId, schema, stopObject, stop.filter)} and r.id=f.focus)`;
-        } catch {
-          stopClause = tx`true`;
-        }
+      return this.previewTriggerInTransaction(tx, caller, planId, source, identity.userId);
+    });
+  }
+
+  async previewTriggerInTransaction(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    source: JobTriggerSource,
+    userId: string,
+    candidateId?: string,
+  ): Promise<JobTriggerPreview> {
+    const plan = await this.plan(tx, caller, planId, false, userId);
+    const schema = await getSchema(tx, caller.workspaceId);
+    if (source.kind === 'inbound_call')
+      throw fieldError('call follow-up only starts from new answered calls');
+    const spec =
+      source.kind === 'schedule'
+        ? source.records
+        : source.kind === 'record_event'
+          ? source.focus && { ...source.focus, reenter: 'always' as const }
+          : {
+              objectTypeId: source.objectTypeId,
+              filter: source.filter,
+              reenter: 'always' as const,
+            };
+    if (!spec) throw fieldError('only a trigger that names records can be previewed');
+    const query = sweepQuery(tx, caller.workspaceId, schema, spec);
+    if (query.object.isEvent) throw fieldError('a trigger filter needs a visible record type');
+    const versionId = candidateId ?? plan.active_version_id;
+    const [version] = versionId
+      ? await tx<
+          JobVersion[]
+        >`select * from job_plan_versions where workspace_id=${caller.workspaceId}
+            and plan_id=${planId} and id=${versionId}`
+      : [];
+    const stop = version?.rules?.stopWhen;
+    let stopClause = tx`false`;
+    if (stop) {
+      try {
+        const stopObject = jobFilterObject(schema, stop.objectTypeId);
+        stopClause = tx`exists (select 1 from records r where ${jobFilterClause(tx, caller.workspaceId, schema, stopObject, stop.filter)} and r.id=f.focus)`;
+      } catch {
+        stopClause = tx`true`;
       }
-      const reenter = spec.reenter;
-      const days = typeof reenter === 'object' ? reenter.afterDays : 0;
-      const [counts] = await tx<{ matched: number; would_start: number }[]>`
+    }
+    const reenter = spec.reenter;
+    const days = typeof reenter === 'object' ? reenter.afterDays : 0;
+    const [counts] = await tx<{ matched: number; would_start: number }[]>`
         with m as (select r.id,${query.focus} as focus from records r where ${query.where}),
         f as (select distinct focus from m where focus is not null)
         select (select count(*)::integer from m) as matched,
@@ -2622,25 +2838,21 @@ export class Jobs {
                 or (${reenter !== 'always'} and j.ended_at is not null
                   and (${reenter === 'never'} or j.ended_at>clock_timestamp()-${days}*interval '24 hours'))))
             and not ${stopClause}) as would_start`;
-      const sample = await tx<{ id: string; label: string | null }[]>`
+    const sample = await tx<{ id: string; label: string | null }[]>`
         select r.id,r.label from records r where ${query.where} order by r.id limit 5`;
-      const cap =
-        source.kind === 'schedule'
-          ? ((spec as { maxStarts?: number }).maxStarts ?? JOB_SWEEP_DEFAULT_STARTS)
-          : Infinity;
-      return {
-        matched: counts?.matched ?? 0,
-        sample,
-        wouldStart: Math.min(
-          counts?.would_start ?? 0,
-          cap,
-          Math.max(
-            0,
-            JOB_PLAN_LIVE_JOBS_MAX - (await liveJobCount(tx, caller.workspaceId, plan.id)),
-          ),
-        ),
-      };
-    });
+    const cap =
+      source.kind === 'schedule'
+        ? ((spec as { maxStarts?: number }).maxStarts ?? JOB_SWEEP_DEFAULT_STARTS)
+        : Infinity;
+    return {
+      matched: counts?.matched ?? 0,
+      sample,
+      wouldStart: Math.min(
+        counts?.would_start ?? 0,
+        cap,
+        Math.max(0, JOB_PLAN_LIVE_JOBS_MAX - (await liveJobCount(tx, caller.workspaceId, plan.id))),
+      ),
+    };
   }
 
   async stop(caller: Caller, jobId: string): Promise<JobView> {

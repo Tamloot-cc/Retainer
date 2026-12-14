@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
-import { CUSTOMER_UNANSWERED, FIELD_TYPES, FIELD_VALUE_FORMATS } from '@retainer/shared';
+import {
+  AUTOMATION_TOOLS,
+  CUSTOMER_UNANSWERED,
+  FIELD_TYPES,
+  FIELD_VALUE_FORMATS,
+} from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
 import { schemaOperationSchema } from '../../src/schema-engine/operations.js';
@@ -48,6 +53,8 @@ const TOOLS = [
   'describe_schema',
   'download_file',
   'finalize_file',
+  'get_automation',
+  'get_automation_capabilities',
   'get_build_status',
   'get_calendar',
   'get_change',
@@ -396,6 +403,7 @@ describe('the discover_schema guide', () => {
       const cardinalities = ['many_to_one', 'many_to_many', 'one_to_many'];
       const known = new Set<string>([
         ...TOOLS,
+        ...AUTOMATION_TOOLS,
         ...operations,
         ...FIELD_TYPES,
         ...GUIDE_NAMES,
@@ -403,9 +411,7 @@ describe('the discover_schema guide', () => {
         'this_quarter',
         'voice_agent',
         'find_times',
-        ...(name === 'automations'
-          ? ['get_job_capabilities', 'get_job_reuse_context', 'prepare_job', 'inbound_call']
-          : []),
+        ...(name === 'automations' ? ['inbound_call', 'one_off', 'voice_agent'] : []),
         ...(name === 'jobs'
           ? [
               ...JOB_GUIDE_TOOLS,
@@ -432,12 +438,11 @@ describe('the discover_schema guide', () => {
       const entry: Record<string, string[]> = {
         automations: [
           'list_automations',
-          'get_job_capabilities',
-          'get_voice_agent_capabilities',
-          'get_job_reuse_context',
-          'prepare_job',
-          'prepare_build',
-          'get_build_status',
+          'get_automation_capabilities',
+          'get_automation',
+          'get_automation_status',
+          'prepare_automation',
+          'preview_automation',
           'inbound_call',
         ],
         dashboards: ['check_dashboard'],

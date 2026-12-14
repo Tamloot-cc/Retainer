@@ -274,27 +274,18 @@ send tool, ask for an available alternative.
 
 ### When the voice still needs to be built
 
-1. **Voice draft.** Prepare the voice definition with `prepare_build` and
-   keep the intended job's goal and start description in the private
-   conversation in `prepare_build.jobSetup`. Show “Follow-up
-   proposed · waiting for publication”. There is no job draft yet.
-2. **Published.** After an admin publishes the kept proposal, resolve the
-   real voice, number or line and prepare the exact job with `prepare_job`.
-   Supply `voiceBuildId` when resuming a voice prepared in this chat.
-   Retainer verifies the kept proposal's exact active version and returns
-   the current job review on retry, following any revisions. If the last
-   review was withdrawn before it went live, prepare a fresh job for approval.
-   For a voice already published before the chat, start here with its current
-   version from capabilities.
-3. **Job ready.** Review and Start once, or obtain any required consent,
-   approve the reusable plan and enable its rule.
+1. **Voice draft.** Use `prepare_automation` with the full Voice definition
+   and the Job goal, start description and direction in `jobSetup`. The
+   request is private to the workspace member and persists across clients.
+2. **Published.** Review and propose the Voice. An admin publishes it, then
+   an operator attaches the line when needed. Look up the same request,
+   refresh capabilities, and continue its Job step using its current revision.
+3. **Job ready.** Review and Start once, or collect consent, approve the
+   shared plan and enable its rule.
 
-Show what is live and what remains. **Continue setup** checks the saved
-build ID and current publication, refreshes capabilities and resumes in
-an interactive turn. Ask for missing context. Reopen an existing job draft
-by ID. Publication never launches a background model or enables a rule.
-A changed proposal, line or account requires fresh review. If job setup
-fails, the published line keeps answering.
+See [automation authoring](automation-authoring.md) for inputs, the edit and
+approval rules, and client support.
+
 
 ## 7. Incoming calls with follow-up
 
@@ -412,21 +403,11 @@ transcripts, phone numbers or private inputs.
 
 ### Authoring surfaces
 
-| Surface | Contract |
-| --- | --- |
-| Web and CLI Chat | New sessions get the Jobs and build tools and a shared automation guide. Web renders review cards. CLI Chat gives review URLs. |
-| MCP | Add read-only `list_automations` with the list filters, so agents can find every automation, including one that only answers calls. The existing job, voice agent and build tools do the authoring, with their ownership checks. |
-| CLI | No new commands. Use the existing `jobs`, `job-plans`, `job-plan` and `build` commands. |
-| REST and SDK | Extend the draft, review, start and trigger source types and validators together. Capabilities expose eligible agents, active versions, lines, event and contact types, without unrelated numbers. |
+[Automation authoring](automation-authoring.md#3-one-contract-for-every-client)
+defines the shared discovery, detail, preparation, preview and status
+contract for Chat, MCP, REST, SDK and the public CLI. Web Chat renders inline
+reviews. All clients receive browser links for the remaining decisions.
 
-Expose availability per feature and publication status to the authorized
-preparer. Bind dependent reviews to the voice version and verify it under
-lock at activation. Explain how to recover from stale reviews or conflicts.
-
-Follow [Architecture](../../ARCHITECTURE.md). Mount the list even with
-Jobs disabled. Pass availability into `reads`. Lock conversations before jobs and
-preserve record and plan lock order. Update `retainer_jobs_due` for missed
-starts and pending inbound feeds.
 
 ## 9. Delivery
 

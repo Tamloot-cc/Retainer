@@ -143,7 +143,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
             disabled={reschedule.isPending}
             onClick={() =>
               reschedule.mutate(
-                `Help me schedule my one-off job ${job.id} again. Read its goal with get_job_reuse_context. Confirm the target and ask for a new time, then prepare a fresh one-off draft for review. Leave the original job alone.`,
+                `Help me schedule my one-off job ${job.id} again. Read its owner-visible goal with get_automation. Confirm the target and ask for a new time, then prepare a fresh one-off draft for review. Leave the original job alone.`,
               )
             }
           >

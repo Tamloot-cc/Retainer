@@ -9,6 +9,7 @@ import { jobGrantCeiling } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { startTiming } from '../job-runtime/start-time.js';
 import type { JobVersion } from '../job-runtime/types.js';
+import { currentRouting, type RoutingReview } from './edit-routing.js';
 
 export type JobDraftRow = {
   id: string;
@@ -28,11 +29,13 @@ export type JobDraftRow = {
   started_job_id: string | null;
   proposed_triggers: NonNullable<Extract<JobAuthoringInput, { kind: 'shared' }>['triggers']>;
   applied_triggers: Record<string, string>;
+  routing_review: RoutingReview | null;
   slug: string;
   validation: JobVersion['validation'];
   approved_at: Date | null;
   withdrawn_at: Date | null;
   archived: boolean;
+  cancelled_at: Date | null;
 };
 
 export async function findJobDraft(
@@ -85,9 +88,28 @@ function validationProblems(validation: JobVersion['validation']) {
 export function jobDraftState(row: JobDraftRow): JobDraftStatus['state'] {
   if (row.started_job_id) return 'started';
   if (row.successor_id) return 'superseded';
-  if (row.withdrawn_at || row.archived) return 'withdrawn';
+  if (row.withdrawn_at || row.archived || row.cancelled_at) return 'withdrawn';
   if (row.approved_at) return 'approved';
   return 'pending';
+}
+
+/** A routing replacement leaves its base version live until activation. */
+export const draftCanActivate = (row: JobDraftRow, activeVersionId: string | null) =>
+  activeVersionId === row.version_id ||
+  (row.routing_review?.kind === 'replace' && activeVersionId === row.base_version_id);
+
+/** An edit's review is stale once its plan's routing moves, until its version is live. */
+export async function routingReviewStale(
+  tx: Tx,
+  workspaceId: string,
+  draft: JobDraftRow,
+  activeVersionId: string | null,
+) {
+  return (
+    !!draft.routing_review &&
+    activeVersionId !== draft.version_id &&
+    draft.routing_review.digest !== (await currentRouting(tx, workspaceId, draft.plan_id)).digest
+  );
 }
 
 export function draftStartInput(row: JobDraftRow): JobPrepareInput {
@@ -98,6 +120,23 @@ export function draftStartInput(row: JobDraftRow): JobPrepareInput {
     ...startTiming(row),
     input: row.start_input,
   };
+}
+
+/** The member's own one-off, which only they can reuse or repeat. */
+export async function ownedOneOff(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+  ownerId: string | null,
+) {
+  const [job] = await tx<
+    { version_id: string; name: string; goal: string; completion_criteria: string }[]
+  >`select j.version_id,v.name,v.goal,v.completion_criteria from jobs j
+    join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId} and j.plan_kind='one_off'
+      and p.owner_user_id=${ownerId} and j.authority->>'principalUserId'=${ownerId}`;
+  return job;
 }
 
 export function jobAuthoringDefinition(version: JobVersion): JobPlanAuthoring['definition'] {

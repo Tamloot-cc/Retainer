@@ -1,4 +1,24 @@
 import type {
+  AutomationCapabilities,
+  AutomationDetail,
+  AutomationPrepareInput,
+  AutomationPreviewInput,
+  AutomationPreviewResult,
+  AutomationRef,
+  AutomationStatus,
+} from '@retainer/shared';
+
+export type {
+  AutomationCapabilities,
+  AutomationDetail,
+  AutomationPrepareInput,
+  AutomationPreviewInput,
+  AutomationPreviewResult,
+  AutomationRef,
+  AutomationStatus,
+} from '@retainer/shared';
+
+import type {
   BindingWriteStamp,
   ExtensionAuthorization,
   ExtensionAuthorizationCompletion,
@@ -355,7 +375,6 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       feature: 'voice_agent';
       definition: import('@retainer/shared').VoiceAgentDefinition;
       target?: { id: string; expectedVersionId: string | null };
-      jobSetup?: { goal: string; start: string };
     }
 );
 export type PrepareBuildResult =
@@ -369,7 +388,6 @@ export type PrepareBuildResult =
       previewPath: string;
       previewUrl?: string;
       previewInstructions?: string;
-      hasJobSetup?: true;
       reviewAccess?: string;
       summary: {
         count?: number;
@@ -392,6 +410,7 @@ export type FeatureBuildReview = {
   status: 'pending' | 'kept' | 'expired';
   receipt?: FeatureBuildReceipt;
   voicePublication?: VoicePublication;
+  separatePublication?: true;
   target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
   actions?: FeatureBuildAction[];
   problems?: FeatureBuildProblem[];
@@ -770,6 +789,33 @@ export class RetainerClient {
     ...params
   }: PageOptions & { filter?: AutomationFilter; q?: string } = {}) {
     return this.get<AutomationPage>('/v1/automations', params, signal);
+  }
+  getAutomation({ kind, id }: AutomationRef, { signal, ...params }: PageOptions = {}) {
+    return this.get<AutomationDetail>(
+      `/v1/automations/${kind}/${encodeURIComponent(id)}`,
+      params,
+      signal,
+    );
+  }
+  automationCapabilities(signal?: AbortSignal) {
+    return this.get<AutomationCapabilities>('/v1/automations/capabilities', {}, signal);
+  }
+  prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
+    return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
+  }
+  getAutomationStatus(id: string, signal?: AbortSignal) {
+    return this.get<AutomationStatus>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/status`,
+      {},
+      signal,
+    );
+  }
+  previewAutomation(id: string, input: AutomationPreviewInput, signal?: AbortSignal) {
+    return this.post<AutomationPreviewResult>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/preview`,
+      input,
+      signal,
+    );
   }
   voiceUsedBy(id: string, { signal, ...params }: PageOptions = {}) {
     return this.get<AutomationPage>(

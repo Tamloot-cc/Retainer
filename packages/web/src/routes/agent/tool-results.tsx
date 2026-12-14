@@ -1,5 +1,6 @@
 import type { FeatureBuildKind } from '@retainer/sdk';
 import {
+  automationSetupSummary,
   type JobDraftCard,
   jobDraftCard,
   jobDraftReference,
@@ -22,16 +23,20 @@ const JobBulkReviewCard = lazy(() =>
   import('../jobs/bulk-review.js').then((module) => ({ default: module.JobBulkReviewCard })),
 );
 
+const AutomationSetup = lazy(() =>
+  import('../automations/setup.js').then((module) => ({ default: module.AutomationSetup })),
+);
+
 type BuildResult = {
   type: 'build';
   draftId: string;
   feature: FeatureBuildKind;
   title: string;
-  hasJobSetup?: boolean;
 };
 
 export type ToolCard =
   | BuildResult
+  | { type: 'automation'; draftId: string }
   | { type: 'job'; draft: JobDraftCard; draftId: string }
   | { type: 'job-draft'; draftId: string }
   | { type: 'job-bulk'; planId: string; draftId: string };
@@ -40,6 +45,12 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
+    if (name === 'prepare_automation' || name === 'get_automation_status') {
+      const id = automationSetupSummary.shape.requestId.safeParse(
+        (part.output as { requestId?: unknown } | null)?.requestId,
+      );
+      return id.success ? [{ type: 'automation', draftId: id.data }] : [];
+    }
     if (name === 'prepare_job_bulk_start') {
       const output = part.output as { planId?: unknown; reviewId?: unknown } | null;
       const uuid = jobPrepareInput.shape.expectedVersionId;
@@ -77,7 +88,6 @@ export function toolCards(message: ChatMessage): ToolCard[] {
         type: 'build',
         draftId: output.draftId,
         title: output.title,
-        ...(output.hasJobSetup === true && { hasJobSetup: true }),
         feature: output.feature as FeatureBuildKind,
       },
     ];
@@ -106,10 +116,10 @@ export function ToolResultCards({
           title={card.title}
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
-          hasJobSetup={card.hasJobSetup}
-          onContinueSetup={onContinueSetup}
         />
-      ) : answering ? null : card.type === 'job' ? (
+      ) : answering ? null : card.type === 'automation' ? (
+        <AutomationSetup requestId={card.draftId} inline onContinue={onContinueSetup} />
+      ) : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />
       ) : card.type === 'job-draft' ? (
         <StoredJobDraftCard draftId={card.draftId} />

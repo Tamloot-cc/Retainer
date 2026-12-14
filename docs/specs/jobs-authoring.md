@@ -193,14 +193,17 @@ an enabled trigger.
 
 ### Combined calling setup
 
-An interactive Web or CLI Chat can use `prepare_build.jobSetup` for the
-private goal and start condition of a job that depends on a new voice.
-Keep and publish the voice through the existing admin review. Continue
-from `get_build_status` and fresh capabilities. When the proposal's
-published version is active, pass its build ID as `prepare_job.voiceBuildId`.
-Retainer returns the same initial job draft on retry. Refine that draft
-with `revisesDraftId`. The job, its member consent and its trigger have
-their own review decisions.
+Use [automation authoring](automation-authoring.md) for durable setup in
+any supported client. `prepare_automation` can save the private Job goal
+and start condition alongside a Voice draft. After the exact proposal
+is published, the same member can find it with `list_automations` and
+continue the request using current capabilities. The follow-up has
+its own consent, approval and activation decisions.
+
+An edit preserves current routing when routing is omitted. Submit
+`routing: { kind: "replace", triggers, pending }` to change the start
+rules and choose whether to drain or discard pending work. Review the
+new version first. Activation switches it and the proposed rules atomically.
 
 ## 5. Acceptance
 
