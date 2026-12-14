@@ -116,10 +116,10 @@ const noSweepCounts: SweepCounts = {
   capped: 0,
 };
 
-const occurrenceSource = {
-  sourceKind: 'record_change',
-  sourceScope: 'job_trigger_occurrences',
-} as const;
+const occurrenceScope = 'job_trigger_occurrences';
+/** Part of an occurrence's receipt key, so discarding and dispatching must agree on it. */
+const occurrenceKind = (triggerKind: string) =>
+  triggerKind === 'inbound_call' ? 'inbound_call' : 'record_change';
 const startHash = (recordId: string | null, versionId: string) =>
   requestHash({ recordId, versionId });
 
@@ -291,14 +291,12 @@ export class JobSources {
     if (occurrences.length) {
       const ids = occurrences.map((row) => row.id);
       const hashes = occurrences.map((row) => startHash(row.focus_record_id, row.version_id));
-      const kinds = occurrences.map(({ source_kind }) =>
-        source_kind === 'inbound_call' ? 'inbound_call' : occurrenceSource.sourceKind,
-      );
+      const kinds = occurrences.map((row) => occurrenceKind(row.source_kind));
       // One statement: callers hold the exclusive configuration lock that record writers wait on.
       await tx`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
         request_hash,disposition,ignored_reason)
         select ${workspaceId}::uuid,${planId}::uuid,o.kind,
-          ${occurrenceSource.sourceScope}::text,o.id,o.hash,'ignored',
+          ${occurrenceScope}::text,o.id,o.hash,'ignored',
           case when o.kind='inbound_call' then 'discarded_by_admin' end
         from unnest(${ids}::text[],${hashes}::text[],${kinds}::text[]) as o(id,hash,kind)`;
     }
@@ -345,9 +343,8 @@ export class JobSources {
         recordId: occurrence.focus_record_id,
         eventId: occurrence.event_id,
         triggerIds: occurrence.trigger_ids,
-        ...occurrenceSource,
-        sourceKind:
-          occurrence.source_kind === 'inbound_call' ? 'inbound_call' : occurrenceSource.sourceKind,
+        sourceKind: occurrenceKind(occurrence.source_kind),
+        sourceScope: occurrenceScope,
         sourceId: occurrence.id,
         cause: occurrence.cause,
         causeDepth: occurrence.cause_depth,
@@ -548,7 +545,9 @@ export class JobSources {
         where plan_id=${planId} and status='enabled' and source_kind in ('record_event','inbound_call')`;
       return 1;
     }
-    const [inbound] = await tx<InboundTrigger[]>`select id,status,source_spec,after_position::text
+    const [inbound] = await tx<
+      (InboundTrigger & { after_position: string })[]
+    >`select id,source_spec,after_position::text
       from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
         and source_kind='inbound_call' and status='enabled'`;
     const invalid = inbound && (await inboundLineProblem(tx, workspaceId, inbound.source_spec));
@@ -694,17 +693,17 @@ export class JobSources {
     if (!authority || !member || current.withdrawn_at) return ignore('authority_unavailable');
     if (source.recordId && !focus) return ignore('customer_unresolved');
     if (inbound) {
-      const [trigger] = await tx<
-        InboundTrigger[]
-      >`select id,status,source_spec,after_position::text from job_triggers
+      const [trigger] = await tx<InboundTrigger[]>`select id,source_spec from job_triggers
         where workspace_id=${workspaceId} and id=${source.triggerId} and plan_id=${source.planId}
-          and source_kind='inbound_call'`;
+          and source_kind='inbound_call' and status='enabled'`;
       if (!trigger || current.plan_status !== 'active') return ignore('trigger_inactive');
       const reason = await inboundDispatchProblem(tx, workspaceId, trigger, source.eventId, focus);
       if (reason) return ignore(reason);
     }
     // A trigger's filter is checked against the record as it is now (§7.1, §8.1).
+    // An inbound call trigger has none.
     if (
+      !inbound &&
       focus &&
       !(await this.passesFilter(
         tx,
@@ -747,26 +746,14 @@ export class JobSources {
       old ? 'delivered' : 'started',
       job.id,
     );
-    if (inbound && old && source.eventId) {
-      await appendJobInbox(
-        tx,
-        workspaceId,
-        job,
-        accepted,
-        'event',
-        { recordId: source.eventId },
-        source.cause,
-        source.causeDepth,
-      );
-      return 1;
-    }
+    const followUp = inbound && old && source.eventId ? { recordId: source.eventId } : undefined;
     await appendJobInbox(
       tx,
       workspaceId,
       job,
       accepted,
-      'start',
-      {
+      followUp ? 'event' : 'start',
+      followUp ?? {
         triggerId: source.triggerId,
         focusRecordId: focus,
         ...(source.eventId ? { eventId: source.eventId } : {}),

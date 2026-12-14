@@ -8,6 +8,10 @@ import type { TriggerSource } from './types.js';
 
 export type InboundCallSource = Extract<TriggerSource, { kind: 'inbound_call' }>;
 
+export function inboundSource(triggers: readonly { source: TriggerSource }[] = []) {
+  for (const { source } of triggers) if (source.kind === 'inbound_call') return source;
+}
+
 export async function inboundLineProblem(
   tx: Tx,
   workspaceId: string,
@@ -99,12 +103,7 @@ export async function ignoredInboundCall(
   log.info('inbound follow-up skipped', { reason });
 }
 
-export type InboundTrigger = {
-  id: string;
-  status: string;
-  source_spec: InboundCallSource;
-  after_position: string;
-};
+export type InboundTrigger = { id: string; source_spec: InboundCallSource };
 
 export async function captureInboundCall(
   tx: Tx,
@@ -146,7 +145,6 @@ export async function inboundDispatchProblem(
   eventId: string | null | undefined,
   focus: string | null,
 ) {
-  if (trigger.status !== 'enabled') return 'trigger_inactive';
   const source = trigger.source_spec;
   const invalid = await inboundLineProblem(tx, workspaceId, source);
   if (invalid) {

@@ -85,7 +85,6 @@ function KeptBuild({
         throw new Error(
           'The reviewed voice has changed. Reopen the setup and check the active voice.',
         );
-      return live;
     },
     onSuccess: () => onContinue?.(currentDraft),
   });

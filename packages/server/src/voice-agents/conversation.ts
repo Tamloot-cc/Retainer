@@ -329,12 +329,12 @@ export class CustomerConversations {
           }
         }
         const finish: CustomerFinish = { outcome: 'missed', summary: '', transcript: [] };
-        const [missed] = await tx<ConversationRow[]>`insert into customer_conversations
+        const [missed] = await tx<{ id: string }[]>`insert into customer_conversations
           (workspace_id, agent_id, version_id, line_id, provider_call_sid, channel, caller_number,
            status, admission_expires_at, deadline, ended_at, model, outcome, finish)
           values (${workspace}, ${agent.id}, ${version.id}, ${line.id}, ${call.callSid}, 'voice',
             ${number}, 'ended', now(), now(), now(), '{}', 'missed', ${tx.json(jsonValue(finish))})
-          returning *`;
+          returning id`;
         if (!missed) throw new Error('Missed call insertion returned no row');
         return { missed: { workspace, id: missed.id } };
       });

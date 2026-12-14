@@ -1109,16 +1109,7 @@ it('gives a callback to its live originating job even when another voice answers
   const caller = await world.publish({ ...world.definition, name: 'Appointment reminders' });
   const followUp = await receptionistFollowUp(world);
   await followUp.enable();
-  const types = required(
-    (
-      await jobCapabilities(world.sql, world.owner, {
-        catalog: new ExtensionCatalog().runtime,
-        model: false,
-        agent: false,
-        inboundCalls: true,
-      })
-    ).inboundCalls?.[0],
-  );
+  const { objectTypeId, focus } = followUp.input.source;
   const generic = await plan(world, {
     shared: true,
     calls: false,
@@ -1129,7 +1120,7 @@ it('gives a callback to its live originating job even when another voice answers
     expectedVersionId: generic.version.id,
     mode: 'start',
     keyMode: 'record',
-    source: { kind: 'record_event', objectTypeId: types.objectTypeId, focus: types.focus },
+    source: { kind: 'record_event', objectTypeId, focus },
   });
   const callSid = sid();
   world.dialer.place.mockResolvedValue({ callSid });

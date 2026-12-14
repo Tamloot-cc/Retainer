@@ -284,12 +284,12 @@ export class CustomerLines {
             },
           ],
         };
-        const [row] = await tx<ConversationRow[]>`insert into customer_conversations
+        const [row] = await tx<{ id: string }[]>`insert into customer_conversations
           (workspace_id, agent_id, version_id, line_id, channel, caller_number, status,
            admission_expires_at, deadline, ended_at, model, outcome, finish)
           values (${workspace}, ${agent.id}, ${version}, ${line.id}, 'text', ${from}, 'ended',
             now(), now(), now(), '{}', 'missed', ${tx.json(jsonValue(finish))})
-          returning *`;
+          returning id`;
         if (!row) throw new Error('Missed conversation insertion returned no row');
         await this.file(tx, workspace, row.id, message.sid, text, attachment, 'failed');
         return { workspace, conversation: row.id, logMissed: true };

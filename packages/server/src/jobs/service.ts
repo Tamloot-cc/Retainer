@@ -69,7 +69,11 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
-import { type InboundCallSource, inboundLineProblem } from '../job-runtime/inbound-calls.js';
+import {
+  type InboundCallSource,
+  inboundLineProblem,
+  inboundSource,
+} from '../job-runtime/inbound-calls.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeMissedStart,
@@ -822,21 +826,20 @@ export class Jobs {
           : null;
       if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
       const triggers = draft.kind === 'shared' ? (draft.triggers ?? []) : [];
-      const inbound = triggers.find(({ source }) => source.kind === 'inbound_call');
-      if (inbound?.source.kind === 'inbound_call') {
+      const inbound = inboundSource(triggers);
+      if (inbound) {
         if (triggers.length !== 1 || version.recordAction)
           throw fieldError(
             'a call follow-up needs a dedicated plan without other triggers or a record button',
           );
-        if (inbound.mode !== 'start' || inbound.keyMode !== 'record')
+        if (triggers[0]?.mode !== 'start' || triggers[0].keyMode !== 'record')
           throw fieldError('a call follow-up starts one job per contact');
         if (!version.grantCeiling.triggerMember)
           throw fieldError('a call follow-up needs a member to act for');
-        await requireInboundLine(tx, workspaceId, inbound.source);
+        await requireInboundLine(tx, workspaceId, inbound);
       }
       if (publication) {
-        const dependency =
-          inbound?.source.kind === 'inbound_call' ? inbound.source : version.grantCeiling.calls;
+        const dependency = inbound ?? version.grantCeiling.calls;
         if (
           !publication.published ||
           dependency?.agentId !== publication.agent_id ||
@@ -1217,11 +1220,8 @@ export class Jobs {
         throw staleVersion();
       this.requireValidated(version);
       await requireReviewedVoice(tx, workspaceId, version);
-      const inbound = review?.proposed_triggers.find(
-        ({ source }) => source.kind === 'inbound_call',
-      );
-      if (inbound?.source.kind === 'inbound_call')
-        await requireInboundLine(tx, workspaceId, inbound.source);
+      const inbound = inboundSource(review?.proposed_triggers);
+      if (inbound) await requireInboundLine(tx, workspaceId, inbound);
       const named = version.grant_ceiling.triggerMember;
       if (
         named &&

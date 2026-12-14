@@ -467,15 +467,8 @@ export class FeatureBuilds {
     return exists ? receipt : receiptWithoutSavedItem(receipt);
   }
 
-  private async publication(tx: Tx, draft: Draft, receipt: { draftId: string }) {
-    if (
-      draft.feature !== 'voice_agent' ||
-      !('savedId' in receipt) ||
-      !('revision' in receipt) ||
-      typeof receipt.savedId !== 'string' ||
-      typeof receipt.revision !== 'string'
-    )
-      return {};
+  private async publication(tx: Tx, draft: Draft, receipt: Partial<Receipt>) {
+    if (draft.feature !== 'voice_agent' || !receipt.savedId || !receipt.revision) return {};
     const [proposal] = await tx<
       { published_version_id: string | null; active_version_id: string | null; current: boolean }[]
     >`

@@ -87,8 +87,7 @@ export async function deliverJobCall(
   call: CallForJobs,
   result: { outcome: CustomerOutcome; summary: string; eventId: string | null },
 ) {
-  // Nobody spoke on a missed call, so it answers nothing. It is also logged under the
-  // ingress lock, which is taken after a job.
+  // Nobody spoke on a missed call, so it answers nothing.
   if (call.channel !== 'voice' || result.outcome === 'missed') return;
   // An event that could not be logged may be logged by a later retry. The job heard once.
   const [settled] = await tx`select 1 from customer_conversations

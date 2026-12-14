@@ -282,11 +282,14 @@ export async function listAutomations(
         from assigned_questions q where not exists (select 1 from visible_jobs j where j.id=q.job_id)
       ),
       candidates as (
-        select w.*,v.review_at,case when ${!!voiceId} and f.agent_id::text=${voiceId ?? null}
-          then jsonb_build_array(f.detail) end as follow_ups
+        select w.*,v.review_at,${
+          voiceId
+            ? tx`case when f.agent_id::text=${voiceId} then jsonb_build_array(f.detail) end`
+            : tx`null::jsonb`
+        } as follow_ups
         from work_rows w
         left join voices v on not v.standalone and v.carrier_kind=w.kind and v.carrier_id=w.id
-        left join follow_up_plans f on w.kind='plan' and f.plan_id=w.id
+        ${voiceId ? tx`left join follow_up_plans f on w.kind='plan' and f.plan_id=w.id` : tx``}
         union all select * from voice_rows where ${!voiceId}
         union all select q.*,null,null from question_rows q where ${filter !== 'completed' && !voiceId}
       ),

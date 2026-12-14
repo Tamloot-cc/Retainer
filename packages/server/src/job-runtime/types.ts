@@ -140,7 +140,6 @@ export type DeliveryReceipt = {
   disposition: 'started' | 'delivered' | 'ignored' | 'active_job_conflict';
   jobId: string | null;
   actionId: string | null;
-  ignoredReason?: string;
 };
 export type JobDeliverySource = {
   planId: string;

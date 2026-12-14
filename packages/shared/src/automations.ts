@@ -39,7 +39,6 @@ const callFollowUp = z.object({
   lastJobOutcome: z.string().nullable(),
   attention: z.array(attention),
 });
-export type CallFollowUp = z.infer<typeof callFollowUp>;
 
 const automationItem = z.object({
   ref: automationRef,

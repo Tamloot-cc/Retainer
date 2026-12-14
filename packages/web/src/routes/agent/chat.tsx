@@ -460,10 +460,16 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
     (exchangeKeys.current.get(question.id) ?? question.id) === replyOffer.questionId
       ? replyOffer.replies
       : [];
-  // Stable, so the memoized last answer doesn't render again on every keystroke.
+  // Stable, so the memoized answers don't render again on every keystroke.
   const again = useRef(() => {});
   again.current = () => send(lastQuestion);
   const retry = useCallback(() => again.current(), []);
+  const resumeSetup = useRef((_id: string) => {});
+  resumeSetup.current = (id) =>
+    send(
+      `Continue the automation setup from voice build ${id}. Check its saved publication and capabilities. Reopen any existing job draft before preparing another.`,
+    );
+  const continueSetup = useCallback((id: string) => resumeSetup.current(id), []);
   return (
     <Page
       layout="fill"
@@ -517,16 +523,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             stoppingMessageId={chat.stopping ? chat.messages.at(-1)?.id : undefined}
             mood={mood}
             onEdit={locked ? undefined : edit}
-            onContinueSetup={
-              locked || !session.jobsAvailable
-                ? undefined
-                : (id) => {
-                    if (!locked)
-                      send(
-                        `Continue the automation setup from voice build ${id}. Check its saved publication and capabilities. Reopen any existing job draft before preparing another.`,
-                      );
-                  }
-            }
+            onContinueSetup={locked || !session.jobsAvailable ? undefined : continueSetup}
             onRetry={retryable && lastQuestion ? retry : undefined}
             afterLastAnswer={
               replies.length > 0 ? (

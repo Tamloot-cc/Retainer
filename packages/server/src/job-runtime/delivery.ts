@@ -35,7 +35,6 @@ type ReceiptRow = {
   result_action_id: string | null;
   request_hash: string;
   approval_credential_ref: string | null;
-  ignored_reason: string | null;
 };
 const receipt = (row: ReceiptRow): DeliveryReceipt => ({
   id: row.id,
@@ -43,7 +42,6 @@ const receipt = (row: ReceiptRow): DeliveryReceipt => ({
   disposition: row.disposition,
   jobId: row.result_job_id,
   actionId: row.result_action_id,
-  ...(row.ignored_reason ? { ignoredReason: row.ignored_reason } : {}),
 });
 
 export async function lockJobConfiguration(tx: Tx, workspaceId: string, exclusive = false) {
