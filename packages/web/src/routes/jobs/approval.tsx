@@ -1,4 +1,10 @@
-import type { JobLimits, JobPlanVersion, PreparedJob, PreparedJobBatch } from '@retainer/shared';
+import type {
+  JobLimits,
+  JobPlanVersion,
+  JobStartAt,
+  PreparedJob,
+  PreparedJobBatch,
+} from '@retainer/shared';
 import { Fragment, type ReactNode } from 'react';
 import { api } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
@@ -6,6 +12,7 @@ import { Instructions, ReviewFields } from '../agent/automation.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { fieldLabel } from './input-fields.js';
 import { limitsText } from './plain.js';
+import { JobStartWindow, jobTimingCopy } from './start-window.js';
 
 type JobApprovalDetails = {
   /** What is being approved, such as "Shared job plan" or "Version 2". */
@@ -15,6 +22,7 @@ type JobApprovalDetails = {
   goal: string;
   /** The triggers in plain words, each with anything said under it, such as its match count. */
   when?: readonly { text: readonly string[]; summary?: string; note?: ReactNode }[];
+  startAt?: JobStartAt | null;
   /** The plan's rules in plain words: when a job stops, the gap between messages. */
   rules?: readonly string[];
   /** How many live jobs continue on this version once it is approved (§11.1). */
@@ -106,6 +114,7 @@ export function JobApproval({
   input?: PreparedJobBatch['input'];
 }) {
   const accounts = otherAccounts(details.accounts, details.access);
+  const timing = jobTimingCopy();
   const concise = !embedded && !!details.description && details.description !== details.goal;
   const instructions = (
     <>
@@ -135,6 +144,12 @@ export function JobApproval({
     <>
       <ReviewFields>
         {!concise && instructions}
+        {details.startAt !== undefined && (
+          <>
+            <dt>{details.startAt ? timing.timing : timing.start}</dt>
+            <dd>{details.startAt ? <JobStartWindow startAt={details.startAt} /> : timing.now}</dd>
+          </>
+        )}
         {details.when?.length ? (
           <>
             <dt>When</dt>

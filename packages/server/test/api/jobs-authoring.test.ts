@@ -3,8 +3,10 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { checkJobPlan } from '@retainer/runner/job';
 import { RetainerClient } from '@retainer/sdk';
 import {
+  type AutomationPage,
   JOB_AUTHORING_TOOLS,
   type JobAuthoringInput,
+  type JobDetail,
   type JobDraftReference,
   type JobDraftReview,
   type JobDraftStatus,
@@ -12,6 +14,7 @@ import {
   type JobPlanVersionInput,
   type JobPreviewReport,
   type JobStartReceipt,
+  jobStartAtForInstant,
   type PreparedJob,
 } from '@retainer/shared';
 import { expect, it } from 'vitest';
@@ -20,8 +23,10 @@ import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
 import { jobSdkDescription } from '../../src/jobs/check.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
+import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import {
   createOrganization,
@@ -32,7 +37,7 @@ import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { callTool } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { CODEX_CLIENT_ID, connect, fetchClientMetadata } from '../helpers/oauth.js';
 
 const db = useTestDatabase();
@@ -288,6 +293,323 @@ const oneOff = (f: Fixture, reason: string, revisesDraftId?: string) =>
 async function prepare(f: Fixture, body: JobAuthoringInput, key?: string, cookie?: string) {
   return json<JobDraftReference>(f.browser('/v1/job-drafts', body, cookie, key), 202);
 }
+
+async function scheduledDraft(f: Fixture, definition: JobPlanVersionInput = version) {
+  const draft = await prepare(f, {
+    ...oneOff(f, 'Schedule once'),
+    version: definition,
+    startAt: jobStartAtForInstant(new Date(Date.now() + 3_600_000), 'Asia/Jerusalem'),
+  });
+  await validate(f, draft);
+  return draft;
+}
+
+async function scheduledReview(f: Fixture, draft: JobDraftReference) {
+  const { start } = await review(f, draft);
+  if (!start?.input.startAt) throw new Error('Missing scheduled review');
+  const path = `/v1/job-plans/${draft.planId}/jobs`;
+  const prepared = await json<PreparedJob>(f.browser(`${path}/prepare`, start.input));
+  expect(prepared.startAt).toEqual(start.input.startAt);
+  const input = {
+    ...start.input,
+    startAt: start.input.startAt,
+    approvalProof: prepared.approvalProof,
+  };
+  return {
+    start,
+    path,
+    input,
+    confirm: () => json<JobStartReceipt>(f.browser(path, input, undefined, start.requestId), 202),
+  };
+}
+
+async function waitForDatabaseTime(at: string) {
+  await db.owner`select pg_sleep(greatest(0, extract(epoch from ${at}::timestamptz-clock_timestamp())))`;
+}
+
+it('signs timing outside executable input and replays concurrent Start confirmations after opening', async () => {
+  const f = await fixture();
+  const draft = await scheduledDraft(f);
+  const original = await scheduledReview(f, draft);
+  const { startAt, ...immediate } = original.input;
+  await db.owner`update workspaces set settings=jsonb_build_object('timeZone','America/New_York')
+    where id=${f.workspace.id}`;
+  expect(await json(f.browser(`/v1/job-drafts/${draft.draftId}`))).toMatchObject({ startAt });
+  expect(await json(f.browser('/v1/jobs/capabilities'))).toMatchObject({
+    timeZone: 'America/New_York',
+  });
+  expect(
+    (await f.browser(original.path, immediate, undefined, original.start.requestId)).status,
+  ).toBe(409);
+  expect(
+    (
+      await f.browser(
+        original.path,
+        {
+          ...original.input,
+          startAt: jobStartAtForInstant(new Date(startAt.at), 'UTC'),
+        },
+        undefined,
+        original.start.requestId,
+      )
+    ).status,
+  ).toBe(409);
+  const otherSession = await f.app.signIn(f.admin.profile);
+  expect(
+    (await f.browser(original.path, original.input, otherSession.cookie, original.start.requestId))
+      .status,
+  ).toBe(409);
+  expect((await f.browser('/v1/job-drafts', { ...shared(), startAt })).status).toBe(400);
+  expect(
+    (
+      await f.browser('/v1/job-drafts', {
+        ...oneOff(f, 'Old time'),
+        startAt: { at: '2025-12-01T10:00:00Z', timeZone: 'UTC' },
+      })
+    ).status,
+  ).toBe(409);
+
+  const next = await prepare(f, {
+    ...oneOff(f, 'Revise timing', draft.draftId),
+    startAt: { at: new Date(Date.now() + 3_600_000).toISOString(), timeZone: 'UTC' },
+  });
+  await validate(f, next);
+  const revised = await scheduledReview(f, next);
+  expect(
+    (
+      await f.browser(
+        revised.path,
+        {
+          ...revised.input,
+          approvalProof: original.input.approvalProof,
+        },
+        undefined,
+        revised.start.requestId,
+      )
+    ).status,
+  ).toBe(409);
+
+  // Advance only this fixture's draft to the approaching boundary, then read its exact proof.
+  await db.owner`update job_drafts set start_at=date_trunc('milliseconds',clock_timestamp())
+    +interval '4 seconds' where id=${next.draftId}`;
+  const upcoming = await scheduledReview(f, next);
+  const at = upcoming.input.startAt.at;
+  const held = await holdLock(
+    db,
+    (tx) => tx`select id from job_drafts where id=${next.draftId} for update`,
+  );
+  const first = upcoming.confirm();
+  try {
+    await lockWaiters(db, 1);
+    const second = upcoming.confirm();
+    try {
+      await lockWaiters(db, 2);
+      await waitForDatabaseTime(at);
+    } finally {
+      await held.release();
+    }
+    const [one, two] = await Promise.all([first, second]);
+    expect(two).toEqual(one);
+    expect(await upcoming.confirm()).toEqual(one);
+    expect(await json(f.browser(`${upcoming.path}/starts/${upcoming.start.requestId}`))).toEqual(
+      one,
+    );
+    expect(
+      await db.owner`select id,input,start_zone,
+      started_at<start_at as before_open,expires_at=start_at+interval '24 hours' as full_day
+      from jobs where plan_id=${next.planId}`,
+    ).toEqual([
+      {
+        id: one.jobId,
+        input: { reason: 'Revise timing' },
+        start_zone: 'UTC',
+        before_open: true,
+        full_day: true,
+      },
+    ]);
+    expect(await db.owner`select kind from job_inbox where job_id=${one.jobId}`).toEqual([
+      { kind: 'start' },
+    ]);
+  } finally {
+    await held.release();
+  }
+});
+
+it('holds an early delivery, discovers the queue at opening, and leases one batch while delivery and Stop race it', async () => {
+  const f = await fixture();
+  const { confirm } = await scheduledReview(f, await scheduledDraft(f));
+  const { jobId } = await confirm();
+  const path = `/v1/jobs/${jobId}`;
+  const engine = new JobEngine(f.sql);
+  const executor = db.connect({ role: 'retainer_executor' });
+  const due = async () => (await discoverJobWorkspaces(executor, 500)).includes(f.workspace.id);
+  const note = (text: string) => f.browser(`${path}/deliveries`, { text }, undefined, randomUUID());
+  const active = async (cookie?: string) =>
+    (
+      await json<AutomationPage>(f.browser('/v1/automations?filter=active', undefined, cookie))
+    ).items.find(({ ref }) => ref.id === jobId);
+
+  const [early, delivered] = await Promise.all([
+    engine.claim(f.workspace.id, jobId),
+    note('Early reply'),
+  ]);
+  expect(early).toBeNull();
+  expect(delivered.status).toBe(202);
+  expect(await due()).toBe(false);
+  expect(await active()).toMatchObject({
+    state: 'scheduled',
+    start: { timeZone: 'Asia/Jerusalem' },
+  });
+  expect(await active(f.named.cookie)).toBeUndefined();
+  expect(await db.owner`select id from job_runs where job_id=${jobId}`).toHaveLength(0);
+
+  const [opening] = await db.owner<{ start_at: Date }[]>`update jobs
+    set start_at=date_trunc('milliseconds',clock_timestamp())+interval '1 second'
+    where id=${jobId} returning start_at`;
+  if (!opening) throw new Error('Missing opening');
+  await waitForDatabaseTime(opening.start_at.toISOString());
+  expect(await due()).toBe(true);
+  expect(await active()).toMatchObject({ state: 'queued' });
+  const [first, second, received, stopped] = await Promise.all([
+    engine.claim(f.workspace.id, jobId),
+    engine.claim(f.workspace.id, jobId),
+    note('In-window note'),
+    f.browser(`${path}/stop`, {}),
+  ]);
+  expect([202, 409]).toContain(received.status);
+  expect(stopped.status).toBe(200);
+  const runs = [first, second].filter((run) => run !== null);
+  expect(runs.length).toBeLessThanOrEqual(1);
+  for (const claim of runs) {
+    expect(claim.run.claimed_at.getTime()).toBeGreaterThanOrEqual(opening.start_at.getTime());
+    expect(claim.run.claimed_at.getTime()).toBeLessThan(opening.start_at.getTime() + 3_600_000);
+    expect(claim.deliveries.map(({ kind }) => kind).slice(0, 2)).toEqual(['start', 'note']);
+  }
+  expect(await engine.claim(f.workspace.id, jobId)).toBeNull();
+  expect(await db.owner`select id from job_runs where job_id=${jobId}`).toHaveLength(runs.length);
+  expect(await db.owner`select id from job_actions where job_id=${jobId}`).toHaveLength(0);
+});
+
+it('rejects a first lease when real validation crosses closing and expires it before another claim or Stop', async () => {
+  const f = await fixture();
+  const [focus] = await db.owner<
+    { object_type_id: string; key: string }[]
+  >`select r.object_type_id,f.key
+    from records r join fields f on f.object_type_id=r.object_type_id and f.name='title'
+    where r.id=${f.record}`;
+  if (!focus) throw new Error('Missing task title filter');
+  const draft = await scheduledDraft(f, {
+    ...version,
+    rules: {
+      stopWhen: {
+        objectTypeId: focus.object_type_id,
+        filter: { [focus.key]: { eq: 'Different' } },
+      },
+    },
+  });
+  const { confirm } = await scheduledReview(f, draft);
+  const { jobId } = await confirm();
+  const path = `/v1/jobs/${jobId}`;
+  const engine = new JobEngine(f.sql, undefined, { rules: jobRules });
+  const [closing] = await db.owner<{ deadline: Date }[]>`update jobs
+    set start_at=date_trunc('milliseconds',clock_timestamp())-interval '59 minutes 56 seconds'
+    where id=${jobId} returning start_at+interval '60 minutes' as deadline`;
+  if (!closing) throw new Error('Missing closing time');
+  const held = await holdLock(db, (tx) => tx`lock table records in access exclusive mode`);
+  try {
+    const claim = engine.claim(f.workspace.id, jobId);
+    await lockWaiters(db, 1);
+    await waitForDatabaseTime(closing.deadline.toISOString());
+    const tick = engine.tick(f.workspace.id);
+    await lockWaiters(db, 2);
+    const stop = f.browser(`${path}/stop`, {});
+    const delivery = f.browser(
+      `${path}/deliveries`,
+      { text: 'Late reply' },
+      undefined,
+      randomUUID(),
+    );
+    await held.release();
+    expect(await claim).toBeNull();
+    expect(await tick).toBe(1);
+    expect((await stop).status).toBe(409);
+    expect((await delivery).status).toBe(409);
+  } finally {
+    await held.release();
+  }
+  expect(await json<JobDetail>(f.browser(path))).toMatchObject({
+    state: 'expired',
+    stateReason: 'missed_start',
+    runsStarted: 0,
+    sendCount: 0,
+  });
+  expect(await db.owner`select kind from job_inbox where job_id=${jobId}`).toEqual([
+    { kind: 'start' },
+  ]);
+  expect(await db.owner`select id from job_actions where job_id=${jobId}`).toHaveLength(0);
+});
+
+it('shows a stuck missed start before the sweep and atomically acknowledges it only for the owner', async () => {
+  const f = await fixture();
+  const draft = await scheduledDraft(f);
+  const { jobId } = await (await scheduledReview(f, draft)).confirm();
+  const executor = db.connect({ role: 'retainer_executor' });
+  const due = async () => (await discoverJobWorkspaces(executor, 500)).includes(f.workspace.id);
+  const path = `/v1/jobs/${jobId}/acknowledge-missed-start`;
+  expect((await f.browser(path, {})).status).toBe(409);
+  expect(await due()).toBe(false);
+  await db.owner`update jobs set state='stuck', state_reason='job_authority_lost',
+    start_at=clock_timestamp()-interval '60 minutes' where id=${jobId}`;
+  expect(await due()).toBe(true);
+  const items = async (filter: string, cookie?: string) =>
+    (await json<AutomationPage>(f.browser(`/v1/automations?filter=${filter}`, undefined, cookie)))
+      .items;
+  expect(await items('attention')).toEqual([
+    expect.objectContaining({
+      ref: { kind: 'job', id: jobId },
+      state: 'expired',
+      attention: ['missed_start'],
+    }),
+  ]);
+  expect(await items('active')).toEqual([]);
+  expect(await items('completed')).toHaveLength(1);
+  expect(await items('attention', f.named.cookie)).toEqual([]);
+  expect((await f.browser(path, {}, f.named.cookie)).status).toBe(404);
+  await setWorkspaceMember(db.owner, {
+    workspace: f.workspace.id,
+    email: f.named.profile.email,
+    role: 'admin',
+  });
+  expect(await items('attention', f.named.cookie)).toEqual([]);
+  expect(await items('completed', f.named.cookie)).toEqual([
+    expect.objectContaining({
+      ref: { kind: 'job', id: jobId },
+      state: 'expired',
+      start: expect.objectContaining({ missed: true }),
+    }),
+  ]);
+  expect((await f.browser(path, {}, f.named.cookie)).status).toBe(404);
+
+  await setWorkspaceMember(db.owner, {
+    workspace: f.workspace.id,
+    email: f.admin.profile.email,
+    role: 'viewer',
+  });
+  expect(await items('attention')).toEqual([]);
+  await setWorkspaceMember(db.owner, {
+    workspace: f.workspace.id,
+    email: f.admin.profile.email,
+    role: 'editor',
+  });
+
+  const acknowledge = () => json<JobDetail>(f.browser(path, {}));
+  const [one, two] = await Promise.all([acknowledge(), acknowledge()]);
+  expect(one).toMatchObject({ state: 'expired', missedStartAcknowledgedAt: expect.any(String) });
+  expect(two.missedStartAcknowledgedAt).toBe(one.missedStartAcknowledgedAt);
+  expect(await items('attention')).toEqual([]);
+  expect(await items('completed')).toHaveLength(1);
+  expect(await due()).toBe(false);
+});
 
 it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
   '%s prepares and revises one-offs and shared plans, with exact preview and browser decisions',

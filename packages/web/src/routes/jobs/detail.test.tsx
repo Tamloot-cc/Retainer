@@ -126,6 +126,7 @@ it('refreshes a live job and its history through the final background settlement
 }, 10_000);
 
 const capabilities = {
+  timeZone: 'UTC',
   objects: [],
   member: null,
   model: false,

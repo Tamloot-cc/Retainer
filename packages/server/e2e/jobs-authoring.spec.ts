@@ -14,6 +14,7 @@ import type {
   JobPlanVersionInput,
   JobPreviewReport,
 } from '@retainer/shared';
+import { jobStartAtForInstant } from '@retainer/shared';
 import { pauseForIncident } from '../src/operator/job-plan.js';
 import {
   createOrganization,
@@ -76,6 +77,123 @@ function workspaceRequest(context: BrowserContext, url: string, workspaceId: str
     return (await response.json()) as T;
   };
 }
+
+test('Schedule once survives reload, supports cancellation, and surfaces a missed start', async ({
+  accounts,
+  browser,
+  context,
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const [workspace] = await accounts.owner<{ id: string }[]>`
+    select id from workspaces where slug='browser-jobs'`;
+  if (!workspace) throw new Error('Missing the browser workspace');
+  const app = `${accounts.url}/app/w/browser-jobs`;
+  const request = workspaceRequest(context, accounts.url, workspace.id);
+  const startAt = jobStartAtForInstant(new Date(Date.now() + 86_400_000), 'Asia/Jerusalem');
+  const [cancelled, missed] = await Promise.all(
+    ['Check the handoff', 'Check the second handoff'].map((name) =>
+      request<JobDraftReference>('/v1/job-drafts', {
+        kind: 'one_off',
+        version: { ...version, name },
+        input: {},
+        startAt,
+      }),
+    ),
+  );
+  if (!cancelled || !missed) throw new Error('Missing prepared drafts');
+  await accounts.checkJobDrafts(workspace.id);
+  const assertLayout = async (surface: Page) => {
+    for (const width of [320, 390, 1440]) {
+      await surface.setViewportSize({ width, height: 860 });
+      await expect
+        .poll(() => surface.locator('html').evaluate((html) => html.scrollWidth))
+        .toBe(width);
+    }
+  };
+  const review = new URL(cancelled.reviewPath, accounts.url).href;
+  await page.goto(review);
+  await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toBeEnabled();
+  await expect(page.getByText('Asia/Jerusalem', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Start before/)).toBeVisible();
+  await expect(page.getByText(/Calls or messages may happen later/)).toBeVisible();
+  await assertLayout(page);
+  await captureState(page, 'schedule-once-review');
+  await page.getByRole('button', { name: 'Schedule job', exact: true }).click();
+  await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open job' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toHaveCount(0);
+
+  await page.goto(`${app}/automations?filter=active`);
+  const row = page.getByRole('link', { name: /Check the handoff.*Scheduled/ });
+  await expect(row).toBeVisible();
+  for (const timeZone of ['UTC', startAt.timeZone]) {
+    const clock = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone,
+    }).format(new Date(startAt.at));
+    await expect(row.getByText(`${clock} ${timeZone}`, { exact: true })).toBeVisible();
+  }
+  await assertLayout(page);
+  await captureState(page, 'schedule-once-list');
+  await row.click();
+  await expect(page.getByRole('button', { name: 'Cancel scheduled job' })).toBeVisible();
+  await assertLayout(page);
+  await captureState(page, 'schedule-once-job');
+  await page.getByRole('button', { name: 'Cancel scheduled job' }).click();
+  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Schedule again' })).toBeVisible();
+
+  const rtl = await browser.newContext({ locale: 'he-IL', hasTouch: true });
+  try {
+    await accounts.signIn(rtl, profile);
+    const hebrew = await rtl.newPage();
+    await hebrew.addInitScript(`
+      const apply = () => { document.documentElement.dir = 'rtl'; };
+      if (document.documentElement) apply();
+      else new MutationObserver((_records, observer) => {
+        if (document.documentElement) { apply(); observer.disconnect(); }
+      }).observe(document, { childList: true });
+    `);
+    await hebrew.goto(new URL(missed.reviewPath, accounts.url).href);
+    await expect(hebrew.getByText(/התחלה לפני/)).toBeVisible();
+    await assertLayout(hebrew);
+    await captureState(hebrew, 'schedule-once-review-rtl');
+    await hebrew.getByRole('button', { name: 'תזמון משימה', exact: true }).click();
+    await hebrew.getByRole('link', { name: 'Open job' }).click();
+    const id = new URL(hebrew.url()).pathname.split('/').at(-1);
+    await expect(hebrew.getByRole('button', { name: 'ביטול משימה מתוזמנת' })).toBeVisible();
+    await accounts.owner`update jobs set started_at=clock_timestamp()-interval '2 hours',
+      start_at=clock_timestamp()-interval '60 minutes', expires_at=clock_timestamp()+interval '23 hours'
+      where id=${id ?? ''}`;
+    await hebrew.goto(`${app}/automations?filter=attention`);
+    const missedRow = hebrew.getByRole('link', { name: /Check the second handoff/ });
+    await expect(missedRow).toBeVisible();
+    await expect(hebrew.getByText('מועד ההתחלה הוחמץ', { exact: true })).toBeVisible();
+    await assertLayout(hebrew);
+    await captureState(hebrew, 'schedule-once-missed-list-rtl');
+    await missedRow.click();
+    await expect(hebrew.getByRole('button', { name: 'תזמון מחדש' })).toBeVisible();
+    await assertLayout(hebrew);
+    await captureState(hebrew, 'schedule-once-missed-job-rtl');
+    const acknowledge = hebrew.getByRole('button', { name: 'אישור שמועד ההתחלה הוחמץ' });
+    await acknowledge.click();
+    await expect(acknowledge).toHaveCount(0);
+    await hebrew.goto(`${app}/automations?filter=attention`);
+    await expect(hebrew.getByText('אין פריטים לטיפול')).toBeVisible();
+    expect(
+      await accounts.owner`select state,runs_started from jobs where workspace_id=${workspace.id}
+      order by state`,
+    ).toEqual([
+      { state: 'expired', runs_started: 0 },
+      { state: 'stopped', runs_started: 0 },
+    ]);
+  } finally {
+    await rtl.close();
+  }
+});
 
 test('Automations keeps filters across details and recovers from a failed read or role loss', async ({
   accounts,
@@ -147,6 +265,7 @@ test('Automations keeps filters across details and recovers from a failed read o
       version: { ...version, name: 'Visible one-off job' },
       focusRecordId: record.id,
       input: {},
+      startAt: jobStartAtForInstant(new Date(Date.now() + 86_400_000), 'Asia/Jerusalem'),
     });
     await accounts.checkJobDrafts(workspace.id);
     for (const draft of shared) await adminRequest(`/v1/job-drafts/${draft.draftId}/approve`, {});
@@ -163,8 +282,8 @@ test('Automations keeps filters across details and recovers from a failed read o
     );
     await adminRequest(`/v1/job-plans/${archived.planId}/archive`, {});
     await page.goto(new URL(oneOff.reviewPath, accounts.url).href);
-    await page.getByRole('button', { name: 'Start job' }).click();
-    await expect(page.getByText('Job started', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Schedule job', exact: true }).click();
+    await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /Visible shared plan/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Archived shared plan.*Once/ })).toBeVisible();

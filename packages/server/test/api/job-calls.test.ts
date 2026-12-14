@@ -8,6 +8,8 @@ import {
   JOB_WHATSAPP_OPERATION,
   type JobEffectRequest,
   type JobPlanRules,
+  type JobPlanVersionInput,
+  type JobStartAt,
   voiceAgentDefinition,
   type WhatsAppTemplateContent,
 } from '@retainer/shared';
@@ -273,11 +275,17 @@ type PlanOptions = {
   intentSteps?: Record<string, { scope: 'job' | 'batch'; operation: string }>;
 };
 
-async function plan(world: World, options: PlanOptions = {}) {
+async function plan(
+  world: World,
+  options: PlanOptions = {},
+  schedule?: {
+    startAt: JobStartAt;
+    focusRecordId: string;
+  },
+) {
   const { jobs, owner, sql, workspaceId } = world;
-  const created = await jobs.createPlan(owner, options.shared ? 'shared' : 'one_off');
   const planSource = options.source ?? source;
-  const version = await jobs.createVersion(owner, created.id, {
+  const definition: JobPlanVersionInput = {
     name: 'Book a visit',
     goal: 'Book a visit',
     completionCriteria: 'The visit is booked',
@@ -301,7 +309,20 @@ async function plan(world: World, options: PlanOptions = {}) {
     limits: { maxRuns: 20, maxDays: 5, maxSends: options.maxSends ?? 5, runSeconds: 60 },
     intentSteps: options.intentSteps ?? { call: { scope: 'job', operation: JOB_CALL_OPERATION } },
     ...(options.rules ? { rules: options.rules } : {}),
-  });
+  };
+  const draft =
+    schedule &&
+    (await world.api.prepareDraft(owner, {
+      kind: 'one_off',
+      version: definition,
+      input: {},
+      ...schedule,
+    }));
+  const planId =
+    draft?.planId ?? (await jobs.createPlan(owner, options.shared ? 'shared' : 'one_off')).id;
+  const version = draft
+    ? required(await jobs.claimValidation(workspaceId))
+    : await jobs.createVersion(owner, planId, definition);
   const description = await jobSdkDescription(
     sql,
     workspaceId,
@@ -310,7 +331,7 @@ async function plan(world: World, options: PlanOptions = {}) {
     { agent: options.model ?? false, model: false },
   );
   const checked = await checkJobPlan(planSource, description, AbortSignal.timeout(20_000));
-  await jobs.recordValidation(workspaceId, created.id, version.id, {
+  await jobs.recordValidation(workspaceId, planId, version.id, {
     status: 'valid',
     sourceDigest: version.source_digest,
     sdkVersion: version.sdk_version,
@@ -323,9 +344,9 @@ async function plan(world: World, options: PlanOptions = {}) {
     },
   });
   if (options.triggerMember)
-    await jobs.consentVersion(owner, created.id, version.id, jobReviewDigest(version));
-  if (options.shared) await world.api.approve(owner, created.id, version.id, null);
-  return { planId: created.id, version, checked };
+    await jobs.consentVersion(owner, planId, version.id, jobReviewDigest(version));
+  if (options.shared) await world.api.approve(owner, planId, version.id, null);
+  return { planId, version, checked, draft };
 }
 
 /** Starts a job of a plan on one person and claims its first run. */
@@ -1421,6 +1442,55 @@ async function whatsappWorld() {
   };
   return { ...world, lookup, send, template, message, callback, options };
 }
+
+it('allows one scheduled WhatsApp intent after the first-lease window and never sends after a missed start', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const scheduled = async () => {
+    const made = await plan(world, world.options, {
+      focusRecordId: person,
+      startAt: { at: new Date(Date.now() + 86_400_000).toISOString(), timeZone: 'UTC' },
+    });
+    const { start } = await world.api.reviewDraft(world.owner, required(made.draft).draftId);
+    const review = required(start);
+    const approval = await world.api.prepare(world.owner, made.planId, review.input);
+    const receipt = await world.api.start(
+      world.owner,
+      made.planId,
+      { ...review.input, approvalProof: approval.approvalProof },
+      review.requestId,
+    );
+    return receipt.jobId;
+  };
+  const missed = await scheduled();
+  const onTime = await scheduled();
+  await world.jobs.note(world.owner, missed, 'An early reply', 'early-reply');
+  expect(await world.engine.claim(world.workspaceId)).toBeNull();
+  await db.owner`update jobs set start_at=clock_timestamp()-interval '60 minutes' where id=${missed}`;
+  expect(await world.engine.claim(world.workspaceId, missed)).toBeNull();
+  expect(await world.engine.tick(world.workspaceId)).toBe(1);
+  expect(world.send).not.toHaveBeenCalled();
+  expect(await db.owner`select id from job_actions where job_id=${missed}`).toHaveLength(0);
+
+  const [timing] = await db.owner<{ deadline: Date }[]>`update jobs
+    set start_at=clock_timestamp()-interval '59 minutes 56 seconds'
+    where id=${onTime} returning start_at+interval '60 minutes' as deadline`;
+  const deadline = required(timing).deadline;
+  const first = required(await world.engine.claim(world.workspaceId, onTime));
+  expect(first.run.claimed_at.getTime()).toBeLessThan(deadline.getTime());
+  await db.owner`select pg_sleep(greatest(0,extract(epoch from ${deadline}::timestamptz-clock_timestamp())))`;
+  expect(await world.engine.tick(world.workspaceId)).toBe(0);
+  const sent = await world.message(first.lease, person);
+  expect(sent).toMatchObject({ status: 'done' });
+  await db.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second' where id=${first.run.id}`;
+  const recovered = required(await world.engine.claim(world.workspaceId, onTime));
+  expect(recovered.run).toMatchObject({ id: first.run.id, attempt: 2 });
+  expect(await world.message(recovered.lease, person)).toMatchObject({
+    actionId: sent.actionId,
+    status: 'done',
+  });
+  expect(world.send).toHaveBeenCalledTimes(1);
+});
 
 it('sends one template for concurrent calls, then tracks late failure on its event and wakes the live job once', async () => {
   const world = await whatsappWorld();

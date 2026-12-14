@@ -84,6 +84,12 @@ new relations through the existing lifecycle. Store record/event references
 instead of copied evidence in deliveries. No credentials, provider secrets or
 raw bearer tokens are stored in these tables.
 
+A scheduled one-off stores the paired `start_at` and `start_zone` on its
+draft and job. Immediate work leaves both null. `started_at` records when
+Start was accepted. Scheduled `expires_at` is `start_at + maxDays × 24h`.
+`missed_start_acknowledged_at` records the owner's decision to clear the
+attention item and leaves the job in history.
+
 ## 2. Admission and routing
 
 ### Source identities
@@ -291,6 +297,8 @@ newer rows waiting.
 | Transition | Commit under the job lock |
 | --- | --- |
 | Delivery | Insert receipt and inbox rows. Move `next_run_at` up to now for a wakeable job, subject to `retry_after`. Keep a Stuck job's inbox for a human retry. |
+| Scheduled first claim | For a zero-run job with a reviewed start, the lease insertion samples the database clock after validation under the job lock. The instant must be in `[start_at, start_at + 60 minutes)` and sets `claimed_at` and the ordinary lease deadlines. Delivery keeps its regular inbox and queue rules. |
+| Missed start | At closing or later, expire a live scheduled job with zero runs, including a Stuck job. Record `missed_start`. The inbox remains as history and no expiry delivery or final run is created. |
 | Due timer | If the generation still matches, insert a timer delivery containing the scheduled time and reason and clear the timer. If a lease is active the timer delivery waits. |
 | `wait` | Save notes, log, change indication and any new timer. Leaving `next` absent preserves an existing timer. If work is due make the next run due now. Otherwise set `needs_you` if an earlier question is still open or `waiting` if there is none. |
 | `ask` | Replace the open question addressed to the pinned member, then save the same fields as `wait`. With no next timer specified, preserve a valid timer or use the fault-fallback delay, clamped to the job's expiry. New work can wake a `needs_you` job before the answer. |
@@ -583,16 +591,17 @@ payloads in collection views.
 | `GET /v1/job-plans/:planId/sweeps` | Cursor-paged `JobSweep` items, newest first: `{ id, triggerId, tickAt, matched, started, skippedLive, skippedStop, skippedReentry, capped, startedAt, finishedAt }`. | A person who is an admin, or the one-off plan's owner, read scope |
 | `POST /v1/job-plans/:planId/jobs/stop` · `POST /v1/job-plans/:planId/jobs/retry` | `{ expectedVersionId }` → `200 { planId, affectedJobs }`. Stop ends every live job of the plan as Stopped. Retry puts every Stuck job back in line, skipping one that is expired, has spent its runs, or has lost its live authority. | Human admin (browser session or CLI elevation), admin scope |
 | `DELETE /v1/job-plans/:planId/triggers/:triggerId` | `204`, disable the trigger and keep its identity/history. | Human admin |
-| `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input }` → `200` with version, exact source, normalized input and focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
-| `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. Shared Start with a focus uses record mode. A focus that matches the version's `stopWhen` returns `409 job_stop_rule`. | Human write scope, permitted plan and account |
+| `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input, startAt? }` → `200` with version, exact source, normalized input and focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
+| `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, startAt?, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. The optional `startAt: { at, timeZone }` is for a stored one-off draft only. Timing must still be future on a new acceptance, after receipt replays. A past start returns `409 job_start_time_passed`. Shared Start with a focus uses record mode. A focus that matches the version's `stopWhen` returns `409 job_stop_rule`. | Human write scope, permitted plan and account |
 | `GET /v1/job-plans/:planId/jobs/starts/:requestId` | Return the accepted Start's `{ jobId, receiptId }` or `null`. One-off receipts require the credential that approved the Start. | Same as Start |
 | `GET /v1/automations` | Keyset-paged list of visible Jobs and calling automations, with `filter`, `q`, `limit` and `cursor`. Shared jobs group under their plan. The Completed filter pages finished jobs individually. | Read scope and visibility |
-| `GET /v1/jobs/capabilities` | List workspace object and field IDs, eligible tools and bindings, and enabled runtime features. | Read scope |
-| `GET /v1/jobs` · `GET /v1/jobs/:jobId` | List by `planId`, `planKind`, `focusRecordId`, `state`, `ended` (`true` for ended jobs, `false` for live ones) or `planHidden` (jobs whose plan the caller can no longer see, such as an archived plan's), or fetch detail with grant summary and open question. Each job carries its state reason, next look (`timer`), end time and outcome. | Read scope and visibility |
+| `GET /v1/jobs/capabilities` | List the workspace time zone, object and field IDs, eligible tools and bindings, and enabled runtime features. | Read scope |
+| `GET /v1/jobs` · `GET /v1/jobs/:jobId` | List by `planId`, `planKind`, `focusRecordId`, `state`, `ended` (`true` for ended jobs, `false` for live ones) or `planHidden` (jobs whose plan the caller can no longer see, such as an archived plan's), or fetch detail with grant summary and open question. Each job carries its state reason, next look (`timer`), end time and outcome. A scheduled job also carries `startAt` and any current `startStatus` (`scheduled`, `queued` or `missed_start`) and `missedStartAcknowledgedAt`. | Read scope and visibility |
 | `GET /v1/jobs/:jobId/runs` · `GET /v1/jobs/:jobId/actions` | Cursor-paged logs and safe action outcomes. Each run carries the `versionId` it used, what woke it (`woke`: each delivery kind it handled, with a start's source), its reported `ending` with the next look as a time, and `finalReason`. Each action carries the `runId` that first asked for it and its `effectClass`. | Read scope and visibility |
 | `POST /v1/jobs/:jobId/deliveries` | `Idempotency-Key`, `{ text }` → `202 { receiptId }`. Free-text note to a live job. | Principal or human admin with write scope |
 | `POST /v1/review/requests/:id/answer` | Existing `{ text }` or `{ option }` answer shape → `200 { id, status: 'answered' }`. Dispatch by request owner kind. | Named recipient, write scope |
 | `POST /v1/jobs/:jobId/stop` · `POST /v1/jobs/:jobId/retry` | `{}` → `200` with job detail. Stop is idempotent for its own terminal result. Retry requires Stuck plus live pinned authority and remaining limits. | Principal or human admin with write scope |
+| `POST /v1/jobs/:jobId/acknowledge-missed-start` | `{}` → `200` with job detail. Atomically expire a missed start if needed and clear its attention item. Repeat requests keep the original acknowledgment timestamp. | One-off owner in their browser session with write scope |
 | `POST /v1/jobs/:jobId/actions/:actionId/retry` | `Idempotency-Key`, `{ expectedRequestHash, acknowledgeUnknown: true }` → `202 { actionId }`. Authorize the exact Unknown action's one replacement. | Principal with live send authority, write scope |
 
 Lists use `{ items, nextCursor }` in deterministic timestamp/ID order and
@@ -607,7 +616,7 @@ handling. The TypeScript `RetainerClient` adds `jobPlans`, `jobPlan`,
 `withdrawJobPlanVersion`, `createJobTrigger`, `disableJobTrigger`,
 `previewJobTrigger`, `jobPlanStats`, `jobPlanSweeps`, `stopJobPlanJobs`,
 `retryJobPlanJobs`, `prepareJob`, `startJob`,
-`jobs`, `job`, `jobRuns`, `jobActions`, `deliverToJob`, `stopJob`, `retryJob`
+`jobs`, `job`, `jobRuns`, `jobActions`, `deliverToJob`, `stopJob`, `retryJob`, `acknowledgeMissedJobStart`
 and `retryJobAction`. The draft review (`JobDraftReview`) of a shared plan
 carries `liveJobs`, the live jobs that will continue on the version once it
 is approved. Keep `answerAgentQuestion` as the client entry point

@@ -5,7 +5,7 @@ import type {
   JobPlanAuthoring,
   JobPrepareInput,
 } from '@retainer/shared';
-import { jobGrantCeiling } from '@retainer/shared';
+import { jobGrantCeiling, jobStartAtForInstant } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
@@ -21,6 +21,8 @@ export type JobDraftRow = {
   prepare_hash: string | null;
   start_request_id: string | null;
   start_input: JobPrepareInput['input'] | null;
+  start_at: Date | null;
+  start_zone: string | null;
   focus_record_id: string | null;
   started_job_id: string | null;
   proposed_triggers: NonNullable<Extract<JobAuthoringInput, { kind: 'shared' }>['triggers']>;
@@ -87,11 +89,18 @@ export function jobDraftState(row: JobDraftRow): JobDraftStatus['state'] {
   return 'pending';
 }
 
+export function draftStartTiming(row: JobDraftRow) {
+  return row.start_at && row.start_zone
+    ? { startAt: jobStartAtForInstant(row.start_at, row.start_zone) }
+    : {};
+}
+
 export function draftStartInput(row: JobDraftRow): JobPrepareInput {
   if (!row.start_input) throw new Error('one-off draft is missing its Start input');
   return {
     expectedVersionId: row.version_id,
     ...(row.focus_record_id ? { focusRecordId: row.focus_record_id } : {}),
+    ...draftStartTiming(row),
     input: row.start_input,
   };
 }

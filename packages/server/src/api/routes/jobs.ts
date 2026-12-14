@@ -200,6 +200,7 @@ export interface JobsApi {
   actions(caller: Caller, jobId: string, page: Pagination): Promise<Page<JobActionView>>;
   deliver(caller: Caller, jobId: string, text: string, key: string): Promise<{ receiptId: string }>;
   stop(caller: Caller, jobId: string): Promise<JobDetail>;
+  acknowledgeMissedStart(caller: Caller, jobId: string): Promise<JobDetail>;
   retry(caller: Caller, jobId: string): Promise<JobDetail>;
   answer(
     caller: Caller,
@@ -549,6 +550,10 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/jobs/:jobId/stop', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(await jobs.stop(c.get('caller'), idParam(c, 'jobId')));
+  });
+  app.post('/jobs/:jobId/acknowledge-missed-start', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(await jobs.acknowledgeMissedStart(c.get('caller'), idParam(c, 'jobId')));
   });
   app.post('/jobs/:jobId/retry', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);

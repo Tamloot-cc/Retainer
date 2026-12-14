@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
 import type { JobPreviewEvidence } from './job-runtime.js';
+import { type JobStartAt, jobStartAt } from './job-start-time.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
 
@@ -232,22 +233,25 @@ export const jobPrepareInput = z.strictObject({
   expectedVersionId: z.uuid(),
   focusRecordId: z.uuid().optional(),
   input: jsonObject,
+  startAt: jobStartAt.optional(),
 });
 
 export const jobStartInput = jobPrepareInput.extend({
   approvalProof: z.string().min(1).max(8192).optional(),
 });
 
-export const jobBulkPrepareInput = jobPrepareInput.omit({ focusRecordId: true }).extend({
-  recordIds: z.array(z.uuid()).min(1).max(50),
-});
+export const jobBulkPrepareInput = jobPrepareInput
+  .omit({ focusRecordId: true, startAt: true })
+  .extend({
+    recordIds: z.array(z.uuid()).min(1).max(50),
+  });
 
 export const jobBulkStartInput = jobBulkPrepareInput.extend({
   approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export const jobBulkReviewConfirmInput = jobBulkStartInput.pick({ approvalProof: true });
 
-export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true });
+export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true, startAt: true });
 export const jobPlanControlInput = z.strictObject({ expectedVersionId: z.uuid() });
 export const jobRunNowInput = jobPlanControlInput.extend({ input: jsonObject });
 export const jobHeldInput = jobPlanControlInput.extend({ action: z.enum(['run', 'discard']) });
@@ -266,6 +270,7 @@ const oneOffDraft = z.strictObject({
   version: jobPlanVersionInput,
   focusRecordId: z.uuid().optional(),
   input: jsonObject,
+  startAt: jobStartAt.optional(),
   revisesDraftId: z.uuid().optional(),
 });
 const sharedDraft = z.strictObject({
@@ -315,7 +320,7 @@ export const jobDraftCard = z.discriminatedUnion('kind', [
     kind: z.literal('job_start'),
     planId: z.uuid(),
     requestId: z.uuid(),
-    start: jobPrepareInput,
+    start: jobPrepareInput.omit({ startAt: true }),
   }),
   z.strictObject({
     kind: z.literal('job_plan'),
@@ -372,6 +377,7 @@ export type JobDraftReference = z.infer<typeof jobDraftReference>;
 export type JobDraftStatus = JobDraftReference & {
   state: 'pending' | 'superseded' | 'withdrawn' | 'approved' | 'started';
   successor?: JobDraftReference;
+  startAt?: JobStartAt;
 };
 export type JobPlanAuthoring = {
   planId: string;
@@ -401,6 +407,7 @@ export type JobDraftReview = JobDraftStatus & {
 };
 
 export type JobCapabilities = {
+  timeZone: string;
   objects: {
     id: string;
     name: string;
@@ -535,6 +542,7 @@ export type PreparedJob = {
   access: string[];
   limits: JobLimits;
   input: JobJson;
+  startAt?: JobStartAt;
 };
 
 export type JobView = {
@@ -550,6 +558,9 @@ export type JobView = {
   stateReason: string | null;
   startedBy: Actor;
   startedAt: string;
+  startAt?: JobStartAt;
+  startStatus?: 'scheduled' | 'queued' | 'missed_start';
+  missedStartAcknowledgedAt?: string;
   endedAt: string | null;
   outcome: string | null;
   /** The next look: when the job wakes by itself, and why. */
@@ -568,6 +579,7 @@ export type JobDetail = JobView & {
   /** The job may call people, so its sends include calls. */
   calls: boolean;
   canControl: boolean;
+  canManageSchedule?: boolean;
   canMakeReusable?: boolean;
   automationPlanId?: string;
   voiceId?: string;

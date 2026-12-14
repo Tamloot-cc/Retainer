@@ -12,6 +12,7 @@ import {
 import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge } from '../../ui/index.js';
 import { stateReasonText } from './plain.js';
+import { jobTimingCopy } from './start-window.js';
 
 const states = {
   running: ['Running', 'neutral', CircleDot],
@@ -37,7 +38,15 @@ export const liveTotal = (stats: JobPlanStats) =>
 export const endedTotal = (stats: JobPlanStats) =>
   stats.ended.reduce((sum, { count }) => sum + count, 0);
 
-export function JobStateBadge({ state }: { state: JobState }) {
+export function JobStateBadge({
+  state,
+  startStatus,
+  missedStartAcknowledgedAt,
+}: Pick<JobView, 'state' | 'startStatus' | 'missedStartAcknowledgedAt'>) {
+  const timing = jobTimingCopy();
+  if (startStatus === 'missed_start')
+    return <Badge tone={missedStartAcknowledgedAt ? 'neutral' : 'pending'}>{timing.missed}</Badge>;
+  if (startStatus) return <Badge>{timing[startStatus]}</Badge>;
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;
 }
@@ -82,7 +91,7 @@ export function LiveCounts({ stats }: { stats: Pick<JobPlanStats, 'live'> }) {
 export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record' | 'plan' }) {
   const [, , Icon] = states[job.state];
   const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
-  const live = !job.endedAt;
+  const live = !job.endedAt && job.startStatus !== 'missed_start';
   // A Stuck job's timer is held until it is retried, so it promises no look.
   const timer = live && job.state !== 'stuck' ? job.timer : null;
   const reason = job.state === 'done' ? null : stateReasonText(job);
@@ -94,11 +103,13 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
           <Link to="/jobs/$jobId" params={{ jobId: job.id }} className="font-medium underline">
             {title}
           </Link>
-          <JobStateBadge state={job.state} />
+          <JobStateBadge {...job} />
         </>
       }
       time={
-        timer ? (
+        job.startAt && job.startStatus ? (
+          <RelativeTime at={job.startAt.at} />
+        ) : timer ? (
           <>
             Next look <RelativeTime at={timer.at} />
           </>

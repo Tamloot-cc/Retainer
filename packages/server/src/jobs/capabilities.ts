@@ -6,6 +6,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { workspaceTimeZone } from '../records/relative-date.js';
 import { getSchema } from '../schema/compiled.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
@@ -44,6 +45,9 @@ export function jobCapabilities(
     async (tx) => {
       await admitCaller(tx, caller);
       const schema = await getSchema(tx, caller.workspaceId);
+      const [workspace] = await tx<
+        { time_zone: string }[]
+      >`select ${workspaceTimeZone(tx)} as time_zone`;
       const tools = await installedTools(tx, options.catalog);
       const connections = caller.person
         ? await tx<
@@ -58,6 +62,7 @@ export function jobCapabilities(
         and state='active' and health='ok'`
         : [];
       return {
+        timeZone: workspace?.time_zone ?? 'UTC',
         objects: [...schema.objectsByName.values()].map((object) => ({
           id: object.id,
           name: object.name,

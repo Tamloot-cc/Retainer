@@ -3,6 +3,7 @@
 This is a design model for [jobs.md](../../specs/jobs.md) §§5–10 and §16,
 with the two claim-time rules of
 [jobs-upgrade.md](../../specs/jobs-upgrade.md) §10.1 and §11.1.
+It also covers the [first-lease window](../../specs/automations.md#5-once-at-a-particular-time).
 Each action that changes durable job state represents a transaction. Delivery
 admission, claims, settlement, Stop, and the deadline sweep share a serialization
 point on the job. A timer worker can read its candidate before entering the
@@ -13,6 +14,7 @@ transaction, and an external provider can answer after the job has ended.
 | Start | Create the job and admit its start delivery together. |
 | Deliver | Append a previously unseen, qualified delivery ID to a live job. Running and Stuck jobs can receive deliveries. |
 | Claim | Lease the pending inbox as one batch, or reacquire the same batch under a fresh token. A person can retry a Stuck job if access is available. |
+| First scheduled lease | Check the current window after validation. Opening permits a first lease. Closing makes a live zero-run job eligible for missed-start expiry without a final run. |
 | Move to the active version | At a claim that starts a new run, the job first takes the plan's active version. A recovered attempt of an open run keeps its run's version. |
 | Stop by rule at claim | At any claim, after the version move, a focus record that matches `stopWhen` ends the job as Stopped with `stop_rule`. No run starts. |
 | Refuse a send by rule | A send asked for while the record matches is refused and admits no intent. The run goes on. Its settlement ends the job as Stopped unless it finishes or is final. |
@@ -38,6 +40,7 @@ has a pre-start state so TLC can check creation with its first delivery.
 | Events | Result |
 | --- | --- |
 | Delivery versus claim | Admission first includes it in a fresh batch. Claim first leaves it pending behind the leased batch. |
+| Delivery, Stop and first scheduled claim | Delivery changes the inbox without opening the window. Stop first fences the job, whichever side of the boundary the claim sees. Once a lease wins inside the window, closing the window leaves its normal fencing and recovery rules in force. |
 | Nonfinal finish versus delivery | Admission first commits the finish attempt's notes and log, handles its batch, and leaves the job Waiting with the late delivery. Settlement first makes the job Done, so admission is refused. |
 | Final finish versus delivery | Admission first makes the job Expired and keeps the late row unhandled. Settlement first makes the job Done if the inbox is clear. |
 | Lease loss versus a worker callback | Settlement first commits the current batch. Lease loss first fences the old token, including after another attempt claims the batch. Recovery leaves later deliveries pending. |
@@ -77,11 +80,17 @@ has a pre-start state so TLC can check creation with its first delivery.
   deadline actions. A timer token represents its time and reason. A single
   representative action intent covers lease-fenced admission and reconciliation
   after fencing. The checked properties are bounded safety properties.
+- In the scheduled configuration, time advances from before opening to
+  inside the window and then to closed. The claim action represents the
+  clock sample at insertion, after any candidate read or validation.
+  The missed-start sweep is independent of the closing transition, so
+  delayed expiry and an in-flight claim can both be checked.
 
 ## Run TLC
 
 ```sh
 scripts/tlc.sh docs/tla/jobs/Jobs.tla -workers 4
+scripts/tlc.sh docs/tla/jobs/Jobs.tla -config Scheduled.cfg -workers 3
 scripts/tlc.sh docs/tla/jobs/Jobs.tla -config MutUnfencedSettlement.cfg -workers 2
 ```
 
@@ -92,6 +101,9 @@ repository runner's v1.8.0 release explored 22,778,649 distinct states to
 depth 27 with no violations, in 5 minutes 20 seconds with four workers. Each
 of the seventeen `Mut*.cfg` configurations changes one transition and
 produced its expected violation. The older ten run with one plan version.
+The scheduled configuration uses one private plan version and found 575,132
+distinct states to depth 22 with no violations. Its two mutations exercise
+an early lease and a lease at or after closing.
 
 | Configuration                    | Expected violation         | Counterexample                                                                |
 | -------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
@@ -101,6 +113,8 @@ produced its expected violation. The older ten run with one plan version.
 | `MutFinishWithLateRows.cfg`      | `DoneHasNoPending`         | A nonfinal finish ends with a late delivery waiting.                          |
 | `MutForgetBatch.cfg`             | `FencingKeepsBatch`        | Lease loss discards the batch and its reservation.                            |
 | `MutIgnoreStopRule.cfg`          | `ClaimRespectsStopRule`    | A claim starts a run while the record matches the stop rule.                  |
+| `MutEarlyScheduledClaim.cfg`      | `FirstLeaseInStartWindow`  | A first lease starts before the window opens.                                |
+| `MutLateScheduledClaim.cfg`       | `FirstLeaseInStartWindow`  | A first lease starts after the window closes and before the sweep.           |
 | `MutKeepOldVersion.cfg`          | `NewRunUsesActiveVersion`  | A new run starts on the job's old version after an approval.                  |
 | `MutMoveInFlight.cfg`            | `RecoveryKeepsRunVersion`  | A recovered attempt of an open run moves to the newly approved version.       |
 | `MutReclaimLateRows.cfg`         | `ClaimKeepsBatch`          | A replacement attempt pulls a newer row into its old batch.                   |

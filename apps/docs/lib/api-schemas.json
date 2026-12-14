@@ -1894,6 +1894,24 @@
               },
               "additionalProperties": true
             },
+            "startAt": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": ["at", "timeZone"],
+              "additionalProperties": false,
+              "description": "One-off start time with an explicit offset matching the IANA time zone."
+            },
             "revisesDraftId": {
               "type": "string",
               "format": "uuid",
@@ -3797,6 +3815,13 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "timeZone": {
+                    "type": "string"
+                  },
+                  "missed": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": ["kind"]
@@ -3811,9 +3836,11 @@
                   "draft",
                   "expired",
                   "needs_you",
+                  "queued",
                   "paused",
                   "ready",
                   "running",
+                  "scheduled",
                   "stopped",
                   "stuck",
                   "waiting"
@@ -3831,7 +3858,8 @@
                     "failure_pause",
                     "review",
                     "voice_blocked",
-                    "voice_review"
+                    "voice_review",
+                    "missed_start"
                   ]
                 }
               },
@@ -3870,7 +3898,8 @@
                           "failure_pause",
                           "review",
                           "voice_blocked",
-                          "voice_review"
+                          "voice_review",
+                          "missed_start"
                         ]
                       }
                     }
@@ -4567,6 +4596,24 @@
         },
         "successor": {
           "$ref": "#/components/schemas/JobDraftReference"
+        },
+        "startAt": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": ["at", "timeZone"],
+          "additionalProperties": false,
+          "description": "One-off start time with an explicit offset matching the IANA time zone."
         }
       },
       "required": ["draftId", "planId", "versionId", "validation", "reviewPath", "state"],
@@ -4620,6 +4667,24 @@
         },
         "successor": {
           "$ref": "#/components/schemas/JobDraftReference"
+        },
+        "startAt": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": ["at", "timeZone"],
+          "additionalProperties": false,
+          "description": "One-off start time with an explicit offset matching the IANA time zone."
         },
         "kind": {
           "type": "string",
@@ -5169,6 +5234,24 @@
                         "type": "string"
                       },
                       "additionalProperties": true
+                    },
+                    "startAt": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "timeZone": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "required": ["at", "timeZone"],
+                      "additionalProperties": false,
+                      "description": "One-off start time with an explicit offset matching the IANA time zone."
                     }
                   },
                   "required": ["expectedVersionId", "input"],

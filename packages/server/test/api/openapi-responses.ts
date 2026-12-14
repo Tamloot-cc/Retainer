@@ -38,6 +38,7 @@ import {
   jobPrepareInput,
   jobPreviewEvidenceSchema,
   jobRecordFilter,
+  jobStartAt,
   jobState,
   jobTriggerInput,
   type LinkedRecordPage,
@@ -764,6 +765,7 @@ const jobDraftStatus = response<JobDraftStatus>()(
   jobDraftReference.extend({
     state: z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']),
     successor: jobDraftReference.optional(),
+    startAt: jobStartAt.optional(),
   }),
 );
 const jobVersion = jobPlanVersionInput.extend({

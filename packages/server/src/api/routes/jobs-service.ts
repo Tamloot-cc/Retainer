@@ -290,6 +290,7 @@ export function createJobsApi(
         accounts,
         limits: prepared.limits,
         input: prepared.input,
+        ...(prepared.startAt && { startAt: prepared.startAt }),
         permissions: prepared.permissions,
         access,
       };
@@ -316,6 +317,10 @@ export function createJobsApi(
     stop: async (caller, job) => {
       await service.stop(caller, job);
       await options.calls?.hangUp(caller.workspaceId, { jobId: job });
+      return reads.job(caller, job);
+    },
+    acknowledgeMissedStart: async (caller, job) => {
+      await service.acknowledgeMissedStart(caller, job);
       return reads.job(caller, job);
     },
     retry: async (caller, job) => {
