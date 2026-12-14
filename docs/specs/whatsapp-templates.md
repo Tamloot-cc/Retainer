@@ -131,7 +131,8 @@ later. Show delivery separately on the job action and event. Match signed
 callbacks to the original workspace, action and Twilio message ID, even
 when they arrive before the send response. Duplicate or older reports
 cannot create a second event or undo a final result. A failure goes once
-to the sending job with the action ID and reason if it is still live.
+to the sending job with the action ID and reason if it is still live. A successful delivery does not
+wake it: nearly every message is delivered, and the run would decide nothing.
 An ended job keeps the status without reopening. The failure wakes the job
 like a timer, not like the person writing. A message that failed does not
 count for `sendGapHours`, as an unanswered call does not: the person
