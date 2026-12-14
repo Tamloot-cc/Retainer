@@ -201,6 +201,98 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
 ]);
 export type AutomationPrepareInput = z.input<typeof automationPrepareInput>;
 
+export const automationControlAction = z.enum([
+  'pause',
+  'resume',
+  'stop',
+  'disable',
+  'remove_follow_up',
+  'archive',
+  'delete',
+]);
+export type AutomationControlAction = z.infer<typeof automationControlAction>;
+export const automationControlComponent = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.enum(['job', 'plan', 'voice_agent']) }),
+  z.strictObject({ kind: z.literal('follow_up'), lineId: z.uuid(), triggerId: z.uuid() }),
+  z.strictObject({ kind: z.literal('rule'), triggerId: z.uuid() }),
+]);
+export const automationChangeInput = z.strictObject({
+  target: automationRef,
+  component: automationControlComponent,
+  expectedRevision: targetRevision,
+  action: automationControlAction,
+  idempotencyKey: requestKey,
+});
+export type AutomationChangeInput = z.infer<typeof automationChangeInput>;
+const liveDisposition = z.enum(['finish', 'stop']);
+const heldDisposition = z.enum(['run', 'discard']);
+export const automationChangeDecision = z.discriminatedUnion('decision', [
+  z.strictObject({
+    decision: z.literal('approve'),
+    expectedRevision: z.uuid(),
+    impact: targetRevision,
+    live: liveDisposition.optional(),
+    held: heldDisposition.optional(),
+    resumeLive: z.literal(true).optional(),
+    irreversible: z.literal(true).optional(),
+    idempotencyKey: requestKey,
+  }),
+  z.strictObject({
+    decision: z.literal('decline'),
+    expectedRevision: z.uuid(),
+    impact: targetRevision,
+    idempotencyKey: requestKey,
+  }),
+]);
+export type AutomationChangeDecision = z.infer<typeof automationChangeDecision>;
+export const automationChangeImpact = z.strictObject({
+  state: z.string(),
+  line: z.string().optional(),
+  live: z.int().nonnegative(),
+  scheduled: z.int().nonnegative(),
+  held: z.int().nonnegative(),
+  admitted: z.int().nonnegative(),
+  lateCalls: z.int().nonnegative(),
+  unread: z.boolean(),
+  lines: z.int().nonnegative(),
+  channels: z.array(z.enum(['phone', 'web', 'text', 'outbound'])),
+  keepsAnswering: z.boolean(),
+  liveChoice: z.boolean(),
+  heldChoice: z.boolean(),
+  finishResumesLive: z.boolean(),
+  inventory: z.record(z.string(), z.int().nonnegative()).optional(),
+  blockers: z.array(z.strictObject({ code: z.string(), message: z.string() })),
+});
+export type AutomationChangeImpact = z.infer<typeof automationChangeImpact>;
+export const automationChangeReceipt = z.strictObject({
+  id: z.uuid(),
+  actor: z.custom<Actor>(),
+  at: z.string(),
+  decision: z.enum(['approve', 'decline']),
+  live: liveDisposition.optional(),
+  held: heldDisposition.optional(),
+  resumeLive: z.literal(true).optional(),
+  irreversible: z.literal(true).optional(),
+  impact: automationChangeImpact,
+  stopped: z.int().nonnegative(),
+  state: z.string(),
+});
+export type AutomationChangeReceipt = z.infer<typeof automationChangeReceipt>;
+export const automationChangeReview = z.strictObject({
+  action: automationControlAction,
+  component: automationControlComponent,
+  planId: z.uuid().optional(),
+  role: z.enum(['owner', 'admin']),
+  impact: automationChangeImpact,
+  digest: targetRevision,
+  state: z.enum(['pending', 'stale', 'blocked', 'cancelled', 'declined', 'applied']),
+  cleanup: z
+    .strictObject({ stopped: z.int().nonnegative(), remaining: z.int().nonnegative() })
+    .optional(),
+  receipt: automationChangeReceipt.optional(),
+});
+export type AutomationChangeReview = z.infer<typeof automationChangeReview>;
+
 export const automationCallSample = z.strictObject({
   outcome: customerOutcome,
   identified: z.boolean(),
@@ -219,6 +311,7 @@ export const automationStatusInput = z.strictObject({ requestId: z.uuid() });
 export const automationDetailInput = z.strictObject({
   target: automationRef,
   cursor: automationListInput.shape.cursor,
+  historyCursor: automationListInput.shape.cursor,
   limit: automationListInput.shape.limit,
 });
 export type AutomationDetailInput = z.input<typeof automationDetailInput>;
@@ -226,13 +319,22 @@ export const AUTOMATION_TOOLS = [
   'list_automations',
   'get_automation',
   'prepare_automation',
+  'request_automation_change',
   'get_automation_status',
   'preview_automation',
   'get_automation_capabilities',
 ] as const;
 
 const decision = z.strictObject({
-  kind: z.enum(['propose_voice', 'publish_voice', 'consent', 'approve', 'enable', 'start']),
+  kind: z.enum([
+    'propose_voice',
+    'publish_voice',
+    'consent',
+    'approve',
+    'enable',
+    'start',
+    'change',
+  ]),
   role: z.enum(['owner', 'member', 'admin']),
   path: z.string(),
   url: z.url().optional(),
@@ -301,6 +403,7 @@ export const automationStatus = automationSetupSummary.extend({
     }),
   ),
   preview: automationPreviewResult.nullable(),
+  change: automationChangeReview.optional(),
 });
 export type AutomationStatus = z.infer<typeof automationStatus>;
 
@@ -322,6 +425,12 @@ const permissions = z.strictObject({
   canReuse: z.boolean(),
   reason: z.string().optional(),
 });
+const controlOption = automationChangeInput.pick({
+  action: true,
+  component: true,
+  expectedRevision: true,
+});
+export type AutomationControlOption = z.infer<typeof controlOption>;
 const planDetail = z.strictObject({
   plan: z.custom<JobPlanDetail>(),
   definition: jobPlanVersionInput.optional(),
@@ -339,6 +448,20 @@ export const automationDetail = z.strictObject({
   title: z.string(),
   revision: targetRevision,
   actions: permissions,
+  controls: z.array(controlOption).optional(),
+  history: z
+    .strictObject({
+      items: z.array(
+        z.strictObject({
+          id: z.uuid(),
+          action: automationControlAction,
+          component: automationControlComponent,
+          receipt: automationChangeReceipt,
+        }),
+      ),
+      nextCursor: z.string().nullable(),
+    })
+    .optional(),
   plan: planDetail.optional(),
   job: z.custom<JobDetail>().optional(),
   question: z

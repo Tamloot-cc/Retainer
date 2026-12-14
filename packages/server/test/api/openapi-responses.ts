@@ -5,6 +5,7 @@ import {
   type AssertionView,
   type AttachedEventPage,
   actorSchema,
+  automationChangeReceipt,
   automationDetail,
   automationPage,
   automationPreviewResult,
@@ -795,6 +796,7 @@ const jobVersion = jobPlanVersionInput.extend({
 });
 const responses = {
   AutomationPage: automationPage,
+  AutomationChangeReceipt: automationChangeReceipt,
   AutomationDetail: automationDetail,
   AutomationStatus: automationStatus,
   AutomationPreviewResult: automationPreviewResult,

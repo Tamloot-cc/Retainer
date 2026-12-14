@@ -1,5 +1,8 @@
 import type {
   AutomationCapabilities,
+  AutomationChangeDecision,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
   AutomationDetail,
   AutomationPrepareInput,
   AutomationPreviewInput,
@@ -10,12 +13,19 @@ import type {
 
 export type {
   AutomationCapabilities,
+  AutomationChangeDecision,
+  AutomationChangeImpact,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
+  AutomationChangeReview,
   AutomationDetail,
   AutomationPrepareInput,
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  JobPlanVersionInput,
+  JobTriggerInput,
 } from '@retainer/shared';
 
 import type {
@@ -790,7 +800,10 @@ export class RetainerClient {
   }: PageOptions & { filter?: AutomationFilter; q?: string } = {}) {
     return this.get<AutomationPage>('/v1/automations', params, signal);
   }
-  getAutomation({ kind, id }: AutomationRef, { signal, ...params }: PageOptions = {}) {
+  getAutomation(
+    { kind, id }: AutomationRef,
+    { signal, ...params }: PageOptions & { historyCursor?: string | undefined } = {},
+  ) {
     return this.get<AutomationDetail>(
       `/v1/automations/${kind}/${encodeURIComponent(id)}`,
       params,
@@ -803,6 +816,19 @@ export class RetainerClient {
   prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
     return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
   }
+  requestAutomationChange(input: AutomationChangeInput, signal?: AbortSignal) {
+    return this.post<AutomationStatus>('/v1/automations/changes', input, signal);
+  }
+
+  /** Applies an exact review using a signed-in browser session. */
+  decideAutomationChange(id: string, input: AutomationChangeDecision, signal?: AbortSignal) {
+    return this.post<AutomationChangeReceipt>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/decision`,
+      input,
+      signal,
+    );
+  }
+
   getAutomationStatus(id: string, signal?: AbortSignal) {
     return this.get<AutomationStatus>(
       `/v1/automations/requests/${encodeURIComponent(id)}/status`,

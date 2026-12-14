@@ -19,6 +19,7 @@ import {
 } from '../jobs/drafts.js';
 import { readJobPreview } from '../jobs/previews.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+import type { SavedControl } from './controls.js';
 
 export type RequestRow = {
   id: string;
@@ -34,6 +35,8 @@ export type RequestRow = {
   job_draft_id: string | null;
   bulk_review_id: string | null;
   cancelled_at: Date | null;
+  control?: SavedControl | null;
+  control_plan_id?: string | null;
 };
 
 export async function loadRequest(tx: Tx, workspaceId: string, ownerId: string, id: string) {

@@ -45,7 +45,11 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
-    if (name === 'prepare_automation' || name === 'get_automation_status') {
+    if (
+      name === 'prepare_automation' ||
+      name === 'get_automation_status' ||
+      name === 'request_automation_change'
+    ) {
       const id = automationSetupSummary.shape.requestId.safeParse(
         (part.output as { requestId?: unknown } | null)?.requestId,
       );

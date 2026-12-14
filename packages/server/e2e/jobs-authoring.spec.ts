@@ -108,10 +108,13 @@ test.describe('Calls and follow-up', () => {
     const [event] = await accounts.owner<
       { id: string }[]
     >`select universal_id as id from object_types where name_singular='conversation'`;
+    const [match] = await accounts.owner<{ id: string }[]>`
+      select f.universal_id as id from fields f join object_types o on o.id=f.object_type_id
+      where o.name_singular='person' and f.name='phones'`;
     const [member] = await accounts.owner<
       { id: string }[]
     >`select id from users where email=${profile.email}`;
-    if (!ws || !event || !member || !accounts.anthropic)
+    if (!ws || !event || !match || !member || !accounts.anthropic)
       throw new Error('Missing combined setup fixtures');
     const model = accounts.anthropic;
     const app = `${accounts.url}/app/w/browser-jobs`;
@@ -138,6 +141,7 @@ test.describe('Calls and follow-up', () => {
               language: 'English',
               instructions: 'Answer incoming calls.',
               event: event.id,
+              records: { match: [match.id] },
               voice: { greeting: 'Hello, this is reception.' },
             },
             jobSetup: {
@@ -349,6 +353,80 @@ test.describe('Calls and follow-up', () => {
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /אחרי השיחה.*Check the booking/ })).toBeVisible();
     expect(await accounts.owner`select id from jobs`).toEqual([]);
+    await accounts.signIn(context, profile);
+    const from = '+12025550123';
+    await request('/v1/objects/person/records', {
+      values: { name: { first: 'Dana' }, phones: { primary: { number: from } } },
+    });
+    expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+    const current = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
+    const control = current.controls?.find(({ action }) => action === 'remove_follow_up');
+    if (!control) throw new Error('No follow-up control');
+    const remove = { ...control, target: current.ref, idempotencyKey: randomUUID() };
+    model.enqueue(
+      tool('request_automation_change', remove),
+      reply('Review removing the follow-up. Reception will keep answering.'),
+    );
+    await page.goto(`${app}/chat?new=automation`);
+    await send(page, 'Remove the follow-up. Keep answering.');
+    await expect(page.getByRole('heading', { name: 'הסרת מעקב' })).toBeVisible();
+    const review = await request<AutomationStatus>('/v1/automations/changes', remove);
+    const desktop = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 },
+      storageState: await context.storageState(),
+    });
+    const phone = await browser.newContext({
+      locale: 'he-IL',
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      storageState: await context.storageState(),
+    });
+    try {
+      const desktopPage = await desktop.newPage();
+      const phonePage = await phone.newPage();
+      await phonePage.addInitScript(
+        onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
+      );
+      await Promise.all(
+        [desktopPage, phonePage].map((p) => p.goto(`${accounts.url}${review.statusPath}`)),
+      );
+      const desktopReview = desktopPage.getByRole('region', { name: 'Remove follow-up' });
+      const phoneReview = phonePage.getByRole('region', { name: 'הסרת מעקב' });
+      await expect(desktopReview.getByText('1 live job')).toBeVisible();
+      await expect(phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' })).toBeVisible();
+      await expect(desktopReview.getByRole('radio', { name: 'Let them finish' })).not.toBeChecked();
+      await expect(phonePage.locator('html')).toHaveAttribute('dir', 'rtl');
+      expect(await phonePage.locator('html').evaluate((root) => root.scrollWidth)).toBe(390);
+      const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+      if (screenshots) {
+        await desktopReview.screenshot({ path: `${screenshots}/remove-follow-up-desktop.png` });
+        await phoneReview.screenshot({ path: `${screenshots}/remove-follow-up-hebrew-mobile.png` });
+      }
+      await phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' }).tap();
+      await phoneReview.getByRole('button', { name: 'הסרת מעקב', exact: true }).tap();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await phonePage.reload();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await desktopPage.goto(`${app}/voice-agents/${agent.id}`);
+      await expect(desktopPage.getByText('Change history', { exact: true })).toBeVisible();
+      await desktopPage.getByText('Change history', { exact: true }).click();
+      await expect(desktopPage.getByRole('link', { name: 'Remove follow-up' })).toBeVisible();
+      expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+      expect(await accounts.owner`select id from jobs`).toHaveLength(1);
+      expect(await accounts.owner`select id,status from job_triggers`).toEqual([
+        { id: binding.triggerId, status: 'disabled' },
+      ]);
+      expect(
+        await accounts.owner`select active_version_id from voice_agents where id=${agent.id}`,
+      ).toEqual([{ active_version_id: agent.active_version_id }]);
+      const after = await request<AutomationPage>('/v1/automations?filter=attention');
+      expect(after.items.some(({ ref }) => ref.id === agent.id)).toBe(false);
+    } finally {
+      await desktop.close();
+      await phone.close();
+    }
   });
 });
 
@@ -948,6 +1026,9 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.goBack();
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+    const disable = page.getByRole('region', { name: 'Disable rule' });
+    await disable.getByRole('button', { name: 'Disable rule', exact: true }).click();
+    await expect(disable.getByRole('status')).toHaveText('Change applied.');
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
       proposals: [{ triggerId: expect.any(String) }],

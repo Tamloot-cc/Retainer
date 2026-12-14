@@ -6,6 +6,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice } from '../../ui/index.js';
 import { BuildPreview } from '../builds/preview.js';
 import { StoredJobDraftCard } from '../jobs/draft-review.js';
+import { AutomationChangeCard } from './change.js';
 import { automationCopy, automationLanguage } from './copy.js';
 
 const labels = {
@@ -15,6 +16,7 @@ const labels = {
   approve: ['Review plan', 'בדיקת התוכנית'],
   enable: ['Review activation', 'בדיקת הפעלה'],
   start: ['Review Start', 'בדיקת ההתחלה'],
+  change: ['Review change', 'בדיקת שינוי'],
 };
 
 const states: Record<AutomationStatus['steps'][number]['state'], [string, string]> = {
@@ -66,6 +68,8 @@ export function AutomationSetup({
   if (query.error) return <Notice error>{query.error.message}</Notice>;
   if (!query.data) return <Loading>{copy.loading}</Loading>;
   const setup = query.data;
+  if (setup.change)
+    return <AutomationChangeCard key={setup.revision} setup={setup} review={setup.change} />;
   const canContinue = setup.steps.some((step) =>
     ['ready_to_prepare', 'invalid', 'expired', 'withdrawn'].includes(step.state),
   );

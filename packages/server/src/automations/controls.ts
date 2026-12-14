@@ -1,0 +1,447 @@
+import type {
+  AutomationChangeDecision,
+  AutomationChangeImpact,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
+  AutomationChangeReview,
+} from '@retainer/shared';
+import type { Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { lockPlanRouting } from '../job-runtime/delivery.js';
+import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
+import type { JobView } from '../job-runtime/types.js';
+import {
+  discardPausedAutomationWork,
+  jobControlWork,
+  retireAutomationPlan,
+} from '../jobs/automation-controls.js';
+import { routingWork } from '../jobs/edit-routing.js';
+import { inspectJobPlanPurge } from '../jobs/purge.js';
+import { type Jobs, setPlanPause } from '../jobs/service.js';
+import { voiceControlImpact } from '../voice-agents/automation-controls.js';
+import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
+import { planDefinition, planTarget } from './targets.js';
+
+type Scope = Pick<AutomationChangeInput, 'action' | 'component' | 'target'>;
+type Identity = { userId: string; role: string };
+type Resources = { jobs: Jobs; voice: VoiceAgents };
+type Preview = {
+  title: string;
+  revision: string;
+  planId?: string;
+  role: AutomationChangeReview['role'];
+  impact: AutomationChangeImpact;
+  configuration: string;
+  apply: (decision: Approval) => Promise<{ state: string; stopped: number }>;
+};
+type Approval = Extract<AutomationChangeDecision, { decision: 'approve' }>;
+export type SavedControl = {
+  scope: Scope;
+  configuration: string;
+  impact: AutomationChangeImpact;
+  digest: string;
+  role: AutomationChangeReview['role'];
+  receipt?: AutomationChangeReceipt;
+};
+
+const invalidScope = () =>
+  new AppError(422, 'invalid_automation_scope', 'Select an exact component for this action.');
+export const staleControl = () =>
+  new AppError(
+    409,
+    'automation_impact_changed',
+    'Read the current automation and prepare a fresh review.',
+  );
+
+function impact(state: string): AutomationChangeImpact {
+  return {
+    state,
+    live: 0,
+    scheduled: 0,
+    held: 0,
+    admitted: 0,
+    lateCalls: 0,
+    unread: false,
+    lines: 0,
+    channels: [],
+    keepsAnswering: false,
+    liveChoice: false,
+    heldChoice: false,
+    finishResumesLive: false,
+    blockers: [],
+  };
+}
+
+const block = (out: AutomationChangeImpact, code: string, message: string) =>
+  out.blockers.push({ code, message });
+
+export function requireControlChoices(
+  preview: AutomationChangeImpact,
+  action: Scope['action'],
+  decision: Approval,
+) {
+  if (
+    !!decision.live !== preview.liveChoice ||
+    !!decision.held !== preview.heldChoice ||
+    !!decision.resumeLive !== (decision.live === 'finish' && preview.finishResumesLive) ||
+    !!decision.irreversible !== (action === 'delete')
+  ) {
+    throw new AppError(
+      422,
+      'automation_choice_required',
+      'Confirm each impact choice shown in this review.',
+    );
+  }
+}
+
+const growingCategories = ['live', 'scheduled', 'held', 'admitted', 'lateCalls'] as const;
+export function controlChanged(saved: SavedControl, current: Preview) {
+  return (
+    saved.configuration !== current.configuration ||
+    growingCategories.some((key) => saved.impact[key] === 0 && current.impact[key] > 0) ||
+    (!saved.impact.unread && current.impact.unread)
+  );
+}
+
+/** Inspect and apply under the existing exclusive Jobs configuration lock. */
+export async function inspectControl(
+  tx: Tx,
+  workspace: string,
+  identity: Identity,
+  scope: Scope,
+  resources: Resources,
+): Promise<Preview> {
+  const { target, component, action } = scope;
+  if (target.kind === 'voice_agent' && component.kind === 'voice_agent')
+    return inspectVoice(tx, workspace, identity, scope, resources.voice);
+
+  const follow = component.kind === 'follow_up' && target.kind === 'voice_agent';
+  const single = target.kind === 'job' && component.kind === 'job';
+  if (!follow && !single && !(target.kind === 'plan' && ['plan', 'rule'].includes(component.kind)))
+    throw invalidScope();
+  if (
+    component.kind === 'rule'
+      ? action !== 'disable'
+      : follow
+        ? !['pause', 'resume', 'remove_follow_up'].includes(action)
+        : single
+          ? !['stop', 'delete'].includes(action)
+          : !['pause', 'resume', 'archive', 'delete'].includes(action)
+  )
+    throw invalidScope();
+
+  let planId = target.id;
+  let job: JobView | undefined;
+  if (single) {
+    const [candidate] = await tx<
+      JobView[]
+    >`select * from jobs where workspace_id=${workspace} and id=${target.id}`;
+    if (
+      !candidate ||
+      (candidate.authority.principalUserId !== identity.userId && identity.role !== 'admin')
+    )
+      throw notFound('automation job');
+    planId = candidate.plan_id;
+  }
+  const triggerId = 'triggerId' in component ? component.triggerId : null;
+  if (follow && component.kind === 'follow_up') {
+    const [binding] = await tx<{ plan_id: string }[]>`select plan_id from job_triggers
+      where workspace_id=${workspace} and id=${component.triggerId} and status<>'disabled'
+        and source_kind='inbound_call' and source_spec->>'lineId'=${component.lineId}
+        and source_spec->>'agentId'=${target.id}`;
+    if (!binding) throw notFound('follow-up rule');
+    planId = binding.plan_id;
+  }
+
+  await lockPlanRouting(tx, workspace, planId);
+  if (single) {
+    job = await lockJob(tx, workspace, target.id);
+    if (!job) throw notFound('automation job');
+  }
+  const plan = await planTarget(tx, workspace, planId);
+  if (!single && plan.kind === 'one_off' && plan.owner_user_id !== identity.userId)
+    throw notFound('automation plan');
+  const role =
+    action === 'delete' ||
+    (plan.kind === 'shared' && !single) ||
+    (job && job.authority.principalUserId !== identity.userId)
+      ? 'admin'
+      : 'owner';
+  if (role === 'admin' && identity.role !== 'admin')
+    throw forbidden('A workspace admin must review this change.');
+
+  const [name] = await tx<{ name: string | null }[]>`select name from job_plan_versions
+    where workspace_id=${workspace} and plan_id=${planId}
+    order by (id is not distinct from ${plan.active_version_id}) desc,number desc limit 1`;
+  const title = name?.name ?? 'Job plan';
+  const out = impact(action === 'stop' && job ? job.state : plan.status);
+  const work = await jobControlWork(tx, workspace, planId, job?.id ?? null, triggerId);
+  const feed = !single && (await routingWork(tx, workspace, planId, triggerId ?? undefined));
+  out.live = work.live;
+  out.scheduled = work.scheduled;
+  out.admitted = work.admitted;
+  out.held = single ? 0 : work.queued;
+  out.unread = feed ? feed.unread : false;
+  out.lateCalls = feed ? feed.lateCalls : 0;
+
+  const trigger = plan.routing.triggers.find((rule) => rule.id === triggerId);
+  if (triggerId && !trigger) throw notFound('current automation rule');
+  const reception =
+    trigger?.source.kind === 'inbound_call'
+      ? await loadAgent(tx, trigger.source.agentId, true)
+      : undefined;
+  out.keepsAnswering = !!(
+    trigger?.lineAssigned &&
+    reception?.active_version_id &&
+    !reception.pause_reason
+  );
+  if (trigger?.source.kind === 'inbound_call') {
+    const [line] = await tx<{ number: string | null }[]>`select n.number from voice_agent_lines l
+      left join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+      where l.workspace_id=${workspace} and l.id=${trigger.source.lineId}`;
+    if (line?.number) out.line = line.number;
+  }
+  if (follow) {
+    const definition = await planDefinition(tx, workspace, plan.id);
+    if (plan.routing.triggers.length !== 1 || definition?.recordAction)
+      block(
+        out,
+        'plan_has_other_uses',
+        'Other start rules or record actions use this plan. Review them before changing this follow-up.',
+      );
+  }
+  if (action === 'archive' && plan.routing.triggers.some((r) => r.source.kind === 'inbound_call'))
+    block(
+      out,
+      'follow_up_attached',
+      'Remove the follow-up through its answering automation first.',
+    );
+  if (
+    (action === 'pause' && plan.status !== 'active') ||
+    (action === 'resume' && plan.status !== 'paused')
+  )
+    block(out, 'plan_state', 'This plan is no longer in the right state for this action.');
+  if (action === 'archive' && plan.status === 'archived')
+    block(out, 'already_archived', 'This plan is already archived.');
+  if (action === 'stop' && job && !isLiveJob(job.state))
+    block(out, 'job_closed', 'This job has already ended.');
+  if (action === 'resume') {
+    out.held += work.heldJobs;
+    out.heldChoice = out.held > 0 || out.unread;
+  }
+  if (action === 'remove_follow_up' || action === 'archive') {
+    out.liveChoice = out.live > 0;
+    out.finishResumesLive = out.liveChoice && plan.status === 'paused';
+  }
+  let purge: Awaited<ReturnType<typeof inspectJobPlanPurge>> | undefined;
+  if (action === 'delete') {
+    if (single && plan.kind !== 'one_off') {
+      block(
+        out,
+        'shared_job_history',
+        'A shared job belongs to its plan history and cannot be deleted on its own.',
+      );
+    } else {
+      try {
+        purge = await inspectJobPlanPurge(tx, workspace, planId);
+        out.inventory = purge.contents;
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 409) throw error;
+        block(out, error.code, error.message);
+      }
+    }
+  }
+
+  const revision = job ? requestHash([job.id, job.version_id]) : plan.revision;
+  return {
+    title,
+    revision,
+    planId,
+    role,
+    impact: out,
+    configuration: requestHash([
+      revision,
+      plan.revision,
+      planId,
+      scope,
+      reception?.pause_reason,
+      purge?.digest,
+      out.blockers,
+    ]),
+    apply: async (decision) => {
+      let stopped = 0;
+      let state: string = out.state;
+      if (action === 'stop' && job) {
+        await closeJob(tx, job, 'stopped', 'person_stopped');
+        stopped = 1;
+        state = 'stopped';
+      } else if (action === 'pause' || action === 'resume') {
+        if (decision.held === 'discard')
+          stopped = await discardPausedAutomationWork(tx, resources.jobs, workspace, planId);
+        const status = action === 'pause' ? 'paused' : 'active';
+        await setPlanPause(
+          tx,
+          workspace,
+          { ...plan, status: plan.status as 'active' | 'paused' },
+          status,
+        );
+        state = status;
+      } else if (action === 'disable' && triggerId) {
+        await resources.jobs.disableRule(tx, workspace, planId, triggerId);
+        state = 'disabled';
+      } else if (action === 'archive' || action === 'remove_follow_up') {
+        stopped = await retireAutomationPlan(
+          tx,
+          resources.jobs,
+          workspace,
+          planId,
+          decision.live === 'stop',
+        );
+        state = action === 'archive' ? 'archived' : 'removed';
+      } else if (purge) {
+        await scrubDeletedPlan(tx, workspace, planId);
+        await purge.remove();
+        state = 'deleted';
+      }
+      return { state, stopped };
+    },
+  };
+}
+
+async function inspectVoice(
+  tx: Tx,
+  workspace: string,
+  identity: Identity,
+  scope: Scope,
+  service: VoiceAgents,
+): Promise<Preview> {
+  const {
+    action,
+    target: { id },
+  } = scope;
+  if (identity.role !== 'admin')
+    throw forbidden('A workspace admin must review this Voice change.');
+  if (!['pause', 'resume', 'archive', 'delete'].includes(action)) throw invalidScope();
+  const usage = await voiceControlImpact(tx, workspace, id, identity.userId);
+  const { voice, references } = usage;
+  const state = voice.pause_reason ?? (voice.active_version_id ? 'active' : 'draft');
+  const out = impact(state);
+  if (usage.hiddenImpact || (action === 'delete' && usage.hiddenHistory))
+    block(
+      out,
+      'other_automation_dependency',
+      'Another automation uses this Voice. Review its dependencies with the owner.',
+    );
+  out.live = references.active;
+  out.admitted = references.unsettled;
+  out.lines = voice.lines.length;
+  if (voice.lines.some((line) => line.slug)) out.channels.push('web');
+  if (
+    voice.lines.some(
+      (line) => line.number && (line.provider === 'twilio' || line.provider === 'imported'),
+    )
+  )
+    out.channels.push('phone');
+  if (voice.lines.some((line) => line.number) && service.options.text) out.channels.push('text');
+  if (usage.dependent && !usage.hiddenImpact) out.channels.push('outbound');
+  if ((action === 'pause' && state !== 'active') || (action === 'resume' && state !== 'admin'))
+    block(out, 'voice_state', 'This Voice is no longer in the right state for this action.');
+  if (action === 'archive' || action === 'delete') {
+    if (out.lines)
+      block(
+        out,
+        'voice_lines_attached',
+        'Detach phone numbers and web links before retiring this Voice.',
+      );
+    if (voice.bindings.length || (usage.dependent && !usage.hiddenImpact))
+      block(out, 'voice_used', 'Retire the rules and Jobs using this Voice first.');
+    if (out.live || out.admitted)
+      block(out, 'voice_in_flight', 'Wait until conversations and admitted actions finish.');
+  }
+  if (action === 'archive' && state === 'archived')
+    block(out, 'already_archived', 'This Voice is already archived.');
+  if (action === 'delete') {
+    if (references.conversations || (usage.hasPlanHistory && !usage.hiddenHistory))
+      block(
+        out,
+        'voice_history_retained',
+        'Retained history references this Voice. Archive it to keep that history.',
+      );
+    out.inventory = usage.inventory;
+  }
+  return {
+    title: voice.name,
+    revision: voice.revision,
+    role: 'admin',
+    impact: out,
+    configuration: requestHash([
+      scope,
+      usage.revision,
+      action === 'delete' && usage.inventoryDigest,
+      out.blockers,
+    ]),
+    apply: async () => {
+      if (action === 'pause' || action === 'resume') {
+        await service.setPause(tx, id, action === 'pause');
+        return { state: action === 'pause' ? 'paused' : 'active', stopped: 0 };
+      }
+      if (action === 'archive') {
+        await tx`update voice_agents set active_version_id=null,pause_reason='archived',updated_at=clock_timestamp()
+          where workspace_id=${workspace} and id=${id}`;
+        await tx`update voice_agent_proposals set withdrawn_at=clock_timestamp()
+          where workspace_id=${workspace} and agent_id=${id} and withdrawn_at is null and published_version_id is null`;
+        return { state: 'archived', stopped: 0 };
+      }
+      await scrubDeletedVoice(tx, workspace, id, references.drafts);
+      await tx`delete from voice_agents where workspace_id=${workspace} and id=${id}`;
+      return { state: 'deleted', stopped: 0 };
+    },
+  };
+}
+
+// Keep request identifiers and idempotency digests. Remove private intent and
+// any cached response that could return deleted content after a replay.
+async function scrubRequests(tx: Tx, workspace: string, requestIds: string[]) {
+  if (!requestIds.length) return;
+  await tx`update automation_requests set title='Deleted automation', job_setup=null,voice_draft_id=null,
+    voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,cancelled_at=clock_timestamp()
+    where workspace_id=${workspace} and id=any(${requestIds}::uuid[])`;
+  await tx`update automation_request_steps s set result=case when s.operation='preview'
+    then jsonb_build_object('component',s.result->'component','state','unavailable','explanation','This automation was deleted.')
+    else jsonb_build_object(
+    'requestId',s.request_id,'revision',s.revision,'ownerId',s.owner_id,'title','Deleted automation',
+    'intent',a.intent,'statusPath','/app/w/'||w.slug||'/automations?setup='||s.request_id,
+    'target',a.target,'next','This automation was deleted.','jobSetup',null,'complete',true,
+    'steps','[]'::jsonb,'decisions','[]'::jsonb,'receipts','[]'::jsonb,'preview',null) end
+    from automation_requests a join workspaces w on w.id=a.workspace_id
+    where s.workspace_id=${workspace} and a.workspace_id=s.workspace_id and a.id=s.request_id
+      and s.request_id=any(${requestIds}::uuid[]) and s.operation<>'change_decision'`;
+}
+
+async function scrubDeletedPlan(tx: Tx, workspace: string, plan: string) {
+  const rows = await tx<{ id: string }[]>`select id from automation_requests a
+    where a.workspace_id=${workspace} and (a.control_plan_id=${plan}
+      or a.target=jsonb_build_object('kind','plan','id',${plan}::uuid)
+      or a.job_draft_id in (select d.id from job_drafts d where d.workspace_id=${workspace} and d.plan_id=${plan})
+      or a.bulk_review_id in (select b.id from job_bulk_reviews b where b.workspace_id=${workspace} and b.plan_id=${plan})
+      or (a.target->>'kind'='job' and a.target->>'id' in
+        (select id::text from jobs where workspace_id=${workspace} and plan_id=${plan})))`;
+  await scrubRequests(
+    tx,
+    workspace,
+    rows.map(({ id }) => id),
+  );
+}
+
+async function scrubDeletedVoice(tx: Tx, workspace: string, voice: string, drafts: string[]) {
+  const rows = await tx<{ id: string }[]>`select id from automation_requests
+    where workspace_id=${workspace} and (target=jsonb_build_object('kind','voice_agent','id',${voice}::uuid)
+      or voice_draft_id=any(${drafts}::uuid[]))`;
+  await scrubRequests(
+    tx,
+    workspace,
+    rows.map(({ id }) => id),
+  );
+  await tx`delete from feature_build_drafts where workspace_id=${workspace} and id=any(${drafts}::uuid[])`;
+}

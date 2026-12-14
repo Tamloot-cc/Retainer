@@ -261,7 +261,12 @@ function Layout() {
   ]);
   return (
     <WorkspaceContext.Provider
-      value={{ session, schema: schema.data, staff: !!accountState?.staff }}
+      value={{
+        session,
+        schema: schema.data,
+        staff: !!accountState?.staff,
+        accounts: !!accountState,
+      }}
     >
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>

@@ -669,6 +669,17 @@ switches explicitly replaced rules and the version in one transaction, after
 checking the disposition of pending work. The historical approval and
 activation receipts remain readable after later controls.
 
+The Automations service also prepares scoped controls with
+`POST /v1/automations/changes`. A signed-in browser member decides at
+`POST /v1/automations/requests/:id/decision` using the exact review revision,
+impact digest and applicable choices. A removal holds the Jobs configuration
+and routing locks while retiring the dedicated plan and discarding queued
+starts. The same transaction stores its receipt. With **Let them finish**,
+previously started jobs keep their approved execution. With **Stop them too**,
+the plan stops claiming or admitting work immediately and the Jobs worker
+drains the bounded stop batches. Already admitted provider outcomes can settle.
+
+
 ### Runtime transport and sandbox SDK
 
 | Runtime route | Contract |

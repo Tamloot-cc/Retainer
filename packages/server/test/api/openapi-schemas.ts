@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import {
+  automationChangeDecision,
+  automationChangeInput,
   automationPrepareInput,
   automationPreviewInput,
   calendarRestQuerySchema,
@@ -121,6 +123,8 @@ export const requestValidators = {
   'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
   'prepare-automation': automationPrepareInput,
+  'request-automation-change': automationChangeInput,
+  'decide-automation-change': automationChangeDecision,
   'preview-automation': automationPreviewInput,
   'prepare-job-draft': jobAuthoringInput,
   'preview-job-version': jobPreviewInput,

@@ -20,6 +20,7 @@ import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
+import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { WhatsAppDelivery } from '../events/whatsapp-delivery.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
@@ -176,6 +177,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       actions={job.startAt ? undefined : liveControls}
     >
       <Stack>
+        <AutomationManagement target={{ kind: 'job', id: job.id }} actions={['delete']} />
         {(control.error || reuse.error || reschedule.error) && (
           <Notice error>{(control.error ?? reuse.error ?? reschedule.error)?.message}</Notice>
         )}

@@ -3,7 +3,7 @@ import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } f
 import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockJobConfiguration } from './delivery.js';
-import { isLiveJob, lockJob, staleLease } from './state.js';
+import { assertJobPlanNotStopping, isLiveJob, lockJob, staleLease } from './state.js';
 import type {
   JobAccountBinding,
   JobAdmission,
@@ -167,6 +167,7 @@ export async function admitJob(
     where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId} for share of v`;
   const job = await lockJob(tx, lease.workspaceId, lease.jobId);
   if (!job || !isLiveJob(job.state) || job.state === 'stuck') throw staleLease();
+  await assertJobPlanNotStopping(tx, lease.workspaceId, job.plan_id);
   const [run] = await tx`select 1 from job_runs where workspace_id=${lease.workspaceId}
     and job_id=${lease.jobId} and id=${lease.runId} and fence=${lease.fence}::bigint and state='leased'
     and effects_until>clock_timestamp() and lease_until>clock_timestamp()

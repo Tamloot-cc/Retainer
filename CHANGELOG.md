@@ -4,7 +4,7 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## Unreleased
+## 3.0.0
 
 ### Breaking changes
 
@@ -32,6 +32,19 @@ saved views, Jobs and integrations that filter events on the `customer_agent`
 channel.
 
 ### Added
+
+- **Build and manage automations from any client.** Prepare Voice reception,
+  scheduled Jobs and follow-up together. Resume the same setup in Web Chat,
+  CLI Chat, Codex or Claude Code, or use the CLI and SDK. Approve each
+  customer-facing decision in Retainer.
+- **Retire follow-up while reception keeps answering.** Review each affected
+  rule and choose whether existing jobs finish or stop. Automations retains
+  the decision and shows its status on retry. Archive unused plans and Voices
+  or review an eligible permanent deletion.
+- **Schedule one-off work and follow up after a call.** A one-off can start at
+  a reviewed local date and time. An answered call can start or wake the
+  matching contact's job. An approved timing or instruction edit can keep the
+  original rule running while the edit is reviewed.
 
 - **See why a voice agent's conversation went as it did.** Each conversation
   keeps what the agent knew, every action with its result, and a call's trace.

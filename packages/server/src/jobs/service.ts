@@ -1501,7 +1501,7 @@ export class Jobs {
           },
         );
       }
-      if (!versionId || plan.active_version_id === versionId) {
+      if (plan.status !== 'archived' && (!versionId || plan.active_version_id === versionId)) {
         if (plan.status === 'paused') {
           await lockPlanRouting(tx, caller.workspaceId, planId);
           const held = await tx<JobView[]>`select * from jobs
@@ -1774,11 +1774,21 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await this.human(tx, caller, 'admin');
       await lockJobConfiguration(tx, caller.workspaceId, true);
-      const [row] =
-        await tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp()
-        where workspace_id=${caller.workspaceId} and plan_id=${planId} and id=${triggerId} returning id`;
-      if (!row) throw notFound('job trigger');
+      await this.disableRule(tx, caller.workspaceId, planId, triggerId);
     });
+  }
+
+  async disableRule(tx: Tx, workspace: string, planId: string, triggerId: string) {
+    await lockPlanRouting(tx, workspace, planId);
+    const [row] =
+      await tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp()
+        where workspace_id=${workspace} and plan_id=${planId} and id=${triggerId} returning id`;
+    if (!row) throw notFound('job trigger');
+    await this.sources.discardHeld(tx, workspace, planId, triggerId);
+    await tx`update job_plans p set feed_error=null where p.workspace_id=${workspace} and p.id=${planId}
+      and p.feed_error is not null and not exists(select 1 from job_triggers t
+        where t.workspace_id=p.workspace_id and t.plan_id=p.id and t.status='enabled'
+          and t.source_kind in ('inbound_call','record_event'))`;
   }
 
   private signature(data: unknown) {

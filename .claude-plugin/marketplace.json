@@ -8,7 +8,7 @@
     {
       "name": "retainer",
       "source": "./plugins/retainer",
-      "description": "Connects Claude Code to Retainer and logs what your chats teach it about your customers and work.",
+      "description": "Connects Claude Code to Retainer to manage automations and remember what your chats teach it about your customers.",
       "category": "productivity"
     }
   ]

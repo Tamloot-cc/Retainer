@@ -60,7 +60,7 @@ export function chatContext(input: {
     `- ${datePart(input.date)}`,
     ...(input.automations
       ? [
-          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. Only say a review is ready after validation passes.',
+          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and present the browser review. Only say a review is ready after validation passes.',
         ]
       : input.jobs
         ? [

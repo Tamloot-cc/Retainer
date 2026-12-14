@@ -636,11 +636,19 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(confirmDiscard).toHaveCount(0);
   await expect(planActions.getByRole('button', { name: 'Run now' })).toHaveCount(0);
   await planActions.getByRole('button', { name: 'Pause', exact: true }).click();
+  const pauseReview = page.getByRole('region', { name: 'Pause', exact: true });
+  await pauseReview.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(pauseReview.getByRole('status')).toHaveText('Change applied.');
   await expect(planActions.getByText('Paused', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await planActions.getByRole('button', { name: 'Resume', exact: true }).click();
+  const resumeReview = page.getByRole('region', { name: 'Resume', exact: true });
+  await expect(resumeReview.getByRole('radio', { name: 'Run held work' })).toBeVisible();
+  await resumeReview.getByRole('radio', { name: 'Run held work' }).check();
+  await resumeReview.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(resumeReview.getByRole('status')).toHaveText('Change applied.');
   await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
 
   // Dana's job: one record's story.

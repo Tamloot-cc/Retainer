@@ -12,6 +12,7 @@ import {
   RetainerApiError,
 } from '@retainer/sdk';
 import {
+  automationChangeInput,
   automationFilter,
   automationPrepareInput,
   automationPreviewInput,
@@ -54,6 +55,7 @@ const noArguments = new Set([
   'automation list',
   'automation capabilities',
   'automation prepare',
+  'automation change',
   'job-plans',
   'job-plan prepare',
   'job capabilities',
@@ -73,6 +75,7 @@ const twoArguments = new Set([
 ]);
 const fileCommands = new Set([
   'automation prepare',
+  'automation change',
   'automation preview',
   'job bulk-prepare',
   'job-plan preview',
@@ -894,6 +897,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.automationCapabilities());
     case 'automation status':
       return wrap(await api.getAutomationStatus(first()));
+    case 'automation change':
     case 'automation prepare':
     case 'automation preview': {
       const input = await readInput<Record<string, unknown>>();
@@ -901,6 +905,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       if (flag !== undefined && input.idempotencyKey !== undefined && input.idempotencyKey !== flag)
         throw new Usage('Use the same idempotency key in the file and flag.');
       const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
+      if (command === 'automation change')
+        return wrap(await api.requestAutomationChange(automationChangeInput.parse(payload)));
       if (command === 'automation prepare')
         return wrap(await api.prepareAutomation(automationPrepareInput.parse(payload)));
       return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));

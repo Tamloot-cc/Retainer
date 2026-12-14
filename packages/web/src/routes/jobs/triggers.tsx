@@ -1,9 +1,11 @@
 import type { JobTrigger, JobTriggerSource } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationSetup } from '../automations/setup.js';
 import { jobsKey, useJobWords } from './model.js';
 import { blockedText, countOf, type JobObjects, triggerText } from './plain.js';
 
@@ -101,11 +103,27 @@ export function JobTriggers({
   triggers: JobTrigger[];
   title?: string;
 }) {
-  const { session } = useWorkspace();
+  const { session, accounts } = useWorkspace();
+  const [reviewId, setReviewId] = useState<string>();
   const client = useQueryClient();
   const { objects } = useJobWords();
   const disable = useMutation({
-    mutationFn: (triggerId: string) => api.disableJobTrigger(planId, triggerId),
+    mutationFn: async (triggerId: string) => {
+      if (!accounts) {
+        await api.disableJobTrigger(planId, triggerId);
+        return;
+      }
+      const target = { kind: 'plan', id: planId } as const;
+      const detail = await api.getAutomation(target);
+      const review = await api.requestAutomationChange({
+        target,
+        action: 'disable',
+        component: { kind: 'rule', triggerId },
+        expectedRevision: detail.revision,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setReviewId(review.requestId);
+    },
     onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
   });
   return (
@@ -113,6 +131,7 @@ export function JobTriggers({
       <h2 className="font-semibold">{title}</h2>
       {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
+      {reviewId && <AutomationSetup requestId={reviewId} />}
       <ul className="divide-y divide-border">
         {triggers.map((trigger) => (
           <li key={trigger.id} className="space-y-1 py-2 text-sm">

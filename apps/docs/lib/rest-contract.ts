@@ -1409,7 +1409,8 @@ endpoint({
     'Returns the permitted component details and revision for an edit. The Voice usage list accepts a cursor.',
   parameters: [
     query('cursor', 'Continue reading Voice dependencies.', text),
-    query('limit', 'Maximum Voice uses per page.', bound(1, 100, 30)),
+    query('historyCursor', 'Continue reading changes prepared by this member.', text),
+    query('limit', 'Maximum items per page.', bound(1, 100, 30)),
   ],
   response: { schema: ref('AutomationDetail') },
 });
@@ -1436,6 +1437,30 @@ endpoint({
   description:
     'Creates or continues a durable typed request. Retry a lost response using the original idempotencyKey and identical body. A browser review controls customer-facing activation.',
   response: { status: 202, schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/changes',
+  operationId: 'request-automation-change',
+  summary: 'Prepare a scoped automation change',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Reviews exactly one component and returns its impact and browser review. Preparing a request does not change live work.',
+  response: { status: 202, schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/decision',
+  operationId: 'decide-automation-change',
+  summary: 'Decide an exact automation change',
+  security: jobBrowserSecurity,
+  access: 'write',
+  description:
+    'Requires a signed-in member in the browser and the exact reviewed impact and choices. An identical retry returns its durable receipt.',
+  response: { schema: ref('AutomationChangeReceipt') },
 });
 endpoint({
   tag: 'Jobs',

@@ -27,6 +27,7 @@ import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { byCursor, QueryError } from '../state.js';
 import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
@@ -122,6 +123,7 @@ export function JobPlanPage() {
               <>
                 <PauseBanner plan={plan} />
                 <JobPlanControls key={plan.id} plan={plan} />
+                <AutomationManagement target={{ kind: 'plan', id: plan.id }} actions={['delete']} />
               </>
             ) : null}
             {version ? (
