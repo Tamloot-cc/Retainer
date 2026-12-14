@@ -283,6 +283,8 @@ export type JobActionRequest = {
   account?: JobAccountBinding;
   /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
   refuse?: () => Promise<SendRefusal | null>;
+  /** The refused send already has a fixed resolved input: asking again must repeat the same request. */
+  pinned?: (prior: JobAction) => boolean;
 };
 /**
  * Why a send was refused before anything was dispatched. It is not charged,
@@ -333,7 +335,7 @@ export type JobAction = {
   dispatch_state: 'reserved' | 'submitted';
   dispatch_nonce: string | null;
   dispatch_run_id: string | null;
-  dispatch_at?: Date | null;
+  dispatch_at: Date | null;
   dispatch_fence: string | null;
   provider_idempotency_key: string | null;
   provider_draft_id: string | null;

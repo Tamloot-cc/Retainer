@@ -29,7 +29,12 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { jobExternalLabels } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
-import { type JobAccountBinding, type JobAuthority, SEND_REFUSALS } from '../job-runtime/types.js';
+import {
+  type JobAccountBinding,
+  type JobAuthority,
+  type JobGrantCeiling,
+  SEND_REFUSALS,
+} from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -503,6 +508,14 @@ export class JobReads {
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
           and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
+      // Versions mostly share their grants, so each distinct one is labeled once.
+      const labels = new Map<string, Promise<string[]>>();
+      const labelsFor = (grant: JobGrantCeiling) => {
+        const key = JSON.stringify([grant.calls, grant.messages]);
+        const found = labels.get(key) ?? jobExternalLabels(tx, caller.workspaceId, grant);
+        labels.set(key, found);
+        return found;
+      };
       return {
         ...presentPlan(plan),
         operatorPauses: plan.operator_pauses,
@@ -514,7 +527,7 @@ export class JobReads {
               plan.kind,
               caller,
               schema,
-              await jobExternalLabels(tx, caller.workspaceId, version.grant_ceiling),
+              await labelsFor(version.grant_ceiling),
             ),
           ),
         ),

@@ -7,7 +7,7 @@ import {
 } from '@retainer/shared';
 import twilio from 'twilio';
 import { z } from 'zod';
-import { CustomerSendRefused } from './service.js';
+import { refusalOr } from './twilio.js';
 
 const supportedTypes = [
   'twilio/text',
@@ -181,10 +181,7 @@ export function twilioTemplates(accountSid: string, authToken: string): WhatsApp
           ...(message.errorCode ? { errorCode: message.errorCode } : {}),
         };
       } catch (error) {
-        const { status, code } = error as { status?: number; code?: number };
-        if (status && status >= 400 && status < 500)
-          throw new CustomerSendRefused('Twilio refused the WhatsApp message', false, code);
-        throw error;
+        throw refusalOr(error, 'the WhatsApp message');
       }
     },
   };

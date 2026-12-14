@@ -336,9 +336,9 @@ export class JobActionBroker {
         ? this.options.agent
         : request.kind === 'model'
           ? this.options.model
-          : request.kind === 'call' || request.kind === 'whatsapp'
-            ? outbound
-            : this.options.tool;
+          : request.kind === 'tool'
+            ? this.options.tool
+            : outbound;
     if (!adapter)
       throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
     const outcome = await this.withAuthority(lease, () =>

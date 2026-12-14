@@ -70,12 +70,8 @@ export async function reserveJobAction(
     and job_id=${lease.jobId} and intent_key=${intentKey} for update`;
   // A send a plan rule refused never went out: the same intent may ask again later.
   const refused = prior && isRuleRefusal(prior);
-  const fixedWhatsApp =
-    operation.kind === 'whatsapp' &&
-    prior?.resolved_input &&
-    typeof prior.resolved_input === 'object' &&
-    'numberId' in prior.resolved_input;
-  if (prior && (!refused || fixedWhatsApp) && prior.request_hash !== hash) throw intentConflict();
+  const pinned = !!prior && !!request.pinned?.(prior);
+  if (prior && (!refused || pinned) && prior.request_hash !== hash) throw intentConflict();
   if (prior && !refused) return prior;
   const refusal =
     effect === 'send'
@@ -93,7 +89,7 @@ export async function reserveJobAction(
     ? await tx<
         JobAction[]
       >`update job_actions set request_hash=${values.hash},request=${values.body},
-        resolved_input=${fixedWhatsApp ? tx`resolved_input` : values.resolved},account_binding=${values.account},created_by=${values.actor},
+        resolved_input=${pinned ? tx`resolved_input` : values.resolved},account_binding=${values.account},created_by=${values.actor},
         extension_job_id=${request.extensionJobId ?? null},created_at=clock_timestamp(),
         status=${refusal ? 'failed' : 'pending'},error_code=${refusal},
         finished_at=${refusal ? tx`clock_timestamp()` : null}

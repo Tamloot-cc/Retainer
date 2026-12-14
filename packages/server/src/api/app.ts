@@ -390,10 +390,10 @@ export function createApp(deps: AppDeps) {
     { send: voiceAgents.options.lineSender, driver: voiceAgents.options.lineDriver },
     customerConversations,
   );
-  if (!deps.restricted && publicOrigin && voiceAgents.options.twilio && deps.jobRuntime?.whatsapp)
-    whatsappStatusWebhook(app, publicOrigin, voiceAgents.options.twilio, deps.jobRuntime.whatsapp);
-
   if (publicOrigin && !deps.restricted) {
+    const { twilio } = voiceAgents.options;
+    if (twilio && deps.jobRuntime?.whatsapp)
+      whatsappStatusWebhook(app, publicOrigin, twilio, deps.jobRuntime.whatsapp);
     customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
       app,

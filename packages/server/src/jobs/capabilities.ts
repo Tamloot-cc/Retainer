@@ -7,7 +7,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
-import { VoiceAgents } from '../voice-agents/service.js';
+import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 /** The agents that may place calls, and the workspace's numbers with the agent that answers each. */
@@ -78,10 +78,7 @@ export function jobCapabilities(
           ? {
               messages: {
                 numbers: (
-                  await new VoiceAgents(sql, {
-                    catalog: options.catalog,
-                    accounts: true,
-                  }).availableWhatsAppLines(tx, caller.workspaceId)
+                  await availableWhatsAppLines(tx, caller.workspaceId, options.catalog)
                 ).map(({ numberId, number, agent }) => ({ numberId, number, agent })),
                 templates: (await workspaceTemplates(tx, caller.workspaceId)).map(
                   ({ id, content }) => ({ id, ...content }),

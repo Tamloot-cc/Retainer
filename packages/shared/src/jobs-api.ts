@@ -629,8 +629,9 @@ export type JobActionView = {
   finishedAt: string | null;
   errorCode: string | null;
   retryRequestHash: string | null;
-  /** On a phone call: how it went, once it ended, and its event, once logged. */
+  /** On a WhatsApp message: its delivery, and its event, once logged. */
   whatsapp?: { status: WhatsAppDeliveryStatus; eventId: string | null; reason: string | null };
+  /** On a phone call: how it went, once it ended, and its event, once logged. */
   call?: { outcome: CustomerOutcome | null; eventId: string | null };
 };
 

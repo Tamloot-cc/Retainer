@@ -104,7 +104,7 @@ import {
 } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
-import { VoiceAgents } from '../voice-agents/service.js';
+import { availableWhatsAppLines } from '../voice-agents/service.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import {
   draftStartInput,
@@ -443,12 +443,9 @@ export class Jobs {
     }
     const messages = version.grantCeiling.messages;
     if (messages) {
-      const agents = new VoiceAgents(this.sql, {
-        catalog: this.options.catalog ?? new ExtensionCatalog().runtime,
-        accounts: true,
-      });
+      const catalog = this.options.catalog ?? new ExtensionCatalog().runtime;
       const [line, templates] = await Promise.all([
-        agents.availableWhatsAppLines(tx, caller.workspaceId, messages.numberId),
+        availableWhatsAppLines(tx, caller.workspaceId, catalog, messages.numberId),
         workspaceTemplates(tx, caller.workspaceId, messages.templates),
       ]);
       if (!line.length || templates.length !== messages.templates.length)

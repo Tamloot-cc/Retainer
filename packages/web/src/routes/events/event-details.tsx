@@ -7,7 +7,7 @@ import type {
   UnmatchedReason,
   Via,
 } from '@retainer/shared';
-import { MAX_TEXT, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
+import { MAX_TEXT } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { CornerDownRight, X } from 'lucide-react';
@@ -37,6 +37,7 @@ import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
+  eventChannelLabel,
   objectByName,
   objectLabel,
   recordTitle,
@@ -290,11 +291,7 @@ export function EventDetailsView({
           <EventTime at={event.occurredAt} />
         </Property>
         <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ? (
-            <bdi>{event.channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : event.channel}</bdi>
-          ) : (
-            <Muted>None</Muted>
-          )}
+          {event.channel ? <bdi>{eventChannelLabel(event.channel)}</bdi> : <Muted>None</Muted>}
         </Property>
         <Property label="External ID" apiName={apiName('externalId')}>
           {event.externalId ?? <Muted>None</Muted>}

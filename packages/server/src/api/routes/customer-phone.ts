@@ -34,7 +34,7 @@ const inbound = z.object({
 });
 const message = z.object({
   AccountSid: z.string(),
-  MessageSid: z.string().regex(/^(?:SM|MM)[a-fA-F0-9]{32}$/),
+  MessageSid: whatsappMessageSid,
   To: whatsappAddress,
   From: whatsappAddress,
   Body: z.string().max(16_000).default(''),

@@ -1,5 +1,5 @@
 import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
-import { isInverseRelation, relationTargets } from '@retainer/shared';
+import { isInverseRelation, relationTargets, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { type NavigateOptions, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -64,6 +64,9 @@ export const classLabel = (object: Pick<ObjectView, 'class' | 'labelSingular'> |
   object ? `${object.class === 'event' ? 'Event' : 'Record'} · ${object.labelSingular}` : undefined;
 /** How an event is named on screen. */
 export const eventTitle = (e: { title: string | null }) => e.title || 'Untitled event';
+/** An event's source channel on screen: template sends are WhatsApp to a reader. */
+export const eventChannelLabel = (channel: string) =>
+  channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : channel;
 /** The object (or event type) by its singular API name. */
 export const objectByName = (
   schema: Pick<SchemaDescription, 'objects'>,

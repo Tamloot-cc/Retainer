@@ -166,6 +166,45 @@ export async function loadCustomerVersion(tx: Tx, id: string) {
   return version;
 }
 
+async function invalidCustomerVersion(
+  tx: Tx,
+  workspace: string,
+  version: VersionRow,
+  catalog: RuntimeCatalog,
+) {
+  for (const owner of Object.values(version.contracts.owners)) {
+    if (!(await customerOwnerConnection(tx, workspace, owner))) return 'account_owner_unavailable';
+  }
+  const schema = await getSchema(tx, workspace);
+  const checked = await checkDefinition(tx, schema, version.definition, catalog);
+  if (
+    Object.entries(version.contracts.tools).some(
+      ([name, pinned]) => !sameContract(pinned, checked.contracts[name]),
+    )
+  )
+    return 'tool_changed';
+  return checked.problems.length ? 'schema_changed' : null;
+}
+
+/** The WhatsApp lines a job may send from, each with its agent's valid published definition. */
+export async function availableWhatsAppLines(
+  tx: Tx,
+  workspace: string,
+  catalog: RuntimeCatalog,
+  numberId?: string,
+) {
+  const lines = await whatsappLines(tx, workspace, numberId);
+  const checked = await Promise.all(
+    lines.map(async (line) => {
+      const version = await loadCustomerVersion(tx, line.version);
+      if (!version.contracts?.owners || !version.contracts.tools) return null;
+      const invalid = await invalidCustomerVersion(tx, workspace, version, catalog);
+      return invalid ? null : { ...line, definition: version.definition };
+    }),
+  );
+  return checked.filter((line) => line !== null);
+}
+
 export class VoiceAgents {
   constructor(
     readonly sql: Sql,
@@ -546,30 +585,8 @@ export class VoiceAgents {
     return { tools: checked.contracts, owners };
   }
 
-  async availableWhatsAppLines(tx: Tx, workspace: string, numberId?: string) {
-    const lines = await whatsappLines(tx, workspace, numberId);
-    const checked = await Promise.all(
-      lines.map(async (line) => {
-        const version = await loadCustomerVersion(tx, line.version);
-        return (await this.invalidVersion(tx, workspace, version)) ? null : line;
-      }),
-    );
-    return checked.filter((line) => line !== null);
-  }
-
-  async invalidVersion(tx: Tx, workspace: string, version: VersionRow) {
-    for (const owner of Object.values(version.contracts.owners)) {
-      if (!(await customerOwnerConnection(tx, workspace, owner)))
-        return 'account_owner_unavailable';
-    }
-    const checked = await this.checkInTransaction(tx, workspace, version.definition);
-    if (
-      Object.entries(version.contracts.tools).some(
-        ([name, pinned]) => !sameContract(pinned, checked.contracts[name]),
-      )
-    )
-      return 'tool_changed';
-    return checked.problems.length ? 'schema_changed' : null;
+  invalidVersion(tx: Tx, workspace: string, version: VersionRow) {
+    return invalidCustomerVersion(tx, workspace, version, this.options.catalog);
   }
 }
 

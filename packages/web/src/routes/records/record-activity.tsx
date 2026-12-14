@@ -7,6 +7,7 @@ import {
   type RecordActivityItem,
   type RecordActivityKind,
   type RecordReference,
+  WHATSAPP_TEMPLATE_CHANNEL,
 } from '@retainer/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -70,7 +71,7 @@ const sourceNames = new Map([
   ['zoom', 'Zoom'],
   ['voice_agent', 'Calling automation'],
   ['whatsapp', 'WhatsApp'],
-  ['whatsapp_template', 'WhatsApp'],
+  [WHATSAPP_TEMPLATE_CHANNEL, 'WhatsApp'],
   ['linkedin', 'LinkedIn'],
 ]);
 const sourceLabel = (channel: string) => sourceNames.get(channel) ?? channel;

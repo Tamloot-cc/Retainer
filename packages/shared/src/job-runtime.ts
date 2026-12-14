@@ -252,7 +252,7 @@ export const jobEffectRequestSchema = z.strictObject({
 });
 export type JobEffectRequest = z.infer<typeof jobEffectRequestSchema>;
 
-/** The operation a plan's call step names, and the agent's tool for it. */
+/** The operation a plan's WhatsApp step names, and the agent's tool for it. */
 export const JOB_WHATSAPP_OPERATION = 'whatsapp.send';
 export const jobWhatsAppRequestSchema = z.strictObject({
   object: z.string().min(1),
@@ -261,6 +261,7 @@ export const jobWhatsAppRequestSchema = z.strictObject({
   variables: z.record(z.string().max(64), z.string().max(4096)),
 });
 
+/** The operation a plan's call step names, and the agent's tool for it. */
 export const JOB_CALL_OPERATION = 'calls.place';
 export const jobCallRequestSchema = z.strictObject({
   object: z.string().min(1).describe('The object of the record to call, such as "person".'),

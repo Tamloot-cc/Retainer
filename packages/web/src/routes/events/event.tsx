@@ -1,5 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { isInverseRelation, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
+import { isInverseRelation } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
@@ -27,7 +27,14 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
-import { classLabel, eventTitle, failedToLoad, objectByName, QueryError } from '../state.js';
+import {
+  classLabel,
+  eventChannelLabel,
+  eventTitle,
+  failedToLoad,
+  objectByName,
+  QueryError,
+} from '../state.js';
 import { EventDetailsView, EventTime } from './event-details.js';
 
 /**
@@ -173,8 +180,7 @@ function EventView({ id }: { id: string }) {
             <span className="inline-flex items-baseline gap-2">
               <span aria-hidden>·</span>{' '}
               <bdi>
-                Source:{' '}
-                <bdi>{e.channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : e.channel}</bdi>
+                Source: <bdi>{eventChannelLabel(e.channel)}</bdi>
               </bdi>
             </span>
           ) : null}{' '}
