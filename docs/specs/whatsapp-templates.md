@@ -88,14 +88,19 @@ through a slot the plan declared.
   dry run sends nothing.
 - **At most once.** The action is committed before Twilio is asked. A lost
   answer leaves it Unknown and it is not sent again.
-- **Refused** when the template is no longer registered, the number no longer
-  takes WhatsApp or has no published agent, or the record has no number or
-  several.
+- **Refused** when the template is no longer registered or no longer an
+  approved Utility one, the number no longer takes WhatsApp or has no
+  published agent, or the record has no number or several. Meta can pause a
+  template or make it Marketing after it was registered, so `add`'s check is
+  not enough.
 
 Retainer enforces no sending hours, as for calls. The plan picks a sensible
 one, and the guide says so.
 
 ## 5. After sending
+
+**The job.** Its page shows the message among its actions, with its delivery
+status.
 
 **The timeline.** An accepted message becomes one event of the agent's event
 type, with the person as participant, the job's focus record in `about`, and
@@ -160,7 +165,8 @@ Look again when either is true:
 
 ## 9. Done when
 
-- Integration tests against real Postgres cover each refusal of §4, that a
+- Integration tests against real Postgres cover each refusal of §4, a
+  template that turned Marketing after it was registered, that a
   workspace cannot use another's template, the event, and a late failure.
 - Sending one intent twice at once sends one message.
 - Live: a job in a demo workspace sends an approved template with buttons to a
