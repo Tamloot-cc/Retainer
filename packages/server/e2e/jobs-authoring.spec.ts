@@ -92,6 +92,18 @@ const onRootElement = (statements: string) => `{
   }).observe(document, { childList: true });
 }`;
 
+const tool = (name: string, input: unknown) => ({
+  blocks: [
+    { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
+  ],
+  stopReason: 'tool_use',
+});
+
+const reply = (text: string) => ({
+  blocks: [{ type: 'text' as const, text }],
+  stopReason: 'end_turn',
+});
+
 test.describe('Calls and follow-up', () => {
   test.use({ phoneFixture: true });
 
@@ -119,16 +131,6 @@ test.describe('Calls and follow-up', () => {
     const model = accounts.anthropic;
     const app = `${accounts.url}/app/w/browser-jobs`;
     const request = workspaceRequest(context, accounts.url, ws.id);
-    const tool = (name: string, input: unknown) => ({
-      blocks: [
-        { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
-      ],
-      stopReason: 'tool_use',
-    });
-    const reply = (text: string) => ({
-      blocks: [{ type: 'text' as const, text }],
-      stopReason: 'end_turn',
-    });
     model.enqueue(
       tool('prepare_automation', {
         request: {
@@ -1223,6 +1225,35 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.goto(new URL(output.reviewPath, accounts.url).href);
     await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+
+    const detail = JSON.parse(await run(['automation', 'show', `plan:${base.planId}`, ...sequence]))
+      .result as AutomationDetail;
+    const pause = detail.controls?.find(({ action }) => action === 'pause');
+    if (!pause) throw new Error('Missing the plan pause control');
+    const change = { ...pause, target: detail.ref, idempotencyKey: randomUUID() };
+    accounts.anthropic?.enqueue(
+      tool('request_automation_change', change),
+      reply('Open Retainer to review the plan pause.'),
+    );
+    const chatChange = await run(['agent', 'chat', '--message', 'Pause this plan', ...sequence]);
+    const prepared = chatChange
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .find((chunk) => chunk.type === 'tool-output-available' && chunk.output?.change)?.output as
+      | AutomationStatus
+      | undefined;
+    if (!prepared) throw new Error('The CLI Chat did not return a change review');
+    expect(prepared.change).toMatchObject({ action: 'pause', state: 'pending' });
+    expect(
+      JSON.parse(await run(['automation', 'change', '--file', '-', ...sequence], 0, change)).result,
+    ).toMatchObject({ requestId: prepared.requestId, revision: prepared.revision });
+    await page.goto(new URL(prepared.statusPath, accounts.url).href);
+    const review = page.getByRole('region', { name: 'Pause', exact: true });
+    await review.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(review.getByRole('status')).toHaveText('Change applied.');
+    expect(
+      JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ change: { state: 'applied', receipt: { state: 'paused' } }, decisions: [] });
   } finally {
     await rm(config, { recursive: true, force: true });
   }
