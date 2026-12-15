@@ -46,9 +46,9 @@ export const EXTENSION_USES = [
   'calendar_all',
 ] as const;
 export type ExtensionUse = (typeof EXTENSION_USES)[number];
-/** The workspace-wide notice for releases that use models or agents. */
+/** Disclosed when a release gains access to models or the workspace agent. */
 export const MODEL_USE_NOTICE =
-  'Allow all current and future extensions to send workspace data to Anthropic for AI processing.';
+  'This extension can send workspace data to Anthropic for AI processing.';
 export const TAMLOOT_REGISTRATION_ID = '54326882-cc28-4983-a5fe-cf0298520b68';
 /**
  * The installation setting that chooses what happens when the source deletes
@@ -736,7 +736,7 @@ export function releaseUses(
   if (manifest.calendar) uses.push(`calendar_${manifest.calendar.qualify}`);
   return uses;
 }
-/** Whether these uses send workspace data to a model, which needs the workspace's AI consent. */
+/** Whether these uses can send workspace data to a model. */
 export function usesAi(uses: readonly string[]): boolean {
   return uses.includes('model') || uses.includes('agent');
 }
@@ -1149,7 +1149,6 @@ export function defineTool(value: unknown) {
 export const defineView = (value: unknown) => viewSchema.parse(value);
 
 export type ExtensionInstallInput = {
-  aiConsent?: boolean;
   /** Set for an upgrade preview and commit. */
   installationId?: string;
   /** Explicitly review a new credential/account connection on the current release. */
@@ -1257,7 +1256,11 @@ export type ExtensionInstallation = {
   }[];
   bindingsRevision?: number;
 };
-export type ExtensionUpgradeHoldReason = 'input_required' | 'upgrade_conflict' | 'downgraded';
+export type ExtensionUpgradeHoldReason =
+  | 'input_required'
+  | 'upgrade_conflict'
+  | 'downgraded'
+  | 'ai_review_required';
 export type ExtensionAvailableUpgrade = {
   version: string;
   digest: string;

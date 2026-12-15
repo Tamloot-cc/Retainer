@@ -2525,12 +2525,6 @@ export class RetainerClient {
       answer,
     );
   }
-  extensionAiConsent(signal?: AbortSignal) {
-    return this.get<{ enabled: boolean | null }>('/v1/workspace/extension-ai', {}, signal);
-  }
-  setExtensionAiConsent(enabled: boolean) {
-    return this.send<{ enabled: boolean }>('PUT', '/v1/workspace/extension-ai', { enabled });
-  }
   workspaceTimeZone(signal?: AbortSignal) {
     return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);
   }

@@ -69,7 +69,10 @@ export function availableUpgrade(
   if (
     !target ||
     row.upgrade_held_digest !== target.digest ||
-    (reason !== 'input_required' && reason !== 'upgrade_conflict' && reason !== 'downgraded')
+    (reason !== 'input_required' &&
+      reason !== 'upgrade_conflict' &&
+      reason !== 'downgraded' &&
+      reason !== 'ai_review_required')
   )
     return;
   return {

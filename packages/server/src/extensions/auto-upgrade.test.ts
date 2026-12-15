@@ -70,7 +70,7 @@ const row: UpgradeCandidate = {
 };
 
 it('reports only a stopped target and retries a newer digest', () => {
-  for (const reason of ['downgraded', 'input_required', 'upgrade_conflict']) {
+  for (const reason of ['downgraded', 'input_required', 'upgrade_conflict', 'ai_review_required']) {
     const held = { ...row, upgrade_held_digest: target.digest, upgrade_held_reason: reason };
     expect(availableUpgrade(held, [target])).toEqual({
       version: target.version,

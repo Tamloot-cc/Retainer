@@ -300,7 +300,9 @@ prefix helps distinguish proposed object names when a name is already in use.
 
 A human workspace admin installs an extension with workspace-wide data access.
 Its bindings describe the destinations used by its code. Explicitly stamped
-writes check the revision and stable target IDs. AI uses workspace-wide consent.
+writes check the revision and stable target IDs. A release's model and agent
+access is disclosed on install. An upgrade adding either capability requires
+admin review.
 
 1. Preview validates the pinned manifest, proposed bindings and existing schema under the
    schema lock. Return a plan digest tied to schema version, installation

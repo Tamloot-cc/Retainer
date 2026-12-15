@@ -114,15 +114,17 @@ deterministic) is unchanged.
 
 ## 3. Model proxy
 
-### 3.1 Manifest and workspace consent
+### 3.1 Manifest and AI access
 
-Functions declare `uses: ['model']` or `uses: ['agent']`. A human admin can
-allow all current and future extensions to send workspace data to Anthropic.
-The first AI-capable install asks when the workspace has no recorded decision.
-Workspace settings can change it at any time. Installations and upgrades proceed
-with AI off. The worker withholds the model token and the handler can continue
-with its other work. Already-issued tokens expire within five minutes. Extension
-agent tasks check consent at staging and before model steps.
+Functions declare `uses: ['model']` or `uses: ['agent']`. The install screen
+discloses that the extension can send workspace data to Anthropic for AI
+processing. An upgrade that adds either capability waits for a human admin
+to review and apply it. Both are available once the release is installed
+and granted the declared capability.
+
+The worker issues model tokens only to eligible runs. Already-issued tokens
+expire within five minutes. Agent tasks retain their function, installation
+and tool-grant checks.
 
 ### 3.2 Endpoint
 

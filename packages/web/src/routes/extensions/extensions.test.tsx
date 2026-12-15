@@ -540,21 +540,31 @@ describe('extension pages and human approval', () => {
   }
   const offer = { digest: 'b'.repeat(64) };
 
-  it('marks an update on the installed card and offers it on the extension page', async () => {
+  it.each([
+    {
+      reason: 'input_required' as const,
+      badge: 'Needs input',
+      explanation: /Supply the required settings/,
+    },
+    {
+      reason: 'ai_review_required' as const,
+      badge: 'Update needs review',
+      explanation: /Review the new AI access/,
+    },
+  ])('offers an update held for $reason', async ({ reason, badge, explanation }) => {
     const shown = await showUpgrade('1.0.10', {
       ...offer,
       version: '1.0.10',
-      reason: 'input_required',
+      reason,
     });
     expect(shown.card.getAttribute('href')).toBe('/extensions/installation');
-    expect(shown.badge('Needs input')).toBeTruthy();
+    expect(shown.badge(badge)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /^Set up/ })).toBeNull();
     await shown.detail();
     const upgrade = screen.getByRole('link', { name: 'Upgrade to 1.0.10' });
     expect(upgrade.getAttribute('href')).toBe('/extensions/installation/upgrade');
     expect(screen.getByText(/Version 1\.0\.10 is waiting/)).toBeTruthy();
-    // Why it waits for an admin.
-    expect(screen.getByText(/Supply the required settings/)).toBeTruthy();
+    expect(screen.getByText(explanation)).toBeTruthy();
   });
   it('shows no upgrade when the server reports none, even with a newer release in the catalog', async () => {
     // A newer release this server cannot run (not deployed): the server leaves it out.

@@ -93,7 +93,6 @@ export type WorkspaceBindingsReview = {
 };
 
 export type WorkspaceSettings = {
-  aiConsent?: { enabled: boolean; at: string; by: Actor };
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold?: number;
   /** An IANA time zone; job schedules are read in it. UTC when unset. */

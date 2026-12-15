@@ -7,7 +7,6 @@ import {
   type Invocation,
   isRetryLater,
 } from '@retainer/extension';
-import { AiConsentRequired } from '@retainer/extension/model';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
 import {
   isRecordId,
@@ -564,11 +563,6 @@ export async function executeEnrichment(
     if (!record) return done('record_gone');
     return done(await enrichRecord(ctx(), mapping, record, manual));
   } catch (error) {
-    if (
-      error instanceof AiConsentRequired ||
-      (error instanceof RetainerApiError && error.code === 'ai_consent_required')
-    )
-      return { status: 'failed', code: 'ai_consent_required' };
     if (error instanceof RetainerApiError && error.code === 'stale_write')
       return done('lookup_changed');
     if (error instanceof ExaError) {

@@ -29,7 +29,6 @@ import { disconnectConnection, disconnectResourceCalendars } from '../calendars/
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
-import { extensionAiConsent } from '../db/extension-ai.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
   afterCommit,
@@ -103,7 +102,6 @@ export const installInputSchema = z.strictObject({
   installationId: z.uuid().optional(),
   reconnect: z.boolean().optional(),
   replaceSourceAccount: z.boolean().optional(),
-  aiConsent: z.boolean().optional(),
   secretRefs: z.record(z.string(), z.uuid()).optional(),
   registrationId: z.uuid(),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
@@ -380,19 +378,6 @@ export class Extensions {
     if (!this.secrets)
       throw new AppError(503, 'connection_required', 'secret broker is not configured');
     return this.secrets.stage(caller, { ...input, releaseDigest: release.digest });
-  }
-
-  async aiConsent(caller: Caller, enabled?: boolean) {
-    if (enabled !== undefined) human(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitCaller(tx, caller, enabled !== undefined);
-      if (enabled !== undefined) {
-        await recheckElevation(tx, caller.cli, 'admin');
-        await tx`select retainer_set_extension_ai_consent(${enabled},${tx.json(caller.actor)},false)`;
-      }
-      return { enabled: await extensionAiConsent(tx, caller.workspaceId) };
-    });
   }
 
   async offered(caller: Caller) {
@@ -1086,6 +1071,9 @@ export class Extensions {
     // A change trigger needs its object. A watched field this workspace
     // doesn't have, or deleted, is skipped when changes are dispatched.
     const generation = existing?.generation ?? 0;
+    const aiNotice = usesAi(uses.filter((use) => fresh || !existing?.granted_uses.includes(use)))
+      ? MODEL_USE_NOTICE
+      : undefined;
     const preview: ExtensionPreview = {
       planDigest: hash({
         workspace: caller.workspaceId,
@@ -1114,6 +1102,7 @@ export class Extensions {
             }
           : null,
         uses,
+        ...(aiNotice ? { aiNotice } : {}),
       }),
       schemaVersion: workspace.schema_version,
       generation,
@@ -1131,9 +1120,7 @@ export class Extensions {
       },
       ...(bound ? { bindings: bound.review } : {}),
       notices: [
-        ...(fresh && usesAi(uses) && (await extensionAiConsent(tx, caller.workspaceId)) === null
-          ? [MODEL_USE_NOTICE]
-          : []),
+        ...(aiNotice ? [aiNotice] : []),
         ...(manifest.calendar
           ? [
               manifest.calendar.qualify === 'guests'
@@ -1292,8 +1279,6 @@ export class Extensions {
     requestHash: string,
     newOutputs?: string[],
   ) {
-    if (!input.installationId && input.aiConsent !== undefined && usesAi(plan.preview.grants.uses))
-      await tx`select retainer_set_extension_ai_consent(${input.aiConsent},${tx.json(caller.actor)},true)`;
     if (input.reconnect && plan.operations.length)
       throw conflict(
         'schema_binding_conflict',
@@ -1775,6 +1760,10 @@ export class Extensions {
     const manifest = this.catalog.get(target.registrationId, target.version).manifest;
     const name = manifest.name;
     const { settings, missing } = await storedUpgradeSettings(tx, current, manifest);
+    if (usesAi(releaseUses(manifest).filter((use) => !current.granted_uses.includes(use)))) {
+      await setHold(tx, current, target.digest, 'ai_review_required', missing);
+      return 'held';
+    }
     if (missing.length) {
       await setHold(tx, current, target.digest, 'input_required', missing);
       return 'held';

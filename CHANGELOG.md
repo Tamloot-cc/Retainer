@@ -8,6 +8,11 @@ include breaking changes.
 
 ### Breaking changes
 
+- **Extension AI access.** The workspace-wide setting and its API and SDK
+  methods are removed. Installed extensions can use their declared AI
+  capabilities. An upgrade adding model or agent access waits for an admin
+  to apply it.
+
 - **Jobs replaces Routines.** Use Jobs for new plans, schedules, and ongoing
   work. Upgrading deletes Routine definitions, schedules, enrollments, run
   history, pending reviews, direct Routine model usage, and tool payloads.

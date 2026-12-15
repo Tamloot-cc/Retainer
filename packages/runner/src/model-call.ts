@@ -22,7 +22,7 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
  * declare it or the grant lacks it). `transport` lets tests route the calls.
  */
 export function runModel(invocation: Invocation, transport: typeof fetch): Anthropic | null {
-  if (!invocation.model && !invocation.modelError) return null;
+  if (!invocation.model) return null;
   return modelClient(invocation).withOptions({ fetch: transport });
 }
 

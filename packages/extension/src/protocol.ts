@@ -48,7 +48,6 @@ export const invocationSchema = z.strictObject({
    * installation's grant includes it: the model proxy's base URL and a token
    * that opens model calls and nothing else (model calls spec 3.2).
    */
-  modelError: z.literal('ai_consent_required').optional(),
   model: z.strictObject({ origin: z.url(), token: z.string().min(1).max(8192) }).optional(),
   /**
    * The answer of the agent task this function waited for (agent spec §9.2):

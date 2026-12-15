@@ -65,10 +65,8 @@ import {
   runtimeMissing,
   stateLabel,
   status,
-  useExtensionAi,
   useExtensions,
   useRefreshExtensions,
-  usesExtensionAi,
 } from './model.js';
 import { RunHistory } from './run-history.js';
 import { SettingFields } from './setting-fields.js';
@@ -132,8 +130,6 @@ function InstalledExtension({
 }) {
   const upgrade = installation.availableUpgrade;
   const { session } = useWorkspace();
-  const usesAi = usesExtensionAi(installation);
-  const ai = useExtensionAi(usesAi);
   const accountState = useAccount();
   const navigate = useNavigate();
   const { search, setSearch } = useView();
@@ -219,7 +215,10 @@ function InstalledExtension({
       {...(manifest ? { description: manifest.description } : {})}
       actions={
         <>
-          {admin && (upgrade?.reason === 'input_required' || upgrade?.reason === 'downgraded') ? (
+          {admin &&
+          (upgrade?.reason === 'input_required' ||
+            upgrade?.reason === 'downgraded' ||
+            upgrade?.reason === 'ai_review_required') ? (
             <Button size="small" variant="primary" asChild>
               <Link to="/extensions/$id/upgrade" params={{ id: installation.id }}>
                 Upgrade to {upgrade.version}
@@ -271,9 +270,6 @@ function InstalledExtension({
         <Badge tone={tone}>{label}</Badge>
         <Muted>Version {installation.version}</Muted>
       </Row>
-      {usesAi && ai.data && ai.data.enabled !== true ? (
-        <Notice>Extension AI is off in workspace settings.</Notice>
-      ) : null}
       {release?.manifest.execution === 'standalone' && installation.state === 'active' ? (
         <Muted>
           To use additional scopes, issue a new installation key or reconnect the app with OAuth.
