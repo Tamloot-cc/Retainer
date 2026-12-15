@@ -8,7 +8,6 @@ test.use({ platformAdmin: true, hostedOnboarding: true, withMicrosoft: false });
 test('manages a staff workspace while another organization stays open', async ({
   page,
   context,
-  browser,
   accounts,
 }) => {
   const { url, owner, anthropic } = accounts;
@@ -92,5 +91,9 @@ test('manages a staff workspace while another organization stays open', async ({
   await template.selectOption('sales');
   await second.getByRole('button', { name: 'Propose template' }).click();
   await second.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(second.getByText('Your workspace, at a glance.')).toBeVisible();
+  await expect(second.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(second.getByRole('link', { name: 'Activity', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 });

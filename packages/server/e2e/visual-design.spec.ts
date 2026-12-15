@@ -179,7 +179,7 @@ test('actor attribution keeps its identity from review into record history', asy
   ).record;
   await r.request(`/records/${record.id}`, { values: { jobTitle: 'CEO' } }, r.keys.agent, 'PATCH');
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
   const actor = page.locator('.category-tag').filter({ hasText: 'inbox' }).first();
   await expect(actor).toBeVisible();
   const color = await actor.getAttribute('data-color');
@@ -201,7 +201,11 @@ test.describe('extension identity', () => {
   }) => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/extensions`);
-    await expect(page.getByRole('heading', { name: 'Extensions', exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: 'Extensions', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.category-tag[data-color]').first()).toBeVisible();
     await capture(page, 'extensions-light');
     await page.emulateMedia({ colorScheme: 'dark' });

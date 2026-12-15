@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { expandSidebarSection, openWorkspacePage, signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test('agent view shows descriptions, the agent context and what agents are told', async ({
   page,
@@ -96,7 +96,6 @@ test('agent view shows descriptions, the agent context and what agents are told'
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitemradio', { name: 'Standard' }).click();
   await expect(page.getByRole('button', { name: 'Agent context' })).toHaveCount(0);
-  await expandSidebarSection(page, 'Workspace');
   await expect(page.getByRole('link', { name: 'Agent briefing' })).toHaveCount(0);
   await expect(page.getByText(description)).toHaveCount(0);
 });

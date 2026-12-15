@@ -17,12 +17,11 @@ import {
   HomeChange,
   HomeControls,
   HomeDay,
-  HomeScroll,
   HomeSearch,
   HomeSummary,
   HomeTitle,
-  HomeWelcome,
 } from '../../ui/feed.js';
+import { HomeNavigation, HomeScroll } from '../../ui/home-navigation.js';
 import {
   Badge,
   Button,
@@ -122,22 +121,6 @@ export function ActivityPage() {
       readWithStaleData(context, () => api.workspaceFeed({ ...input, limit: 1 }, context.signal)),
     refetchInterval: 30_000,
   });
-  const review = useQuery({
-    queryKey: [session.workspace.id, 'review', 'sidebar-count'],
-    queryFn: ({ signal }) => api.review({ limit: 1, signal }),
-  });
-  const proposals = useQuery({
-    queryKey: [session.workspace.id, 'schemaChanges', 'proposed', undefined],
-    queryFn: ({ signal }) => api.schemaChanges({ status: 'proposed', limit: 50, signal }),
-  });
-  const totals = review.data?.totals;
-  const reviewCount = totals
-    ? totals.pendingAssertions +
-      totals.mergeSuggestions +
-      totals.deletionRequests +
-      totals.unresolvedParticipants +
-      (proposals.data?.total ?? 0)
-    : 0;
   const days = useMemo(
     () => groupByDay(feed.data?.pages.flatMap((page) => page.items) ?? []),
     [feed.data],
@@ -181,8 +164,8 @@ export function ActivityPage() {
 
   return (
     <Page layout="fill" title="Home">
+      <HomeNavigation current="activity" />
       <HomeScroll>
-        <HomeWelcome reviewCount={reviewCount} />
         <HomeControls>
           <FeedScopeMenu
             filters={filters}

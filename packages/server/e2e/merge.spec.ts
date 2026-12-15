@@ -14,8 +14,8 @@ test('merges a suggested duplicate, choosing the value to keep', async ({ page, 
   ).record;
   await r.consolidate();
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await page.getByRole('button', { name: /Possible duplicates/ }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('mergeSuggestions');
   await expect(page.getByText('similar names')).toBeVisible();
   await page
     .getByRole('button', { name: /^Compare and merge Yael Mizra.*hi and Yael Mizra.*hi$/ })
@@ -31,7 +31,7 @@ test('merges a suggested duplicate, choosing the value to keep', async ({ page, 
   );
   await dialog.getByRole('button', { name: 'Merge records' }).click();
   await expect(page.getByText('Merged Yael Mizrachi into')).toBeVisible();
-  await expect(page.getByText('No possible duplicates')).toBeVisible();
+  await expect(page.getByText("You're all caught up")).toBeVisible();
   expect(await r.request(`/records/${newer.id}`)).toMatchObject({
     id: older.id,
     fields: {
@@ -182,8 +182,12 @@ test('decides a deletion request from the review inbox and its direct link', asy
   await page.goto(`${r.url}${request.reviewPath}`);
   await expect(page.getByRole('region', { name: 'Delete 2 records' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await expect(page.getByRole('button', { name: 'Deletion requests (1)' })).toBeVisible();
+  await page.getByRole('link', { name: /^Home/ }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Review queue' }).locator('option')).toHaveText([
+    'All (1)',
+    'Deletion requests (1)',
+  ]);
   const card = page.getByRole('region', { name: 'Delete 2 records' });
   await expect(card.getByText('Left over from a test import.')).toBeVisible();
   await expect(card.getByRole('list', { name: 'Records to delete' })).toContainText('Test Beta');
@@ -202,5 +206,5 @@ test('decides a deletion request from the review inbox and its direct link', asy
   await expect(card.getByText(/changed since this was requested/)).toBeVisible();
   await card.getByRole('button', { name: 'Delete 2 records' }).click();
   await expect(page.getByText('Deleted 2 records.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Deletion requests (0)' })).toBeVisible();
+  await expect(page.getByText("You're all caught up")).toBeVisible();
 });

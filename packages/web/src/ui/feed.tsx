@@ -1,49 +1,7 @@
-import { Link } from '@tanstack/react-router';
-import { ArrowRight, Inbox, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { ShortcutKeys } from './core.js';
 import { RecordAvatar } from './identity.js';
-
-/** A calm introduction and a shortcut to the work that needs a person. */
-export function HomeWelcome({ reviewCount }: { reviewCount: number }) {
-  return (
-    <div className="space-y-5 pb-1 pt-3">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Your workspace, at a glance.</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Catch up on conversations, new connections, and what changed.
-        </p>
-      </div>
-      {reviewCount > 0 ? (
-        <Link
-          to="/review"
-          className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3.5 text-sm transition-colors hover:bg-hover"
-        >
-          <Inbox size={18} className="text-accent" aria-hidden />
-          <span className="flex-1">
-            <strong className="font-medium">
-              {reviewCount} {reviewCount === 1 ? 'item needs' : 'items need'} your review
-            </strong>
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              Help your agents keep the details right.
-            </span>
-          </span>
-          <ArrowRight size={16} aria-hidden />
-        </Link>
-      ) : null}
-    </div>
-  );
-}
-
-export function HomeScroll({ children }: { children: ReactNode }) {
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pb-10 pt-5 md:px-8">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 export function HomeDay({ heading, children }: { heading: string; children: ReactNode }) {
   return (

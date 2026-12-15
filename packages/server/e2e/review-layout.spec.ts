@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
-test('explains all four review categories and keeps their cards and actions usable on a phone', async ({
+test('shows pending categories together and keeps their cards and actions usable on a phone', async ({
   page,
   retainer: r,
 }) => {
@@ -45,17 +45,26 @@ test('explains all four review categories and keeps their cards and actions usab
     participants: [{ handle: 'former@acme.test' }],
   });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await expect(page.getByRole('link', { name: 'Review inbox' })).toContainText('4');
-  const categories = page.getByRole('navigation', { name: 'Review categories' });
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await expect(page.getByRole('link', { name: /^Needs review/ })).toContainText('4');
+  const queue = page.getByRole('combobox', { name: 'Review queue' });
+  await expect(queue.locator('option')).toHaveText([
+    'All (4)',
+    'Proposed updates (1)',
+    'Structure changes (1)',
+    'Possible duplicates (1)',
+    'Participant issues (1)',
+  ]);
   for (const label of [
     'Proposed updates',
     'Structure changes',
     'Possible duplicates',
     'Participant issues',
   ])
-    await expect(categories.getByRole('button', { name: `${label} (1)` })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keep the details right.' })).toBeInViewport();
+    await expect(
+      page.locator('[data-review-card]').getByText(label, { exact: true }),
+    ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeInViewport();
   await expect(page.getByText('Current value', { exact: true })).toBeVisible();
   await expect(page.getByText('Proposed value', { exact: true })).toBeVisible();
   if (process.env.RETAINER_CAPTURE_REVIEW)
@@ -73,7 +82,6 @@ test('explains all four review categories and keeps their cards and actions usab
   expect(current && proposed && proposed.y > current.y).toBe(true);
   if (process.env.RETAINER_CAPTURE_REVIEW)
     await page.screenshot({ path: '/tmp/retainer-review-mobile.png', animations: 'disabled' });
-  const queue = categories.getByRole('combobox', { name: 'Review queue' });
   for (const [value, label] of [
     ['pendingAssertions', 'Proposed updates'],
     ['schema', 'Structure changes'],
@@ -98,7 +106,7 @@ test('explains all four review categories and keeps their cards and actions usab
   const bounds = await accept.boundingBox();
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
   await accept.click();
-  await expect(page.getByText("You're all caught up")).toBeVisible();
+  await expect(page.getByText('No items in this category')).toBeVisible();
   await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
   await page.reload();
   await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
@@ -120,9 +128,10 @@ test('read-only review and long values fit even a narrow phone', async ({ page, 
   );
   await page.setViewportSize({ width: 320, height: 740 });
   await signIn(page, r.url, r.keys.reader);
-  await page.getByRole('button', { name: 'Open navigation' }).click();
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await expect(page.getByText(/Someone with write access can act on them/)).toBeVisible();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await expect(
+    page.getByText(/Someone with write access can act on proposed updates/),
+  ).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
   await expect(page.getByText('C'.repeat(160), { exact: true })).toBeVisible();
@@ -135,51 +144,33 @@ test('read-only review and long values fit even a narrow phone', async ({ page, 
   expect(overflow).toBe(false);
 });
 
-test('starts on the first category with items, preserves yellow merge reasons, and respects chosen categories', async ({
+test('updates the All queue and preserves the selected filter when its last item is handled', async ({
   page,
   retainer: r,
 }) => {
   for (const name of ['Fijoya', 'Wiz'])
     await r.request('/objects/company/records', { values: { name, domain: 'wiz.io' } });
   await r.consolidate();
+  await r.request('/schema/changes', {
+    operations: [{ op: 'update_field', object: 'person', field: 'jobTitle', isUnique: true }],
+  });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  const categories = page.getByRole('navigation', { name: 'Review categories' });
-  await expect(categories.getByRole('button', { name: 'Possible duplicates (1)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page).toHaveURL(/tab=mergeSuggestions/);
+  const queue = page.getByRole('combobox', { name: 'Review queue' });
+  await expect(queue).toHaveValue('all');
   await expect(page.getByText('shared domain', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass('dark');
   if (process.env.RETAINER_CAPTURE_REVIEW)
     await page.screenshot({ path: '/tmp/retainer-review-merge-dark.png', animations: 'disabled' });
-  // An explicitly chosen empty category stays selected, including after reload.
-  await categories.getByRole('button', { name: 'Proposed updates (0)' }).click();
-  await page.reload();
-  await expect(categories.getByRole('button', { name: 'Proposed updates (0)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page.getByText("You're all caught up")).toBeVisible();
-  // An earlier category with items takes priority on the next fresh inbox visit.
-  await r.request('/schema/changes', {
-    operations: [{ op: 'update_field', object: 'person', field: 'jobTitle', isUnique: true }],
-  });
-  await page.goto(`${r.url}/app/review`);
-  await expect(categories.getByRole('button', { name: 'Structure changes (1)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await categories.getByRole('button', { name: 'Possible duplicates (1)' }).click();
+  await queue.selectOption('mergeSuggestions');
   await page.getByRole('button', { name: 'Compare and merge', exact: false }).click();
   await page.getByRole('button', { name: 'Not duplicates' }).click();
-  await expect(categories.getByRole('button', { name: 'Possible duplicates (0)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page.getByText('No possible duplicates')).toBeVisible();
+  await expect(page.getByText('No items in this category')).toBeVisible();
+  await page.reload();
+  await expect(queue).toHaveValue('mergeSuggestions');
+  await queue.selectOption('all');
+  await expect(queue.locator('option')).toHaveText(['All (1)', 'Structure changes (1)']);
 });
 
 test('an assertion link stays on its proposal and an empty inbox has a stable default', async ({
@@ -187,13 +178,9 @@ test('an assertion link stays on its proposal and an empty inbox has a stable de
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  const categories = page.getByRole('navigation', { name: 'Review categories' });
-  await expect(page).toHaveURL(/tab=pendingAssertions/);
-  await expect(categories.getByRole('button', { name: 'Proposed updates (0)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await expect(page.getByText("You're all caught up")).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Review queue' })).toHaveCount(0);
   const record = (
     await r.request(
       '/objects/person/records',
@@ -202,8 +189,8 @@ test('an assertion link stays on its proposal and an empty inbox has a stable de
     )
   ).record;
   await r.request(`/records/${record.id}`, { values: { jobTitle: 'CEO' } }, r.keys.agent, 'PATCH');
-  const queue = await r.request('/review');
-  const assertion = queue.pendingAssertions.find(
+  const review = await r.request('/review');
+  const assertion = review.pendingAssertions.find(
     (item: { recordId: string }) => item.recordId === record.id,
   );
   await r.request('/schema/changes', {
@@ -211,12 +198,14 @@ test('an assertion link stays on its proposal and an empty inbox has a stable de
   });
   await page.goto(`${r.url}/app/review?assertion=${assertion.id}`);
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText("You're all caught up")).toBeVisible();
-  await expect(categories.getByRole('button', { name: 'Proposed updates (0)' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(categories.getByRole('button', { name: 'Structure changes (1)' })).toBeVisible();
+  await expect(page.getByText('No items in this category')).toBeVisible();
+  const filter = page.getByRole('combobox', { name: 'Review queue' });
+  await expect(filter).toHaveValue('pendingAssertions');
+  await expect(filter.locator('option')).toHaveText([
+    'All (1)',
+    'Proposed updates (0)',
+    'Structure changes (1)',
+  ]);
   await expect(page).toHaveURL(new RegExp(`assertion=${assertion.id}`));
 });
 
@@ -252,9 +241,12 @@ test('pages through real proposed updates from the compact Review controls', asy
   await page.goto(`${r.url}/app/review`);
   const pagination = page.getByRole('navigation', { name: 'Review pagination' });
   await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
+  await page.getByRole('button', { name: 'View all proposed updates' }).click();
   await pagination.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Jordan Lee' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Alex Morgan' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(page.getByText('No items on this page', { exact: true })).toBeVisible();
   await pagination.getByRole('button', { name: 'First page' }).click();
   await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
 });

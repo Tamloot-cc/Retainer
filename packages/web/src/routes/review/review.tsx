@@ -1,5 +1,5 @@
 import type { RetainerApiError } from '@retainer/sdk';
-import type { AssertionView, ReviewCollection, SchemaChange } from '@retainer/shared';
+import type { AssertionView, SchemaChange } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronFirst,
@@ -9,12 +9,13 @@ import {
   Shapes,
   UserRoundX,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { objectColor } from '../../ui/colors.js';
+import { HomeNavigation, HomeScroll } from '../../ui/home-navigation.js';
 import {
   Badge,
   Button,
@@ -42,17 +43,18 @@ import {
   ReviewCardBody,
   ReviewCardFooter,
   ReviewCardHeader,
-  ReviewCategories,
+  type ReviewCategory,
   ReviewComparison,
+  type ReviewFilter,
+  ReviewGroup,
   ReviewIcon,
   ReviewIntroduction,
   ReviewKeyboard,
   ReviewNote,
+  ReviewQueueFilter,
   ReviewReason,
-  ReviewScroll,
   ReviewSelect,
   ReviewText,
-  ReviewWelcome,
   reviewCategories,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -68,6 +70,8 @@ import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.
 import { eventTitle, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { DeletionRequestCard } from './deletion-request.js';
+
+const PREVIEW_LIMIT = 5;
 
 const reasonText = {
   outranked: 'A person or integration already set this field',
@@ -165,7 +169,7 @@ function assertionCard(id: string) {
 }
 
 function fitsReviewViewport(section: HTMLElement) {
-  const scroll = section.closest<HTMLElement>('[data-review-scroll]');
+  const scroll = section.closest<HTMLElement>('[data-home-scroll]');
   return (
     section.offsetHeight <= Math.min(scroll?.clientHeight ?? window.innerHeight, window.innerHeight)
   );
@@ -202,53 +206,29 @@ export function ReviewPage() {
     client = useQueryClient(),
     { search, setSearch } = useView();
   const [answerStatus, setAnswerStatus] = useState('');
+  const scroll = useRef<HTMLDivElement>(null);
   const jobsAvailable = session.jobsAvailable === true;
   const categories = reviewCategories(jobsAvailable);
   const requestedTab = categories.find((item) => item.value === search.tab)?.value;
-  const tab = requestedTab ?? 'pendingAssertions';
-  const cursor = search.cursor;
+  const filter = requestedTab ?? (search.assertion ? 'pendingAssertions' : 'all');
+  const cursor = filter === 'all' ? undefined : search.cursor;
+  const show = (category: ReviewCategory) => filter === 'all' || filter === category;
+  const showAssertions = show('pendingAssertions');
   const wid = session.workspace.id;
   const review = useQuery({
-    queryKey: [wid, 'review', tab, cursor],
+    queryKey: [wid, 'review', filter, cursor],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.review({
-          limit: 50,
-          ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
+          limit: filter === 'all' ? PREVIEW_LIMIT : 50,
+          ...(cursor && filter !== 'schema' ? { [`${filter}Cursor`]: cursor } : {}),
           signal: context.signal,
         }),
       ),
   });
-  const changes = useSchemaChanges('proposed', tab === 'schema' ? cursor : undefined);
-  // Pick a starting category only after both fresh counts are ready, then pin it
-  // in the URL so handling the last item never switches the person's context.
-  useEffect(() => {
-    if (
-      requestedTab ||
-      search.assertion ||
-      !review.data ||
-      !changes.data ||
-      review.isFetching ||
-      changes.isFetching
-    )
-      return;
-    const counts = {
-      ...review.data.totals,
-      schema: changes.data.total,
-    };
-    const first =
-      categories.find((item) => (counts[item.value] ?? 0) > 0)?.value ?? 'pendingAssertions';
-    void setSearch({ tab: first, cursor: undefined }, { replace: true });
-  }, [
-    categories,
-    requestedTab,
-    search.assertion,
-    review.data,
-    changes.data,
-    review.isFetching,
-    changes.isFetching,
-    setSearch,
-  ]);
+  const changes = useSchemaChanges('proposed', filter === 'schema' ? cursor : undefined);
+  const counts = { ...review.data?.totals, schema: changes.data?.total };
+  const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const deep = useQuery({
     queryKey: [wid, 'assertion', search.assertion],
     queryFn: ({ signal }) => api.assertion(search.assertion ?? '', signal),
@@ -268,7 +248,8 @@ export function ReviewPage() {
     deep.data?.status === 'pending_review' && !rows.some((r) => r.id === deep.data?.id)
       ? [deep.data, ...rows]
       : rows;
-  const assertionShortcuts = tab === 'pendingAssertions' && canWrite && pending.length > 0;
+  const selectedOnPage = selected.filter((id) => pending.some((item) => item.id === id));
+  const assertionShortcuts = showAssertions && canWrite && pending.length > 0;
   usePageShortcuts(
     assertionShortcuts
       ? {
@@ -290,7 +271,7 @@ export function ReviewPage() {
   const candidate =
     focused >= 0 ? focused : Math.min(lastActive.current?.index ?? 0, pending.length - 1);
   useLayoutEffect(() => {
-    if (tab !== 'pendingAssertions' || !review.data || activeId === null) return;
+    if (!showAssertions || !review.data || activeId === null) return;
     if (activeId === undefined) {
       if (search.assertion && deep.isPending) return;
       const target = pending.find((row) => row.id === search.assertion) ?? pending[0];
@@ -413,20 +394,49 @@ export function ReviewPage() {
       void decide([row.id], e.key === 'a' ? 'accept' : 'reject');
     }
   });
-  const next =
-    tab === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[tab as ReviewCollection];
-  const pagination = (
-    <ReviewPagination
-      label={tab === 'jobQuestions' ? 'Job questions' : undefined}
-      cursor={cursor}
-      next={next}
-      onPage={(page) => {
-        setActiveId(undefined);
-        lastActive.current = null;
-        void setSearch({ tab, cursor: page });
-      }}
-    />
-  );
+  function changeFilter(next: ReviewFilter) {
+    scroll.current?.scrollTo({ top: 0 });
+    setSelected([]);
+    setAnswerStatus('');
+    setActiveId(undefined);
+    lastActive.current = null;
+    setOutcomes([]);
+    setMessages([]);
+    setBlockingRecords([]);
+    void setSearch({
+      tab: next === 'all' ? undefined : next,
+      cursor: undefined,
+      assertion: undefined,
+    });
+  }
+
+  function nextCursor(category: ReviewCategory) {
+    return category === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[category];
+  }
+
+  function more(category: ReviewCategory) {
+    const label = categories.find((item) => item.value === category)?.label;
+    const next = nextCursor(category);
+    return filter === 'all' && (next || (counts[category] ?? 0) > PREVIEW_LIMIT) ? (
+      <div>
+        <Button onClick={() => changeFilter(category)}>View all {label?.toLowerCase()}</Button>
+      </div>
+    ) : null;
+  }
+
+  const loading = filter === 'schema' ? changes.isPending : review.isPending;
+  const empty =
+    filter === 'all'
+      ? review.isSuccess && changes.isSuccess && total === 0
+      : !cursor &&
+        !pending.some((item) => item.id === search.assertion) &&
+        (filter === 'schema' ? changes.isSuccess : review.isSuccess) &&
+        counts[filter] === 0;
+  const emptyPage =
+    !!cursor &&
+    (filter === 'schema'
+      ? changes.isSuccess && changes.data.changes.length === 0
+      : filter !== 'all' && review.isSuccess && (review.data[filter]?.length ?? 0) === 0);
   const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
     <AgentQuestionCard
       key={item.id}
@@ -441,9 +451,9 @@ export function ReviewPage() {
   );
 
   return (
-    <Page layout="fill" title="Review inbox">
-      <ReviewScroll>
-        <ReviewWelcome />
+    <Page layout="fill" title="Home">
+      <HomeNavigation current="review" />
+      <HomeScroll scrollRef={scroll}>
         {review.error ? (
           <QueryError
             error={review.error}
@@ -470,34 +480,25 @@ export function ReviewPage() {
             retrying={deep.isFetching}
           />
         ) : null}
-        <ReviewCategories
+        <ReviewQueueFilter
           jobsAvailable={jobsAvailable}
-          value={tab}
-          counts={{
-            pendingAssertions: review.data?.totals.pendingAssertions,
-            schema: changes.data?.total,
-            mergeSuggestions: review.data?.totals.mergeSuggestions,
-            deletionRequests: review.data?.totals.deletionRequests,
-            unresolvedParticipants: review.data?.totals.unresolvedParticipants,
-            jobQuestions: review.data?.totals.jobQuestions,
-          }}
-          onChange={(tab) => {
-            setSelected([]);
-            setAnswerStatus('');
-            setActiveId(undefined);
-            lastActive.current = null;
-            setOutcomes([]);
-            setMessages([]);
-            setBlockingRecords([]);
-            void setSearch({
-              tab,
-              cursor: undefined,
-              assertion: undefined,
-            });
-          }}
+          value={filter}
+          counts={counts}
+          onChange={changeFilter}
         />
-        <ReviewIntroduction category={tab} readOnly={tab === 'schema' ? !canAdmin : !canWrite} />
-        {tab === 'pendingAssertions' && canWrite ? <ReviewKeyboard /> : null}
+        {filter !== 'all' && !empty ? (
+          <ReviewIntroduction
+            category={filter}
+            readOnly={filter === 'schema' ? !canAdmin : !canWrite}
+          />
+        ) : null}
+        {filter === 'all' && !canWrite && pending.length > 0 ? (
+          <Muted>Someone with write access can act on proposed updates.</Muted>
+        ) : null}
+        {filter === 'all' && !canAdmin && (counts.schema ?? 0) > 0 ? (
+          <Muted>A workspace admin can act on structure changes.</Muted>
+        ) : null}
+        {assertionShortcuts ? <ReviewKeyboard /> : null}
         {outcomes.map((outcome) => {
           const item = outcome.item;
           const field = item
@@ -550,264 +551,278 @@ export function ReviewPage() {
         {deep.data && deep.data.status !== 'pending_review' ? (
           <Notice>This suggestion is no longer waiting for review.</Notice>
         ) : null}
-        {(tab === 'schema' ? changes.isPending : review.isPending) ? (
-          <Loading>
-            {tab === 'schema' ? 'Loading structure changes…' : 'Loading review items…'}
-          </Loading>
+        {loading || (filter === 'all' && changes.isPending) ? (
+          <Loading>Loading review items…</Loading>
         ) : null}
-        {tab === 'pendingAssertions' ? (
-          <Stack>
-            {selected.length && canWrite ? (
-              <Stack gap="small">
-                <Row>
-                  <Badge>{selected.length} selected</Badge>
-                </Row>
-                <ReviewActions>
-                  <Button
-                    variant="primary"
-                    disabled={busy}
-                    onClick={() => void decide(selected, 'accept')}
-                  >
-                    Accept selected
-                  </Button>
-                  <Button disabled={busy} onClick={() => void decide(selected, 'reject')}>
-                    Reject selected
-                  </Button>
-                </ReviewActions>
-              </Stack>
-            ) : null}
-            {pending.map((a, index) => {
-              const keysActive = !busy && index === focused;
-              const object = objectByName(schema, a.object);
-              const field = object?.fields.find((f) => f.name === a.field);
-              const Display = field ? fields[field.type].Display : null;
-              const conflict = a.conflictingRecord;
-              return (
-                <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
-                  <ReviewCard active={index === focused}>
-                    <ReviewCardHeader
-                      leading={
-                        canWrite ? (
-                          <ReviewSelect>
-                            <Checkbox
-                              aria-label={`Select ${a.recordLabel ?? a.recordId} ${a.field}`}
-                              checked={selected.includes(a.id)}
-                              onChange={(e) =>
-                                setSelected((ids) =>
-                                  e.target.checked
-                                    ? [...ids, a.id]
-                                    : ids.filter((id) => id !== a.id),
-                                )
-                              }
-                            />
-                          </ReviewSelect>
-                        ) : null
-                      }
-                      title={
-                        <RecordLink
-                          id={a.recordId}
-                          wrap
-                          avatar={
-                            <RecordAvatar
-                              id={a.recordId}
-                              name={recordTitle({ label: a.recordLabel })}
-                              object={a.object}
-                            />
-                          }
-                        >
-                          {recordTitle({ label: a.recordLabel })}
-                        </RecordLink>
-                      }
-                      meta={
-                        <>
-                          <IdentityTag identity={a.object} color={objectColor(a.object)}>
-                            <ObjectIcon name={a.object} size={12} />
-                            {object?.labelSingular ?? a.object}
-                          </IdentityTag>
-                          <MetaStrong>{field?.label ?? a.field}</MetaStrong>
-                          <MetaDot />
-                          <ActorBadge actor={a.actor} />
-                          <span>{Math.round(a.confidence * 100)}% confident</span>
-                          <MetaDot />
-                          <RelativeTime at={a.observedAt} />
-                        </>
-                      }
-                    />
-                    <ReviewCardBody>
-                      {Display && field ? (
-                        <ReviewComparison
-                          current={
-                            <Display
-                              field={field}
-                              value={a.currentValue}
-                              references={a.relationReferences}
-                            />
-                          }
-                          proposed={
-                            <Display
-                              field={field}
-                              value={a.value}
-                              references={a.relationReferences}
-                            />
-                          }
-                        />
-                      ) : (
-                        <Muted>Field is no longer available</Muted>
-                      )}
-                      {a.reason || conflict ? (
-                        <ReviewNote icon={Info}>
-                          {a.reason ? reasonText[a.reason] : 'Conflicts with another record'}
-                          {conflict ? (
-                            <>
-                              {': '}
-                              <RecordLink id={conflict.id} wrap>
-                                {conflict.label || conflict.id}
-                              </RecordLink>
-                            </>
-                          ) : null}
-                        </ReviewNote>
+        {emptyPage ? (
+          <Empty
+            title="No items on this page"
+            description="Go to the first page to see what still needs review."
+          />
+        ) : null}
+        {empty ? (
+          <Empty
+            title={
+              filter === 'all' || total === 0 ? "You're all caught up" : 'No items in this category'
+            }
+          />
+        ) : null}
+        {showAssertions && pending.length > 0 ? (
+          <ReviewGroup category="pendingAssertions">
+            <Stack>
+              {selectedOnPage.length && canWrite ? (
+                <Stack gap="small">
+                  <Row>
+                    <Badge>{selectedOnPage.length} selected</Badge>
+                  </Row>
+                  <ReviewActions>
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => void decide(selectedOnPage, 'accept')}
+                    >
+                      Accept selected
+                    </Button>
+                    <Button disabled={busy} onClick={() => void decide(selectedOnPage, 'reject')}>
+                      Reject selected
+                    </Button>
+                  </ReviewActions>
+                </Stack>
+              ) : null}
+              {pending.map((a, index) => {
+                const keysActive = !busy && index === focused;
+                const object = objectByName(schema, a.object);
+                const field = object?.fields.find((f) => f.name === a.field);
+                const Display = field ? fields[field.type].Display : null;
+                const conflict = a.conflictingRecord;
+                return (
+                  <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
+                    <ReviewCard active={index === focused}>
+                      <ReviewCardHeader
+                        leading={
+                          canWrite ? (
+                            <ReviewSelect>
+                              <Checkbox
+                                aria-label={`Select ${a.recordLabel ?? a.recordId} ${a.field}`}
+                                checked={selected.includes(a.id)}
+                                onChange={(e) =>
+                                  setSelected((ids) =>
+                                    e.target.checked
+                                      ? [...ids, a.id]
+                                      : ids.filter((id) => id !== a.id),
+                                  )
+                                }
+                              />
+                            </ReviewSelect>
+                          ) : null
+                        }
+                        title={
+                          <RecordLink
+                            id={a.recordId}
+                            wrap
+                            avatar={
+                              <RecordAvatar
+                                id={a.recordId}
+                                name={recordTitle({ label: a.recordLabel })}
+                                object={a.object}
+                              />
+                            }
+                          >
+                            {recordTitle({ label: a.recordLabel })}
+                          </RecordLink>
+                        }
+                        meta={
+                          <>
+                            <IdentityTag identity={a.object} color={objectColor(a.object)}>
+                              <ObjectIcon name={a.object} size={12} />
+                              {object?.labelSingular ?? a.object}
+                            </IdentityTag>
+                            <MetaStrong>{field?.label ?? a.field}</MetaStrong>
+                            <MetaDot />
+                            <ActorBadge actor={a.actor} />
+                            <span>{Math.round(a.confidence * 100)}% confident</span>
+                            <MetaDot />
+                            <RelativeTime at={a.observedAt} />
+                          </>
+                        }
+                      />
+                      <ReviewCardBody>
+                        {Display && field ? (
+                          <ReviewComparison
+                            current={
+                              <Display
+                                field={field}
+                                value={a.currentValue}
+                                references={a.relationReferences}
+                              />
+                            }
+                            proposed={
+                              <Display
+                                field={field}
+                                value={a.value}
+                                references={a.relationReferences}
+                              />
+                            }
+                          />
+                        ) : (
+                          <Muted>Field is no longer available</Muted>
+                        )}
+                        {a.reason || conflict ? (
+                          <ReviewNote icon={Info}>
+                            {a.reason ? reasonText[a.reason] : 'Conflicts with another record'}
+                            {conflict ? (
+                              <>
+                                {': '}
+                                <RecordLink id={conflict.id} wrap>
+                                  {conflict.label || conflict.id}
+                                </RecordLink>
+                              </>
+                            ) : null}
+                          </ReviewNote>
+                        ) : null}
+                        {a.source ? (
+                          <ReviewNote icon={MessageSquareText}>
+                            From{' '}
+                            <EventLink id={a.source.id}>
+                              {eventTitle(a.source)} ·{' '}
+                              {new Date(a.source.occurredAt).toLocaleDateString()}
+                            </EventLink>
+                          </ReviewNote>
+                        ) : null}
+                      </ReviewCardBody>
+                      {canWrite ? (
+                        <ReviewCardFooter>
+                          <Button
+                            disabled={busy}
+                            data-review-action="r"
+                            data-review-key={keysActive ? 'r' : undefined}
+                            shortcut={keysActive ? 'R' : null}
+                            onClick={() => void decide([a.id], 'reject')}
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            variant="primary"
+                            disabled={busy}
+                            data-review-action="a"
+                            data-review-key={keysActive ? 'a' : undefined}
+                            shortcut={keysActive ? 'A' : null}
+                            onClick={() => void decide([a.id], 'accept')}
+                          >
+                            Accept
+                          </Button>
+                        </ReviewCardFooter>
                       ) : null}
-                      {a.source ? (
-                        <ReviewNote icon={MessageSquareText}>
-                          From{' '}
-                          <EventLink id={a.source.id}>
-                            {eventTitle(a.source)} ·{' '}
-                            {new Date(a.source.occurredAt).toLocaleDateString()}
-                          </EventLink>
-                        </ReviewNote>
-                      ) : null}
-                    </ReviewCardBody>
-                    {canWrite ? (
-                      <ReviewCardFooter>
-                        <Button
-                          disabled={busy}
-                          data-review-action="r"
-                          data-review-key={keysActive ? 'r' : undefined}
-                          shortcut={keysActive ? 'R' : null}
-                          onClick={() => void decide([a.id], 'reject')}
-                        >
-                          Reject
-                        </Button>
-                        <Button
-                          variant="primary"
-                          disabled={busy}
-                          data-review-action="a"
-                          data-review-key={keysActive ? 'a' : undefined}
-                          shortcut={keysActive ? 'A' : null}
-                          onClick={() => void decide([a.id], 'accept')}
-                        >
-                          Accept
-                        </Button>
-                      </ReviewCardFooter>
-                    ) : null}
-                  </ReviewCard>
-                </div>
-              );
-            })}
-            {review.isSuccess && !pending.length && (!search.assertion || deep.isSuccess) ? (
-              <Empty
-                title="You're all caught up"
-                description="Values that need your decision will appear here."
-              />
-            ) : null}
-          </Stack>
+                    </ReviewCard>
+                  </div>
+                );
+              })}
+              {more('pendingAssertions')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab === 'schema' ? (
-          <Stack>
-            {changes.data?.changes.map((change) => (
-              <SchemaChangeCard
-                key={change.id}
-                change={change}
-                allowed={canAdmin}
-                busy={busy}
-                onDecision={(id, d) => void decideSchema(id, d)}
-              />
-            ))}
-            {changes.isSuccess && !changes.data.changes.length ? (
-              <Empty
-                title="No structure changes to review"
-                description="Agent proposals that need approval will appear here."
-              />
-            ) : null}
-          </Stack>
+        {show('schema') && changes.data?.changes.length ? (
+          <ReviewGroup category="schema">
+            <Stack>
+              {changes.data.changes
+                .slice(0, filter === 'all' ? PREVIEW_LIMIT : undefined)
+                .map((change) => (
+                  <SchemaChangeCard
+                    key={change.id}
+                    change={change}
+                    allowed={canAdmin}
+                    busy={busy}
+                    onDecision={(id, d) => void decideSchema(id, d)}
+                  />
+                ))}
+              {more('schema')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab === 'mergeSuggestions' ? (
-          <Stack>
-            {review.data?.mergeSuggestions.map((suggestion) => (
-              <MergeSuggestionCard key={suggestion.id} suggestion={suggestion} />
-            ))}
-            {review.isSuccess && !review.data.mergeSuggestions.length ? (
-              <Empty
-                title="No possible duplicates"
-                description="Records that look like duplicates of each other will appear here."
-              />
-            ) : null}
-          </Stack>
+        {show('mergeSuggestions') && review.data?.mergeSuggestions.length ? (
+          <ReviewGroup category="mergeSuggestions">
+            <Stack>
+              {review.data?.mergeSuggestions.map((suggestion) => (
+                <MergeSuggestionCard key={suggestion.id} suggestion={suggestion} />
+              ))}
+              {more('mergeSuggestions')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab === 'deletionRequests' ? (
-          <Stack>
-            {review.data?.deletionRequests.map(({ id }) => (
-              <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
-            ))}
-            {review.isSuccess && !review.data.deletionRequests.length ? (
-              <Empty
-                title="No deletion requests"
-                description="Records an agent asks to delete will appear here."
-              />
-            ) : null}
-          </Stack>
+        {show('deletionRequests') && review.data?.deletionRequests.length ? (
+          <ReviewGroup category="deletionRequests">
+            <Stack>
+              {review.data?.deletionRequests.map(({ id }) => (
+                <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
+              ))}
+              {more('deletionRequests')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab === 'unresolvedParticipants' ? (
-          <Stack>
-            {review.data?.unresolvedParticipants.map((p) => (
-              <ReviewCard key={`${p.eventId}:${p.position}`}>
-                <ReviewCardHeader
-                  leading={<ReviewIcon icon={UserRoundX} />}
-                  title={p.handle || 'Participant without a saved name'}
-                  meta={
-                    <>
-                      {p.role ? (
-                        <>
-                          <span>{p.role}</span>
-                          <MetaDot />
-                        </>
-                      ) : null}
-                      <span>
-                        In an activity <RelativeTime at={p.occurredAt} />
-                      </span>
-                    </>
-                  }
-                  status={<Badge tone="pending">Deleted record</Badge>}
-                />
-                <ReviewCardBody>
-                  <ReviewText>We couldn’t link this participant to an active record.</ReviewText>
-                  <ReviewNote icon={MessageSquareText}>
-                    <EventLink id={p.eventId}>
-                      Open activity: {eventTitle(p)} · {new Date(p.occurredAt).toLocaleDateString()}
-                    </EventLink>
-                  </ReviewNote>
-                </ReviewCardBody>
-              </ReviewCard>
-            ))}
-            {review.isSuccess && !review.data.unresolvedParticipants.length ? (
-              <Empty title="No participant issues" />
-            ) : null}
-          </Stack>
+        {show('unresolvedParticipants') && review.data?.unresolvedParticipants.length ? (
+          <ReviewGroup category="unresolvedParticipants">
+            <Stack>
+              {review.data?.unresolvedParticipants.map((p) => (
+                <ReviewCard key={`${p.eventId}:${p.position}`}>
+                  <ReviewCardHeader
+                    leading={<ReviewIcon icon={UserRoundX} />}
+                    title={p.handle || 'Participant without a saved name'}
+                    meta={
+                      <>
+                        {p.role ? (
+                          <>
+                            <span>{p.role}</span>
+                            <MetaDot />
+                          </>
+                        ) : null}
+                        <span>
+                          In an activity <RelativeTime at={p.occurredAt} />
+                        </span>
+                      </>
+                    }
+                    status={<Badge tone="pending">Deleted record</Badge>}
+                  />
+                  <ReviewCardBody>
+                    <ReviewText>We couldn’t link this participant to an active record.</ReviewText>
+                    <ReviewNote icon={MessageSquareText}>
+                      <EventLink id={p.eventId}>
+                        Open activity: {eventTitle(p)} ·{' '}
+                        {new Date(p.occurredAt).toLocaleDateString()}
+                      </EventLink>
+                    </ReviewNote>
+                  </ReviewCardBody>
+                </ReviewCard>
+              ))}
+              {more('unresolvedParticipants')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab === 'jobQuestions' ? (
-          <Stack>
-            <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
-              {answerStatus}
-            </p>
-            {review.data?.jobQuestions?.map(question)}
-            {pagination}
-            {review.isSuccess && !review.data.jobQuestions?.length ? (
-              <Empty quiet title="No questions waiting" />
-            ) : null}
-          </Stack>
+        <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
+          {answerStatus}
+        </p>
+        {jobsAvailable && show('jobQuestions') && review.data?.jobQuestions?.length ? (
+          <ReviewGroup category="jobQuestions">
+            <Stack>
+              {review.data.jobQuestions.map(question)}
+              {more('jobQuestions')}
+            </Stack>
+          </ReviewGroup>
         ) : null}
-        {tab !== 'jobQuestions' ? pagination : null}
-      </ReviewScroll>
+        {filter !== 'all' ? (
+          <ReviewPagination
+            label={filter === 'jobQuestions' ? 'Job questions' : undefined}
+            cursor={cursor}
+            next={nextCursor(filter)}
+            onPage={(page) => {
+              scroll.current?.scrollTo({ top: 0 });
+              setActiveId(undefined);
+              lastActive.current = null;
+              setSelected([]);
+              void setSearch({ tab: filter, cursor: page, assertion: undefined });
+            }}
+          />
+        ) : null}
+      </HomeScroll>
     </Page>
   );
 }

@@ -2,6 +2,7 @@ import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
+import { SettingsFrame, useSettingsNavigation } from '../../accounts/settings-navigation.js';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -10,7 +11,6 @@ import {
   Loading,
   Muted,
   Notice,
-  Page,
   Row,
   Section,
   Stack,
@@ -27,6 +27,7 @@ import { installedRelease, sharingNote, status, useExtensions } from './model.js
  */
 export function ExtensionsPage() {
   const { session } = useWorkspace();
+  const { tabs } = useSettingsNavigation();
   const { data, error, retry, fetching, verified } = useExtensions();
   const admin = canMutate(session, 'admin');
   const returningFromWhatsApp =
@@ -46,12 +47,9 @@ export function ExtensionsPage() {
     navigation.replace(`${listPath}/${destination}?whatsapp=refresh`);
   }, [returningFromWhatsApp, canReturnToWhatsApp, whatsAppInstallation]);
   const page = (children: React.ReactNode) => (
-    <Page
-      title="Extensions"
-      description="Manage the services that bring data into this workspace or keep records up to date."
-    >
+    <SettingsFrame tabs={tabs} current="extensions">
       {children}
-    </Page>
+    </SettingsFrame>
   );
   const failure = error ? (
     <QueryError

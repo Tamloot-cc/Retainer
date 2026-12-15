@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { HomeCard, HomeWelcome } from './feed.js';
+import { HomeCard } from './feed.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
@@ -9,14 +9,6 @@ vi.mock('@tanstack/react-router', async (original) => ({
 }));
 
 describe('Home feed', () => {
-  it('offers the dedicated review inbox only when work is waiting', () => {
-    const { rerender } = render(<HomeWelcome reviewCount={0} />);
-    expect(screen.queryByRole('link')).toBeNull();
-    rerender(<HomeWelcome reviewCount={3} />);
-    expect(
-      screen.getByRole('link', { name: /3 items need your review/ }).getAttribute('href'),
-    ).toBe('/review');
-  });
   it('keeps record links and expansion controls independent and keyboard accessible', () => {
     render(
       <HomeCard

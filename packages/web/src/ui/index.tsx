@@ -464,7 +464,7 @@ export function Page({
     >
       <header
         className={cn(
-          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5',
+          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5 md:before:pointer-events-none md:before:absolute md:before:inset-y-0 md:before:left-0 md:before:w-px md:before:bg-background',
           record ? 'min-h-16 flex-wrap gap-y-0 py-2 @[46rem]/record:flex-nowrap' : 'h-12',
         )}
       >
@@ -638,6 +638,8 @@ export function Tabs({
   sticky = false,
   wrap = false,
   wrapLabels = false,
+  label = 'Sections',
+  focusCurrent = false,
 }: {
   items: { value: string; label: string; count?: number; hint?: string }[];
   value: string;
@@ -645,6 +647,8 @@ export function Tabs({
   sticky?: boolean;
   wrap?: boolean;
   wrapLabels?: boolean;
+  label?: string;
+  focusCurrent?: boolean;
 }) {
   const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
@@ -652,11 +656,12 @@ export function Tabs({
     const nav = row.current;
     const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !current) return;
+    if (focusCurrent) current.focus({ preventScroll: true });
     const left = current.offsetLeft - nav.offsetLeft;
     const right = left + current.offsetWidth;
     if (left < nav.scrollLeft) nav.scrollLeft = left;
     else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
-  }, [value]);
+  }, [value, focusCurrent]);
   const current = items.find((i) => i.value === value);
   return (
     <div
@@ -667,7 +672,7 @@ export function Tabs({
     >
       <nav
         ref={row}
-        aria-label="Sections"
+        aria-label={label}
         className={cn(
           'flex min-w-0 flex-1 gap-1',
           wrap ? 'flex-wrap' : 'overflow-x-auto overflow-y-hidden [scrollbar-width:none]',

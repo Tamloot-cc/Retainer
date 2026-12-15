@@ -26,7 +26,7 @@ test('reloads the current page when a route chunk is missing, including on a lat
   // module before Playwright sees a request for it.
   for (const [path, chunk, heading] of [
     ['/app/?q=resume', activityChunk, 'Home'],
-    ['/app/review?tab=pendingAssertions', '**/app/assets/review-*.js', 'Review inbox'],
+    ['/app/review?tab=pendingAssertions', '**/app/assets/review-*.js', 'Home'],
   ] as const) {
     url = r.url + path;
     loads = 0;

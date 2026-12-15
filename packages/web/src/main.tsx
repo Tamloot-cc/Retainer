@@ -17,11 +17,13 @@ import {
   createRoute,
   createRouter,
   Link,
+  Navigate,
   notFound,
   Outlet,
   RouterProvider,
   redirect,
   useRouterState,
+  useSearch,
 } from '@tanstack/react-router';
 import {
   lazy,
@@ -29,6 +31,7 @@ import {
   StrictMode,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -84,6 +87,7 @@ import {
 } from './routes/route-loading.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
+import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { hasShortcutLayer, matchesModifier } from './ui/keyboard.js';
 import { watchTheme } from './ui/theme.js';
@@ -112,6 +116,9 @@ function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
 
 function Layout() {
   const { session, signOut } = useAuth();
+  const routeId = String(
+    useRouterState({ select: (state) => state.matches.at(-1)?.routeId ?? '' }),
+  );
   const accountState = useAccount();
   const [creating, setCreating] = useState(false);
   const commandOpener = useRef<HTMLElement | null>(null);
@@ -271,8 +278,7 @@ function Layout() {
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>
           <Shell
-            key={preferenceScope}
-            preferenceScope={preferenceScope}
+            key={`shell:${preferenceScope}`}
             workspace={session.workspace.name}
             agentAvailable={session.agentAvailable === true}
             user={{
@@ -307,6 +313,8 @@ function Layout() {
                 }
               : {})}
             inboxCount={reviewCount}
+            homeActive={routeId === '/' || routeId === '/sign-in' || routeId.startsWith('/review')}
+            settingsActive={routeId === '/schema' || routeId.startsWith('/extensions')}
             apps={apps.data?.links ?? []}
             objects={objects.flatMap((o) =>
               o.class === 'calendar'
@@ -337,10 +345,17 @@ function Layout() {
               </Notice>
             ) : null}
             {report ? <Notice onDismiss={() => setShown(null)}>{report}</Notice> : null}
-            <Outlet />
+            <HomeReviewContext.Provider
+              value={{
+                count: reviewCount,
+                loading: !settingUp && (inbox.isPending || proposals.isPending),
+              }}
+            >
+              <Outlet />
+            </HomeReviewContext.Provider>
           </Shell>
           <CommandPalette
-            key={preferenceScope}
+            key={`command:${preferenceScope}`}
             open={command}
             onOpenChange={setCommand}
             opener={commandOpener}
@@ -362,6 +377,7 @@ function Layout() {
 function validateSearch(raw: Record<string, unknown>): ViewSearch {
   const result: ViewSearch = {};
   for (const key of [
+    'home',
     'tab',
     'cursor',
     'filter',
@@ -390,6 +406,22 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
     if (typeof raw[key] === 'string') result[key] = raw[key];
   return result;
 }
+const Activity = lazyRouteComponent(() => import('./routes/events/activity.js'), 'ActivityPage');
+
+function HomePage() {
+  const search = useSearch({ strict: false }) as ViewSearch;
+  const { count, loading } = useContext(HomeReviewContext);
+  const explicitActivity = Object.keys(search).length > 0;
+  if (loading && !explicitActivity) return <Splash label="Loading Home…" />;
+  return <HomeLanding openReviewByDefault={!explicitActivity && count > 0} />;
+}
+
+function HomeLanding({ openReviewByDefault }: { openReviewByDefault: boolean }) {
+  // Keep the chosen view mounted when activity filters or pending counts change.
+  const [openReview] = useState(openReviewByDefault);
+  return openReview ? <Navigate to="/review" replace /> : <Activity />;
+}
+
 const rootRoute = createRootRoute({
   component: function RootLayout() {
     const accountPage = useRouterState({
@@ -522,7 +554,7 @@ const routeTree = rootRoute.addChildren([
         throw redirect({ to: '/review', search });
       }
     },
-    component: lazyRouteComponent(() => import('./routes/events/activity.js'), 'ActivityPage'),
+    component: HomePage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -566,7 +598,7 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: '/activity',
     beforeLoad: ({ search }) => {
-      throw redirect({ to: '/', search });
+      throw redirect({ to: '/', search: { ...search, home: 'activity' } });
     },
   }),
   createRoute({

@@ -149,8 +149,9 @@ test('sorts from column headers, resizes columns, and collapses the sidebar', as
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await expect(page.getByRole('heading', { name: 'Review inbox' })).toBeVisible();
+  await page.getByRole('link', { name: /^Home/ }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
 });
 
 test('selects rows in a list to delete them together or merge two', async ({
