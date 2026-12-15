@@ -53,7 +53,7 @@ it('checks the exact saved proposal before reporting an agent as published', asy
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
-  await screen.findByText('Proposal saved');
+  await screen.findByText('Ready for review');
   expect(read).toHaveBeenCalledOnce();
   expect(screen.queryByText('Voice published')).toBeNull();
   read.mockResolvedValue({ ...review, voicePublication: { state: 'published', versionId: 'v2' } });

@@ -16,9 +16,23 @@ export function buildRoutes(app: Hono<AppEnv>, builds: FeatureBuilds) {
     c.json(await builds.review(c.get('caller'), idParam(c), !c.req.header('authorization'))),
   );
   app.post('/builds/:id/keep', requireScope('write'), async (c) => {
-    const { action } = await readBody(c, z.strictObject({ action: buildAction }));
+    const { action, allowAccess, reviewImpact } = await readBody(
+      c,
+      z.strictObject({
+        action: buildAction,
+        allowAccess: z.string().optional(),
+        reviewImpact: z.string().optional(),
+      }),
+    );
     return c.json(
-      await builds.keep(c.get('caller'), idParam(c), action, !c.req.header('authorization')),
+      await builds.keep(
+        c.get('caller'),
+        idParam(c),
+        action,
+        !c.req.header('authorization'),
+        allowAccess,
+        reviewImpact,
+      ),
     );
   });
 }

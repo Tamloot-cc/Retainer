@@ -412,7 +412,12 @@ export type JobVersion = {
   validation: JobValidation;
   consented_by: string | null;
   consent_digest: string | null;
+  consent_scope?: { use: string; limits: JobLimits; rules: string[]; zone?: string | null } | null;
+  consent_source_id?: string | null;
+  consent_requested_by?: Actor | null;
+  consent_declined_at?: Date | null;
   consent_withdrawn_at: Date | null;
   approved_at: Date | null;
+  approved_by?: Actor | null;
   withdrawn_at: Date | null;
 };

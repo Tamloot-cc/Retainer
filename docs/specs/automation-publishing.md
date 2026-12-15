@@ -1,6 +1,6 @@
 # Simpler automation publishing
 
-**Status** · Proposed, 2026-12-15. This describes a change to the shipped
+**Status** · 2026-12-15. This describes a change to the shipped
 [automation authoring flow](automation-authoring.md). It covers shared Jobs,
 Voice agents and their linked follow-ups. Private one-off jobs keep their
 existing owner and Start controls.

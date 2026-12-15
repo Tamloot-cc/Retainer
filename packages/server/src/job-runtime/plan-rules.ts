@@ -1,5 +1,6 @@
 import type { JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { requestHash } from '../idempotency.js';
 import { jobClock } from './state.js';
 import {
   type JobAuthority,
@@ -160,6 +161,26 @@ export async function planPrevious(
 export function movedAuthority(old: JobAuthority, version: JobVersion): JobAuthority | null {
   const grant = version.grant_ceiling;
   const named = grant.triggerMember;
+  if (old.trigger && named?.userId !== old.principalUserId) return null;
+  if (
+    !old.trigger &&
+    version.approved_by?.id !== old.principalUserId &&
+    ((grant.model && !old.model) ||
+      (grant.calendar && !old.calendar) ||
+      (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||
+      (grant.messages && requestHash(grant.messages) !== requestHash(old.messages ?? null)) ||
+      grant.records.some(
+        (op) =>
+          !old.records.some(
+            (before) =>
+              before.objectTypeId === op.objectTypeId && before.operation === op.operation,
+          ),
+      ) ||
+      grant.tools.some(
+        (tool) => !old.tools.some((before) => requestHash(tool) === requestHash(before)),
+      ))
+  )
+    return null;
   const accounts =
     old.trigger && named?.userId === old.principalUserId
       ? named.accounts

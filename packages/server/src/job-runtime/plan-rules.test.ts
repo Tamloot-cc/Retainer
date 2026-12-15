@@ -13,14 +13,18 @@ const authority: JobAuthority = {
   tools: [],
   accounts: [],
 };
-const version = (calendar?: true) =>
+const version = (calendar?: true, approvedBy?: string) =>
   ({
+    approved_by: approvedBy && { type: 'user', id: approvedBy },
     grant_ceiling: { records: [], model: false, tools: [], ...(calendar ? { calendar } : {}) },
   }) as unknown as JobVersion;
 
 describe('movedAuthority', () => {
-  it('takes the calendar grant from the new version, so a job gains or loses it with its plan', () => {
-    expect(movedAuthority(authority, version(true))?.calendar).toBe(true);
+  it('can narrow calendar access and requires a decision by the acting member to expand it', () => {
+    expect(movedAuthority(authority, version(true))).toBeNull();
+    expect(movedAuthority(authority, version(true, authority.principalUserId))?.calendar).toBe(
+      true,
+    );
     expect(movedAuthority({ ...authority, calendar: true }, version())).not.toHaveProperty(
       'calendar',
     );

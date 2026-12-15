@@ -41,7 +41,11 @@ import {
   updateViewInTransaction,
   viewBuildSettings,
 } from '../views/service.js';
-import type { VoiceEditTarget } from '../voice-agents/automation-impact.js';
+import {
+  requireVoiceImpact,
+  type VoiceEditTarget,
+  voiceAutomationImpact,
+} from '../voice-agents/automation-impact.js';
 import { requireDefinition } from '../voice-agents/definition.js';
 import { requireCustomerWrite, type VoiceAgents } from '../voice-agents/service.js';
 
@@ -87,7 +91,15 @@ type Definition =
   | z.infer<typeof voiceAgentDefinition>;
 type Feature = Prepare['feature'];
 
-export const buildAction = z.enum(['pin', 'save_view', 'update', 'save_as_new', 'propose']);
+export const buildAction = z.enum([
+  'pin',
+  'save_view',
+  'update',
+  'save_as_new',
+  'propose',
+  'publish',
+  'request_access',
+]);
 type Action = z.infer<typeof buildAction>;
 export type BuildReceipt = {
   draftId: string;
@@ -414,6 +426,15 @@ export class FeatureBuilds {
         }
         // Recheck the deadline after validation and any wait on the series lock.
         await prepareAccess(tx, caller, surface, this.accounts);
+        const target =
+          input.feature === 'voice_agent' && input.target
+            ? {
+                ...input.target,
+                expectedImpact: (
+                  await voiceAutomationImpact(tx, caller.workspaceId, input.target.id)
+                ).revision,
+              }
+            : input.target;
         const row = await this.insertDraft(
           tx,
           caller,
@@ -422,7 +443,7 @@ export class FeatureBuilds {
           series,
           input.feature,
           definition,
-          input.target,
+          target,
         );
         return { title: definition.name, expiresAt: row.expires_at.toISOString(), summary, access };
       });
@@ -571,16 +592,11 @@ export class FeatureBuilds {
       await lockSchemaShared(tx, caller.workspaceId);
       await admitStaff(tx, caller, false);
       const draft = await visibleDraft(tx, id, scope, caller);
-      const [automation] =
-        draft.feature === 'voice_agent'
-          ? await tx`select 1 from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${draft.id}`
-          : [];
       const base = {
         draftId: id,
         title: draft.title,
         feature: draft.feature,
         expiresAt: draft.expires_at.toISOString(),
-        ...(automation && { separatePublication: true as const }),
       };
       const receipt = await this.receipt(tx, caller, draft, false);
       if (receipt)
@@ -598,7 +614,12 @@ export class FeatureBuilds {
       const target = draft.target && {
         name: saved?.name,
         visibility: saved?.visibility,
-        stale: saved?.revision !== targetRevision(draft.target),
+        stale:
+          saved?.revision !== targetRevision(draft.target) ||
+          ('expectedVersionId' in draft.target &&
+            !!draft.target.expectedImpact &&
+            draft.target.expectedImpact !==
+              (await voiceAutomationImpact(tx, caller.workspaceId, draft.target.id)).revision),
       };
       const editable =
         saved &&
@@ -607,7 +628,7 @@ export class FeatureBuilds {
       const actions: Action[] = [];
       if (canWrite(caller) && !draft.expired) {
         if (draft.feature === 'voice_agent') {
-          if (!target?.stale) actions.push('propose');
+          if (!target?.stale) actions.push('publish');
         } else if (target) {
           if (!target.stale && editable) actions.push('update');
           actions.push('save_as_new');
@@ -624,11 +645,20 @@ export class FeatureBuilds {
           caller.workspaceId,
           draft.definition,
         );
+        const publicationReview = !checked.problems.length
+          ? await this.customerService().publicationReview(
+              tx,
+              caller,
+              draft.definition,
+              draft.target?.id,
+            )
+          : undefined;
         return {
           ...previewBase,
           voiceAgent: draft.definition,
           disclosure: checked.disclosure,
           warnings: checked.warnings,
+          publicationReview,
           problems: checked.problems,
           actions: checked.problems.length ? [] : actions,
         };
@@ -679,7 +709,14 @@ export class FeatureBuilds {
     });
   }
 
-  keep(caller: Caller, id: string, action: Action, browser: boolean) {
+  keep(
+    caller: Caller,
+    id: string,
+    action: Action,
+    browser: boolean,
+    allowAccess?: string,
+    reviewImpact?: string,
+  ) {
     const scope = reviewScope(caller, this.accounts, browser);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
@@ -687,7 +724,8 @@ export class FeatureBuilds {
       if (caller.staff) await admitStaff(tx, caller);
       else if (this.accounts) await lockPerson(tx, caller);
       const before = await visibleDraft(tx, id, scope, caller);
-      if (before.feature === 'voice_agent') await lockJobConfiguration(tx, caller.workspaceId);
+      if (before.feature === 'voice_agent')
+        await lockJobConfiguration(tx, caller.workspaceId, true);
       if (before.chat_id)
         await tx`select id from agent_sessions where id = ${before.chat_id} for share`;
       await lockSeries(tx, before.series_id);
@@ -707,7 +745,7 @@ export class FeatureBuilds {
           : null;
       const allowed =
         draft.feature === 'voice_agent'
-          ? action === 'propose'
+          ? action === 'propose' || action === 'publish' || action === 'request_access'
           : draft.target
             ? action === 'save_as_new' || !!target
             : action === (draft.feature === 'dashboard' ? 'pin' : 'save_view');
@@ -717,12 +755,36 @@ export class FeatureBuilds {
       let saved: { id: string; updatedAt: string };
       const build = draft.chat_id ? { chatId: draft.chat_id, draftKey: `${id}:0:0` } : undefined;
       if ('voice' in draft.definition) {
+        if (draft.target && 'expectedVersionId' in draft.target && action !== 'propose') {
+          if (!draft.target.expectedImpact && !reviewImpact)
+            throw new AppError(
+              409,
+              'voice_uses_changed',
+              'Refresh the Voice review before publishing.',
+            );
+          await requireVoiceImpact(tx, caller.workspaceId, draft.target.id, reviewImpact);
+        }
         saved = await this.customerService().propose(
           tx,
           caller,
           draft.definition,
           draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
         );
+        if (action === 'publish')
+          await this.customerService().publishInTransaction(
+            tx,
+            caller,
+            saved.id,
+            saved.updatedAt,
+            allowAccess,
+          );
+        else if (action === 'request_access')
+          await this.customerService().requestAccessInTransaction(
+            tx,
+            caller,
+            saved.id,
+            saved.updatedAt,
+          );
       } else if ('program' in draft.definition) {
         const { program, issues } = translateDashboard(
           tx,

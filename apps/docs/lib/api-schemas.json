@@ -29,6 +29,42 @@
       "properties": {},
       "additionalProperties": false
     },
+    "publish-job-draft": {
+      "type": "object",
+      "properties": {
+        "allowAccess": {
+          "type": "string"
+        },
+        "pendingWork": {
+          "type": "string",
+          "enum": ["drain", "discard"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "decide-job-draft-access": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["request", "decline"]
+        }
+      },
+      "required": ["action"],
+      "additionalProperties": false
+    },
+    "restore-job-plan-version": {
+      "type": "object",
+      "properties": {
+        "baseVersionId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": ["baseVersionId"],
+      "additionalProperties": false
+    },
     "aggregate-records": {
       "type": "object",
       "properties": {
@@ -7096,6 +7132,45 @@
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "review": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "job"
+                      },
+                      "draftId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["kind", "draftId"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "voice"
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "proposalId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["kind", "id", "proposalId"]
+                  }
+                ]
               }
             },
             "required": [
@@ -8629,7 +8704,7 @@
               },
               "role": {
                 "type": "string",
-                "enum": ["owner", "member", "admin"]
+                "enum": ["owner", "member", "editor", "admin"]
               },
               "path": {
                 "type": "string"
@@ -8765,7 +8840,7 @@
             },
             "role": {
               "type": "string",
-              "enum": ["owner", "admin"]
+              "enum": ["owner", "editor", "admin"]
             },
             "impact": {
               "type": "object",
@@ -10211,6 +10286,11 @@
             "approvalDigest": {
               "type": "string"
             },
+            "reviewDraftId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
             "consent": {
               "type": "object",
               "properties": {
@@ -10665,8 +10745,31 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
         },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "publisherBlocker": {
+          "type": "string"
+        },
         "separateDecisions": {
           "type": "boolean"
+        },
+        "reusableConsent": {
+          "type": "boolean"
+        },
+        "consentRequest": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["requested", "declined"]
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "routing": {
           "type": "object",

@@ -20,6 +20,7 @@ import {
   type PreparedJob,
 } from '@retainer/shared';
 import { expect, it } from 'vitest';
+import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
@@ -31,6 +32,7 @@ import { processJobPreview } from '../../src/jobs/previews.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
+import { VERSION } from '../../src/version.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -65,11 +67,12 @@ const version = {
 const testOrigin = 'https://retainer.example';
 const catalog = new ExtensionCatalog().runtime;
 
-async function fixture() {
+async function fixture(extensionCatalog?: ExtensionCatalog) {
   const sql = db.connect({ role: RUNTIME_ROLE, max: 8 });
   const jobs = new Jobs(sql, { catalog, publicOrigin: testOrigin });
   const service = createJobsApi(sql, jobs, { catalog, model: false, agent: false });
   const app = startAccountsApp(db, {
+    ...(extensionCatalog && { extensionCatalog }),
     fetchClientMetadata,
     jobs: service,
     agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url },
@@ -827,10 +830,15 @@ it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
       expect(namedReview.version.consent).toMatchObject({ canGrant: true, granted: false });
       const consent = `/v1/job-plans/${edit.planId}/versions/${edit.versionId}/consent`;
       expect(
-        (await f.browser(consent, { bindingDigest: namedReview.version.approvalDigest })).status,
+        (await f.browser(consent, { bindingDigest: namedReview.version.consent?.bindingDigest }))
+          .status,
       ).toBe(403);
       await json(
-        f.browser(consent, { bindingDigest: namedReview.version.approvalDigest }, f.named.cookie),
+        f.browser(
+          consent,
+          { bindingDigest: namedReview.version.consent?.bindingDigest },
+          f.named.cookie,
+        ),
       );
       await json(f.browser(`/v1/job-drafts/${edit.draftId}/approve`, {}));
       expect(await db.owner`select version_id from jobs where id=${original.jobId}`).toEqual([
@@ -1428,27 +1436,21 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
       await db.owner`select call_sample from job_previews where id=${preview.previewId ?? null}`,
     ).toEqual([{ call_sample: { outcome: 'answered', identified: true } }]);
     const after = await cli.client.getAutomationStatus(requestId);
-    expect(after.steps.at(-1)?.state).toBe('needs_consent');
+    expect(after.steps.at(-1)?.state).toBe('needs_approval');
     expect((await cli.request(`/v1/job-drafts/${draft.draftId}/approve`, {})).status).toBe(403);
     const review = await json<JobDraftReview>(f.browser(`/v1/job-drafts/${draft.draftId}/review`));
-    await json(
-      f.browser(`/v1/job-plans/${draft.ref.id}/versions/${draft.revisionId}/consent`, {
-        bindingDigest: review.version.consent?.bindingDigest,
-      }),
-    );
-    await json(f.browser(`/v1/job-drafts/${draft.draftId}/approve`, {}));
-    expect((await cli.client.getAutomationStatus(requestId)).steps.at(-1)?.state).toBe(
-      'needs_activation',
-    );
-    const [a, b] = await Promise.all(
+    const [firstPublication, retry] = await Promise.all(
       [0, 1].map(() =>
-        json<{ triggerId: string }>(
-          f.browser(`/v1/job-drafts/${draft.draftId}/triggers`, { index: 0 }),
-          201,
+        json<{ versionId: string }>(
+          f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {
+            allowAccess: review.version.consent?.bindingDigest,
+          }),
         ),
       ),
     );
-    expect(a).toEqual(b);
+    expect(firstPublication).toEqual(retry);
+    const [a] = await db.owner<{ triggerId: string }[]>`select id as "triggerId" from job_triggers
+      where plan_id=${draft.ref.id} and status='enabled'`;
     expect((await cli.client.getAutomationStatus(requestId)).steps.at(-1)?.state).toBe('enabled');
     const detail = await cli.client.getAutomation({ kind: 'voice_agent', id: kept.savedId });
     expect(detail.voice?.followUps).toMatchObject([{ triggerId: a?.triggerId, lineId: line.id }]);
@@ -1573,4 +1575,302 @@ it('stages an exact record Start as a durable request and cancels it before brow
   });
   expect(await json(result, 410)).toMatchObject({ error: { code: 'job_review_expired' } });
   expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toEqual([]);
+});
+
+it('publishes an Editor’s exact draft and its rules in one transaction, and accepts the winning retry', async () => {
+  const f = await fixture();
+  const setup = (body: JobAuthoringInput) =>
+    json<JobDraftReference>(f.browser('/v1/job-drafts', body, f.named.cookie, randomUUID()), 202);
+  const publish = (draft: JobDraftReference, approval?: string, cookie = f.named.cookie) =>
+    f.browser(`/v1/job-drafts/${draft.draftId}/publish`, { allowAccess: approval }, cookie);
+  const startRule = {
+    mode: 'start',
+    source: { kind: 'schedule', cron: '0 10 * * 1' },
+  } as const;
+  const shared = {
+    kind: 'shared',
+    version: {
+      ...version,
+      grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+    },
+    triggers: [startRule],
+  } satisfies JobAuthoringInput;
+  const draft = await setup(shared);
+  await validate(f, draft);
+  const first = await review(f, draft, f.named.cookie);
+  expect(first.canApprove).toBe(true);
+  expect(first.version.consent).toMatchObject({ canGrant: true, granted: false });
+  await json(publish(draft, undefined, f.admin.cookie), 409);
+  await json(publish(draft, first.version.consent?.bindingDigest));
+  await json(publish(draft, first.version.consent?.bindingDigest));
+  const [before] =
+    await db.owner`select id,created_at,next_tick_at from job_triggers where plan_id=${draft.planId}`;
+  expect(before?.id).toBeTruthy();
+
+  const target = { planId: draft.planId, expectedActiveVersionId: draft.versionId };
+  const left = await setup({
+    kind: 'shared',
+    target,
+    version: { ...shared.version, description: 'Clinic callback' },
+  });
+  await validate(f, left);
+  const right = await setup({
+    kind: 'shared',
+    target,
+    version: { ...shared.version, description: 'Callback request' },
+  });
+  await validate(f, right);
+  expect((await review(f, left, f.named.cookie)).reusableConsent).toBe(true);
+  const results = await Promise.all([publish(left), publish(right)]);
+  expect(results.map((response) => response.status).sort()).toEqual([200, 409]);
+  const winner = results[0]?.status === 200 ? left : right;
+  await json(publish(winner));
+  expect(
+    await db.owner`select id,created_at,next_tick_at from job_triggers where plan_id=${draft.planId}`,
+  ).toEqual([before]);
+  const [saved] =
+    await db.owner`select consent_source_id from job_plan_versions where id=${winner.versionId}`;
+  expect(saved?.consent_source_id).toBe(draft.versionId);
+
+  const broadened = await setup({
+    kind: 'shared',
+    target: { ...target, expectedActiveVersionId: winner.versionId },
+    routing: {
+      kind: 'replace',
+      pending: 'drain',
+      triggers: [{ ...startRule, source: { ...startRule.source, cron: '0 10 * * 1-5' } }],
+    },
+    version: shared.version,
+  });
+  await validate(f, broadened);
+  expect((await review(f, broadened, f.named.cookie)).reusableConsent).toBe(false);
+  await json(publish(broadened), 409);
+  expect(await db.owner`select active_version_id from job_plans where id=${draft.planId}`).toEqual([
+    { active_version_id: winner.versionId },
+  ]);
+  await json(
+    f.browser(
+      `/v1/job-plans/${draft.planId}/pause`,
+      { expectedVersionId: winner.versionId },
+      f.named.cookie,
+    ),
+  );
+  const restore = await json<JobDraftReference>(
+    f.browser(
+      `/v1/job-plans/${draft.planId}/versions/${draft.versionId}/restore`,
+      { baseVersionId: winner.versionId },
+      f.named.cookie,
+      randomUUID(),
+    ),
+    202,
+  );
+  await validate(f, restore);
+  await json(publish(restore));
+  expect(
+    await db.owner`select status,active_version_id from job_plans where id=${draft.planId}`,
+  ).toEqual([{ status: 'paused', active_version_id: restore.versionId }]);
+});
+
+it('lets another account owner decline the requested Job use and rejects agent publication', async () => {
+  const f = await fixture();
+  const draft = await json<JobDraftReference>(
+    f.browser(
+      '/v1/job-drafts',
+      {
+        kind: 'shared',
+        version: {
+          ...version,
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+        },
+      },
+      f.admin.cookie,
+      randomUUID(),
+    ),
+    202,
+  );
+  await validate(f, draft);
+  const accessPath = `/v1/job-drafts/${draft.draftId}/access`;
+  await json(f.browser(accessPath, { action: 'request' }));
+  expect((await review(f, draft, f.named.cookie)).consentRequest).toBe('requested');
+  await json(f.browser(accessPath, { action: 'decline' }, f.named.cookie));
+  expect((await review(f, draft)).consentRequest).toBe('declined');
+  const { token, client } = await oauth(f);
+  try {
+    const denied = await f.app.api.request(`${ORIGIN}/v1/job-drafts/${draft.draftId}/publish`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect([401, 403]).toContain(denied.status);
+    await json(f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {}), 409);
+  } finally {
+    await client.close();
+  }
+});
+
+it('reuses explicit Voice consent for greeting edits and asks the owner before changing the audience', async () => {
+  const manifest = googleCalendarManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    serverRange: `=${VERSION}`,
+    version: '1.0.0',
+  });
+  const extensions = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const f = await fixture(extensions);
+  const workspace = f.workspace.id;
+  const account = randomUUID();
+  const installation = randomUUID();
+  const digest = extensions.list()[0]?.digest;
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+    release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
+    values(${installation},${workspace},${manifest.universalId},${manifest.version},${digest ?? ''},
+      'active','ok','integration','["read","write"]','["calendar_guests"]','{"type":"user","id":"fixture"}')`;
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${account},${workspace},${manifest.universalId},'google-calendar','fixture','fixture')`;
+  await db.owner`insert into extension_connections(workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
+    values(${workspace},${installation},${db.owner.json({ type: 'user', id: f.named.userId, name: 'Calendar owner' })},
+      ${f.named.userId},'active','ok',${account})`;
+  const [event] = await db.owner<{ id: string }[]>`select universal_id as id from object_types
+    where workspace_id=${workspace} and name_singular='conversation'`;
+  const definition = {
+    name: 'Clinic reception',
+    language: 'English',
+    instructions: 'Offer a consultation to callers.',
+    event: event?.id,
+    voice: { greeting: 'Hello from reception.' },
+    actions: [
+      {
+        kind: 'find_times',
+        name: 'availability',
+        description: 'Read consultation availability',
+        channels: ['voice'],
+        accountOwner: f.named.userId,
+        timeZone: 'UTC',
+        hours: [{ days: [1, 2, 3, 4, 5], start: 540, end: 1020 }],
+        durationMinutes: 30,
+        stepMinutes: 30,
+        noticeMinutes: 60,
+        daysAhead: 7,
+      },
+    ],
+  };
+  type Saved = { savedId: string; revision: string };
+  async function prepare(
+    cookie: string,
+    candidate: typeof definition,
+    target?: { id: string; expectedVersionId: string },
+  ) {
+    const response = await f.browser(
+      '/v1/builds',
+      { feature: 'voice_agent', definition: candidate, target },
+      cookie,
+    );
+    const { draftId } = await json<{ draftId: string }>(response);
+    const path = `/v1/builds/${draftId}`;
+    const { publicationReview } = await json<{
+      publicationReview: { accessDigest: string; missingOwners: { id: string }[] };
+    }>(f.browser(path, undefined, cookie));
+    return { path: `${path}/keep`, ...publicationReview };
+  }
+  const first = await prepare(f.named.cookie, definition);
+  expect(first.missingOwners.map(({ id }) => id)).toEqual([f.named.userId]);
+  await json(f.browser(first.path, { action: 'publish' }, f.named.cookie), 409);
+  const saved = await json<Saved>(
+    f.browser(first.path, { action: 'publish', allowAccess: first.accessDigest }, f.named.cookie),
+  );
+  const versionFor = async (proposal: string) => {
+    const [row] = await db.owner<
+      { id: string }[]
+    >`select published_version_id as id from voice_agent_proposals where id=${proposal}`;
+    if (!row?.id) throw new Error('Missing publication');
+    return row.id;
+  };
+  const current = await versionFor(saved.revision);
+  const greeting = { ...definition, voice: { greeting: 'Hello, this is the clinic.' } };
+  const edit = await prepare(f.admin.cookie, greeting, {
+    id: saved.savedId,
+    expectedVersionId: current,
+  });
+  expect(edit.missingOwners).toEqual([]);
+  const published = await json<Saved>(f.browser(edit.path, { action: 'publish' }));
+  const updated = await versionFor(published.revision);
+  const expanded = await prepare(
+    f.admin.cookie,
+    {
+      ...greeting,
+      actions: definition.actions.map((action) => ({ ...action, channels: ['voice', 'text'] })),
+    },
+    { id: saved.savedId, expectedVersionId: updated },
+  );
+  expect(expanded.missingOwners.map(({ id }) => id)).toEqual([f.named.userId]);
+  await json(
+    f.browser(expanded.path, { action: 'publish', allowAccess: expanded.accessDigest }),
+    409,
+  );
+  const pending = await json<Saved>(f.browser(expanded.path, { action: 'request_access' }));
+  const access = `/v1/voice-agents/${pending.savedId}/access`;
+  await json(
+    f.browser(
+      access,
+      { action: 'decline', digest: expanded.accessDigest, proposalId: pending.revision },
+      f.named.cookie,
+    ),
+  );
+  await json(
+    f.browser(`/v1/voice-agents/${pending.savedId}/publish`, { proposalId: pending.revision }),
+    409,
+  );
+  expect(
+    await db.owner`select active_version_id from voice_agents where id=${pending.savedId}`,
+  ).toEqual([{ active_version_id: updated }]);
+});
+
+it('binds scheduled account access to the reviewed zone and keeps published ticks in that zone', async () => {
+  const f = await fixture();
+  const setZone = (timeZone: string) =>
+    f.app.v1('/v1/workspace/time-zone', {
+      method: 'PUT',
+      cookie: f.admin.cookie,
+      workspace: f.workspace.id,
+      body: { timeZone },
+    });
+  const draft = await json<JobDraftReference>(
+    f.browser(
+      '/v1/job-drafts',
+      {
+        kind: 'shared',
+        version: {
+          ...version,
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+        },
+        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1-5' } }],
+      },
+      f.named.cookie,
+      randomUUID(),
+    ),
+    202,
+  );
+  await validate(f, draft);
+  const opened = await review(f, draft, f.named.cookie);
+  await json(setZone('America/New_York'));
+  const path = `/v1/job-drafts/${draft.draftId}/publish`;
+  const stale = await f.browser(
+    path,
+    { allowAccess: opened.version.consent?.bindingDigest },
+    f.named.cookie,
+  );
+  expect(stale.status).toBe(409);
+  const fresh = await review(f, draft, f.named.cookie);
+  await json(
+    f.browser(path, { allowAccess: fresh.version.consent?.bindingDigest }, f.named.cookie),
+  );
+  const before =
+    await db.owner`select next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`;
+  expect(before).toHaveLength(1);
+  await json(setZone('Asia/Jerusalem'));
+  expect(
+    await db.owner`select next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`,
+  ).toEqual(before);
 });

@@ -5,18 +5,13 @@ import {
 } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
+import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { ActionGroup, Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { ActionGroup, Button, Loading, Notice, Page, Radio, Stack } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { automationCopy } from '../automations/copy.js';
 import { QueryError } from '../state.js';
-import {
-  approveLabel,
-  approveWithConsent,
-  canGrantConsent,
-  JobApproval,
-  preparedDetails,
-} from './approval.js';
+import { canGrantConsent, JobApproval, preparedDetails } from './approval.js';
 import { jobsKey, useJobWords } from './model.js';
 import { count, rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
@@ -74,17 +69,21 @@ function reviewStatus(draft: JobDraftReview) {
     started: 'Job started',
     superseded: 'Draft superseded',
     withdrawn: 'Draft withdrawn',
-    approved: 'Version approved',
+    approved: draft.activeVersionId === draft.version.id ? 'Published' : 'Ready to publish',
   } as const;
   if (draft.state !== 'pending') return states[draft.state];
   if (draft.stale)
     return 'The active version changed. Ask the author to read it and refine this draft.';
   if (draft.validation.status === 'invalid') return 'This version failed validation.';
   if (draft.validation.status === 'pending') return 'Checking the plan…';
-  if (draft.version.consent && !draft.version.consent.granted && !draft.version.consent.canGrant)
-    return `Waiting for account access from ${draft.version.consent.member}`;
+  if (draft.publisherBlocker) return draft.publisherBlocker;
+  if (draft.consentRequest === 'declined') return `${draft.member.name} declined access.`;
+  if (draft.consentRequest === 'requested' && !draft.version.consent?.granted)
+    return `Waiting for account access from ${draft.member.name}`;
   if (!draft.canApprove && !draft.canStart && !canGrantConsent(draft.version.consent))
-    return draft.kind === 'shared' ? 'Waiting for admin approval' : 'Waiting for the job owner';
+    return draft.kind === 'shared'
+      ? 'Ready for a workspace editor to review'
+      : 'Waiting for the job owner';
   return undefined;
 }
 
@@ -112,6 +111,8 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     ? [timing.schedule, timing.scheduling]
     : ['Start job', 'Starting…'];
   const grant = version.consent;
+  const [pendingWork, setPendingWork] = useState<'drain' | 'discard'>();
+  const needsAccess = !!grant && !grant.granted && !draft.reusableConsent;
   const prepared = useQuery({
     queryKey: [...key, 'draft', draftId, 'prepare'],
     queryFn: ({ signal }) => {
@@ -130,9 +131,14 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   });
   const approve = useMutation({
     mutationFn: () =>
-      draft.separateDecisions
-        ? api.approveJobDraft(draftId)
-        : approveWithConsent(draft.planId, version, () => api.approveJobDraft(draftId)),
+      api.publishJobDraft(draftId, {
+        allowAccess: needsAccess && grant?.canGrant ? grant.bindingDigest : undefined,
+        pendingWork,
+      }),
+    onSettled: refresh,
+  });
+  const accountDecision = useMutation({
+    mutationFn: (action: 'request' | 'decline') => api.decideJobDraftAccess(draftId, action),
     onSettled: refresh,
   });
   const consent = useMutation({
@@ -157,12 +163,32 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     : [];
   const noun = sendNoun(version.grantCeiling);
   const canConsent =
-    pending && !draft.stale && draft.validation.status === 'valid' && canGrantConsent(grant);
+    needsAccess &&
+    draft.consentRequest !== 'declined' &&
+    pending &&
+    !draft.stale &&
+    draft.validation.status === 'valid' &&
+    canGrantConsent(grant);
+  const ownerDecision = canConsent && (!draft.canApprove || draft.consentRequest === 'requested');
   const currentProof = draft.canStart && !jobId && !prepared.error ? prepared.data : undefined;
   const error =
-    confirm.error ?? approve.error ?? consent.error ?? (draft.canStart ? prepared.error : null);
+    confirm.error ??
+    approve.error ??
+    consent.error ??
+    accountDecision.error ??
+    (draft.canStart ? prepared.error : null);
   return (
     <div className="min-w-0 space-y-3">
+      {pending && !!draft.changes?.length && (
+        <section aria-label="What changed" className="space-y-1 text-sm">
+          <h2 className="font-medium">What changed</h2>
+          <ul className="list-disc space-y-1 ps-5">
+            {draft.changes.map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <JobApproval
         reviewing={pending}
         details={{
@@ -233,30 +259,82 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 {confirm.isPending ? startingLabel : startLabel}
               </Button>
             ) : null}
-            {canConsent && (!draft.canApprove || draft.separateDecisions) ? (
+            {ownerDecision && grant && (
+              <>
+                {draft.consentRequest === 'requested' && (
+                  <Button
+                    touch
+                    disabled={consent.isPending || accountDecision.isPending}
+                    onClick={() => accountDecision.mutate('decline')}
+                  >
+                    Decline
+                  </Button>
+                )}
+                <Button
+                  touch
+                  variant="primary"
+                  disabled={consent.isPending || accountDecision.isPending}
+                  onClick={() => consent.mutate(grant.bindingDigest)}
+                >
+                  Allow access
+                </Button>
+              </>
+            )}
+            {draft.canApprove && needsAccess && !canConsent && !draft.consentRequest && (
               <Button
+                touch
                 variant="primary"
-                disabled={consent.isPending || consent.isSuccess}
-                onClick={() => consent.mutate(grant.bindingDigest)}
+                disabled={accountDecision.isPending}
+                onClick={() => accountDecision.mutate('request')}
               >
-                Consent to use my account
+                Request access
               </Button>
-            ) : null}
-            {draft.canApprove ? (
-              <Button
-                variant="primary"
-                disabled={
-                  approve.isPending ||
-                  approve.isSuccess ||
-                  (!!grant && !grant.granted && (!canConsent || draft.separateDecisions))
-                }
-                onClick={() => approve.mutate()}
-              >
-                {approve.isPending
-                  ? 'Approving…'
-                  : approveLabel(canConsent && !draft.separateDecisions)}
-              </Button>
-            ) : null}
+            )}
+            {draft.canApprove &&
+              !ownerDecision &&
+              (!needsAccess || canConsent) &&
+              draft.consentRequest !== 'declined' && (
+                <>
+                  {replace && (
+                    <fieldset className="basis-full space-y-2">
+                      <legend>Pending starts from the current rules</legend>
+                      <Radio
+                        variant="card"
+                        label="Let pending starts finish"
+                        name={draftId}
+                        checked={pendingWork === 'drain'}
+                        onChange={() => setPendingWork('drain')}
+                      />
+                      <Radio
+                        variant="card"
+                        label="Discard pending starts"
+                        name={draftId}
+                        checked={pendingWork === 'discard'}
+                        onChange={() => setPendingWork('discard')}
+                      />
+                    </fieldset>
+                  )}
+                  {noun && when.length > 0 && (
+                    <p className="basis-full text-sm text-muted-foreground">
+                      This can send {noun} to records that match the start rules shown above.
+                    </p>
+                  )}
+                  <Button
+                    touch
+                    variant="primary"
+                    disabled={approve.isPending || approve.isSuccess || (replace && !pendingWork)}
+                    onClick={() => approve.mutate()}
+                  >
+                    {approve.isPending
+                      ? 'Publishing…'
+                      : canConsent
+                        ? 'Allow access and publish'
+                        : draft.baseVersionId
+                          ? 'Publish changes'
+                          : 'Publish'}
+                  </Button>
+                </>
+              )}
           </>
         }
       />
@@ -265,7 +343,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           {replace ? (
             <>
               <p className="font-medium">
-                Current rules stay live until you activate the replacement.
+                The replacement starts at publication. Earlier events are not replayed.
               </p>
               {draft.triggers
                 .filter(({ status }) => status !== 'disabled')
@@ -274,17 +352,11 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                     {triggerText(rule.source, objects, rule.mode, rule.keyMode).join(' ')}
                   </p>
                 ))}
-              <p>Replacement rules start from the activation time.</p>
               <p>
                 {draft.routing.work.captured} captured calls or record changes,{' '}
                 {draft.routing.work.sweeps} open sweeps, {draft.routing.work.lateCalls} calls
                 awaiting logging
                 {draft.routing.work.unread ? ', plus unread work' : ''}.
-              </p>
-              <p>
-                {draft.routing.pending === 'discard'
-                  ? 'Activation discards pending work on the old rules.'
-                  : 'Pending work must finish dispatching before activation.'}
               </p>
             </>
           ) : (
@@ -335,65 +407,47 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
 function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
   const { objects } = useJobWords();
   const refresh = useRefreshJobs();
-  const proposals = draft.proposals.filter(
-    (p) => !draft.triggers.some((t) => t.id === p.triggerId),
-  );
-  const remaining = proposals.filter((p) => !p.triggerId);
-  const activate = useMutation({
-    mutationFn: async (indices: number[]) => {
-      const selected = draft.routing?.kind === 'replace' ? indices.slice(0, 1) : indices;
-      for (const index of selected) await api.activateJobDraftTrigger(draft.draftId, index);
-    },
+  const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
+  const replace = draft.routing?.kind === 'replace';
+  const [pendingWork, setPendingWork] = useState<'drain' | 'discard'>();
+  const publish = useMutation({
+    mutationFn: () => api.publishJobDraft(draft.draftId, { pendingWork }),
     onSettled: refresh,
   });
   return (
-    <div className="min-w-0 w-full space-y-3">
-      {proposals.length > 0 && (
-        <section className="space-y-1">
-          <h3 className="text-sm font-semibold">Proposed triggers</h3>
-          <ul className="divide-y divide-border">
-            {proposals.map(({ index, input, triggerId }) => {
-              const summary = sweepSummary(input.source);
-              const text = triggerText(input.source, objects, input.mode, input.keyMode).join(' ');
-              return (
-                <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                  <div className="min-w-0 basis-40 flex-1 wrap-anywhere">
-                    {summary ? (
-                      <details>
-                        <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
-                          {summary}
-                        </summary>
-                        <p>{text}</p>
-                      </details>
-                    ) : (
-                      text
-                    )}
-                  </div>
-                  {triggerId ? (
-                    <Badge>Applied</Badge>
-                  ) : draft.canActivate &&
-                    draft.routing?.kind !== 'replace' &&
-                    remaining.length > 1 ? (
-                    <Button
-                      touch
-                      size="small"
-                      disabled={activate.isPending}
-                      onClick={() => activate.mutate([index])}
-                    >
-                      {activate.isPending &&
-                      activate.variables.length === 1 &&
-                      activate.variables[0] === index
-                        ? 'Enabling…'
-                        : 'Enable trigger'}
-                    </Button>
-                  ) : null}
-                </li>
-              );
-            })}
+    <div className="w-full min-w-0 space-y-3">
+      {draft.canActivate && remaining.length > 0 && (
+        <section className="space-y-2 text-sm">
+          <h3 className="font-semibold">Start rules to publish</h3>
+          <ul className="space-y-1">
+            {remaining.map(({ index, input }) => (
+              <li key={index}>
+                {triggerText(input.source, objects, input.mode, input.keyMode).join(' ')}
+              </li>
+            ))}
           </ul>
+          {replace && (
+            <fieldset className="space-y-2">
+              <legend>Pending starts from the current rules</legend>
+              <Radio
+                variant="card"
+                label="Let pending starts finish"
+                name={draft.draftId}
+                checked={pendingWork === 'drain'}
+                onChange={() => setPendingWork('drain')}
+              />
+              <Radio
+                variant="card"
+                label="Discard pending starts"
+                name={draft.draftId}
+                checked={pendingWork === 'discard'}
+                onChange={() => setPendingWork('discard')}
+              />
+            </fieldset>
+          )}
         </section>
       )}
-      {activate.error && <Notice error>{activate.error.message}</Notice>}
+      {publish.error && <Notice error>{publish.error.message}</Notice>}
       <ActionGroup className="justify-end gap-3">
         <Link
           className="inline-flex items-center text-sm underline pointer-coarse:min-h-11"
@@ -406,18 +460,10 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
           <Button
             touch
             variant="primary"
-            disabled={activate.isPending}
-            onClick={() => activate.mutate(remaining.map((p) => p.index))}
+            disabled={publish.isPending || (replace && !pendingWork)}
+            onClick={() => publish.mutate()}
           >
-            {activate.isPending && activate.variables.length === remaining.length
-              ? 'Enabling…'
-              : draft.routing?.kind === 'replace'
-                ? 'Activate replacement'
-                : remaining.length === 1
-                  ? remaining[0]?.input.source.kind === 'inbound_call'
-                    ? automationCopy().enableFollowUp
-                    : 'Enable trigger'
-                  : `Enable all ${remaining.length} triggers`}
+            {publish.isPending ? 'Publishing…' : 'Publish changes'}
           </Button>
         )}
       </ActionGroup>

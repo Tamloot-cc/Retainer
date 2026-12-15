@@ -782,6 +782,7 @@ const jobVersion = jobPlanVersionInput.extend({
   permissions: z.array(text),
   access: z.array(text),
   approvalDigest: text,
+  reviewDraftId: id.optional(),
   consent: z
     .object({
       bindingDigest: text,
@@ -849,7 +850,11 @@ const responses = {
       canActivate: z.boolean(),
       canPreview: z.boolean(),
       liveJobs: z.int().optional(),
+      changes: z.array(text).optional(),
+      publisherBlocker: text.optional(),
       separateDecisions: z.boolean().optional(),
+      reusableConsent: z.boolean().optional(),
+      consentRequest: z.enum(['requested', 'declined']).nullable().optional(),
       routing: z
         .object({
           kind: z.enum(['preserve', 'replace']),

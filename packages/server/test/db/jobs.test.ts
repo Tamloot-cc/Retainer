@@ -361,11 +361,8 @@ it('fences paused plan runs and preserves approved occurrences for resume', asyn
   }
   const { lease } = claimed;
   expect(claimed.run.attempt).toBe(3);
-  await expect(f.jobs.pause(f.other, f.plan.id, f.version.id, true)).rejects.toMatchObject({
-    status: 403,
-  });
   await Promise.all([
-    f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
+    f.jobs.pause(f.other, f.plan.id, f.version.id, true),
     f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
   ]);
   expect(await f.owner`select fence::text as fence from job_runs where id=${lease.runId}`).toEqual([
@@ -773,7 +770,7 @@ it('reports whether a signed-in member can edit the plan', async () => {
   const reads = new JobReads(f.sql);
   const personal = required(await f.jobs.createPlan(f.other, 'one_off'));
   expect(await reads.plan(f.caller, f.plan.id)).toMatchObject({ canEdit: true });
-  expect(await reads.plan(f.other, f.plan.id)).toMatchObject({ canEdit: false });
+  expect(await reads.plan(f.other, f.plan.id)).toMatchObject({ canEdit: true });
   expect(await reads.plan(f.caller, personal.id)).toMatchObject({ canEdit: false });
   expect(await reads.plan(f.other, personal.id)).toMatchObject({ canEdit: true });
 });

@@ -99,6 +99,12 @@ export const requestValidators = {
   'accept-merge': mergeSuggestionInput,
   'activate-job-draft-trigger': jobDraftTriggerInput,
   'approve-job-draft': z.strictObject({}),
+  'publish-job-draft': z.strictObject({
+    allowAccess: z.string().optional(),
+    pendingWork: z.enum(['drain', 'discard']).optional(),
+  }),
+  'decide-job-draft-access': z.strictObject({ action: z.enum(['request', 'decline']) }),
+  'restore-job-plan-version': z.strictObject({ baseVersionId: z.uuid() }),
   'aggregate-records': viewAggregateSchema,
   'check-view': viewDraftSchema,
   'check-view-on-object': viewDraftSchema,

@@ -22,11 +22,10 @@ import { PlanStatusBadge } from './state.js';
 
 export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const { session, accounts } = useWorkspace();
-  const admin = canMutate(session, 'admin');
   const editable = plan.canEdit === true && canMutate(session);
   const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
   const version = plan.versions.find(({ id }) => id === plan.activeVersionId);
-  const control = plan.kind === 'shared' && admin && version;
+  const control = plan.kind === 'shared' && editable && version;
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
   const [message, setMessage] = useState<string>();
@@ -60,7 +59,10 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
     setMessage(heldResult(result));
     await client.invalidateQueries({ queryKey });
   }
-  const canArchive = editable && plan.status !== 'archived';
+  const canArchive =
+    editable &&
+    plan.status !== 'archived' &&
+    (plan.kind === 'one_off' || canMutate(session, 'admin'));
   const paused = control && plan.status === 'paused';
   const active = control && plan.status === 'active';
   const confirmation: Confirmation | undefined =

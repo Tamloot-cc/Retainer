@@ -1531,13 +1531,48 @@ endpoint({
 endpoint({
   tag: 'Jobs',
   method: 'post',
-  path: '/v1/job-drafts/{draftId}/approve',
-  operationId: 'approve-job-draft',
-  summary: 'Approve the exact shared Job version',
-  access: 'admin',
+  path: '/v1/job-drafts/{draftId}/publish',
+  operationId: 'publish-job-draft',
+  summary: 'Publish the exact shared Job and its reviewed rules',
+  access: 'write',
   security: jobBrowserSecurity,
   description:
-    'Requires current admin authority in a browser session and any named member’s consent.',
+    'An Editor or Admin publishes a validated draft. An account owner can confirm their own access using the review digest. A routing replacement needs a decision about pending work.',
+  request: { example: {} },
+  response: { schema: object({ versionId: id }) },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/access',
+  operationId: 'decide-job-draft-access',
+  summary: 'Request access or decline a request',
+  access: 'write',
+  security: jobBrowserSecurity,
+  request: { example: { action: 'request' } },
+  response: { schema: object({ status: { type: 'string', enum: ['requested', 'declined'] } }) },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-plans/{planId}/versions/{versionId}/restore',
+  operationId: 'restore-job-plan-version',
+  summary: 'Prepare a previous shared version for publication',
+  access: 'write',
+  security: jobBrowserSecurity,
+  parameters: [idempotency],
+  request: { example: { baseVersionId: '123e4567-e89b-12d3-a456-426614174000' } },
+  response: { status: 202, schema: ref('JobDraftReference') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/approve',
+  operationId: 'approve-job-draft',
+  summary: 'Approve a shared Job through an existing review',
+  access: 'write',
+  security: jobBrowserSecurity,
+  description: 'Existing review path. Use Publish for a draft and its start rules in one decision.',
   request: { example: {} },
   response: { schema: object({ versionId: id }) },
   additionalResponses: {

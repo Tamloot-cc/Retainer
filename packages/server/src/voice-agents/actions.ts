@@ -417,6 +417,14 @@ export class CustomerActions {
     }
     if (action.kind === 'find_times') {
       const owner = context.authority.owners[action.name];
+      if (
+        owner?.inboundLines &&
+        row.direction === 'inbound' &&
+        row.line_id &&
+        !owner.inboundLines.includes(row.line_id)
+      )
+        return refused('The account owner must allow use on this line.');
+
       if (!row.preview_by && !(await customerOwnerConnection(tx, row.workspace_id, owner))) {
         await this.pause(context, 'account_owner_unavailable');
         return refused('The calendar connection is unavailable');
@@ -571,6 +579,14 @@ export class CustomerActions {
       return refused('This tool has changed');
     }
     const member = authority.owners[action.name];
+    if (
+      member?.inboundLines &&
+      row.direction === 'inbound' &&
+      row.line_id &&
+      !member.inboundLines.includes(row.line_id)
+    )
+      return refused('The account owner must allow use on this line.');
+
     const connection = await customerOwnerConnection(tx, row.workspace_id, member);
     if (member && !connection) {
       await this.pause(context, 'account_owner_unavailable');

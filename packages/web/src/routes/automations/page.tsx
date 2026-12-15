@@ -365,13 +365,32 @@ function AutomationRow({
           aria-hidden
         />
       </AutomationLink>
-      {item.setupRequestId && item.setupRequestId !== origin.setup && (
+      {item.review?.kind === 'job' && (
+        <Link
+          className="ms-4 inline-flex min-h-11 items-center text-sm underline"
+          to="/jobs/drafts/$draftId"
+          params={{ draftId: item.review.draftId }}
+        >
+          {item.state === 'draft' ? 'Review draft' : 'Review changes'}
+        </Link>
+      )}
+      {item.review?.kind === 'voice' && (
+        <Link
+          className="ms-4 inline-flex min-h-11 items-center text-sm underline"
+          to="/voice-agents/$id"
+          params={{ id: item.review.id }}
+          search={{ proposal: item.review.proposalId }}
+        >
+          {item.state === 'awaiting_publication' ? 'Review draft' : 'Review changes'}
+        </Link>
+      )}
+      {!item.review && item.setupRequestId && item.setupRequestId !== origin.setup && (
         <Link
           className="ms-4 inline-flex min-h-11 items-center text-sm underline"
           to="/automations"
           search={{ ...origin, setup: item.setupRequestId }}
         >
-          {copy.continueSetup}
+          Review draft
         </Link>
       )}
       {item.followUps?.length ? (

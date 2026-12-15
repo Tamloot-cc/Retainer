@@ -193,6 +193,32 @@ export class JobEngine {
           await stickJob(tx, job, 'job_authority_lost');
           return null;
         }
+        if (
+          !job.authority.trigger &&
+          target.approved_by?.id !== job.authority.principalUserId &&
+          (plannedAuthority.calls ||
+            plannedAuthority.messages ||
+            plannedAuthority.accounts.some(({ ownerId }) => ownerId))
+        ) {
+          const [prior] = await tx<
+            Pick<JobVersion, 'source_digest' | 'goal' | 'completion_criteria' | 'rules'>[]
+          >`
+            select source_digest,goal,completion_criteria,rules from job_plan_versions
+            where workspace_id=${workspaceId} and id=${job.version_id}`;
+          if (
+            !prior ||
+            prior.source_digest !== target.source_digest ||
+            prior.goal !== target.goal ||
+            prior.completion_criteria !== target.completion_criteria ||
+            requestHash(prior.rules) !== requestHash(target.rules) ||
+            target.limits.maxSends > job.limits.maxSends ||
+            target.limits.maxDays > job.limits.maxDays ||
+            target.limits.maxRuns > job.limits.maxRuns
+          ) {
+            await stickJob(tx, job, 'job_authority_lost');
+            return null;
+          }
+        }
         [job] = await tx<JobView[]>`update jobs set version_id=${target.id},
           authority=${tx.json(jsonValue(plannedAuthority))},limits=${tx.json(jsonValue(target.limits))},
           expires_at=case when final_due_at is null then started_at+${target.limits.maxDays}*interval '24 hours' else expires_at end

@@ -978,15 +978,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.jobPreview(first(), jobVersion(), required(args[2], '<preview>')));
     case 'job-plan approve':
     case 'job-plan withdraw':
-      if (command === 'job-plan approve' && unattended) {
-        const plan = await api.jobPlan(first()).catch((error) => {
-          if (error instanceof RetainerApiError && error.status === 404) return undefined;
-          throw error;
-        });
-        return wrap(
-          await api.approveJobPlanVersion(first(), jobVersion(), plan?.activeVersionId ?? null),
-        );
-      }
       return waiting({
         url: await screenLink(
           command,

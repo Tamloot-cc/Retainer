@@ -323,8 +323,9 @@ export class JobSources {
         order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]
-      >`select t.*,p.active_version_id as version_id,coalesce(w.settings->>'timeZone','UTC') as time_zone
+      >`select t.*,p.active_version_id as version_id,coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
         from job_triggers t join job_plans p on p.id=t.plan_id join workspaces w on w.id=t.workspace_id
+        left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
         where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active'
         and t.source_kind='schedule' and t.due_at<=clock_timestamp() order by t.due_at,t.id limit ${count}`,
       feeds: await tx<
@@ -670,8 +671,9 @@ export class JobSources {
     } else {
       const [schedule] = await tx<
         Schedule[]
-      >`select t.*,p.active_version_id as version_id,coalesce(w.settings->>'timeZone','UTC') as time_zone
+      >`select t.*,p.active_version_id as version_id,coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
         from job_triggers t join job_plans p on p.id=t.plan_id join workspaces w on w.id=t.workspace_id
+        left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
         where t.workspace_id=${workspaceId} and t.id=${source.triggerId} and t.status='enabled' and p.status='active'
         and p.active_version_id=${source.versionId} and t.due_at<=clock_timestamp() for update of t`;
       if (!schedule) return 0;

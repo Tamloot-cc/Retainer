@@ -428,7 +428,11 @@ export type JobDraftReview = JobDraftStatus & {
   }[];
   /** Live jobs of a shared plan that will continue on this version once it is approved. */
   liveJobs?: number;
+  changes?: string[];
+  publisherBlocker?: string;
   separateDecisions?: boolean;
+  reusableConsent?: boolean;
+  consentRequest?: 'requested' | 'declined' | null;
   routing?: {
     kind: JobEditRouting['kind'];
     pending?: 'drain' | 'discard' | undefined;
@@ -510,6 +514,7 @@ export type JobPlanVersion = Omit<
   access: string[];
   source?: string;
   approvalDigest: string;
+  reviewDraftId?: string;
   consent?: {
     bindingDigest: string;
     member: string;

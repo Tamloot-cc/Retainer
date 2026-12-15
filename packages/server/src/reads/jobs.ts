@@ -79,6 +79,7 @@ export type JobVersionProjection = {
   validation: { status: JobPlanVersion['validation']['status']; problems?: unknown };
   source_digest: string;
   source?: string | null;
+  draft_id?: string | null;
   sdk_version: string;
   consented_by: string | null;
   consent_digest: string | null;
@@ -256,6 +257,7 @@ export function presentJobVersion(
     permissions: jobAccess(schema, row.grant_ceiling, undefined, externalLabels),
     access: versionAccess(schema, row.grant_ceiling, kind, row.accounts, externalLabels),
     ...(row.source ? { source: row.source } : {}),
+    ...(row.draft_id && { reviewDraftId: row.draft_id }),
     approvalDigest: digest,
     approvedAt: row.approved_at?.toISOString() ?? null,
     withdrawnAt: row.withdrawn_at?.toISOString() ?? null,
@@ -517,16 +519,21 @@ export class JobReads {
         admin(caller) || (plan.owner_user_id !== null && plan.owner_user_id === member(caller));
       const canReviewCode = human(caller) && canReview;
       const consentingViewer = editor(caller) ? member(caller) : null;
+      const publishedHistory = tx`p.kind='shared' and v.approved_at is not null`;
       const schema = await getSchema(tx, caller.workspaceId);
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; accounts: JobAccountLabel[] })[]
       >`select v.id,v.plan_id,v.number,v.name,v.description,v.goal,
         v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.rules,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
-        case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
+        case when ${canReviewCode}
+          or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
         v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
-        accounts.accounts
+        accounts.accounts,case when ${canReview} or d.member_id=${consentingViewer}
+          or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer} then d.id end as draft_id
         from job_plan_versions v
+        join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+        left join job_drafts d on d.workspace_id=v.workspace_id and d.version_id=v.id
         left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,v.workspace_id,null) m on m.role is not null
         left join lateral (${accountLabels(
           tx,
@@ -535,7 +542,8 @@ export class JobReads {
           tx`(${canReview} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})`,
         )}) accounts on true
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
-          and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
+          and (${canReview} or v.id=${plan.active_version_id} or (${editor(caller)} and ${publishedHistory})
+            or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
       // Versions mostly share their grants, so each distinct one is labeled once.
       const labels = new Map<string, Promise<string[]>>();
@@ -557,7 +565,7 @@ export class JobReads {
         ...presentPlan(plan),
         ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
-        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
+        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), true),
         versions: await Promise.all(
           versions.map(async (version) =>
             presentJobVersion(
