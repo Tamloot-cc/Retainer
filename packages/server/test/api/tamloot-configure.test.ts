@@ -143,7 +143,6 @@ async function setup(modelKey = true) {
     version: manifest.version,
     settings: { shareMeetings: true, createPeople: 'everyone' },
     bindings: {},
-    aiConsent: true,
   };
   const access = await app.request('/v1/extensions/preview', { key: keys.admin, body: input });
   expect(access.status, JSON.stringify(access.body)).toBe(200);

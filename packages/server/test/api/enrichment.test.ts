@@ -237,7 +237,7 @@ async function setup(
       person: options.person ?? { action: 'skip' },
     },
   };
-  const installInput = { ...input, secretRefs, aiConsent: true };
+  const installInput = { ...input, secretRefs };
   const preview = await app.request('/v1/extensions/preview', {
     key: keys.admin,
     body: installInput,

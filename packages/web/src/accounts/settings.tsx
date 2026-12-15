@@ -44,7 +44,6 @@ import { SettingsSection } from '../ui/settings-section.js';
 import { usePageShortcuts } from '../ui/shortcut-page.js';
 import { ConnectedApps } from './connections.js';
 import { type AccountState, useAccount } from './context.js';
-import { ExtensionAiSetting } from './extension-ai.js';
 import {
   capital,
   shortDate as date,
@@ -93,14 +92,7 @@ export function SettingsPage() {
             Settings are for accounts. With an API key, your operator manages people and keys with
             the command line.
           </Notice>
-          {session.scopes.includes('admin') ? (
-            <>
-              <RecordingSettingsPanel canEdit />
-              <SettingsSection title="Extension AI">
-                <ExtensionAiSetting />
-              </SettingsSection>
-            </>
-          ) : null}
+          {session.scopes.includes('admin') ? <RecordingSettingsPanel canEdit /> : null}
         </Stack>
       </Page>
     );
@@ -109,9 +101,6 @@ export function SettingsPage() {
     return (
       <Page title="Settings" description={state.workspace.name}>
         <Stack>
-          <SettingsSection title="Extension AI">
-            <ExtensionAiSetting />
-          </SettingsSection>
           <MemoryTab />
           <RecordingSettingsPanel canEdit />
           {session.jobsAvailable ? (
@@ -840,9 +829,6 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           <TimeZoneSetting />
         </SettingsSection>
       ) : null}
-      <SettingsSection title="Extension AI">
-        <ExtensionAiSetting />
-      </SettingsSection>
       {canDelete ? <DeleteWorkspace state={state} /> : null}
     </>
   );

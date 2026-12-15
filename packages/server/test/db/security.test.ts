@@ -319,7 +319,6 @@ describe('SECURITY DEFINER functions', () => {
     retainer_admit_secret_run: 'retainer_secret_broker',
     // A standalone app's own credential writes its generated secrets (extensions spec 8).
     retainer_admit_secret_installation: 'retainer_secret_broker',
-    retainer_set_extension_ai_consent: RUNTIME_ROLE,
     retainer_admit_webhook: 'retainer_secret_broker',
     retainer_webhook_candidate: RUNTIME_ROLE,
     retainer_extension_jobs_due: 'retainer_executor',

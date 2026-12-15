@@ -186,6 +186,10 @@ const browserSecretConfigureManifest = manifestFixture({
   },
   functions: browserConfigureManifest.functions.map((fn) => ({ ...fn, secrets: ['providerKey'] })),
 });
+const browserAiConfigureManifest = manifestFixture({
+  ...browserConfigureManifest,
+  functions: browserConfigureManifest.functions.map((fn) => ({ ...fn, uses: ['model'] })),
+});
 const browserConfigurePrevious = manifestFixture({
   ...browserMappingManifest,
   name: 'browser-configure',
@@ -385,6 +389,7 @@ export const test = base.extend<
     oauthMemberFixture: boolean;
     configureFixture: boolean;
     configureSecretFixture: boolean;
+    configureAiFixture: boolean;
     tamlootFixture: boolean;
     /**
      * One fake Anthropic API per worker. Mastra caches a model instance per
@@ -406,6 +411,7 @@ export const test = base.extend<
   mappingFixture: [false, { option: true, scope: 'worker' }],
   recordButtonFixture: [false, { option: true, scope: 'worker' }],
   configureSecretFixture: [false, { option: true, scope: 'worker' }],
+  configureAiFixture: [false, { option: true, scope: 'worker' }],
   configureFixture: [false, { option: true, scope: 'worker' }],
   tamlootFixture: [false, { option: true, scope: 'worker' }],
   memberFixture: [false, { option: true, scope: 'worker' }],
@@ -437,6 +443,7 @@ export const test = base.extend<
       oauthMemberFixture,
       configureFixture,
       configureSecretFixture,
+      configureAiFixture,
       tamlootFixture,
     },
     use,
@@ -525,11 +532,15 @@ export const test = base.extend<
       ? new ExtensionCatalog([
           { manifest: tamloot, actorCeiling: 'integration', runtimeEnabled: true },
         ])
-      : configureFixture || configureSecretFixture
+      : configureFixture || configureSecretFixture || configureAiFixture
         ? new ExtensionCatalog(
             [
               browserConfigurePrevious,
-              configureSecretFixture ? browserSecretConfigureManifest : browserConfigureManifest,
+              configureSecretFixture
+                ? browserSecretConfigureManifest
+                : configureAiFixture
+                  ? browserAiConfigureManifest
+                  : browserConfigureManifest,
               ...(configureFixture ? [browserSharingPrevious, browserSharingUpgrade] : []),
             ].map((manifest) => ({
               manifest,
@@ -564,16 +575,7 @@ export const test = base.extend<
           new SecretCipher('browser', new Map([['browser', randomBytes(32)]])),
         )
       : undefined;
-    const pair =
-      recordButtonFixture ||
-      sourceFixture ||
-      memberFixture ||
-      oauthMemberFixture ||
-      configureFixture ||
-      configureSecretFixture ||
-      tamloot
-        ? await generateKeyPair('EdDSA')
-        : undefined;
+    const pair = catalog ? await generateKeyPair('EdDSA') : undefined;
     const runTokens = pair
       ? new RunTokens({
           issuer: 'https://retainer.test',

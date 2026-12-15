@@ -24,9 +24,8 @@ describe('agent use in a release', () => {
     );
   });
 
-  it('includes agent use in the shared workspace AI decision', () => {
+  it('discloses AI processing for agent use', () => {
     expect(usesAi(['agent'])).toBe(true);
-    expect(MODEL_USE_NOTICE).toContain('all current and future extensions');
     expect(MODEL_USE_NOTICE).toContain('Anthropic');
   });
 });

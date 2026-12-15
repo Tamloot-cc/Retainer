@@ -179,7 +179,6 @@ export async function installModelRelease(
     registrationId: release.universalId,
     version: release.version,
     settings: {},
-    aiConsent: true,
   };
   const preview = await t.request('/v1/extensions/preview', { key: keys.admin, body });
   expect(preview.status).toBe(200);
