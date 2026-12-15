@@ -509,10 +509,12 @@ export class CustomerConversations {
     token: string,
     operation: (tx: Tx, row: ConversationRow) => Promise<T>,
     finish = false,
+    beforeConversationLock?: (tx: Tx, workspace: string) => Promise<void>,
   ) {
     const credential = readConversation(token, id);
     return inWorkspace(this.agents.sql, credential.workspaceId, async (tx) => {
       await lockSchemaShared(tx, credential.workspaceId);
+      await beforeConversationLock?.(tx, credential.workspaceId);
       const row = await lockConversation(tx, id);
       verifyCustomerSecret(row.token_hash, credential.secret);
       if (

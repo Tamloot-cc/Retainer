@@ -29,7 +29,7 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
-import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import {
   type ConversationRow,
   type CustomerConversations,
@@ -56,13 +56,15 @@ type StoredAction = {
   created_at: Date;
 };
 type Effect = ReturnType<typeof customerTool>['effect'];
+type TemplateApproval = { sid: string; contentHash: string } | null;
 type TemplateDispatch = {
   reservation: string;
   request: Parameters<WhatsAppProvider['send']>[0];
 };
 type Execution =
   | { result: CustomerActionResult; touched?: string[]; dispatch?: TemplateDispatch }
-  | { jobId: string; touched: string[] };
+  | { jobId: string; touched: string[] }
+  | { lookup: string };
 type ActionContext = {
   tx: Tx;
   row: ConversationRow;
@@ -263,125 +265,151 @@ export class CustomerActions {
     key: string,
     input: Args,
   ): Promise<CustomerActionResult> {
-    const attempt = await this.conversations.withToken(id, token, async (tx, row) => {
-      const [prior] = await tx<
-        StoredAction[]
-      >`select result, job_id, name, input, created_at from customer_action_calls
+    const perform = (approval?: TemplateApproval) =>
+      this.conversations.withToken(
+        id,
+        token,
+        async (tx, row) => {
+          const [prior] = await tx<
+            StoredAction[]
+          >`select result, job_id, name, input, created_at from customer_action_calls
         where conversation_id = ${id} and key = ${key}`;
-      const { definition, contracts } = await conversationVersion(tx, row);
-      const action = definition.actions.find(
-        (entry) => entry.name === name && entry.channels.some((channel) => channel === row.channel),
-      );
-      if (prior) {
-        if (prior.name !== name || stableJson(prior.input) !== stableJson(input))
-          throw new AppError(
-            409,
-            'customer_action_key_conflict',
-            'This action key has a different input',
+          const { definition, contracts } = await conversationVersion(tx, row);
+          const action = definition.actions.find(
+            (entry) =>
+              entry.name === name && entry.channels.some((channel) => channel === row.channel),
           );
-        return { ...prior, workspace: row.workspace_id, action, channel: row.channel };
-      }
-      // A mailbox answered, or the job was stopped. The line may take a moment to close.
-      if (row.hangup_reason)
-        return {
-          result: {
-            outcome: 'refused',
-            reason: 'The call is ending',
-          } satisfies CustomerActionResult,
-        };
-      if (!action || action.kind === 'end')
-        return {
-          result: {
-            outcome: 'refused',
-            reason: 'This action is unavailable',
-          } satisfies CustomerActionResult,
-        };
-      const schema = await getSchema(tx, row.workspace_id);
-      const actor = customerActor(row, definition.name);
-      const caller: Caller = { workspaceId: row.workspace_id, actor, scopes: ['write'] };
-      const scope =
-        row.scope ??
-        (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));
-      if (!row.scope)
-        await tx`update customer_conversations set scope = ${tx.json(jsonValue(scope))} where id = ${id}`;
-      const authority =
-        row.preview_by && action.kind === 'tool'
-          ? {
-              ...contracts,
-              tools: (
-                await this.conversations.agents.checkInTransaction(tx, row.workspace_id, definition)
-              ).contracts,
-            }
-          : contracts;
-      const tool = customerTool(action, authority.tools);
-      const expected = tool.parameters.required;
-      let execution: Execution;
-      if (
-        expected.length !== Object.keys(input).length ||
-        expected.some((name) => !Object.hasOwn(input, name))
-      ) {
-        execution = refused('Supply the declared action arguments');
-      } else {
-        const limits = this.conversations.agents.options.limits;
-        const [used] = await tx<{ writes: number; creates: number }[]>`select
+          if (prior) {
+            if (prior.name !== name || stableJson(prior.input) !== stableJson(input))
+              throw new AppError(
+                409,
+                'customer_action_key_conflict',
+                'This action key has a different input',
+              );
+            return { ...prior, workspace: row.workspace_id, action, channel: row.channel };
+          }
+          // A mailbox answered, or the job was stopped. The line may take a moment to close.
+          if (row.hangup_reason)
+            return {
+              result: {
+                outcome: 'refused',
+                reason: 'The call is ending',
+              } satisfies CustomerActionResult,
+            };
+          if (!action || action.kind === 'end')
+            return {
+              result: {
+                outcome: 'refused',
+                reason: 'This action is unavailable',
+              } satisfies CustomerActionResult,
+            };
+          const schema = await getSchema(tx, row.workspace_id);
+          const actor = customerActor(row, definition.name);
+          const caller: Caller = { workspaceId: row.workspace_id, actor, scopes: ['write'] };
+          const scope =
+            row.scope ??
+            (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));
+          if (!row.scope)
+            await tx`update customer_conversations set scope = ${tx.json(jsonValue(scope))} where id = ${id}`;
+          const authority =
+            row.preview_by && action.kind === 'tool'
+              ? {
+                  ...contracts,
+                  tools: (
+                    await this.conversations.agents.checkInTransaction(
+                      tx,
+                      row.workspace_id,
+                      definition,
+                    )
+                  ).contracts,
+                }
+              : contracts;
+          const tool = customerTool(action, authority.tools);
+          const expected = tool.parameters.required;
+          let execution: Execution;
+          if (
+            expected.length !== Object.keys(input).length ||
+            expected.some((name) => !Object.hasOwn(input, name))
+          ) {
+            execution = refused('Supply the declared action arguments');
+          } else {
+            const limits = this.conversations.agents.options.limits;
+            const [used] = await tx<{ writes: number; creates: number }[]>`select
           count(*) filter (where effect in ('write','send'))::int as writes,
           count(*) filter (where effect = 'create')::int as creates
           from customer_action_calls where conversation_id = ${id}
           and (result is null or result->>'outcome' <> 'refused')`;
-        if (
-          (tool.effect === 'write' || tool.effect === 'send') &&
-          ((used?.writes ?? 0) + (used?.creates ?? 0) >= (limits?.writes ?? 10) ||
-            (action.kind === 'create' && (used?.creates ?? 0) >= (limits?.creates ?? 3)))
-        ) {
-          execution = refused('The conversation has reached its write limit');
-        } else {
-          // A rejected field value or stale relation rolls back just this action.
-          const changes =
-            !row.preview_by && (action.kind === 'create' || action.kind === 'update')
-              ? await ChangeCollector.forCaller(tx, caller, schema)
-              : undefined;
-          try {
-            execution = await tx.savepoint((savepoint) =>
-              this.execute(
-                { tx: savepoint as unknown as Tx, row, schema, caller, authority, key },
-                action,
-                input,
-                scope,
-                changes,
-              ),
-            );
-          } catch (error) {
             if (
-              !(error instanceof z.ZodError) &&
-              !(error instanceof AppError && error.status < 500)
-            )
-              throw error;
-            execution = refused(
-              error instanceof RefusedInput
-                ? error.message
-                : 'The action could not be performed with these arguments',
-            );
+              (tool.effect === 'write' || tool.effect === 'send') &&
+              ((used?.writes ?? 0) + (used?.creates ?? 0) >= (limits?.writes ?? 10) ||
+                (action.kind === 'create' && (used?.creates ?? 0) >= (limits?.creates ?? 3)))
+            ) {
+              execution = refused('The conversation has reached its write limit');
+            } else {
+              // A rejected field value or stale relation rolls back just this action.
+              const changes =
+                !row.preview_by && (action.kind === 'create' || action.kind === 'update')
+                  ? await ChangeCollector.forCaller(tx, caller, schema)
+                  : undefined;
+              try {
+                execution = await tx.savepoint((savepoint) =>
+                  this.execute(
+                    { tx: savepoint as unknown as Tx, row, schema, caller, authority, key },
+                    action,
+                    input,
+                    scope,
+                    changes,
+                    approval,
+                  ),
+                );
+              } catch (error) {
+                if (
+                  !(error instanceof z.ZodError) &&
+                  !(error instanceof AppError && error.status < 500)
+                )
+                  throw error;
+                execution = refused(
+                  error instanceof RefusedInput
+                    ? error.message
+                    : 'The action could not be performed with these arguments',
+                );
+              }
+            }
           }
-        }
-      }
-      const result = 'result' in execution ? execution.result : null;
-      const job = 'jobId' in execution ? execution.jobId : null;
-      const effect: Effect | 'create' = action.kind === 'create' ? 'create' : tool.effect;
-      const [call] = await tx<{ created_at: Date }[]>`insert into customer_action_calls
+          if ('lookup' in execution) return { lookup: execution.lookup };
+          const result = 'result' in execution ? execution.result : null;
+          const job = 'jobId' in execution ? execution.jobId : null;
+          const effect: Effect | 'create' = action.kind === 'create' ? 'create' : tool.effect;
+          const [call] = await tx<{ created_at: Date }[]>`insert into customer_action_calls
         (workspace_id,conversation_id,key,name,input,effect,result,job_id,touched_records)
         values (${row.workspace_id},${id},${key},${name},${tx.json(jsonValue(input))},${effect},
           ${result ? tx.json(jsonValue(result)) : null}, ${job}, ${tx.json(execution.touched ?? [])}) returning created_at`;
-      if (!call) throw new Error('Customer action insertion returned no timestamp');
-      return {
-        result,
-        dispatch: 'dispatch' in execution ? execution.dispatch : undefined,
-        job_id: job,
-        action,
-        workspace: row.workspace_id,
-        channel: row.channel,
-        created_at: call.created_at,
-      };
-    });
+          if (!call) throw new Error('Customer action insertion returned no timestamp');
+          return {
+            result,
+            dispatch: 'dispatch' in execution ? execution.dispatch : undefined,
+            job_id: job,
+            action,
+            workspace: row.workspace_id,
+            channel: row.channel,
+            created_at: call.created_at,
+          };
+        },
+        false,
+        approval
+          ? async (tx, workspace) => {
+              await lockWorkspaceTemplates(tx, workspace);
+              await lockPhoneIngress(tx);
+            }
+          : undefined,
+      );
+    let attempt = await perform();
+    if (typeof attempt.lookup === 'string') {
+      const sid = attempt.lookup;
+      const content = await this.templateSender?.lookup(sid).catch(() => null);
+      attempt = await perform(content ? { sid, contentHash: requestHash(content) } : null);
+    }
+    if ('lookup' in attempt) throw new Error('Unexpected repeated WhatsApp template lookup');
     const dispatch = attempt.dispatch;
     if (dispatch) {
       const result = await this.dispatchTemplate(dispatch);
@@ -424,11 +452,12 @@ export class CustomerActions {
     input: Args,
     scope: ScopedRecord[],
     changes: ChangeCollector | undefined,
+    approval?: TemplateApproval,
   ): Promise<Execution> {
     const { tx, row, schema, caller } = context;
     if (action.kind === 'end') return refused('This action runs in the voice runtime');
     if (action.kind === 'whatsapp_template')
-      return this.prepareTemplate(context, action, scope, input.booking);
+      return this.prepareTemplate(context, action, scope, input.booking, approval);
     const object = 'object' in action ? definitionObject(schema, action.object) : undefined;
     if ('object' in action && (!object || !schema.entityTypeIds.includes(object.id)))
       return refused('This object is unavailable');
@@ -655,6 +684,7 @@ export class CustomerActions {
     action: Extract<CustomerAction, { kind: 'whatsapp_template' }>,
     scope: ScopedRecord[],
     handle: unknown,
+    approval?: TemplateApproval,
   ): Promise<Execution> {
     if (row.preview_by) return { result: { outcome: 'done', example: true } };
     const sender = this.templateSender;
@@ -674,11 +704,13 @@ export class CustomerActions {
       statusField.object.id !== booking.object
     )
       return refused('Booking or consent fields are unavailable');
-    const [candidate] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
-    if (!candidate) return refused('The approved WhatsApp template is unavailable');
-    const current = await sender.lookup(candidate.sid).catch(() => null);
-    if (!current || requestHash(current) !== requestHash(candidate.content))
-      return refused('The approved WhatsApp template could not be verified');
+    if (approval === undefined) {
+      const [candidate] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
+      return candidate
+        ? { lookup: candidate.sid }
+        : refused('The approved WhatsApp template is unavailable');
+    }
+    if (!approval) return refused('The approved WhatsApp template could not be verified');
     const bookingData = (await scopedData(tx, [booking])).get(booking.id)?.data;
     if (bookingData?.[statusField.field.key] !== action.confirmedValue)
       return refused('Confirm the booking before sending a message');
@@ -741,16 +773,14 @@ export class CustomerActions {
       ),
     );
     if (!variables.success) return refused('The booking does not contain all template values');
-    await lockWorkspaceTemplates(tx, row.workspace_id);
     const [template] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
     if (
       !template ||
-      template.sid !== candidate.sid ||
-      requestHash(template.content) !== requestHash(current) ||
+      template.sid !== approval.sid ||
+      requestHash(template.content) !== approval.contentHash ||
       !renderWhatsAppTemplate(template.content, variables.data)
     )
       return refused('The approved WhatsApp template or its values are unavailable');
-    await lockPhoneBudget(tx);
     const [line] = await tx<{ number: string }[]>`select n.number from voice_agent_lines l
       join customer_numbers n on n.id=l.number_id and n.workspace_id=l.workspace_id
       join voice_agents a on a.id=l.agent_id and a.workspace_id=l.workspace_id
