@@ -182,6 +182,7 @@ export function JobPlanPage() {
                   {version.validation.status === 'valid' &&
                   !version.withdrawnAt &&
                   plan.status !== 'archived' &&
+                  (!version.reviewDraftId || version.approvedAt || plan.kind !== 'shared') &&
                   canMutate(session) &&
                   (plan.kind !== 'one_off' || plan.canEdit) ? (
                     <JobPreview key={version.id} version={version} />

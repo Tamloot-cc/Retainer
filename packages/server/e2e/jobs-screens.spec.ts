@@ -307,10 +307,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await timing.click();
   await instructions.click();
 
-  await page.getByRole('button', { name: 'Allow account access and approve' }).click();
-  await expect(page.getByText('Version approved')).toBeVisible();
+  await page.getByRole('button', { name: 'Allow access and publish' }).click();
+  await expect(page.getByText('Published', { exact: true })).toBeVisible();
   await capture(page, '1-approved');
-  await page.getByRole('button', { name: 'Enable all 2 triggers' }).click();
   await expect(
     page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
   ).toHaveCount(2);
@@ -690,6 +689,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
   await page.getByRole('link', { name: 'Review latest draft' }).click();
   await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v2');
+  await page.getByText('Instructions and rules').click();
   await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();
   await capture(page, '3-revision');
   await page.getByRole('button', { name: 'Dry run v2' }).click();

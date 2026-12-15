@@ -1597,6 +1597,13 @@ it('publishes an Editor’s exact draft and its rules in one transaction, and ac
   } satisfies JobAuthoringInput;
   const draft = await setup(shared);
   await validate(f, draft);
+  const beforePublication = await json<{ versions: { id: string; reviewDraftId?: string }[] }>(
+    f.browser(`/v1/job-plans/${draft.planId}`, undefined, f.named.cookie),
+  );
+  expect(beforePublication.versions[0]).toMatchObject({
+    id: draft.versionId,
+    reviewDraftId: draft.draftId,
+  });
   const first = await review(f, draft, f.named.cookie);
   expect(first.canApprove).toBe(true);
   expect(first.version.consent).toMatchObject({ canGrant: true, granted: false });
@@ -1867,10 +1874,29 @@ it('binds scheduled account access to the reviewed zone and keeps published tick
     f.browser(path, { allowAccess: fresh.version.consent?.bindingDigest }, f.named.cookie),
   );
   const before =
-    await db.owner`select next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`;
+    await db.owner`select id,next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`;
   expect(before).toHaveLength(1);
   await json(setZone('Asia/Jerusalem'));
   expect(
-    await db.owner`select next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`,
+    await db.owner`select id,next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`,
   ).toEqual(before);
+  const rules = `/v1/job-plans/${draft.planId}/triggers`;
+  const disabled = await f.app.v1(`${rules}/${before[0]?.id}`, {
+    method: 'DELETE',
+    cookie: f.admin.cookie,
+    workspace: f.workspace.id,
+  });
+  expect(disabled.status).toBe(204);
+  await json(
+    f.browser(rules, {
+      expectedVersionId: draft.versionId,
+      mode: 'start',
+      source: { kind: 'schedule', cron: '0 9 * * 1-5' },
+    }),
+    201,
+  );
+  expect(
+    await db.owner`select to_char(next_tick_at at time zone 'America/New_York','HH24:MI') as hour
+    from job_triggers where plan_id=${draft.planId} and status='enabled'`,
+  ).toEqual([{ hour: '09:00' }]);
 });

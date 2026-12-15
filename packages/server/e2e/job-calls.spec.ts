@@ -103,8 +103,8 @@ test('a plan that calls people says who calls and from where, and a job shows ho
     page.getByText('Call people as Clinic follow-up, from +12025550137').first(),
   ).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/plan-review.png`, fullPage: true });
-  await page.getByRole('button', { name: /approve/i }).click();
-  await expect(page.getByText('Version approved')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Published', { exact: true })).toBeVisible();
 
   const { jobId } = await request<JobStartReceipt>(
     `/v1/job-plans/${draft.planId}/jobs`,

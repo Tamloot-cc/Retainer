@@ -2025,7 +2025,11 @@ export class Jobs {
     if (source.kind === 'schedule') {
       const invalid = cronProblem(source.cron);
       if (invalid) throw fieldError(invalid);
-      next = nextInZone(source.cron, await jobClock(tx), head?.time_zone ?? 'UTC');
+      next = nextInZone(
+        source.cron,
+        await jobClock(tx),
+        version.consent_scope?.zone ?? head?.time_zone ?? 'UTC',
+      );
     }
     const [trigger] = await tx<
       { id: string }[]
