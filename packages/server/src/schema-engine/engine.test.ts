@@ -7,6 +7,7 @@ import {
   STARTER_EVENT_OPERATIONS,
   STARTER_OBJECT_IDS,
   TEMPLATES,
+  templateOperations,
 } from '../templates/index.js';
 import { applyOperations, coreFieldUniversalId, deriveUuid } from './apply.js';
 import { classifyOp, diffSchemas, isDestructive } from './diff.js';
@@ -94,6 +95,41 @@ describe('templates', () => {
       expect(ops.length).toBeGreaterThan(0);
     });
   }
+
+  it('gives companies only to the templates that need them', () => {
+    const needs = Object.values(TEMPLATES).filter((template) => {
+      const desired = applyValid(EMPTY, templateOperations(template), 'system');
+      const hasCompany = desired.objects.some((o) => o.nameSingular === 'company');
+      for (const object of ['person', 'task']) {
+        expect(field(desired, object, 'company') !== undefined).toBe(hasCompany);
+      }
+      return hasCompany;
+    });
+    expect(needs.map((template) => template.name)).toEqual([
+      'sales',
+      'services',
+      'recruiting',
+      'starter',
+    ]);
+  });
+
+  it('calls people patients in a clinic', () => {
+    const desired = applyValid(EMPTY, templateOperations(TEMPLATES.clinic), 'system');
+    expect(desired.objects.find((o) => o.universalId === STARTER_OBJECT_IDS.person)).toMatchObject({
+      nameSingular: 'patient',
+      namePlural: 'patients',
+      labelPlural: 'Patients',
+    });
+    expect(field(desired, 'task', 'patient')?.settings.targetObjectId).toBe(
+      STARTER_OBJECT_IDS.person,
+    );
+    expect(field(desired, 'patient', 'dateOfBirth')?.type).toBe('date');
+    expect(TEMPLATES.starter.operations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ object: expect.objectContaining({ nameSingular: 'person' }) }),
+      ]),
+    );
+  });
 
   it('can all be applied to one workspace', () => {
     const all = Object.values(TEMPLATES)
@@ -559,7 +595,7 @@ describe('event rollups', () => {
     expect(on.sort()).toEqual([
       'application.job',
       'application.person',
-      'appointment.person',
+      'appointment.patient',
       'proposal.project',
       'viewing.person',
       'viewing.property',

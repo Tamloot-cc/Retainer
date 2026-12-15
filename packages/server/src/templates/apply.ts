@@ -1,4 +1,4 @@
-import type { Actor, WorkspaceBindingsInput } from '@retainer/shared';
+import type { Actor } from '@retainer/shared';
 import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
 import type { StaffBinding } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
@@ -6,10 +6,8 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { seedWorkspaceProfile } from '../memory/profiles.js';
 import { runSchemaChange, type SchemaChangeResult, SYSTEM_ACTOR } from '../schema-engine/engine.js';
-import { STARTER_WORKSPACE_BINDINGS } from './base.js';
 import { definitionsFor } from './definitions.js';
-import { getTemplate, TEMPLATE_NAMES, templateOperations } from './index.js';
-import type { Template } from './types.js';
+import { getTemplate, TEMPLATE_NAMES, templateBindings, templateOperations } from './index.js';
 
 export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> {
   const definitions = definitionsFor();
@@ -40,17 +38,6 @@ export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> 
       values (${workspaceId}, true, ${tx.json(SYSTEM_ACTOR)})`;
   }
   await tx`update workspaces set definitions_digest = ${storage?.calendars ? definitions.digest : null} where id = ${workspaceId}`;
-}
-
-/** Starter's bindings, plus the LinkedIn slot when the template has the field. */
-function templateBindings(template: Template): WorkspaceBindingsInput {
-  const linkedin = template.contactLinkedIn;
-  return linkedin
-    ? {
-        ...STARTER_WORKSPACE_BINDINGS,
-        contact: { ...STARTER_WORKSPACE_BINDINGS.contact, linkedin },
-      }
-    : STARTER_WORKSPACE_BINDINGS;
 }
 
 export async function applyTemplate(

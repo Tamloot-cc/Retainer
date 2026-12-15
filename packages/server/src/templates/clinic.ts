@@ -1,4 +1,4 @@
-import { STARTER_OBJECT_IDS } from './base.js';
+import { STARTER_FIELD_IDS, STARTER_OBJECT_IDS } from './base.js';
 import type { Template } from './types.js';
 
 const APPOINTMENT = '9f1ffdb1-bdf6-46eb-af1e-1409586d26ee';
@@ -6,7 +6,22 @@ const APPOINTMENT = '9f1ffdb1-bdf6-46eb-af1e-1409586d26ee';
 export const clinic: Template = {
   name: 'clinic',
   extends: 'starter',
-  version: 4,
+  omits: [STARTER_OBJECT_IDS.company],
+  renames: {
+    [STARTER_OBJECT_IDS.person]: {
+      nameSingular: 'patient',
+      namePlural: 'patients',
+      labelSingular: 'Patient',
+      labelPlural: 'Patients',
+      description: 'A person the clinic treats.',
+    },
+    [STARTER_FIELD_IDS.taskPerson]: {
+      name: 'patient',
+      label: 'Patient',
+      description: 'The patient the task is about.',
+    },
+  },
+  version: 5,
   label: 'Clinic',
   description:
     'Clinics, therapists and wellness practices: appointments with patients or clients, each ' +
@@ -22,7 +37,7 @@ export const clinic: Template = {
         labelPlural: 'Appointments',
         description: 'A scheduled visit or session.',
         labelField: 'title',
-        summaryFields: ['status', 'startsAt', 'person'],
+        summaryFields: ['status', 'startsAt', 'patient'],
         fields: [
           {
             universalId: '3f245e38-3f19-4c4c-a298-9f24b7b9f28d',
@@ -68,7 +83,7 @@ export const clinic: Template = {
           },
           {
             universalId: '55192539-f132-45f3-ad32-744e696b5f97',
-            name: 'person',
+            name: 'patient',
             label: 'Patient',
             type: 'relation',
             settings: {

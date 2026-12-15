@@ -17,6 +17,7 @@ export const STARTER_OBJECT_IDS = {
 export const STARTER_FIELD_IDS = {
   taskStatus: '107158ae-ba0f-482e-afe1-5e45bd6ccfd6',
   taskDueDate: '368276ea-604d-4dcd-b6ad-796431a84a06',
+  taskPerson: '3d66fcfe-2e9c-4aeb-a88a-7d6b3c2194ba',
   /** The company website in the Starter template. */
   companyDomain: 'bf87f1cd-b6f4-4c93-9ac7-df7a1b6bf641',
 } as const;
@@ -286,7 +287,7 @@ export const STARTER_ENTITY_OPERATIONS: SchemaOperation[] = [
           type: 'text',
         },
         {
-          universalId: '3d66fcfe-2e9c-4aeb-a88a-7d6b3c2194ba',
+          universalId: STARTER_FIELD_IDS.taskPerson,
           name: 'person',
           label: 'Person',
           description: 'The person the task is about.',

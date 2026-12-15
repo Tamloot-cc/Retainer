@@ -596,7 +596,6 @@ describe('describe_schema, list_templates and apply_template', () => {
     const realEstate = list.body.templates.find((x: { name: string }) => x.name === 'real_estate');
     expect(realEstate).toMatchObject({ applied: false });
     expect(realEstate.adds.objects.map((o: { name: string }) => o.name).sort()).toEqual([
-      'company',
       'conversation',
       'person',
       'property',
@@ -604,7 +603,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(5);
+    expect(realEstate.version).toBe(6);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');
