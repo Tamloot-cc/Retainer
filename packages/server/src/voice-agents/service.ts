@@ -16,7 +16,7 @@ import {
   type InboundTrigger,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
-import { whatsappLines } from '../job-runtime/whatsapp.js';
+import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
@@ -149,6 +149,7 @@ type AccountDecision = {
   revokedAt?: string;
 };
 export type VoiceAgentOptions = {
+  templateSender?: import('./whatsapp-transport.js').WhatsAppProvider;
   catalog: RuntimeCatalog;
   accounts: boolean;
   twilio?: { accountSid: string; authToken: string };
@@ -224,7 +225,7 @@ async function invalidCustomerVersion(
     if (!(await customerOwnerConnection(tx, workspace, owner))) return 'account_owner_unavailable';
   }
   const schema = await getSchema(tx, workspace);
-  const checked = await checkDefinition(tx, schema, version.definition, catalog);
+  const checked = await checkDefinition(tx, workspace, schema, version.definition, catalog, false);
   if (
     Object.entries(version.contracts.tools).some(
       ([name, pinned]) => !sameContract(pinned, checked.contracts[name]),
@@ -287,6 +288,13 @@ export class VoiceAgents {
             })),
           })),
         tools: await installedTools(tx, this.options.catalog),
+        whatsappTemplates:
+          this.options.templateSender || this.options.twilio
+            ? (await workspaceTemplates(tx, caller.workspaceId)).map(({ id, content }) => ({
+                id,
+                ...content,
+              }))
+            : [],
         accountOwner: caller.person?.id ?? null,
       };
     });
@@ -299,7 +307,13 @@ export class VoiceAgents {
   }
 
   async checkInTransaction(tx: Tx, workspaceId: string, definition: VoiceAgentDefinition) {
-    return checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog);
+    return checkDefinition(
+      tx,
+      workspaceId,
+      await getSchema(tx, workspaceId),
+      definition,
+      this.options.catalog,
+    );
   }
 
   async target(tx: Tx, id: string) {

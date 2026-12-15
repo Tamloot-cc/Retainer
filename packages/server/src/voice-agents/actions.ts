@@ -6,6 +6,7 @@ import {
   type CustomerBinding,
   customerPhone,
   primaryCopyValue,
+  whatsappVariables,
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
@@ -14,6 +15,8 @@ import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
+import { requestHash } from '../idempotency.js';
+import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { prepareValues } from '../records/values.js';
 import {
   insertRecord,
@@ -26,6 +29,7 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import {
   type ConversationRow,
   type CustomerConversations,
@@ -33,10 +37,15 @@ import {
   customerActor,
 } from './conversation.js';
 import { actionBindings, activeField, customerTool, definitionObject } from './definition.js';
-import { resolveScope, type ScopedRecord } from './scope.js';
-import { type CustomerAuthority, customerOwnerConnection } from './service.js';
+import { callableNumbers, resolveScope, type ScopedRecord } from './scope.js';
+import { type CustomerAuthority, CustomerSendRefused, customerOwnerConnection } from './service.js';
 import { findCustomerTimes, slotStillFree } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
+import {
+  renderWhatsAppTemplate,
+  twilioTemplates,
+  type WhatsAppProvider,
+} from './whatsapp-provider.js';
 
 type Args = Record<string, unknown>;
 type StoredAction = {
@@ -47,8 +56,12 @@ type StoredAction = {
   created_at: Date;
 };
 type Effect = ReturnType<typeof customerTool>['effect'];
+type TemplateDispatch = {
+  reservation: string;
+  request: Parameters<WhatsAppProvider['send']>[0];
+};
 type Execution =
-  | { result: CustomerActionResult; touched?: string[] }
+  | { result: CustomerActionResult; touched?: string[]; dispatch?: TemplateDispatch }
   | { jobId: string; touched: string[] };
 type ActionContext = {
   tx: Tx;
@@ -229,6 +242,7 @@ async function resolveInputs(
 
 export class CustomerActions {
   private readonly queue: ExtensionQueue;
+  private readonly templateSender: WhatsAppProvider | undefined;
 
   constructor(
     private readonly conversations: CustomerConversations,
@@ -237,6 +251,9 @@ export class CustomerActions {
   ) {
     const { sql, options } = conversations.agents;
     this.queue = new ExtensionQueue(sql, options.catalog);
+    this.templateSender =
+      options.templateSender ??
+      (options.twilio && twilioTemplates(options.twilio.accountSid, options.twilio.authToken));
   }
 
   async run(
@@ -357,6 +374,7 @@ export class CustomerActions {
       if (!call) throw new Error('Customer action insertion returned no timestamp');
       return {
         result,
+        dispatch: 'dispatch' in execution ? execution.dispatch : undefined,
         job_id: job,
         action,
         workspace: row.workspace_id,
@@ -364,7 +382,29 @@ export class CustomerActions {
         created_at: call.created_at,
       };
     });
-    if (attempt.result) return attempt.result;
+    const dispatch = attempt.dispatch;
+    if (dispatch) {
+      const result = await this.dispatchTemplate(dispatch);
+      await inWorkspace(this.conversations.agents.sql, attempt.workspace, async (tx) => {
+        await tx`update customer_action_calls set result=${tx.json(
+          jsonValue({
+            ...result,
+            output: { ...result.output, reservation: dispatch.reservation },
+          }),
+        )} where conversation_id=${id} and key=${key}`;
+      });
+      return result;
+    }
+    if (attempt.result) {
+      if (
+        attempt.action?.kind !== 'whatsapp_template' ||
+        !('output' in attempt.result) ||
+        !attempt.result.output
+      )
+        return attempt.result;
+      const { reservation: _, ...output } = attempt.result.output;
+      return { ...attempt.result, output };
+    }
     if (!attempt.job_id || attempt.action?.kind !== 'tool')
       return { outcome: 'unknown' } satisfies CustomerActionResult;
     void this.wake?.().catch(() => undefined);
@@ -387,6 +427,8 @@ export class CustomerActions {
   ): Promise<Execution> {
     const { tx, row, schema, caller } = context;
     if (action.kind === 'end') return refused('This action runs in the voice runtime');
+    if (action.kind === 'whatsapp_template')
+      return this.prepareTemplate(context, action, scope, input.booking);
     const object = 'object' in action ? definitionObject(schema, action.object) : undefined;
     if ('object' in action && (!object || !schema.entityTypeIds.includes(object.id)))
       return refused('This object is unavailable');
@@ -606,6 +648,151 @@ export class CustomerActions {
       callerUserId: member?.id ?? null,
     });
     return { jobId, touched: referenced };
+  }
+
+  private async prepareTemplate(
+    { tx, row, schema }: ActionContext,
+    action: Extract<CustomerAction, { kind: 'whatsapp_template' }>,
+    scope: ScopedRecord[],
+    handle: unknown,
+  ): Promise<Execution> {
+    if (row.preview_by) return { result: { outcome: 'done', example: true } };
+    const sender = this.templateSender;
+    if (!sender || !row.line_id || !row.caller_number || row.direction !== 'inbound')
+      return refused('WhatsApp confirmation is unavailable for this conversation');
+    const booking = requireHandle(scope, handle);
+    const contactField = activeField(schema, action.bookingContact);
+    const statusField = activeField(schema, action.bookingStatus);
+    const consentField = activeField(schema, action.consent);
+    const optOut = action.optOut ? activeField(schema, action.optOut) : undefined;
+    if (
+      !contactField?.field.id ||
+      !statusField ||
+      !consentField ||
+      (action.optOut && !optOut) ||
+      contactField.object.id !== booking.object ||
+      statusField.object.id !== booking.object
+    )
+      return refused('Booking or consent fields are unavailable');
+    const [candidate] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
+    if (!candidate) return refused('The approved WhatsApp template is unavailable');
+    const current = await sender.lookup(candidate.sid).catch(() => null);
+    if (!current || requestHash(current) !== requestHash(candidate.content))
+      return refused('The approved WhatsApp template could not be verified');
+    const bookingData = (await scopedData(tx, [booking])).get(booking.id)?.data;
+    if (bookingData?.[statusField.field.key] !== action.confirmedValue)
+      return refused('Confirm the booking before sending a message');
+    const [link] = await tx<{ target_record_id: string }[]>`select target_record_id
+      from record_links where source_record_id=${booking.id} and field_id=${contactField.field.id}`;
+    const contact = scope.find(
+      (entry) => entry.id === link?.target_record_id && (entry.matched || entry.createdContact),
+    );
+    if (!contact || contact.object !== consentField.object.id)
+      return refused('The booking contact must match this conversation');
+    const contactData = (await scopedData(tx, [contact])).get(contact.id)?.data;
+    const defaultOptOut = consentField.object.fieldsByName.get('doNotContact');
+    if (
+      contactData?.[consentField.field.key] !== true ||
+      (defaultOptOut?.type === 'boolean' && contactData[defaultOptOut.key] === true) ||
+      (optOut && contactData[optOut.field.key] === true)
+    )
+      return refused('WhatsApp consent is not recorded or the contact opted out');
+    const { definition } = await conversationVersion(tx, row);
+    const numbers = await callableNumbers(tx, row.workspace_id, schema, definition, contact.id);
+    if (numbers.length !== 1 || numbers[0] !== row.caller_number)
+      return refused('The booking contact no longer matches the caller number');
+    const zone = await workspaceZone(tx, row.workspace_id);
+    const variables = whatsappVariables.safeParse(
+      Object.fromEntries(
+        Object.entries(action.variables).map(([key, binding]) => {
+          if ('value' in binding) return [key, binding.value];
+          if ('contactName' in binding) {
+            const name = consentField.object.labelField;
+            const value = name && contactData[name.key];
+            if (name?.type === 'full_name') {
+              const parsed = z
+                .object({ first: z.string().optional(), last: z.string().optional() })
+                .safeParse(value);
+              return [
+                key,
+                parsed.success
+                  ? [parsed.data.first, parsed.data.last].filter(Boolean).join(' ')
+                  : null,
+              ];
+            }
+            return [key, value];
+          }
+          const field = activeField(schema, binding.field);
+          const value = field?.object.id === booking.object ? bookingData[field.field.key] : null;
+          return [
+            key,
+            field?.field.type === 'date_time' && typeof value === 'string'
+              ? binding.format
+                ? new Intl.DateTimeFormat('en-GB', {
+                    timeZone: zone,
+                    ...(binding.format === 'date'
+                      ? { dateStyle: 'short' }
+                      : { timeStyle: 'short' }),
+                  }).format(new Date(value))
+                : localTime(value, zone)
+              : value,
+          ];
+        }),
+      ),
+    );
+    if (!variables.success) return refused('The booking does not contain all template values');
+    await lockWorkspaceTemplates(tx, row.workspace_id);
+    const [template] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
+    if (
+      !template ||
+      template.sid !== candidate.sid ||
+      requestHash(template.content) !== requestHash(current) ||
+      !renderWhatsAppTemplate(template.content, variables.data)
+    )
+      return refused('The approved WhatsApp template or its values are unavailable');
+    await lockPhoneBudget(tx);
+    const [line] = await tx<{ number: string }[]>`select n.number from voice_agent_lines l
+      join customer_numbers n on n.id=l.number_id and n.workspace_id=l.workspace_id
+      join voice_agents a on a.id=l.agent_id and a.workspace_id=l.workspace_id
+      where l.id=${row.line_id} and l.agent_id=${row.agent_id} and l.detached_at is null
+      and n.provider='twilio' and n.whatsapp and n.unassigned_at is null
+      and a.active_version_id=${row.version_id} and a.pause_reason is null for share of a`;
+    if (!line) return refused('This line is no longer available for WhatsApp');
+    const reservation = requestHash({ booking: booking.id, template: action.template });
+    // The provider call starts only after this reservation commits. Never
+    // replay a reserved send, even if the runtime lost its provider response.
+    const [prior] = await tx`select 1 from customer_action_calls
+      where workspace_id=${row.workspace_id} and effect='send'
+      and result->'output'->>'reservation'=${reservation} limit 1`;
+    if (prior) return refused('A confirmation for this booking has already been attempted');
+    return {
+      result: { outcome: 'unknown', output: { reservation } },
+      touched: [booking.id, contact.id],
+      dispatch: {
+        reservation,
+        request: {
+          from: line.number,
+          to: row.caller_number,
+          sid: template.sid,
+          variables: variables.data,
+        },
+      },
+    };
+  }
+
+  private async dispatchTemplate(dispatch: TemplateDispatch): Promise<CustomerActionResult> {
+    const sender = this.templateSender;
+    if (!sender) return { outcome: 'refused', reason: 'WhatsApp is unavailable' };
+    try {
+      const sent = await sender.send(dispatch.request);
+      if (sent.errorCode || ['failed', 'undelivered', 'canceled'].includes(sent.status))
+        return { outcome: 'refused', reason: 'The provider rejected the confirmation' };
+      return { outcome: 'done', output: { status: 'accepted' } };
+    } catch (error) {
+      return error instanceof CustomerSendRefused
+        ? { outcome: 'refused', reason: 'The provider rejected the confirmation' }
+        : { outcome: 'unknown', reason: 'WhatsApp acceptance could not be verified' };
+    }
   }
 
   private async poll(

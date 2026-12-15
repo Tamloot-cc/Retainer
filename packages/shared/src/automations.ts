@@ -570,6 +570,7 @@ export type AutomationCapabilities = {
       fields: { id: string; name: string; type: string }[];
     }[];
     tools: object[];
+    whatsappTemplates: import('./whatsapp-templates.js').WhatsAppTemplate[];
     accountOwner: string | null;
     phone: boolean;
     web: boolean;

@@ -303,7 +303,7 @@ Google emails every guest."
   start: string;                // date-time with offset
   end: string;                  // after start, at most 14 days later
   timeZone: string;             // IANA, such as "Asia/Jerusalem"
-  guests: Array<{ person?: string; email?: string }>; // 1 to 50, each exactly one
+  guests: Array<{ person?: string; email?: string }>; // 0 to 50, each exactly one
   description?: string;         // at most 8,000 characters
   location?: string;            // at most 500 characters
   addMeet?: boolean;            // default true

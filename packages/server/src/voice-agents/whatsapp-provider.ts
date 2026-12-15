@@ -8,6 +8,9 @@ import {
 import twilio from 'twilio';
 import { z } from 'zod';
 import { refusalOr } from './twilio.js';
+import type { WhatsAppProvider } from './whatsapp-transport.js';
+
+export { type WhatsAppProvider, whatsappDispatch } from './whatsapp-transport.js';
 
 const supportedTypes = [
   'twilio/text',
@@ -133,20 +136,6 @@ export function renderWhatsAppTemplate(
     .join('\n')
     .replaceAll(placeholders, (_, key: string) => variables[key] ?? '');
 }
-
-export const whatsappDispatch = z.strictObject({
-  from: z.e164(),
-  to: z.e164(),
-  sid: whatsappTemplateSid,
-  variables: whatsappVariables,
-  statusCallback: z.url({ protocol: /^https$/ }),
-});
-export type WhatsAppProvider = {
-  lookup(sid: string): Promise<WhatsAppTemplateContent>;
-  send(
-    request: z.infer<typeof whatsappDispatch>,
-  ): Promise<{ messageSid: string; status: string; errorCode?: number }>;
-};
 
 export function twilioTemplates(accountSid: string, authToken: string): WhatsAppProvider {
   const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });

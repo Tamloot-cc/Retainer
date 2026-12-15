@@ -13,6 +13,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
 import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
 import { validTimeZone } from '../job-runtime/cron.js';
+import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -74,6 +75,7 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
   const properties: CustomerTool['parameters']['properties'] = Object.create(null);
   const record = { type: 'string' as const, pattern: customerHandlePattern };
   if (action.kind === 'read' || action.kind === 'update') properties.record = record;
+  if (action.kind === 'whatsapp_template') properties.booking = record;
   for (const binding of Object.values(actionBindings(action))) {
     if (binding.source === 'record') properties[binding.argument] = record;
     if (binding.source === 'slot') properties[binding.argument] = { type: 'string', maxLength: 64 };
@@ -100,13 +102,15 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
     }
   }
   const effect =
-    action.kind === 'tool'
-      ? (contracts[action.name]?.effect ?? 'write')
-      : action.kind === 'read' || action.kind === 'find_times'
-        ? 'read'
-        : action.kind === 'end'
-          ? 'none'
-          : 'write';
+    action.kind === 'whatsapp_template'
+      ? 'send'
+      : action.kind === 'tool'
+        ? (contracts[action.name]?.effect ?? 'write')
+        : action.kind === 'read' || action.kind === 'find_times'
+          ? 'read'
+          : action.kind === 'end'
+            ? 'none'
+            : 'write';
   return {
     name: action.name,
     description: action.description,
@@ -181,14 +185,17 @@ function checkValues(
 
 export async function checkDefinition(
   tx: Tx,
+  workspace: string,
   schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   catalog: RuntimeCatalog,
+  validateTemplates = true,
 ) {
   const problems: DefinitionProblem[] = [];
   const warnings: DefinitionProblem[] = [];
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
+  const templateNames = new Map<string, string>();
   if (JSON.stringify(definition).length > 64_000)
     problem('definition', 'Use at most 64,000 characters');
   if (!schema.eventTypeIds.includes(definitionObject(schema, definition.event)?.id ?? ''))
@@ -253,6 +260,58 @@ export async function checkDefinition(
     }
     if (action.kind === 'find_times' && !validTimeZone(action.timeZone))
       at('timeZone', 'Choose an IANA time zone');
+    if (action.kind === 'whatsapp_template') {
+      const contact = activeField(schema, action.bookingContact);
+      const status = activeField(schema, action.bookingStatus);
+      const consent = activeField(schema, action.consent);
+      const optOut = action.optOut && activeField(schema, action.optOut);
+      if (
+        !contact ||
+        !relationEdge(schema, action.bookingContact) ||
+        contact.field.settings.isInverse ||
+        contact.field.settings.relationCardinality === 'many_to_many' ||
+        contact.object.id !== status?.object.id
+      )
+        at('bookingContact', 'Choose a single contact relation on the booking');
+      if (
+        status?.field.type !== 'select' ||
+        !status.field.settings.options?.some(({ value }) => value === action.confirmedValue)
+      )
+        at('bookingStatus', 'Choose a booking status and its confirmed value');
+      if (
+        consent?.field.type !== 'boolean' ||
+        !contact ||
+        !relationTargets(schema, contact.field).some(({ id }) => id === consent.object.id)
+      )
+        at('consent', 'Choose a WhatsApp consent field on the booking contact');
+      if (
+        action.optOut &&
+        (!optOut || optOut.field.type !== 'boolean' || optOut.object.id !== consent?.object.id)
+      )
+        at('optOut', 'Choose an opt-out field on the booking contact');
+      for (const binding of Object.values(action.variables)) {
+        if ('field' in binding) {
+          const info = activeField(schema, binding.field);
+          if (
+            !info ||
+            info.object.id !== status?.object.id ||
+            !['text', 'date', 'date_time', 'select'].includes(info.field.type) ||
+            (binding.format && info.field.type !== 'date_time')
+          )
+            at('variables', 'Use fixed text or a text, date, or select field on the booking');
+        }
+      }
+      if (validateTemplates) {
+        const [template] = await workspaceTemplates(tx, workspace, [action.template]);
+        if (template) templateNames.set(action.template, template.content.name);
+        if (
+          !template ||
+          template.content.variables.length !== Object.keys(action.variables).length ||
+          template.content.variables.some((key) => !Object.hasOwn(action.variables, key))
+        )
+          at('template', 'Choose a registered WhatsApp template and bind every placeholder');
+      }
+    }
     if (action.kind !== 'tool') continue;
     const tool = tools.find(({ name }) => name === action.tool);
     if (!tool || (tool.status !== 'ready' && !calendarOwnerTool(tool))) {
@@ -308,10 +367,19 @@ export async function checkDefinition(
     )
   )
     problem('handOver', 'Choose a create action');
-  return { problems, warnings, contracts, disclosure: disclosure(schema, definition) };
+  return {
+    problems,
+    warnings,
+    contracts,
+    disclosure: disclosure(schema, definition, templateNames),
+  };
 }
 
-function disclosure(schema: CompiledSchema, definition: VoiceAgentDefinition) {
+function disclosure(
+  schema: CompiledSchema,
+  definition: VoiceAgentDefinition,
+  templateNames: ReadonlyMap<string, string>,
+) {
   const fieldLabel = (id: string) => {
     const info = activeField(schema, id);
     return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
@@ -362,6 +430,10 @@ function disclosure(schema: CompiledSchema, definition: VoiceAgentDefinition) {
       if (action.kind === 'create' || action.kind === 'update')
         return [`${action.kind}: ${Object.keys(action.values).map(fieldLabel).join(', ')}`];
       if (action.kind === 'tool') return [action.tool];
+      if (action.kind === 'whatsapp_template')
+        return [
+          `Send WhatsApp booking confirmation · ${templateNames.get(action.template) ?? action.template}`,
+        ];
       return [];
     }),
     accounts: [

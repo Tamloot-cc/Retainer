@@ -2031,7 +2031,7 @@ async function whatsappWorld() {
     signed = true,
   ) => {
     const { statusCallback } = required(send.mock.lastCall)[0];
-    const url = new URL(statusCallback);
+    const url = new URL(required(statusCallback));
     const form = {
       AccountSid: twilio.accountSid,
       From: `whatsapp:${clinic}`,

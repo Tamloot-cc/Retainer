@@ -11,8 +11,10 @@ import { runCli } from '../../src/operator/commands.js';
 import {
   assignCustomerNumber,
   listCustomerNumbers,
+  setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
+import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -63,7 +65,9 @@ async function fixture(
     clinic,
     catalog = new ExtensionCatalog(),
     ...options
-  }: Partial<Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits'>> & {
+  }: Partial<
+    Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits' | 'templateSender'>
+  > & {
     catalog?: ExtensionCatalog;
     clinic?: boolean;
   } = {},
@@ -186,6 +190,143 @@ async function fixture(
     addPerson,
   };
 }
+
+it('sends one approved WhatsApp confirmation after booking with the inbound contact’s consent', async () => {
+  const content = {
+    name: 'booking_confirmed',
+    language: 'en',
+    body: 'Confirmed: {{1}} at {{2}} for {{3}}',
+    variables: ['1', '2', '3'],
+    buttons: [],
+  };
+  const templateSender = {
+    lookup: vi.fn(async () => content),
+    send: vi.fn(async () => ({ messageSid: `SM${'a'.repeat(32)}`, status: 'queued' })),
+  };
+  const f = await fixture(undefined, { clinic: true, templateSender });
+  const capability = await f.agents.capabilities(f.admin);
+  const patient = capability.objects.find(({ name }) => name === 'patient');
+  const appointment = capability.objects.find(({ name }) => name === 'appointment');
+  if (!patient || !appointment) throw new Error('Clinic test objects not found');
+  const field = (name: string) => {
+    const match = appointment.fields.find((candidate) => candidate.name === name);
+    if (!match) throw new Error(`Appointment field missing: ${name}`);
+    return match.id;
+  };
+  const consent = randomUUID();
+  await inWorkspace(f.sql, f.workspace.id, (tx) =>
+    runSchemaChange(tx, {
+      ...f.admin,
+      operations: [
+        {
+          op: 'create_field',
+          object: patient.id,
+          field: {
+            universalId: consent,
+            name: 'whatsappConsent',
+            label: 'WhatsApp consent',
+            type: 'boolean',
+          },
+        },
+      ],
+    }),
+  );
+  const sid = `HX${'a'.repeat(32)}`;
+  const registration = await changeWhatsAppTemplate(db.owner, f.workspace.id, {
+    add: sid,
+    provider: templateSender,
+  });
+  const { id } = await f.publish(
+    voiceAgentDefinition.parse({
+      ...f.draft,
+      records: {
+        ...f.draft.records,
+        links: [patient.fields.find(({ name }) => name === 'appointments')!.id],
+      },
+      actions: [
+        ...f.draft.actions,
+        {
+          kind: 'whatsapp_template',
+          name: 'send_confirmation',
+          description: 'Send the confirmed booking on WhatsApp.',
+          channels: ['voice', 'text'],
+          template: registration.template,
+          bookingContact: field('patient'),
+          bookingStatus: field('status'),
+          confirmedValue: 'confirmed',
+          consent,
+          variables: {
+            1: { field: field('title') },
+            2: { field: field('startsAt'), format: 'time' },
+            3: { contactName: true },
+          },
+        },
+      ],
+    }),
+  );
+  const number = '+12025550991';
+  await assignCustomerNumber(db.owner, {
+    workspace: f.workspace.id,
+    confirmWorkspace: f.workspace.id,
+    agent: id,
+    number,
+    providerId: `PN${'f'.repeat(32)}`,
+  });
+  await setCustomerNumberWhatsApp(db.owner, number, true);
+  const [line] = await db.owner<
+    { id: string }[]
+  >`select id from voice_agent_lines where agent_id=${id}`;
+  if (!line) throw new Error('Assigned line missing');
+  const caller = '+12025550144';
+  const recipient = await f.addPerson('Dana', caller);
+  const { status, body } = await f.request('/v1/objects/appointment/records', {
+    key: f.keys.admin,
+    body: {
+      values: {
+        title: 'First consultation',
+        patient: recipient,
+        status: 'scheduled',
+        startsAt: '2030-01-02T09:00:00Z',
+      },
+    },
+  });
+  expect(status, JSON.stringify(body)).toBe(201);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', caller, line.id);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const send = (key: string) =>
+    f.actions.run(open.id, claim.token, 'send_confirmation', key, { booking: 'r2' });
+  expect(await send('before-confirm')).toMatchObject({
+    outcome: 'refused',
+    reason: 'Confirm the booking before sending a message',
+  });
+  const patch = (record: string, values: object) =>
+    f.request(`/v1/records/${record}`, {
+      key: f.keys.admin,
+      method: 'PATCH',
+      body: { values },
+    });
+  expect((await patch(body.id, { status: 'confirmed' })).status).toBe(200);
+  expect(await send('before-consent')).toMatchObject({
+    outcome: 'refused',
+    reason: 'WhatsApp consent is not recorded or the contact opted out',
+  });
+  expect((await patch(recipient, { whatsappConsent: true })).status).toBe(200);
+  templateSender.lookup.mockImplementationOnce(async () => {
+    expect((await patch(recipient, { whatsappConsent: false })).status).toBe(200);
+    return content;
+  });
+  expect(await send('consent-revoked-during-lookup')).toMatchObject({ outcome: 'refused' });
+  expect(templateSender.send).not.toHaveBeenCalled();
+  expect((await patch(recipient, { whatsappConsent: true })).status).toBe(200);
+  const outcomes = await Promise.all([send('first'), send('second')]);
+  expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused']);
+  expect(templateSender.send).toHaveBeenCalledExactlyOnceWith({
+    from: number,
+    to: caller,
+    sid,
+    variables: { 1: 'First consultation', 2: '09:00', 3: 'Dana' },
+  });
+});
 
 it('lets an Editor publish and edit a Voice in the same browser review, with paused work preserved', async () => {
   const f = await fixture();
