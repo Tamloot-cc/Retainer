@@ -8,9 +8,12 @@ Run Retainer as one Docker image with Postgres 18 or later. The image serves RES
 git clone https://github.com/Tamloot-cc/Retainer.git
 cd Retainer
 docker compose -f docker/compose.yml up --build -d
-curl localhost:8787/health
+curl --fail --silent --show-error http://localhost:8787/health
 # {"status":"ok","version":"0.1.0","database":"ok"}
 ```
+
+The health endpoint checks the database without an API key. If the request
+fails, check the Retainer logs with the command below.
 
 On startup, Retainer applies pending migrations, then starts the server. On first boot it creates `Default` and prints its admin API key once.
 
