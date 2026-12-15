@@ -98,6 +98,40 @@ function useRefreshJobs() {
     ]);
 }
 
+type PendingWork = 'drain' | 'discard';
+
+function PendingStarts({
+  draftId,
+  value,
+  onChange,
+  className = 'space-y-2',
+}: {
+  draftId: string;
+  value: PendingWork | undefined;
+  onChange: (choice: PendingWork) => void;
+  className?: string;
+}) {
+  return (
+    <fieldset className={className}>
+      <legend>Pending starts from the current rules</legend>
+      <Radio
+        variant="card"
+        label="Let pending starts finish"
+        name={draftId}
+        checked={value === 'drain'}
+        onChange={() => onChange('drain')}
+      />
+      <Radio
+        variant="card"
+        label="Discard pending starts"
+        name={draftId}
+        checked={value === 'discard'}
+        onChange={() => onChange('discard')}
+      />
+    </fieldset>
+  );
+}
+
 function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone: boolean }) {
   const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
@@ -111,7 +145,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     ? [timing.schedule, timing.scheduling]
     : ['Start job', 'Starting…'];
   const grant = version.consent;
-  const [pendingWork, setPendingWork] = useState<'drain' | 'discard'>();
+  const [pendingWork, setPendingWork] = useState<PendingWork>();
   const needsAccess = !!grant && !grant.granted && !draft.reusableConsent;
   const prepared = useQuery({
     queryKey: [...key, 'draft', draftId, 'prepare'],
@@ -169,6 +203,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     !draft.stale &&
     draft.validation.status === 'valid' &&
     canGrantConsent(grant);
+  const decidingAccess = consent.isPending || accountDecision.isPending;
   const ownerDecision = canConsent && (!draft.canApprove || draft.consentRequest === 'requested');
   const currentProof = draft.canStart && !jobId && !prepared.error ? prepared.data : undefined;
   const error =
@@ -264,7 +299,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 {draft.consentRequest === 'requested' && (
                   <Button
                     touch
-                    disabled={consent.isPending || accountDecision.isPending}
+                    disabled={decidingAccess}
                     onClick={() => accountDecision.mutate('decline')}
                   >
                     Decline
@@ -273,7 +308,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
                 <Button
                   touch
                   variant="primary"
-                  disabled={consent.isPending || accountDecision.isPending}
+                  disabled={decidingAccess}
                   onClick={() => consent.mutate(grant.bindingDigest)}
                 >
                   Allow access
@@ -296,23 +331,12 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
               draft.consentRequest !== 'declined' && (
                 <>
                   {replace && (
-                    <fieldset className="basis-full space-y-2">
-                      <legend>Pending starts from the current rules</legend>
-                      <Radio
-                        variant="card"
-                        label="Let pending starts finish"
-                        name={draftId}
-                        checked={pendingWork === 'drain'}
-                        onChange={() => setPendingWork('drain')}
-                      />
-                      <Radio
-                        variant="card"
-                        label="Discard pending starts"
-                        name={draftId}
-                        checked={pendingWork === 'discard'}
-                        onChange={() => setPendingWork('discard')}
-                      />
-                    </fieldset>
+                    <PendingStarts
+                      className="basis-full space-y-2"
+                      draftId={draftId}
+                      value={pendingWork}
+                      onChange={setPendingWork}
+                    />
                   )}
                   {noun && when.length > 0 && (
                     <p className="basis-full text-sm text-muted-foreground">
@@ -408,15 +432,16 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
   const { objects } = useJobWords();
   const refresh = useRefreshJobs();
   const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
+  const canPublish = draft.canActivate && remaining.length > 0;
   const replace = draft.routing?.kind === 'replace';
-  const [pendingWork, setPendingWork] = useState<'drain' | 'discard'>();
+  const [pendingWork, setPendingWork] = useState<PendingWork>();
   const publish = useMutation({
     mutationFn: () => api.publishJobDraft(draft.draftId, { pendingWork }),
     onSettled: refresh,
   });
   return (
     <div className="w-full min-w-0 space-y-3">
-      {draft.canActivate && remaining.length > 0 && (
+      {canPublish && (
         <section className="space-y-2 text-sm">
           <h3 className="font-semibold">Start rules to publish</h3>
           <ul className="space-y-1">
@@ -427,23 +452,7 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
             ))}
           </ul>
           {replace && (
-            <fieldset className="space-y-2">
-              <legend>Pending starts from the current rules</legend>
-              <Radio
-                variant="card"
-                label="Let pending starts finish"
-                name={draft.draftId}
-                checked={pendingWork === 'drain'}
-                onChange={() => setPendingWork('drain')}
-              />
-              <Radio
-                variant="card"
-                label="Discard pending starts"
-                name={draft.draftId}
-                checked={pendingWork === 'discard'}
-                onChange={() => setPendingWork('discard')}
-              />
-            </fieldset>
+            <PendingStarts draftId={draft.draftId} value={pendingWork} onChange={setPendingWork} />
           )}
         </section>
       )}
@@ -456,7 +465,7 @@ function ApprovedPlanActions({ draft }: { draft: JobDraftReview }) {
         >
           View plan
         </Link>
-        {draft.canActivate && remaining.length > 0 && (
+        {canPublish && (
           <Button
             touch
             variant="primary"

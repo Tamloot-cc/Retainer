@@ -1,4 +1,9 @@
-import type { CustomerDisclosure, CustomerPreviewReply, FeatureBuildProblem } from '@retainer/sdk';
+import type {
+  CustomerDisclosure,
+  CustomerPreviewReply,
+  FeatureBuildProblem,
+  VoicePublicationReview,
+} from '@retainer/sdk';
 import type { CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
@@ -12,6 +17,16 @@ import { useDraft } from '../draft.js';
 import { browserCustomerCall } from './audio.js';
 
 export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
+
+export function missingVoiceOwners(
+  review: VoicePublicationReview | undefined,
+  actor: { id: string },
+) {
+  return {
+    otherOwners: review?.missingOwners.filter(({ id }) => id !== actor.id) ?? [],
+    ownAccess: review?.missingOwners.some(({ id }) => id === actor.id),
+  };
+}
 
 export function VoiceDefinition({
   definition,

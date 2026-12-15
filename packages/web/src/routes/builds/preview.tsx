@@ -16,7 +16,12 @@ import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from '../voice-agents/preview.js';
+import {
+  CustomerPreview,
+  missingVoiceOwners,
+  VoiceDefinition,
+  voiceAgentsKey,
+} from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, string> = {
   pin: 'Pin',
@@ -172,8 +177,7 @@ export function BuildPreview({
   const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
   const review = data?.publicationReview;
-  const otherOwners = review?.missingOwners.filter(({ id }) => id !== session.actor.id) ?? [];
-  const ownAccess = review?.missingOwners.some(({ id }) => id === session.actor.id);
+  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
   const canPublish =
     actions.includes('publish') &&
     canMutate(session) &&

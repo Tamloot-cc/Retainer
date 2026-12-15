@@ -27,7 +27,7 @@ import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { ConversationTrace } from './conversation-trace.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
+import { CustomerPreview, missingVoiceOwners, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
@@ -226,8 +226,7 @@ export function VoiceAgentPage() {
         )}
         {shown.map((proposal) => {
           const review = proposal.review;
-          const others = review?.missingOwners.filter(({ id }) => id !== session.actor.id) ?? [];
-          const ownsAccount = review?.missingOwners.some(({ id }) => id === session.actor.id);
+          const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
           const canDecide = !failure && canMutate(session) && !proposal.check.problems.length;
           const canPublish =
             canDecide &&
@@ -266,7 +265,7 @@ export function VoiceAgentPage() {
                       </Button>
                     </>
                   )}
-                  {canPublish && others.length > 0 && !review?.requested && (
+                  {canPublish && otherOwners.length > 0 && !review?.requested && (
                     <Button
                       touch
                       variant="primary"
@@ -276,7 +275,7 @@ export function VoiceAgentPage() {
                       Request access
                     </Button>
                   )}
-                  {canPublish && others.length === 0 && (
+                  {canPublish && otherOwners.length === 0 && (
                     <Button
                       touch
                       variant="primary"
@@ -284,14 +283,14 @@ export function VoiceAgentPage() {
                       onClick={() =>
                         publish.mutate({
                           proposal: proposal.id,
-                          allowAccess: ownsAccount ? digest : undefined,
+                          allowAccess: ownAccess ? digest : undefined,
                           impact: review?.impactDigest ?? undefined,
                         })
                       }
                     >
                       {pending
                         ? 'Publishing…'
-                        : ownsAccount
+                        : ownAccess
                           ? 'Allow access and publish'
                           : active
                             ? 'Publish changes'
@@ -308,10 +307,10 @@ export function VoiceAgentPage() {
               {!!review?.declinedOwners.length && (
                 <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
               )}
-              {others.length > 0 && (
+              {otherOwners.length > 0 && (
                 <Muted>
                   {review?.requested ? 'Waiting for access from' : 'Needs access from'}{' '}
-                  {others.map(({ name }) => name).join(', ')}.
+                  {otherOwners.map(({ name }) => name).join(', ')}.
                 </Muted>
               )}
               <VoiceDefinition
