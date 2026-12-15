@@ -2,6 +2,9 @@
 
 **Status** · Approved for implementation, 2026-12-14. Two PRs.
 
+[Simpler automation publishing](automation-publishing.md) proposes changes
+to Editor permissions, account consent and the publication flow described here.
+
 Start with [PR 1 — Build, resume and edit across clients](#pr-1--build-resume-and-edit-across-clients).
 [PR 2 — Manage, retire and release](#pr-2--manage-retire-and-release)
 follows after PR 1 ships. The [original Automations rollout](automations.md)

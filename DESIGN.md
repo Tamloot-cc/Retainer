@@ -10,6 +10,8 @@
 - Make it clear where users are and how to return.
 - Label actions with their target and consequence.
 - Combine redundant steps. Keep independent decisions separate.
+- If a trusted Editor can manually perform an action, they should generally
+  be able to automate it within the same permissions and limits.
 
 ## Steps and disclosure
 
