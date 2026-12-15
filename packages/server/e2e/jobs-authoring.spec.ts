@@ -266,11 +266,16 @@ test.describe('Calls and follow-up', () => {
     await page.goto(`${accounts.url}${replacement.statusPath}`);
     await page.getByRole('link', { name: 'Review plan', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
+    const publishWithAccess = page.getByRole('button', {
+      name: 'Allow access and publish',
+      exact: true,
+    });
+    await expect(publishWithAccess).toBeVisible();
     if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
       await page.screenshot({
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-publish.png`,
       });
-    await page.getByRole('button', { name: 'Allow access and publish', exact: true }).click();
+    await publishWithAccess.click();
     await expect(page.getByRole('button', { name: 'Disable follow-up' })).toBeVisible();
     const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
     const binding = detail.voice?.followUps[0];
@@ -1026,6 +1031,7 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await consent.goto(new URL(draft.reviewPath, accounts.url).href);
     await expect(consent.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+    await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toBeVisible();
     if (reviewShots)
       await consent.screenshot({ path: `${reviewShots}/follow-up-allow-access.png` });
     await consent.getByRole('button', { name: 'Allow access', exact: true }).click();
