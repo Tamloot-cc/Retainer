@@ -6,6 +6,8 @@ import {
   type TriggerSource,
   triggerSourceSchema,
 } from '../job-runtime/types.js';
+import type { JobDraftRow } from './drafts.js';
+import { currentRouting } from './edit-routing.js';
 
 export type JobTriggerSpec =
   | TriggerSource
@@ -52,16 +54,40 @@ export function ruleScope(rule: Rule) {
   return requestHash({ mode: rule.mode, source, keyMode });
 }
 
+export async function jobPublicationRules(
+  tx: Tx,
+  workspace: string,
+  plan: string,
+  draft?: JobDraftRow,
+) {
+  const retained =
+    draft?.routing_review?.kind === 'replace'
+      ? []
+      : (await currentRouting(tx, workspace, plan)).triggers.filter(
+          ({ status }) => status === 'enabled',
+        );
+  return {
+    rules: [...retained, ...(draft?.proposed_triggers ?? [])],
+    preserveSchedule: retained.some(({ source }) => source.kind === 'schedule'),
+  };
+}
+
 /** Free-form intent or program changes cannot establish a narrower private use. */
 export async function jobConsentScope(
   tx: Tx,
   workspace: string,
   version: JobVersion,
-  rules: Rule[],
+  { rules, preserveSchedule }: { rules: Rule[]; preserveSchedule: boolean },
 ) {
+  // Preserved schedules keep their pending ticks and the zone that produced them.
   const [settings] = rules.some(({ source }) => source.kind === 'schedule')
-    ? await tx<{ zone: string }[]>`select coalesce(settings->>'timeZone','UTC') as zone
-        from workspaces where id=${workspace}`
+    ? await tx<{ zone: string }[]>`select
+        coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as zone
+        from workspaces w left join job_plans p on p.workspace_id=w.id and p.id=${
+          preserveSchedule ? version.plan_id : null
+        }
+        left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+        where w.id=${workspace}`
     : [];
   return {
     use: requestHash({

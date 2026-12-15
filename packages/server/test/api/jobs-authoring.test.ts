@@ -1843,16 +1843,18 @@ it('binds scheduled account access to the reviewed zone and keeps published tick
       workspace: f.workspace.id,
       body: { timeZone },
     });
+  const scheduledVersion = {
+    ...version,
+    grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+  };
+  const rule = { mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1-5' } } as const;
   const draft = await json<JobDraftReference>(
     f.browser(
       '/v1/job-drafts',
       {
         kind: 'shared',
-        version: {
-          ...version,
-          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
-        },
-        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1-5' } }],
+        version: scheduledVersion,
+        triggers: [rule],
       },
       f.named.cookie,
       randomUUID(),
@@ -1877,9 +1879,39 @@ it('binds scheduled account access to the reviewed zone and keeps published tick
     await db.owner`select id,next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`;
   expect(before).toHaveLength(1);
   await json(setZone('Asia/Jerusalem'));
+  const edit = await json<JobDraftReference>(
+    f.browser(
+      '/v1/job-drafts',
+      {
+        kind: 'shared',
+        target: { planId: draft.planId, expectedActiveVersionId: draft.versionId },
+        version: { ...scheduledVersion, description: 'Updated summary' },
+      },
+      f.named.cookie,
+      randomUUID(),
+    ),
+    202,
+  );
+  await validate(f, edit);
+  expect((await review(f, edit, f.named.cookie)).reusableConsent).toBe(true);
+  await json(f.browser(`/v1/job-drafts/${edit.draftId}/publish`, {}, f.named.cookie));
+  expect(
+    await db.owner`select consent_scope->>'zone' as zone from job_plan_versions
+    where id=${edit.versionId}`,
+  ).toEqual([{ zone: 'America/New_York' }]);
   expect(
     await db.owner`select id,next_tick_at,due_at from job_triggers where plan_id=${draft.planId}`,
   ).toEqual(before);
+  const expectedVersionId = edit.versionId;
+  const plan = `/v1/job-plans/${draft.planId}`;
+  const activeSchedule = () => db.owner`select id,
+    to_char(next_tick_at at time zone 'America/New_York','HH24:MI') as hour
+    from job_triggers where plan_id=${draft.planId} and status='enabled'`;
+  await json(f.browser(`${plan}/pause`, { expectedVersionId }));
+  await db.owner`update job_triggers set next_tick_at='2000-01-01',due_at='2000-01-01'
+    where id=${before[0]?.id}`;
+  await json(f.browser(`${plan}/resume`, { expectedVersionId }));
+  expect(await activeSchedule()).toEqual([{ id: before[0]?.id, hour: '09:00' }]);
   const rules = `/v1/job-plans/${draft.planId}/triggers`;
   const disabled = await f.app.v1(`${rules}/${before[0]?.id}`, {
     method: 'DELETE',
@@ -1887,16 +1919,9 @@ it('binds scheduled account access to the reviewed zone and keeps published tick
     workspace: f.workspace.id,
   });
   expect(disabled.status).toBe(204);
-  await json(
-    f.browser(rules, {
-      expectedVersionId: draft.versionId,
-      mode: 'start',
-      source: { kind: 'schedule', cron: '0 9 * * 1-5' },
-    }),
+  const recreated = await json<{ id: string }>(
+    f.browser(rules, { expectedVersionId, ...rule }),
     201,
   );
-  expect(
-    await db.owner`select to_char(next_tick_at at time zone 'America/New_York','HH24:MI') as hour
-    from job_triggers where plan_id=${draft.planId} and status='enabled'`,
-  ).toEqual([{ hour: '09:00' }]);
+  expect(await activeSchedule()).toEqual([{ id: recreated.id, hour: '09:00' }]);
 });

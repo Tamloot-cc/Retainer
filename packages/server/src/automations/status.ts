@@ -11,7 +11,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { loadBulkReview } from '../jobs/bulk-reviews.js';
-import { jobConsentScope, reusableJobConsent } from '../jobs/consent.js';
+import { jobConsentScope, jobPublicationRules, reusableJobConsent } from '../jobs/consent.js';
 import {
   draftCanActivate,
   findJobDraft,
@@ -19,7 +19,6 @@ import {
   jobDraftState,
   routingReviewStale,
 } from '../jobs/drafts.js';
-import { currentRouting } from '../jobs/edit-routing.js';
 import { readJobPreview } from '../jobs/previews.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { SavedControl } from './controls.js';
@@ -351,16 +350,8 @@ export async function requestStatus(
         const member = candidate?.grant_ceiling.triggerMember?.userId;
         const requested = candidate?.consent_requested_by && !candidate.consent_declined_at;
         if (member && requested && candidate) {
-          const triggers =
-            draft.routing_review?.kind === 'replace'
-              ? []
-              : (await currentRouting(tx, workspaceId, draft.plan_id)).triggers.filter(
-                  ({ status }) => status === 'enabled',
-                );
-          const scope = await jobConsentScope(tx, workspaceId, candidate, [
-            ...triggers,
-            ...draft.proposed_triggers,
-          ]);
+          const rules = await jobPublicationRules(tx, workspaceId, draft.plan_id, draft);
+          const scope = await jobConsentScope(tx, workspaceId, candidate, rules);
           if (!(await reusableJobConsent(tx, workspaceId, candidate, scope))) {
             state = 'needs_consent';
             requireStep('Waiting for the account owner to decide.');

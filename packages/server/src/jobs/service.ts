@@ -121,6 +121,7 @@ import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk
 import {
   type JobTriggerSpec,
   jobConsentScope,
+  jobPublicationRules,
   normalizeTrigger,
   reusableJobConsent,
   ruleScope,
@@ -979,8 +980,9 @@ export class Jobs {
         !routeStale && status.state === 'pending' && status.validation.status === 'valid';
       // Approving a shared plan's version moves its live jobs to it (§10.3).
       const liveJobs = plan.kind === 'shared' ? await liveJobCount(tx, workspaceId, plan.id) : 0;
-      const rules = await this.consentRules(tx, workspaceId, plan.id, draft);
-      const scope = named && ready && (await jobConsentScope(tx, workspaceId, version, rules));
+      const publicationRules = await jobPublicationRules(tx, workspaceId, plan.id, draft);
+      const scope =
+        named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
       const reusable = !!(scope && (await reusableJobConsent(tx, workspaceId, version, scope)));
       const publisherBlocker =
         plan.kind === 'shared' && ready
@@ -1279,7 +1281,7 @@ export class Jobs {
               tx,
               caller.workspaceId,
               version,
-              await this.consentRules(tx, caller.workspaceId, planId, review),
+              await jobPublicationRules(tx, caller.workspaceId, planId, review),
             )
           : null;
         const versionDigest = jobReviewDigest(current);
@@ -1292,17 +1294,6 @@ export class Jobs {
       }
       return this.version(tx, caller.workspaceId, planId, versionId);
     });
-  }
-
-  private async consentRules(tx: Tx, workspace: string, plan: string, review?: JobDraftRow) {
-    return [
-      ...(review?.routing_review?.kind === 'replace'
-        ? []
-        : (await currentRouting(tx, workspace, plan)).triggers.filter(
-            ({ status }) => status === 'enabled',
-          )),
-      ...(review?.proposed_triggers ?? []),
-    ];
   }
 
   private async saveConsent(
@@ -1471,9 +1462,17 @@ export class Jobs {
         await requireInboundLine(tx, workspaceId, existingInbound, false);
       }
       const named = version.grant_ceiling.triggerMember;
-      const startRules = await this.consentRules(tx, workspaceId, planId, review);
+      const publicationRules = await jobPublicationRules(tx, workspaceId, planId, review);
+      if (!review && publicationRules.preserveSchedule && plan.active_version_id) {
+        const active = await this.version(tx, workspaceId, planId, plan.active_version_id);
+        if (active.consent_scope?.zone)
+          throw conflict(
+            'job_routing_review_required',
+            'Prepare a draft to review the existing schedule before publishing.',
+          );
+      }
       if (named && review && !version.consent_withdrawn_at) {
-        const scope = await jobConsentScope(tx, workspaceId, version, startRules);
+        const scope = await jobConsentScope(tx, workspaceId, version, publicationRules);
         if (!version.consented_by) {
           const existing = await reusableJobConsent(tx, workspaceId, version, scope);
           if (
@@ -1513,7 +1512,7 @@ export class Jobs {
         named?.userId ?? publisher.userId,
       );
       if (blocker) throw forbidden(blocker);
-      if (startRules.some((trigger) => trigger.mode === 'start')) {
+      if (publicationRules.rules.some((trigger) => trigger.mode === 'start')) {
         validateInput(inputSchema.parse(version.input_schema), {});
         if (!named)
           throw conflict(
@@ -3414,15 +3413,18 @@ export async function setPlanPause(
     for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
     return;
   }
-  const [workspace] = await tx<{ time_zone: string }[]>`
-      select coalesce(settings->>'timeZone','UTC') as time_zone from workspaces where id=${workspaceId}`;
+  const [configuration] = await tx<{ time_zone: string }[]>`select
+      coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
+      from job_plans p join workspaces w on w.id=p.workspace_id
+      left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+      where p.workspace_id=${workspaceId} and p.id=${plan.id}`;
   const now = await jobClock(tx);
   const schedules = await tx<{ id: string; cron: string }[]>`
       select id,source_spec->>'cron' as cron from job_triggers where workspace_id=${workspaceId}
         and plan_id=${plan.id} and status='enabled' and source_kind='schedule' and next_tick_at<=${now}
       order by id for update`;
   for (const schedule of schedules) {
-    const next = nextInZone(schedule.cron, now, workspace?.time_zone ?? 'UTC');
+    const next = nextInZone(schedule.cron, now, configuration?.time_zone ?? 'UTC');
     await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)}
         where id=${schedule.id}`;
   }
