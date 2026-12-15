@@ -312,7 +312,6 @@ test('Back from a full record restores a filtered, sorted grid and revalidates s
     r.keys.user,
   );
   await refreshVisiblePage(page);
-  await page.getByRole('button', { name: 'View: All people' }).click();
   await page.getByText('All titles', { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`view=${newView.id}`));
   await page.goBack();

@@ -12,6 +12,7 @@ import {
   hasChanges,
   monthDays,
   movedTo,
+  orderedTabs,
   parseMonth,
   rangeCondition,
   sortParam,
@@ -242,4 +243,14 @@ describe('calendar', () => {
       new Date(2026, 10, 20, 9, 30).toISOString(),
     );
   });
+});
+
+it('reconciles personal tab order with added, hidden and removed views', () => {
+  const tabs = [{ id: '' }, { id: 'calendar' }, { id: 'new' }];
+  expect(orderedTabs(tabs, ['calendar', 'gone', 'calendar', null, ''])).toEqual([
+    tabs[1],
+    tabs[0],
+    tabs[2],
+  ]);
+  expect(orderedTabs(tabs, {})).toEqual(tabs);
 });

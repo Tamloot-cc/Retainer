@@ -13,11 +13,17 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
+  ArrowLeft,
+  ArrowRight,
   CalendarDays,
   ChevronDown,
+  Ellipsis,
+  ListChecks,
   Lock,
   type LucideIcon,
   MessageSquarePlus,
+  Pin,
+  PinOff,
   Plus,
   Settings2,
   SlidersHorizontal,
@@ -25,9 +31,10 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
+import { cn } from '../../ui/core.js';
 import {
   Button,
   Checkbox,
@@ -55,24 +62,24 @@ import {
   Segmented,
   SelectMenu,
   Textarea,
-  Truncate,
 } from '../../ui/index.js';
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import type { ColumnPrefs } from './list-state.js';
-import { aggregateLabel } from './list-state.js';
+import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
+import type { MobilePanel } from './view-tools.js';
 import {
-  applyChange,
   boardGroups,
   type FieldLayout,
   KIND_LABELS,
   LAYOUT_FIELDS,
   layoutFields,
+  orderedTabs,
   toggleHidden,
   ViewSaves,
   viewsKey,
 } from './views-state.js';
 
-export const KIND_ICONS: Record<SavedViewKind, LucideIcon> = {
+const KIND_ICONS: Record<SavedViewKind, LucideIcon> = {
   table: Table2,
   board: SquareKanban,
   calendar: CalendarDays,
@@ -94,7 +101,7 @@ function useUpdateViews(object: ObjectView) {
 const inFlight = new Map<string, ViewSaves>();
 
 /**
- * Every change to a saved view goes through here: it shows at once, and the
+ * Every change to a saved view goes through here: the
  * server's copy replaces it once that copy is known to be the final one
  * (`ViewSaves`). Throws what the save threw.
  */
@@ -111,7 +118,7 @@ export function useSaveView(object: ObjectView) {
           key,
           (old) => old && { views: old.views.map((v) => (v.id === id ? update(v) : v)) },
         );
-      replace((v) => applyChange(v, change));
+
       const saves = inFlight.get(id) ?? new ViewSaves();
       inFlight.set(id, saves);
       saves.start();
@@ -131,112 +138,349 @@ export function useSaveView(object: ObjectView) {
   );
 }
 
-/** The current view's name; opens the list of views and what can be done with them. */
 export function ViewSwitcher({
   object,
+  phone,
+  searchField,
   views,
   current,
   writable,
+  calendar,
+  pinned,
+  onPin,
+  onDetails,
+  details,
+  draft,
   onSelect,
   onNew,
-  newWithAgent = false,
+  newWithAgent,
   onEdit,
   onEditAgent,
   onDelete,
 }: {
   object: ObjectView;
+  phone: boolean;
+  searchField: React.ReactNode;
   views: SavedView[];
   current: SavedView | undefined;
   writable: boolean;
-  onSelect: (id: string | undefined) => void;
+  calendar?: boolean;
+  pinned: string | null;
+  onPin: (id: string | null) => void;
+  details: boolean;
+  onDetails: () => void;
+  draft: boolean;
+  onSelect: (id: string) => void;
   onNew: () => void;
   /** Links to the chat's starter for a new view (chat-builds.md §5.2); false without the agent. */
-  newWithAgent?: boolean;
+  newWithAgent: boolean;
   onEdit: () => void;
   onEditAgent?: () => void;
   onDelete: () => void;
 }) {
-  const Icon = current ? KIND_ICONS[current.kind] : Table2;
+  const strip = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const selected = draft ? 'draft' : (current?.id ?? (calendar ? 'calendar' : ''));
+  const { session } = useWorkspace();
+  const orderKey = `retainer:view-order:v1:${session.workspace.id}:${session.actor.id}:${object.nameSingular}`;
+  const [order, setOrder] = useState<unknown>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(orderKey) ?? '[]');
+    } catch {
+      return [];
+    }
+  });
+  const dragged = useRef<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const focusSelected = useRef(false);
+  function choose(id: string) {
+    if (id === selected) return;
+    focusSelected.current = true;
+    onSelect(id);
+  }
+  const available: {
+    id: string;
+    name: string;
+    kind: SavedViewKind;
+    description?: string | null;
+    visibility?: SavedViewVisibility;
+  }[] = [
+    { id: '', name: allLabel(object), kind: 'table' },
+    ...(calendar === undefined
+      ? []
+      : [{ id: 'calendar', name: 'Calendar', kind: 'calendar' as const }]),
+    ...views,
+  ];
+  const tabs = orderedTabs(available, order);
+  const ids = tabs.map((tab) => tab.id);
+  const index = ids.indexOf(selected);
+  if (draft && current) tabs.push({ ...current, id: 'draft' });
+  function move(from: string, to: string) {
+    const next = moveTab(ids, from, to);
+    if (next === ids) return;
+    setOrder(next);
+    try {
+      localStorage.setItem(orderKey, JSON.stringify(next));
+    } catch {
+      /* Keep the order for this visit. */
+    }
+  }
+  function endDrag() {
+    dragged.current = null;
+    setTarget(null);
+  }
+
+  // Re-measure when labels or selection change even if the outer width is fixed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rendered tabs determine scrollWidth.
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (!node) return;
+    if (focusSelected.current) {
+      node.querySelector<HTMLButtonElement>('[aria-current]')?.focus({ preventScroll: true });
+      focusSelected.current = false;
+    }
+    function measure() {
+      if (!node) return;
+      setCompact((node.parentElement?.clientWidth ?? node.clientWidth) < (phone ? 380 : 230));
+      setOverflow(node.scrollWidth > node.clientWidth);
+      node.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    if (node.parentElement) observer.observe(node.parentElement);
+    return () => observer.disconnect();
+  }, [selected, views, compact, phone, order]);
+  const choices = (
+    <MenuChoices value={selected} onChange={choose}>
+      {tabs.map((tab) => (
+        <MenuChoice
+          key={tab.id}
+          value={tab.id}
+          end={
+            tab.id === pinned ? (
+              <Pin size={13} />
+            ) : tab.visibility === 'private' ? (
+              <Lock size={13} />
+            ) : undefined
+          }
+        >
+          <IconLabel icon={KIND_ICONS[tab.kind]}>{tab.name}</IconLabel>
+        </MenuChoice>
+      ))}
+    </MenuChoices>
+  );
+  return (
+    <div className="relative flex min-w-0 flex-1 items-center self-end">
+      <div
+        ref={strip}
+        className={cn(
+          'flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]',
+          compact && 'w-full max-w-[240px]',
+        )}
+      >
+        {/* Max-content keeps equal tracks sized to the longest tab even when the strip scrolls. */}
+        <div
+          className={
+            compact ? 'w-full' : 'grid w-max shrink-0 grid-flow-col auto-cols-[minmax(168px,1fr)]'
+          }
+        >
+          {tabs.map((tab) => {
+            const active = selected === tab.id;
+            if (compact && !active) return null;
+            const Icon = pinned === tab.id ? Pin : KIND_ICONS[tab.kind];
+            const label = active ? `View: ${tab.name}` : tab.name;
+            const button = (
+              <Button
+                variant="ghost"
+                size="small"
+                touch
+                key={tab.id}
+                draggable={!compact && tab.id !== 'draft' && ids.length > 1}
+                onDragStart={(event) => {
+                  dragged.current = tab.id;
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', tab.name);
+                }}
+                onDragOver={(event) => {
+                  if (dragged.current === null || tab.id === 'draft') return;
+                  event.preventDefault();
+                  setTarget(tab.id);
+                }}
+                onDrop={(event) => {
+                  if (dragged.current === null || tab.id === 'draft') return;
+                  event.preventDefault();
+                  move(dragged.current, tab.id);
+                  endDrag();
+                }}
+                onDragEnd={endDrag}
+                aria-current={active ? 'page' : undefined}
+                aria-label={label}
+                tooltip={[
+                  tab.name,
+                  tab.description,
+                  tab.visibility === 'private' ? 'Only you' : '',
+                  pinned === tab.id ? 'Pinned default' : '',
+                  active ? 'View menu' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                className={cn(
+                  'h-9 md:h-9 min-w-0 max-w-[240px] gap-1.5 rounded-b-none rounded-t-lg border border-transparent px-3 focus-visible:-outline-offset-2',
+                  active &&
+                    'border-border border-b-transparent bg-background text-foreground [&>svg:first-child]:text-primary',
+                  target === tab.id && 'ring-2 ring-inset ring-primary',
+                  compact && 'w-full px-1.5 @max-[23rem]/view:gap-1',
+                )}
+                onClick={active ? undefined : () => choose(tab.id)}
+              >
+                <Icon size={14} aria-hidden className={!phone && compact ? 'hidden' : undefined} />
+                <span className="truncate">{tab.name}</span>
+                {tab.visibility === 'private' && (
+                  <Lock
+                    size={11}
+                    aria-hidden
+                    className={!phone && compact ? 'hidden' : undefined}
+                  />
+                )}
+                <ChevronDown size={13} aria-hidden className={active ? undefined : 'invisible'} />
+              </Button>
+            );
+            if (!active) return button;
+            return (
+              <Menu openOnClick key={tab.id} label="View actions" trigger={button}>
+                <div className="px-2 py-1 text-xs text-muted-foreground wrap-anywhere">
+                  {tab.name}
+                </div>
+                {!draft && (
+                  <MenuAction onSelect={() => onPin(pinned === selected ? null : selected)}>
+                    {pinned === selected ? <PinOff size={14} /> : <Pin size={14} />}
+                    {pinned === selected ? 'Unpin default view' : 'Pin as default'}
+                  </MenuAction>
+                )}
+                {!draft && ids.length > 1 && (
+                  <>
+                    <MenuAction
+                      disabled={index <= 0}
+                      onSelect={() => move(selected, ids[index - 1] ?? selected)}
+                    >
+                      <ArrowLeft size={14} className="rtl:rotate-180" />
+                      Move earlier
+                    </MenuAction>
+                    <MenuAction
+                      disabled={index < 0 || index >= ids.length - 1}
+                      onSelect={() => move(selected, ids[index + 1] ?? selected)}
+                    >
+                      <ArrowRight size={14} className="rtl:rotate-180" />
+                      Move later
+                    </MenuAction>
+                  </>
+                )}
+                {current && (
+                  <MenuAction onSelect={onDetails}>
+                    <ListChecks size={14} />
+                    {details ? 'Hide view settings' : 'Show view settings'}
+                  </MenuAction>
+                )}
+                {onEditAgent && (
+                  <MenuAction onSelect={onEditAgent}>
+                    <MessageSquarePlus size={14} />
+                    Edit with the agent
+                  </MenuAction>
+                )}
+                {current && writable && !draft && (
+                  <>
+                    <MenuAction onSelect={onEdit}>
+                      <Settings2 size={14} />
+                      Edit view…
+                    </MenuAction>
+                    <MenuAction destructive onSelect={onDelete}>
+                      <Trash2 size={14} />
+                      Delete view…
+                    </MenuAction>
+                  </>
+                )}
+                {(compact || (phone && overflow)) && tabs.length > 1 && (
+                  <>
+                    <MenuSeparator />
+                    {choices}
+                  </>
+                )}
+              </Menu>
+            );
+          })}
+        </div>
+      </div>
+      {overflow && !phone && !compact && (
+        <Menu
+          label="Views"
+          trigger={
+            <Button variant="ghost" size="icon" touch className="shrink-0" aria-label="All views">
+              <Ellipsis size={16} />
+            </Button>
+          }
+        >
+          {choices}
+        </Menu>
+      )}
+      {writable && <AddView object={object} onNew={onNew} agent={newWithAgent} />}
+      <div
+        className={
+          phone
+            ? 'contents'
+            : '@container/space relative flex h-9 flex-1 items-center pointer-coarse:h-11'
+        }
+      >
+        {searchField}
+      </div>
+    </div>
+  );
+}
+
+function AddView({
+  object,
+  onNew,
+  agent,
+}: {
+  object: ObjectView;
+  onNew: () => void;
+  agent: boolean;
+}) {
   return (
     <Menu
-      label="Views"
+      label="Add view"
       trigger={
         <Button
-          size="small"
-          aria-label={`View: ${current?.name ?? allLabel(object)}`}
+          variant="ghost"
+          size="icon"
           touch
-          className="min-w-0 max-w-64 justify-start"
+          className="shrink-0 rounded-b-none rounded-t-lg"
+          aria-label="Add view"
         >
-          <Icon size={14} aria-hidden className="@max-[19rem]/view:hidden" />
-          <Truncate>{current?.name ?? allLabel(object)}</Truncate>
-          <ChevronDown size={14} aria-hidden />
+          <Plus size={16} />
         </Button>
       }
     >
-      <MenuChoices value={current?.id ?? ''} onChange={(id) => onSelect(id || undefined)}>
-        <MenuChoice value="">
-          <IconLabel icon={Table2}>{allLabel(object)}</IconLabel>
-        </MenuChoice>
-        {views.map((v) => (
-          <MenuChoice
-            key={v.id}
-            value={v.id}
-            end={
-              v.visibility === 'private' ? (
-                <Lock size={12} role="img" aria-label="Only you" />
-              ) : undefined
-            }
-          >
-            <div className="min-w-0">
-              <IconLabel icon={KIND_ICONS[v.kind]}>{v.name}</IconLabel>
-              {v.description && (
-                <p className="truncate pl-6 text-xs text-muted-foreground">{v.description}</p>
-              )}
-            </div>
-          </MenuChoice>
-        ))}
-      </MenuChoices>
-      {onEditAgent && (
-        <>
-          <MenuSeparator />
-          <MenuAction onSelect={onEditAgent}>Edit with the agent</MenuAction>
-        </>
+      <MenuAction onSelect={onNew}>
+        <Plus size={14} />
+        New view…
+      </MenuAction>
+      {agent && (
+        <MenuLink>
+          <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
+            <MessageSquarePlus size={14} />
+            Ask the agent to create a view…
+          </Link>
+        </MenuLink>
       )}
-      {writable ? (
-        <>
-          <MenuSeparator />
-          {newWithAgent ? (
-            <MenuLink>
-              <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
-                <MessageSquarePlus size={14} />
-                New view with the agent
-              </Link>
-            </MenuLink>
-          ) : null}
-          <MenuAction onSelect={onNew}>
-            <Plus size={14} />
-            New view…
-          </MenuAction>
-          {current ? (
-            <>
-              <MenuAction onSelect={onEdit}>
-                <Settings2 size={14} />
-                Edit view…
-              </MenuAction>
-              <MenuAction destructive onSelect={onDelete}>
-                <Trash2 size={14} />
-                Delete view…
-              </MenuAction>
-            </>
-          ) : null}
-        </>
-      ) : null}
     </Menu>
   );
 }
 
 /** A field to group a board by, or to place a calendar by. */
-export function FieldChoice({
+function FieldChoice({
   object,
   kind,
   value,
@@ -531,12 +775,14 @@ const HEADER_OPS: AggregateOp[] = ['sum', 'avg', 'min', 'max'];
 
 /** A board's or calendar's settings: its field, and for a board its columns and their total. */
 export function ViewOptions({
+  mobile,
   object,
   view,
   onChange,
 }: {
   object: ObjectView;
   view: SavedView;
+  mobile?: MobilePanel;
   onChange: (change: UpdateViewInput) => void;
 }) {
   const group = object.fields.find((f) => f.name === view.groupBy);
@@ -556,11 +802,11 @@ export function ViewOptions({
       label={`${KIND_LABELS[view.kind]} options`}
       align="end"
       trigger={
-        <Button variant="ghost" size="small">
-          <SlidersHorizontal size={14} />
-          Options
+        <Button variant="ghost" size="icon" touch aria-label={`${KIND_LABELS[view.kind]} options`}>
+          <SlidersHorizontal size={16} />
         </Button>
       }
+      {...mobile}
     >
       <PanelHeader title={`${KIND_LABELS[view.kind]} options`} />
       <PanelBody>

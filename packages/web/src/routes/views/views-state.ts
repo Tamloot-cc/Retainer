@@ -26,7 +26,7 @@ import { encodeFilter, parseColumnPrefs, parseListSearch } from './list-state.js
 // on top of the view. `{}` and `[]` mean "none", where the view has some.
 // ---------------------------------------------------------------------------
 
-export type ListOverrides = { filter?: string; sort?: string };
+type ListOverrides = { filter?: string; sort?: string };
 
 /** The filter and sort the screen runs: the URL's where it has its own, else the view's. */
 export function effectiveSearch(saved: SavedView | undefined, search: ListOverrides) {
@@ -270,4 +270,19 @@ export function timeOf(field: FieldView, value: unknown): string | undefined {
   if (field.type !== 'date_time' || typeof value !== 'string') return undefined;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : clockTime(date);
+}
+
+/** Keep only available tabs and append new ones in their original order. */
+export function orderedTabs<T extends { id: string }>(tabs: T[], order: unknown): T[] {
+  if (!Array.isArray(order)) return tabs;
+  const remaining = new Map(tabs.map((tab) => [tab.id, tab]));
+  const result: T[] = [];
+  for (const id of order) {
+    const tab = remaining.get(id);
+    if (tab) {
+      result.push(tab);
+      remaining.delete(id);
+    }
+  }
+  return [...result, ...remaining.values()];
 }

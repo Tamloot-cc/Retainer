@@ -48,6 +48,21 @@
 - Make ongoing work and its outcome easy to find after navigation.
   Distinguish pending changes from confirmed results.
 
+## Layout stability
+
+- Preserve spatial continuity during interaction. At a given viewport size,
+  controls that remain available should keep their position and hit area as
+  users change state. A second click in the same place should still reach
+  the same target.
+- Reserve space for state indicators, optional actions and loading feedback.
+  Open transient controls in free space or an overlay. Keep the surrounding
+  layout anchored when tabs, toolbars or selection states change.
+- When content must move, keep the initiating control in place and limit
+  reflow to the region the user explicitly expanded or changed. Scroll only
+  as far as needed to reveal an offscreen target.
+- Check this on desktop and touch. Compare the bounding boxes of persistent
+  controls and the content edge before and after each interaction.
+
 ## Buttons and actions
 
 - Use links to navigate and buttons to act.

@@ -462,16 +462,20 @@ A saved view (`ARCHITECTURE.md` 1.4) is a named filter, sort and column
 set for one object, shown as a table, a board or a calendar. Source:
 `GET /v1/objects/:object/views`.
 
-- **Switcher.** The toolbar's first control names the open view and lists
-  "All {objects}" (the plain list of 5.3) and every view the caller can
-  see; private views carry a lock. With `write` it also offers New view,
-  Edit view and Delete view. New view copies the filter, sort and columns
+- **Tabs.** The plain list, the built-in event calendar and saved views share
+  one row. Tabs use the longest label, bounded to 168–240 px. Overflow scrolls
+  and has an all-views menu. Narrow screens use the active tab to switch views
+  and group tools under **…** with the active filter count. Drag tabs or use
+  **Move earlier** and **Move later** to reorder them locally for this account.
+  The active tab offers **Pin as default**, settings and, with write access,
+  editing and deletion. **+** offers creation directly or with an available
+  agent. New view copies the filter, sort and columns
   on screen, and asks for a name, a layout (Table, Board, Calendar), the
   field the layout needs, and who can see it. Only a view's creator can
   change who can see it.
 - **State.** The open view is `?view=`. The last view used per object is
   remembered in `localStorage` (`retainer:view:v1:{workspace}:{object}`)
-  and reopened from the sidebar. A failed read keeps the current view settings
+  and reopened from the sidebar unless a pinned default takes precedence. A failed read keeps the current view settings
   if available. People can retry an unavailable view or explicitly choose
   Show all. A successful read confirms when a view is missing. The server
   repairs a view when the schema changes under it. Anything a read still
@@ -482,8 +486,8 @@ set for one object, shown as a table, a board or a calendar. Source:
   the view's value clears the parameter. While they differ, the toolbar
   shows **Reset** and, with `write`, **Save view**, which writes them to
   the view. Without a view, a filter or sort offers **Save as view…**.
-  Column changes on a view save to it directly; keys that can't write keep
-  them for the session.
+  Changes to saved columns, board options and calendar fields also wait for
+  **Save view**. Moving a record still changes that record immediately.
 - **Board.** One column per option of a single-select field, in option
   order, then "No {field}" if the field is optional. Each column pages on its own (25 at a time, "Show
   more"), shows its count, and can show a sum, average, min or max of a
@@ -497,8 +501,8 @@ set for one object, shown as a table, a board or a calendar. Source:
   relation or date. A relation board has columns for the linked records,
   with a separate column for unlinked records. Non-select groupings show
   up to 50 groups, then Other or Earlier for the remaining records.
-- **View settings.** The description appears in the switcher and can be edited
-  in the dialog. The summary shows grouping, sort, columns, saved search
+- **View settings.** The tab tooltip shows the description. **Show view settings**
+  reveals grouping, sort, columns, saved search
   and filters the regular chips cannot show. Removing a setting is an
   unsaved change until **Save view** is pressed.
 - **Prepared views.** A view draft from chat or MCP previews real records or

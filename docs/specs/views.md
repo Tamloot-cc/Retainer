@@ -363,8 +363,8 @@ queries at once.
 
 ### 6.2 The settings summary
 
-Under the toolbar, every view shows one line of its settings in plain
-words, built from the view, not written by the agent:
+**Show view settings** on the active tab reveals the settings under the
+toolbar. The app builds this summary from the view.
 
 > Grouped by Company · Sorted by Amount, largest first · Close date is this
 > quarter · Stage is Lead, Qualified or Proposal · Matching "renewal"
@@ -376,10 +376,10 @@ words, built from the view, not written by the agent:
   part and goes whole.
 - **Filters** that fit the chips stay chips. Anything else (an `or`, a
   `not`, `within`) shows as a sentence in the summary: "Stage is Lead or
-  Owner is empty". The filter menu says "This view has a filter the menu
+  Owner is empty". The filter menu lists all active conditions, supports
+  removing a condition or clearing all, and says "This view has a filter the menu
   can't edit" and offers **Edit with the agent**.
-- **The description** shows under the view's name in the switcher and as
-  the summary's tooltip.
+- **The description** appears in the tab tooltip.
 - **Edit with the agent** on the view menu opens a new chat whose first
   message, written by the web app, carries the view as a `retainer-view`
   fence and any `issues` ("Change my view 'Hot leads'"), as for a

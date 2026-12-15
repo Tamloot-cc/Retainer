@@ -36,6 +36,27 @@ const groupedDraft = {
 test.describe('custom filters in saved views', () => {
   test.use({ workspaceTemplate: 'sales' });
 
+  test('omits agent actions from the view and filter menus without an agent', async ({
+    page,
+    retainer: r,
+  }) => {
+    const view = await r.request('/objects/deal/views', {
+      name: 'Open proposals',
+      kind: 'table',
+      filter: { not: { stage: 'lost' } },
+    });
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/o/deal?view=${view.id}`);
+    await page.getByRole('button', { name: 'View: Open proposals' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Show view settings' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Edit with the agent' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Add a filter' });
+    await expect(panel.getByText('This view has a filter the menu can’t edit.')).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Edit with agent' })).toHaveCount(0);
+  });
+
   test('can clear two custom filters with no ordinary filter', async ({ page, retainer }) => {
     await retainer.request('/objects/deal/records', {
       values: { name: 'Closed deal', stage: 'won' },
@@ -51,6 +72,8 @@ test.describe('custom filters in saved views', () => {
     await signIn(page, retainer.url, retainer.keys.user);
     await page.goto(`${retainer.url}/app/o/deal?view=${view.id}`);
     await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'View: Open proposals' }).click();
+    await page.getByRole('menuitem', { name: 'Show view settings' }).click();
     await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toBeVisible();
   });
@@ -281,7 +304,7 @@ test.describe('relation boards', () => {
 test.describe('the views starter', () => {
   test.use({ agentFixture: true, workspaceTemplate: 'sales' });
 
-  test('New view with the agent opens the chat’s starter for the object', async ({
+  test('Ask the agent to create a view opens the chat’s starter for the object', async ({
     page,
     retainer,
   }) => {
@@ -291,9 +314,9 @@ test.describe('the views starter', () => {
     });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.goto(`${retainer.url}/app/o/deal`);
-    await page.getByRole('button', { name: /^View: / }).click();
+    await page.getByRole('button', { name: 'Add view' }).click();
     await expect(page.getByRole('menuitem', { name: 'New view…' })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'New view with the agent' }).click();
+    await page.getByRole('menuitem', { name: 'Ask the agent to create a view' }).click();
     await expect(page).toHaveURL(/\/chat\?new=view&object=deal$/);
     await expect(page.getByText(/Save it to keep it/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove View · Deals skill' })).toBeVisible();
@@ -304,4 +327,191 @@ test.describe('the views starter', () => {
     await expect(page.getByLabel('You')).toContainText('Use the "deal" record type.');
     await expect(page.getByText(/Which one should I draft\?/)).toBeVisible();
   });
+});
+
+test('overflow keeps the selected tab in sight and a pin takes precedence over the last visit', async ({
+  page,
+  retainer: r,
+}) => {
+  for (let i = 1; i <= 10; i++) {
+    await r.request('/objects/person/views', { name: `Follow-up group ${i}`, kind: 'table' });
+  }
+  await signIn(page, r.url, r.keys.user);
+  const url = `${r.url}/app/o/person`;
+  await page.goto(url);
+  const controls = page.getByRole('group', { name: 'View controls' });
+  await controls.getByRole('button', { name: 'All views' }).click();
+  await page.getByRole('menuitemradio', { name: 'Follow-up group 10' }).click();
+  const selected = controls.getByRole('button', { name: 'View: Follow-up group 10' });
+  await expect(selected).toBeInViewport({ ratio: 0.99 });
+  await selected.click();
+  await page.getByRole('menuitem', { name: 'Pin as default' }).click();
+  await controls.getByRole('button', { name: 'All views' }).click();
+  await page.getByRole('menuitemradio', { name: 'All people' }).click();
+  await expect(controls.getByRole('button', { name: 'View: All people' })).toBeVisible();
+  await page.goto(url);
+  await expect(selected).toBeInViewport({ ratio: 0.99 });
+  await selected.click();
+  await page.getByRole('menuitem', { name: 'Unpin default view' }).click();
+  const before = await controls.boundingBox();
+  await controls.getByRole('button', { name: 'Search this view' }).click();
+  await expect(controls.getByRole('searchbox')).toBeFocused();
+  expect((await controls.boundingBox())?.height).toBe(before?.height);
+});
+
+test.describe('view toolbar layout stability', () => {
+  test.use({ workspaceTemplate: 'sales' });
+  test('search, pins and layout changes preserve control hit areas', async ({
+    page,
+    retainer: r,
+  }) => {
+    await r.request('/objects/deal/views', { name: 'Stages', kind: 'board', groupBy: 'stage' });
+    await r.request('/objects/deal/views', {
+      name: 'Upcoming',
+      kind: 'calendar',
+      dateField: 'closeDate',
+    });
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/o/deal`);
+    const group = page.getByRole('group', { name: 'View controls' });
+    const button = (name: string) => group.getByRole('button', { name, exact: true });
+    const labels = ['All deals', 'Stages', 'Upcoming'];
+    const targets = [
+      ...labels.map((name) => group.getByText(name, { exact: true })),
+      ...['Add view', 'Search this view', 'Filter', 'Sort'].map(button),
+    ];
+    const boxes = () =>
+      Promise.all(
+        targets.map((target) =>
+          target.evaluate((el) => {
+            const { x, y, width, height } = (el.closest('button') ?? el).getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        ),
+      );
+    await expect(button('Upcoming')).toBeVisible();
+    const initial = await boxes();
+    expect(new Set(initial.slice(0, labels.length).map((box) => box.width)).size).toBe(1);
+    const left = (name: string) => button(name).evaluate((el) => el.getBoundingClientRect().left);
+    expect(await left('Search this view')).toBeLessThan(await left('Filter'));
+    await button('Search this view').click();
+    await expect(group.getByRole('searchbox')).toBeFocused();
+    expect(await boxes()).toEqual(initial);
+    await page.keyboard.press('Escape');
+    const columns = await button('Columns and row height').boundingBox();
+    await button('Stages').click();
+    await expect(button('Board options')).toBeVisible();
+    expect(await button('Card fields').boundingBox()).toEqual(columns);
+    expect(await boxes()).toEqual(initial);
+    await button('View: Stages').click();
+    await page.getByRole('menuitem', { name: 'Pin as default' }).click();
+    await expect(button('View: Stages').locator('.lucide-pin')).toBeVisible();
+    expect(await boxes()).toEqual(initial);
+    await button('Upcoming').click();
+    await expect(button('Calendar options')).toBeVisible();
+    expect(await boxes()).toEqual(initial);
+  });
+});
+
+test('tabs share the longest label width within the minimum and maximum', async ({
+  page,
+  retainer: r,
+}) => {
+  await signIn(page, r.url, r.keys.user);
+  const url = `${r.url}/app/o/person`;
+  await page.goto(url);
+  const controls = page.getByRole('group', { name: 'View controls' });
+  const all = controls.getByRole('button', { name: 'View: All people' });
+  await expect(all).toHaveCSS('width', '168px');
+  const medium = 'Follow-up group 100';
+  const long = 'People with follow-up appointments that need to be rescheduled this month';
+  for (const name of [medium, long]) {
+    await r.request('/objects/person/views', { name, kind: 'table' });
+    await page.reload();
+    const tab = controls.getByRole('button', { name, exact: true });
+    await expect(tab).toBeVisible();
+    const width = await tab.evaluate((el) => el.getBoundingClientRect().width);
+    expect((await all.boundingBox())?.width).toBe(width);
+    const clipped = await tab
+      .getByText(name, { exact: true })
+      .evaluate((el) => el.scrollWidth > el.clientWidth);
+    if (name === medium) {
+      expect(width).toBeGreaterThan(168);
+      expect(width).toBeLessThan(240);
+      expect(clipped).toBe(false);
+    } else {
+      expect(width).toBe(240);
+      expect(clipped).toBe(true);
+      await tab.hover();
+      await expect(page.getByRole('tooltip')).toContainText(long);
+    }
+  }
+});
+
+test('switching, dragging and moving tabs keeps keyboard focus and personal order', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request('/objects/person/views', {
+    name: 'Leaders',
+    kind: 'table',
+    filter: { jobTitle: 'CTO' },
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/person`);
+  const controls = page.getByRole('group', { name: 'View controls' });
+  const button = (name: string) => controls.getByRole('button', { name, exact: true });
+  await button('Leaders').press('Enter');
+  const current = button('View: Leaders');
+  await expect(current).toBeFocused();
+  const all = button('All people');
+  await current.dragTo(all);
+  const first = () => controls.getByRole('button').first();
+  await expect(first()).toHaveAccessibleName('View: Leaders');
+  await page.reload();
+  await expect(first()).toHaveAccessibleName('View: Leaders');
+  await current.press('Enter');
+  await page.getByRole('menuitem', { name: 'Move later' }).press('Enter');
+  await expect(first()).toHaveAccessibleName('All people');
+  await expect(current).toBeFocused();
+  await button('Filter').click();
+  const panel = page.getByRole('dialog', { name: 'Add a filter' });
+  await panel.getByRole('button', { name: /Remove filter: .*CTO/ }).click();
+  await expect(panel.getByText('Active filters')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await button('Filter').click();
+  await expect(panel.getByText(/Job title .*CTO/)).toBeVisible();
+});
+
+test('columns and filters preview together until explicitly saved', async ({
+  page,
+  retainer: r,
+}) => {
+  const view = await r.request('/objects/person/views', {
+    name: 'Directory',
+    kind: 'table',
+    filter: { jobTitle: 'CTO' },
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/person`);
+  await page.getByRole('button', { name: 'Directory', exact: true }).click();
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
+  await page.getByRole('checkbox', { name: 'Emails', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('button', { name: /Remove filter: .*CTO/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('columnheader', { name: /^Emails/ })).toHaveCount(0);
+  const read = () => r.request(`/views/${view.id}`);
+  expect(await read()).toMatchObject({ columns: view.columns, filter: view.filter });
+  const save = page.getByRole('button', { name: 'Save view', exact: true });
+  await save.click();
+  await expect(save).toBeHidden();
+  const saved = await read();
+  expect(saved.filter).toBeNull();
+  expect(saved.columns.order).not.toContain('emails');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'View: Directory' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /^Emails/ })).toHaveCount(0);
 });
