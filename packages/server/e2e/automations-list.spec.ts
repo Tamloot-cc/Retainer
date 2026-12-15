@@ -57,7 +57,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const objects = await db<{ id: string; name_singular: string; universal_id: string }[]>`
     select id,name_singular,universal_id from object_types where workspace_id=${workspace}`;
   const appointmentId = objects.find(({ name_singular }) => name_singular === 'appointment')?.id;
-  const contactId = objects.find(({ name_singular }) => name_singular === 'person')?.id;
+  const contactId = objects.find(({ name_singular }) => name_singular === 'patient')?.id;
   const callEvent = objects.find(({ name_singular }) => name_singular === 'conversation');
   if (!person || !appointmentId || !contactId || !callEvent)
     throw new Error('Missing workspace fixtures');

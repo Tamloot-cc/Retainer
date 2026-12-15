@@ -71,11 +71,11 @@ test('a plan that calls people says who calls and from where, and a job shows ho
     values(${workspaceId},'+12025550137','twilio',${`PN${'c'.repeat(32)}`},${actor}) returning id`;
   const numberId = number?.id ?? '';
 
-  const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/patient/records', {
     values: { name: 'Dana Levi', phones: '+12025550123' },
   });
   const { objects } = await request<JobCapabilities>('/v1/jobs/capabilities');
-  const person = objects.find(({ name }) => name === 'person')?.id ?? '';
+  const person = objects.find(({ name }) => name === 'patient')?.id ?? '';
   const draft = await request<JobDraftReference>('/v1/job-drafts', {
     kind: 'shared',
     version: {

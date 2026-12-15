@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SchemaState } from '../schema/types.js';
-import { STARTER_EVENT_TYPE_IDS } from '../templates/base.js';
+import { STARTER_EVENT_TYPE_IDS, STARTER_FIELD_IDS } from '../templates/base.js';
 import {
   INTERNAL_OPERATIONS,
   STARTER_ENTITY_OPERATIONS,
@@ -100,7 +100,11 @@ describe('templates', () => {
     const needs = Object.values(TEMPLATES).filter((template) => {
       const desired = applyValid(EMPTY, templateOperations(template), 'system');
       const hasCompany = desired.objects.some((o) => o.nameSingular === 'company');
-      for (const object of ['person', 'task']) {
+      const contact = desired.objects.find(
+        (object) => object.universalId === STARTER_OBJECT_IDS.person,
+      );
+      expect(contact).toBeDefined();
+      for (const object of [contact?.nameSingular ?? '', 'task']) {
         expect(field(desired, object, 'company') !== undefined).toBe(hasCompany);
       }
       return hasCompany;
@@ -120,9 +124,14 @@ describe('templates', () => {
       namePlural: 'patients',
       labelPlural: 'Patients',
     });
-    expect(field(desired, 'task', 'patient')?.settings.targetObjectId).toBe(
-      STARTER_OBJECT_IDS.person,
-    );
+    expect(field(desired, 'task', 'patient')).toMatchObject({
+      universalId: STARTER_FIELD_IDS.taskPerson,
+      settings: { targetObjectId: STARTER_OBJECT_IDS.person },
+    });
+    expect(field(desired, 'appointment', 'patient')).toMatchObject({
+      universalId: '55192539-f132-45f3-ad32-744e696b5f97',
+      settings: { targetObjectId: STARTER_OBJECT_IDS.person },
+    });
     expect(field(desired, 'patient', 'dateOfBirth')?.type).toBe('date');
     expect(TEMPLATES.starter.operations).toEqual(
       expect.arrayContaining([

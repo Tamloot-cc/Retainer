@@ -109,7 +109,8 @@ async function fixture(
       },
     };
   };
-  const person = object('person');
+  const contactName = clinic ? 'patient' : 'person';
+  const person = object(contactName);
   const task = object('task');
   const base = {
     name: 'Callbacks',
@@ -164,7 +165,7 @@ async function fixture(
     return { id: proposal.id, versionId };
   };
   const addPerson = async (name: string, number: string) => {
-    const response = await t.request('/v1/objects/person/records', {
+    const response = await t.request(`/v1/objects/${contactName}/records`, {
       key: keys.admin,
       body: { values: { name: { first: name }, phones: { primary: { number } } } },
     });
@@ -739,12 +740,12 @@ async function familyClinic() {
       operations: [
         {
           op: 'create_field',
-          object: 'person',
+          object: 'patient',
           field: {
             name: 'parent',
             label: 'Parent',
             type: 'relation',
-            settings: { targetObject: 'person', inverseField: 'children' },
+            settings: { targetObject: 'patient', inverseField: 'children' },
           },
         },
       ],
@@ -775,7 +776,7 @@ async function familyClinic() {
     ],
     records: {
       ...f.draft.records,
-      links: [field('person', 'children'), field('person', 'appointments')],
+      links: [field('patient', 'children'), field('patient', 'appointments')],
       brief: [...f.draft.records.brief, field('appointment', 'title')],
     },
   };
@@ -787,9 +788,9 @@ async function familyClinic() {
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     return made.body.id as string;
   };
-  const child = (first: string, parent: string) => create('person', { name: { first }, parent });
+  const child = (first: string, parent: string) => create('patient', { name: { first }, parent });
   const appointment = (title: string, person: string) =>
-    create('appointment', { title, person, startsAt: '2026-12-20T09:00:00Z' });
+    create('appointment', { title, patient: person, startsAt: '2026-12-20T09:00:00Z' });
   return { ...f, draft, create, child, appointment };
 }
 
