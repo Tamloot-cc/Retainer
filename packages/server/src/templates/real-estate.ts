@@ -7,7 +7,8 @@ const VIEWING = 'dc61b186-fb5d-40fd-9d50-941668198e60';
 export const realEstate: Template = {
   name: 'real_estate',
   extends: 'starter',
-  version: 5,
+  omits: [STARTER_OBJECT_IDS.company],
+  version: 6,
   label: 'Real estate',
   description:
     'Real-estate agents and brokers: properties for sale or rent, their owners, and viewings ' +

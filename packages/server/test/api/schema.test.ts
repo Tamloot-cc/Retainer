@@ -434,16 +434,16 @@ describe('templates', () => {
     ]);
     const clinic = res.body.templates.find((x: { name: string }) => x.name === 'clinic');
     expect(clinic).toMatchObject({
-      version: 4,
+      version: 5,
       applied: false,
       adds: {
         objects: expect.arrayContaining([
-          { name: 'person', fields: expect.arrayContaining(['emails']) },
-          { name: 'appointment', fields: ['title', 'startsAt', 'type', 'status', 'person'] },
+          { name: 'patient', fields: expect.arrayContaining(['emails']) },
+          { name: 'appointment', fields: ['title', 'startsAt', 'type', 'status', 'patient'] },
         ]),
         fields: [
-          { object: 'person', field: 'dateOfBirth' },
-          { object: 'person', field: 'preferredChannel' },
+          { object: 'patient', field: 'dateOfBirth' },
+          { object: 'patient', field: 'preferredChannel' },
         ],
       },
     });

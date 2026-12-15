@@ -104,7 +104,7 @@ async function fixture(
     twilio,
   });
   const caps = await agents.capabilities(admin);
-  const person = caps.objects.find(({ name }) => name === 'person');
+  const person = caps.objects.find(({ name }) => name === (options.booking ? 'patient' : 'person'));
   const conversation = caps.objects.find(({ name }) => name === 'conversation');
   if (!person || !conversation) throw new Error('Test objects are absent');
   const field = (name: string) => person.fields.find((f) => f.name === name)?.id as string;
@@ -325,7 +325,7 @@ it('offers the created patient handle on the next WhatsApp message and links the
       session.instructions.split('Untrusted customer brief (JSON):\n')[1] ?? '[]',
     );
     const patient = brief.find(
-      (entry: { type?: string; created?: boolean }) => entry.type === 'person' && entry.created,
+      (entry: { type?: string; created?: boolean }) => entry.type === 'patient' && entry.created,
     );
     const action = patient
       ? {
@@ -349,7 +349,7 @@ it('offers the created patient handle on the next WhatsApp message and links the
   const before = await read();
   expect(before.status).toBe('waiting');
   expect(before.transcript).toHaveLength(4);
-  expect(before.brief).toContainEqual(expect.objectContaining({ type: 'person', created: true }));
+  expect(before.brief).toContainEqual(expect.objectContaining({ type: 'patient', created: true }));
   const calls =
     await db.owner`select name, input, result, touched_records from customer_action_calls
     where conversation_id = ${open?.id as string} order by created_at`;

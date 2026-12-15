@@ -999,7 +999,8 @@ Visible schema comes from the workspace's own design, an approved extension
 plan, or a template. The `starter` template defines Person, Company, Task and
 Conversation, with its Medium, Notes and Transcript fields and both workspace bindings. `sales`, `services`,
 `clinic`, `real_estate` and `recruiting` each extend Starter with
-industry-specific objects and fields.
+industry-specific objects and fields. `clinic` and `real_estate` leave out
+Company and the fields that link to it, and `clinic` calls Person Patient.
 
 A template is a one-time copy into an empty workspace. A person or operator
 can choose one when creating a workspace, when it applies in the creation

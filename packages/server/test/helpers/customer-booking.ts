@@ -7,7 +7,7 @@ export function bookingActions({
   Extract<CustomerAction, { kind: 'create' }>,
   Extract<CustomerAction, { kind: 'create' }>,
 ] {
-  const person = objects.find(({ name }) => name === 'person');
+  const person = objects.find(({ name }) => name === 'patient');
   const appointment = objects.find(({ name }) => name === 'appointment');
   if (!person || !appointment) throw new Error('Missing clinic objects');
   const field = (object: typeof person, name: string) => {
@@ -36,7 +36,7 @@ export function bookingActions({
       values: {
         [field(appointment, 'title')]: { source: 'fixed', value: 'Consultation' },
         [field(appointment, 'startsAt')]: { source: 'caller', argument: 'time', type: 'datetime' },
-        [field(appointment, 'person')]: { source: 'record', argument: 'patient' },
+        [field(appointment, 'patient')]: { source: 'record', argument: 'patient' },
       },
     },
   ];

@@ -211,7 +211,7 @@ describe('workspace creation', () => {
   it('applies a template and records it', async () => {
     const workspace = await newWorkspace('clinic');
     expect(workspace.templates).toEqual([
-      { name: 'clinic', version: 4, appliedAt: expect.any(String) },
+      { name: 'clinic', version: 5, appliedAt: expect.any(String) },
     ]);
     expect(workspace.initializedAt).not.toBeNull();
     expect(await fieldNames(workspace.id, 'appointment')).toEqual([
@@ -219,7 +219,7 @@ describe('workspace creation', () => {
       'startsAt',
       'type',
       'status',
-      'person',
+      'patient',
     ]);
   });
 

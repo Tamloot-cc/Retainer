@@ -32,7 +32,7 @@ const create = (object: string, values: Record<string, unknown>, key = keys.agen
 
 describe('POST /v1/objects/:object/records', () => {
   it('creates a record and reports each field', async () => {
-    const res = await create('person', {
+    const res = await create('patient', {
       name: 'Dana Levi',
       emails: email(),
       preferredChannel: 'sms',
@@ -44,7 +44,7 @@ describe('POST /v1/objects/:object/records', () => {
       fields: { name: 'applied', emails: 'applied', preferredChannel: 'applied' },
       record: {
         id: res.body.id,
-        object: 'person',
+        object: 'patient',
         label: 'Dana Levi',
         fields: {
           name: { first: 'Dana', last: 'Levi' },
@@ -60,7 +60,7 @@ describe('POST /v1/objects/:object/records', () => {
   });
 
   it('takes the actor from the key, never from the payload', async () => {
-    const res = await t.request('/v1/objects/person/records', {
+    const res = await t.request('/v1/objects/patient/records', {
       key: keys.agent,
       body: { values: { emails: email() }, actor: { type: 'user', id: 'ceo' } },
     });
@@ -68,7 +68,7 @@ describe('POST /v1/objects/:object/records', () => {
   });
 
   it('needs the write scope', async () => {
-    expect((await create('person', { emails: email() }, keys.reader)).status).toBe(403);
+    expect((await create('patient', { emails: email() }, keys.reader)).status).toBe(403);
   });
 
   it('names the field and the allowed values on invalid input', async () => {
@@ -98,15 +98,15 @@ describe('POST /v1/objects/:object/records', () => {
   });
 
   it('answers 404 for an unknown object, listing the objects', async () => {
-    const res = await create('patient', {});
+    const res = await create('lead', {});
     expect(res.status).toBe(404);
     expect(res.body.error.details.objects).toContain('appointment');
   });
 
   it('answers 409 with the candidate for a taken email', async () => {
     const address = email();
-    const first = await create('person', { emails: address });
-    const second = await create('person', { emails: address });
+    const first = await create('patient', { emails: address });
+    const second = await create('patient', { emails: address });
     expect(second.status).toBe(409);
     expect(second.body.error).toMatchObject({
       code: 'unique_conflict',
@@ -123,10 +123,10 @@ describe('POST /v1/objects/:object/records', () => {
   it('replays a request with the same Idempotency-Key', async () => {
     const body = { values: { emails: email() } };
     const headers = { 'idempotency-key': 'abc-123' };
-    const a = await t.request('/v1/objects/person/records', { key: keys.agent, body, headers });
-    const b = await t.request('/v1/objects/person/records', { key: keys.agent, body, headers });
+    const a = await t.request('/v1/objects/patient/records', { key: keys.agent, body, headers });
+    const b = await t.request('/v1/objects/patient/records', { key: keys.agent, body, headers });
     expect(b.body.id).toBe(a.body.id);
-    const c = await t.request('/v1/objects/person/records', {
+    const c = await t.request('/v1/objects/patient/records', {
       key: keys.agent,
       body: { values: { emails: email() } },
       headers,
@@ -138,7 +138,7 @@ describe('POST /v1/objects/:object/records', () => {
 
 describe('GET, PATCH and DELETE /v1/records/:id', () => {
   it('reads, updates and soft-deletes one record', async () => {
-    const { body: created } = await create('person', { emails: email(), jobTitle: 'Nurse' });
+    const { body: created } = await create('patient', { emails: email(), jobTitle: 'Nurse' });
     const read = await t.request(`/v1/records/${created.id}`, { key: keys.reader });
     expect(read.status).toBe(200);
     expect(read.body.fields.jobTitle).toBe('Nurse');
@@ -192,14 +192,14 @@ describe('POST /v1/records/upsert', () => {
 
   it('returns each write or error in order, and later items see earlier writes', async () => {
     const address = email();
-    const created = { object: 'person', values: { name: 'Bulk Patient', emails: address } };
+    const created = { object: 'patient', values: { name: 'Bulk Patient', emails: address } };
     const res = await batch([
       created,
       { ...created, actor: { type: 'user', id: 'fake' } },
-      { object: 'person', id: 'not-a-uuid' },
+      { object: 'patient', id: 'not-a-uuid' },
       { object: 'appointment', values: { status: 'invalid' } },
-      { object: 'person', match: { emails: address }, values: { name: 'Renamed Patient' } },
-      { object: 'company', values: { name: 'Bulk Company' } },
+      { object: 'patient', match: { emails: address }, values: { name: 'Renamed Patient' } },
+      { object: 'task', values: { title: 'Bulk Task' } },
     ]);
     expect(res.status).toBe(200);
     expect(res.body.results).toMatchObject([
@@ -211,16 +211,16 @@ describe('POST /v1/records/upsert', () => {
       { error: { code: 'invalid_request' } },
       { error: { code: 'invalid_values' } },
       { id: res.body.results[0].id, created: false, record: { label: 'Renamed Patient' } },
-      { created: true, record: { label: 'Bulk Company' } },
+      { created: true, record: { label: 'Bulk Task' } },
     ]);
   });
 
   it('replays keyed creates and never makes a duplicate match on concurrent retries', async () => {
     const address = email();
     const items = [
-      { object: 'company', values: { name: 'Bulk Retry Company' }, idempotencyKey: 'bulk-company' },
+      { object: 'task', values: { title: 'Bulk Retry Task' }, idempotencyKey: 'bulk-task' },
       {
-        object: 'person',
+        object: 'patient',
         match: { emails: address },
         ifMissing: 'create',
         values: { name: 'Bulk Retry Person' },
@@ -236,16 +236,16 @@ describe('POST /v1/records/upsert', () => {
     expect(retry.body.results[1].id).toBe(first.body.results[1].id);
     expect([first, retry].filter((res) => res.body.results[1].created)).toHaveLength(1);
 
-    const company = await t.request('/v1/objects/company/query', {
+    const task = await t.request('/v1/objects/task/query', {
       key: keys.agent,
-      body: { filter: { name: { eq: 'Bulk Retry Company' } } },
+      body: { filter: { title: { eq: 'Bulk Retry Task' } } },
     });
-    expect(company.status).toBe(200);
-    expect(company.body.records).toMatchObject([{ id: first.body.results[0].id }]);
+    expect(task.status).toBe(200);
+    expect(task.body.records).toMatchObject([{ id: first.body.results[0].id }]);
   });
 
   it('requires the write scope and rejects empty and oversized envelopes before any write', async () => {
-    const item = { object: 'person', values: { emails: email() } };
+    const item = { object: 'patient', values: { emails: email() } };
     expect((await batch([item], keys.reader)).status).toBe(403);
     expect((await batch([])).status).toBe(400);
     const oversized = await batch(Array.from({ length: 51 }, () => item));
@@ -256,27 +256,27 @@ describe('POST /v1/records/upsert', () => {
     });
     const tooManyBytes = await batch([{ ...item, values: { name: 'a'.repeat(2 * 1024 * 1024) } }]);
     expect(tooManyBytes.status).toBe(413);
-    expect((await create('person', item.values)).status).toBe(201);
+    expect((await create('patient', item.values)).status).toBe(201);
   });
 });
 
 describe('POST /v1/objects/:object/upsert', () => {
   it('updates by match and creates with ifMissing', async () => {
     const address = email();
-    const missing = await t.request('/v1/objects/person/upsert', {
+    const missing = await t.request('/v1/objects/patient/upsert', {
       key: keys.agent,
       body: { match: { emails: address }, values: { jobTitle: 'Doctor' } },
     });
     expect(missing.status).toBe(404);
 
-    const created = await t.request('/v1/objects/person/upsert', {
+    const created = await t.request('/v1/objects/patient/upsert', {
       key: keys.agent,
       body: { match: { emails: address }, values: { jobTitle: 'Doctor' }, ifMissing: 'create' },
     });
     expect(created.status).toBe(201);
     expect(created.body.created).toBe(true);
 
-    const updated = await t.request('/v1/objects/person/upsert', {
+    const updated = await t.request('/v1/objects/patient/upsert', {
       key: keys.agent,
       body: { match: { emails: address }, values: { address: { city: 'Haifa' } } },
     });
@@ -289,12 +289,12 @@ describe('POST /v1/objects/:object/upsert', () => {
   });
 
   it('refuses id and match together, and phones as a match', async () => {
-    const both = await t.request('/v1/objects/person/upsert', {
+    const both = await t.request('/v1/objects/patient/upsert', {
       key: keys.agent,
       body: { id: '00000000-0000-4000-8000-000000000000', match: { emails: email() } },
     });
     expect(both.status).toBe(400);
-    const phone = await t.request('/v1/objects/person/upsert', {
+    const phone = await t.request('/v1/objects/patient/upsert', {
       key: keys.agent,
       body: { match: { phones: '+972501234567' } },
     });
@@ -344,8 +344,8 @@ describe('POST /v1/objects/:object/query', () => {
       // Typed fields: a date the JS check accepts but Postgres cannot cast.
       [{ startsAt: { gte: '0000-06-01T00:00:00Z' } }, 'startsAt'],
       // Relation filters take record IDs.
-      [{ person: 'not-a-uuid' }, 'person'],
-      [{ person: { in: ['not-a-uuid'] } }, 'person'],
+      [{ patient: 'not-a-uuid' }, 'patient'],
+      [{ patient: { in: ['not-a-uuid'] } }, 'patient'],
     ];
     for (const [filter, field] of cases) {
       const res = await query(filter);
@@ -379,7 +379,7 @@ describe('POST /v1/objects/:object/query', () => {
 describe('review', () => {
   it('lists a conflicting agent value and lets a user accept it', async () => {
     const { body: person } = await create(
-      'person',
+      'patient',
       { emails: email(), jobTitle: 'CTO' },
       keys.user,
     );
@@ -444,7 +444,7 @@ describe('review', () => {
 
   it('lets a user reject a pending value', async () => {
     const { body: person } = await create(
-      'person',
+      'patient',
       { emails: email(), jobTitle: 'CTO' },
       keys.user,
     );

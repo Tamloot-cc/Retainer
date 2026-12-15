@@ -96,10 +96,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   });
   await request('/v1/schema/changes', {
     operations: [
-      { op: 'update_object', object: 'person', labelSingular: 'Patient', labelPlural: 'Patients' },
       {
         op: 'create_field',
-        object: 'person',
+        object: 'patient',
         field: {
           name: 'patientStatus',
           label: 'Status',
@@ -113,7 +112,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       },
       {
         op: 'create_field',
-        object: 'person',
+        object: 'patient',
         field: { name: 'doNotContact', label: 'Do not contact', type: 'boolean' },
       },
       {
@@ -143,7 +142,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     ['Eli', 'Peretz', 'eli@example.test'],
     ['Rivka', 'Gold', 'rivka@example.test'],
   ] as const) {
-    const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+    const { record } = await request<{ record: { id: string } }>('/v1/objects/patient/records', {
       values: { name: `${first} ${last}`, emails: email, patientStatus: 'consulted' },
     });
     patients[first] = record.id;
@@ -157,13 +156,13 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     ['Tamar', 'xray', 'X-ray'],
   ] as const) {
     if (!patients[first]) {
-      const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+      const { record } = await request<{ record: { id: string } }>('/v1/objects/patient/records', {
         values: { name: `${first} Ben-David`, patientStatus: 'consulted' },
       });
       patients[first] = record.id;
     }
     await request('/v1/objects/task/records', {
-      values: { title: `${label} for ${first}`, status: 'todo', kind, person: patients[first] },
+      values: { title: `${label} for ${first}`, status: 'todo', kind, patient: patients[first] },
     });
   }
 
@@ -178,7 +177,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     };
     return { id: found.id, key };
   };
-  const person = object('person');
+  const person = object('patient');
   const task = object('task');
   const conversation = object('conversation');
   const version = {
@@ -241,7 +240,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
             [task.key('kind')]: { in: ['xray', 'dentist', 'hygienist', 'gum'] },
             [task.key('status')]: { neq: 'done' },
           },
-          focusField: task.key('person'),
+          focusField: task.key('patient'),
           reenter: { afterDays: 30 },
           maxStarts: 100,
         },
@@ -588,7 +587,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const versionTools = page.getByRole('group', { name: 'Version tools' });
   const more = planActions.getByRole('button', { name: 'More plan actions' });
   const sampleName = `Viewportproof ${'W'.repeat(70)}`;
-  await request('/v1/objects/person/records', { values: { name: sampleName } });
+  await request('/v1/objects/patient/records', { values: { name: sampleName } });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const planRow = await planActions.boundingBox();
@@ -733,7 +732,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     { answer: { option: 'Wait for a reply' } },
   ]);
 
-  const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/patient/records', {
     values: { name: 'Dana Amir', patientStatus: 'consulted' },
   });
   await page.goto(`${app}/r/${record.id}`);

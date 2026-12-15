@@ -102,6 +102,9 @@ bindings and accepts a valid replacement in the same change.
 There is one copy of the starter definitions. The other templates extend it
 (`sales` is `starter` plus `deal` and the company fields it adds), declared
 in code as `extends: 'starter'`, so their definitions can't drift apart.
+A template can leave out starter objects it has no use for: `clinic` and
+`real_estate` omit `company` and the relations to it. It can also rename them:
+`clinic` calls `person` `patient`. The universal IDs stay the same.
 
 **A template is a one-time copy into a workspace without business types.**
 A template that targets a workspace with a visible business type is refused
