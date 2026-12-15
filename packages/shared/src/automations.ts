@@ -18,8 +18,19 @@ import { customerOutcome, voiceAgentDefinition } from './voice-agents.js';
 export const automationFilter = z.enum(['all', 'attention', 'active', 'completed', 'setups']);
 export type AutomationFilter = z.infer<typeof automationFilter>;
 
+export const automationWorkspaceView = z.enum([
+  'active',
+  'attention',
+  'completed',
+  'paused',
+  'archived',
+  'off',
+]);
+export type AutomationWorkspaceView = z.infer<typeof automationWorkspaceView>;
+
 export const automationListInput = z.strictObject({
   filter: automationFilter.default('all'),
+  view: automationWorkspaceView.optional(),
   q: z.string().trim().max(160).optional(),
   limit: z.number().int().min(1).max(100).default(30),
   cursor: z.string().min(1).max(512).optional(),
@@ -42,7 +53,26 @@ const attention = z.enum([
   'voice_review',
   'missed_start',
   'follow_up',
+  'assignment',
+  'unavailable',
 ]);
+const automationActivity = z.object({
+  running: z.int().nonnegative(),
+  waiting: z.int().nonnegative(),
+});
+const jobReview = z.object({
+  kind: z.literal('job'),
+  draftId: z.uuid(),
+  action: z.literal('access').optional(),
+});
+const voiceReview = z.object({
+  kind: z.literal('voice'),
+  id: z.uuid(),
+  proposalId: z.uuid(),
+});
+const automationReview = z.discriminatedUnion('kind', [jobReview, voiceReview]);
+export type AutomationReview = z.infer<typeof automationReview>;
+
 const callFollowUp = z.object({
   planId: z.uuid(),
   name: z.string().nullable(),
@@ -53,7 +83,36 @@ const callFollowUp = z.object({
   state: z.enum(['active', 'paused', 'blocked', 'disabled']),
   lastJobOutcome: z.string().nullable(),
   attention: z.array(attention),
+  activity: automationActivity.optional(),
+  lastRunAt: z.iso.datetime({ offset: true }).optional(),
+  review: jobReview.optional(),
 });
+
+export const automationSetupSummary = z.strictObject({
+  requestId: z.uuid(),
+  revision: z.uuid(),
+  title: z.string(),
+  target: automationRef.nullable(),
+  next: z.string(),
+  statusPath: z.string(),
+});
+export type AutomationSetupSummary = z.infer<typeof automationSetupSummary>;
+
+const workspaceSetup = automationSetupSummary.extend({
+  step: z.enum([
+    'voice',
+    'publish',
+    'continue',
+    'checking',
+    'fix',
+    'activate',
+    'job',
+    'start',
+    'change',
+  ]),
+  createdAt: z.iso.datetime({ offset: true }),
+});
+export type AutomationWorkspaceSetup = z.infer<typeof workspaceSetup>;
 
 const automationItem = z.object({
   ref: automationRef,
@@ -83,10 +142,12 @@ const automationItem = z.object({
     'active',
     'archived',
     'awaiting_publication',
+    'blocked',
     'done',
     'draft',
     'expired',
     'needs_you',
+    'off',
     'queued',
     'paused',
     'ready',
@@ -94,6 +155,7 @@ const automationItem = z.object({
     'scheduled',
     'stopped',
     'stuck',
+    'unassigned',
     'waiting',
   ]),
   attention: z.array(attention),
@@ -107,30 +169,23 @@ const automationItem = z.object({
   followUps: z.array(callFollowUp).optional(),
   counts: z.object({ active: z.int().nonnegative(), attention: z.int().nonnegative() }).optional(),
   setupRequestId: z.uuid().optional(),
-  review: z
-    .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('job'), draftId: z.uuid() }),
-      z.object({ kind: z.literal('voice'), id: z.uuid(), proposalId: z.uuid() }),
-    ])
-    .optional(),
+  review: automationReview.optional(),
+  reviews: z.array(automationReview).optional(),
+  setupRequests: z.array(workspaceSetup).optional(),
+  activity: automationActivity.optional(),
+  createdAt: z.iso.datetime({ offset: true }).optional(),
+  lastRunAt: z.iso.datetime({ offset: true }).optional(),
+  lastConversationAt: z.iso.datetime({ offset: true }).optional(),
 });
 export type AutomationItem = z.infer<typeof automationItem>;
-
-export const automationSetupSummary = z.strictObject({
-  requestId: z.uuid(),
-  revision: z.uuid(),
-  title: z.string(),
-  target: automationRef.nullable(),
-  next: z.string(),
-  statusPath: z.string(),
-});
-export type AutomationSetupSummary = z.infer<typeof automationSetupSummary>;
 
 export const automationPage = z.object({
   items: z.array(automationItem),
   nextCursor: z.string().nullable(),
   unavailable: z.array(z.enum(['jobs', 'calling', 'chat'])),
   setups: z.array(automationSetupSummary).optional(),
+  workspaceSetups: z.array(workspaceSetup).optional(),
+  attentionCount: z.int().nonnegative().optional(),
 });
 export type AutomationPage = z.infer<typeof automationPage>;
 

@@ -74,6 +74,7 @@ import type {
   AttachedEventPage,
   AutomationFilter,
   AutomationPage,
+  AutomationWorkspaceView,
   BulkDeleteImpact,
   CommentPage,
   ContextInput,
@@ -823,7 +824,7 @@ export class RetainerClient {
   listAutomations({
     signal,
     ...params
-  }: PageOptions & { filter?: AutomationFilter; q?: string } = {}) {
+  }: PageOptions & { filter?: AutomationFilter; view?: AutomationWorkspaceView; q?: string } = {}) {
     return this.get<AutomationPage>('/v1/automations', params, signal);
   }
   getAutomation(

@@ -291,7 +291,7 @@ it('keeps the selected filter and shows a retry when the automation read fails',
   expect(await screen.findByText('Couldn’t load automations')).toBeTruthy();
   expect(screen.queryByText('No active automations')).toBeNull();
   expect(api.listAutomations).toHaveBeenCalledWith(
-    expect.objectContaining({ filter: 'active', q: 'handoff' }),
+    expect.objectContaining({ view: 'active', q: 'handoff' }),
   );
 });
 

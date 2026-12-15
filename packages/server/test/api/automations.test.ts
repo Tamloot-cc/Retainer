@@ -8,6 +8,7 @@ import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { inProcessMcp } from '../../src/mcp/in-process.js';
+import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -90,8 +91,11 @@ async function setup(slug: string) {
       completion_criteria,source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
       values (${version},${ws},${id},1,${name},'Shared description','Goal','Done','SECRET_SOURCE','digest','2',
         '{}'::jsonb,'{}'::jsonb,${db.owner.json(grant)},${db.owner.json(limits)},${db.owner.json(actor)})`;
-    if (status !== 'draft')
+    if (status !== 'draft') {
+      await db.owner`update job_plan_versions set approved_at=now(),approved_by=${db.owner.json(actor)}
+        where id=${version}`;
       await db.owner`update job_plans set status=${status},active_version_id=${version} where id=${id}`;
+    }
     return { id, version, kind, grant };
   }
   async function job(
@@ -439,4 +443,288 @@ it('binds destructive reviews to an exact inventory and keeps a minimal retry re
   expect(
     await db.owner`select id from job_plan_versions where workspace_id=${ws} and plan_id=${draft.id}`,
   ).toEqual([]);
+});
+
+it('keeps both the Voice proposal and a linked account-owner decision on the same row', async () => {
+  const { owner, editor, viewer, client, ws, actor, plan } = await setup('linked-decisions');
+  const voice = randomUUID();
+  const published = randomUUID();
+  const proposal = randomUUID();
+  const draft = randomUUID();
+  const revision = randomUUID();
+  const followUp = await plan('Patient follow-up', 'shared', null, 'active');
+  await db.owner`insert into voice_agents(id,workspace_id,name) values (${voice},${ws},'Reception')`;
+  await db.owner`insert into voice_agent_versions(id,workspace_id,agent_id,definition,published_by)
+    values (${published},${ws},${voice},'{}',${db.owner.json(actor)})`;
+  await db.owner`update voice_agents set active_version_id=${published} where id=${voice}`;
+  await db.owner`insert into voice_agent_proposals (id,workspace_id,agent_id,base_version_id,definition,proposed_by)
+    values (${proposal},${ws},${voice},${published},'{}',${db.owner.json({ type: 'user', id: editor.userId })})`;
+  await assignCustomerNumber(db.owner, {
+    number: '+12025550179',
+    workspace: ws,
+    confirmWorkspace: ws,
+    agent: voice,
+    providerId: `PN${'d'.repeat(32)}`,
+  });
+  const [line] = await db.owner<
+    { id: string }[]
+  >`select id from voice_agent_lines where agent_id=${voice}`;
+  if (!line) throw new Error('Missing reception line');
+  await db.owner`insert into job_triggers(workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by)
+    values (${ws},${followUp.id},'enabled','start','inbound_call',
+      ${db.owner.json({ agentId: voice, lineId: line.id, focus: {} })},'record',${db.owner.json(actor)})`;
+  await db.owner`insert into job_plan_versions (id,workspace_id,plan_id,number,name,goal,completion_criteria,source,source_digest,
+    sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by,validation,consent_requested_by)
+    select ${revision},workspace_id,plan_id,2,'New follow-up',goal,completion_criteria,source,source_digest,sdk_version,input_schema,
+      intent_steps,${db.owner.json({ ...followUp.grant, triggerMember: { userId: editor.userId } })},limits,created_by,
+      '{"status":"valid"}',${db.owner.json(actor)} from job_plan_versions where id=${followUp.version}`;
+  await db.owner`insert into job_drafts (id,workspace_id,plan_id,version_id,prepared_by,member_id,identity,base_version_id,creates_plan)
+    values (${draft},${ws},${followUp.id},${revision},${db.owner.json(actor)},${owner.userId},'test',${followUp.version},false)`;
+
+  const editorApi = client(editor);
+  const found = await editorApi.listAutomations({ view: 'attention', q: 'patient follow-up' });
+  expect(found.attentionCount).toBe(1);
+  expect(found.items).toMatchObject([
+    {
+      ref: { kind: 'voice_agent', id: voice },
+      review: { kind: 'voice', proposalId: proposal },
+      followUps: [{ planId: followUp.id, review: { draftId: draft, action: 'access' } }],
+    },
+  ]);
+  const limited = await client(viewer).listAutomations({ view: 'attention', q: 'Reception' });
+  expect(limited.items[0]?.review).toBeUndefined();
+  expect(JSON.stringify(limited)).not.toContain(draft);
+  const legacy = await editorApi.listAutomations({ filter: 'attention', q: 'Reception' });
+  expect(legacy.items[0]?.review).toMatchObject({ kind: 'voice', proposalId: proposal });
+  expect(JSON.stringify(legacy)).not.toContain(draft);
+
+  // A different outbound Voice used by the nested follow-up needs a visible
+  // place for its publication decision.
+  const callbackVoice = randomUUID();
+  const callbackProposal = randomUUID();
+  await db.owner`insert into voice_agents (id,workspace_id,name)
+    values (${callbackVoice},${ws},'Callback Voice')`;
+  await db.owner`insert into voice_agent_proposals (id,workspace_id,agent_id,definition,proposed_by)
+    values (${callbackProposal},${ws},${callbackVoice},'{}',${db.owner.json({ type: 'user', id: editor.userId })})`;
+  await db.owner`update job_plan_versions set grant_ceiling=${db.owner.json({
+    ...followUp.grant,
+    calls: { agentId: callbackVoice },
+  })} where id=${followUp.version}`;
+  const callback = await editorApi.listAutomations({ view: 'attention', q: 'Callback Voice' });
+  expect(callback.items).toMatchObject([
+    { ref: { kind: 'voice_agent', id: callbackVoice }, review: { proposalId: callbackProposal } },
+  ]);
+
+  // An outbound Voice can carry its decision on the same row as the Job.
+  await db.owner`update voice_agent_lines set detached_at=now() where id=${line.id}`;
+  await db.owner`update job_triggers set status='disabled' where plan_id=${followUp.id}`;
+  await db.owner`update job_plan_versions set grant_ceiling=${db.owner.json({
+    ...followUp.grant,
+    calls: { agentId: voice },
+  })} where id=${followUp.version}`;
+  const outbound = await editorApi.listAutomations({ view: 'attention', q: 'Patient follow-up' });
+  expect(outbound.items).toMatchObject([
+    {
+      ref: { kind: 'plan', id: followUp.id },
+      reviews: [
+        { kind: 'voice', proposalId: proposal },
+        { kind: 'job', draftId: draft, action: 'access' },
+      ],
+    },
+  ]);
+
+  await db.owner`update voice_agent_proposals set withdrawn_at=now() where id=${proposal}`;
+  await db.owner`update job_plan_versions set consent_declined_at=now() where id=${revision}`;
+  const after = await editorApi.listAutomations({ view: 'attention', q: 'Patient follow-up' });
+  expect(JSON.stringify(after)).not.toContain(draft);
+});
+
+it('shows usable automation and observed activity independently of history', async () => {
+  const { owner, editor, viewer, client, ws, actor, plan, job } = await setup('workspace-views');
+  const manual = await plan('Appointment reminder', 'shared', null, 'active');
+  const [task] = await db.owner<
+    { id: string }[]
+  >`select id from object_types where workspace_id=${ws} and name_singular='task'`;
+  if (!task) throw new Error('Missing task object');
+  await db.owner`update job_plan_versions set record_action=${db.owner.json({ objectTypeId: task.id })}
+    where id=${manual.version}`;
+  const followUp = await plan('Patient follow-up', 'shared', null, 'active');
+  const waiting = await job(followUp, editor.userId, 'waiting');
+  const other = await job(followUp, owner.userId, 'waiting');
+  await db.owner`insert into job_runs (workspace_id,job_id,number,state,retry_until,available_at,claimed_at,finished_at,notes_at_claim)
+    values (${ws},${waiting},1,'settled',now(),now(),'2026-11-18T10:00:00Z',now(),'{}'),
+    (${ws},${other},1,'settled',now(),now(),'2026-11-19T10:00:00Z',now(),'{}')`;
+  const paused = await plan('Paused notices', 'shared', null, 'paused');
+  await plan('Held intake', 'shared', null, 'paused');
+  const off = await plan('Disabled notices', 'shared', null, 'active');
+  const blocked = await plan('Blocked notices', 'shared', null, 'active');
+  await db.owner`insert into job_triggers (workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by)
+    values (${ws},${off.id},'disabled','start','record_change',
+      ${db.owner.json({ kind: 'record_change', objectTypeId: task.id, operation: 'create' })},
+      'record',${db.owner.json(actor)}),
+    (${ws},${blocked.id},'blocked','start','schedule','{}','occurrence',${db.owner.json(actor)})`;
+  const old = await plan('One-time check', 'one_off', editor.userId, 'archived');
+  const finished = await job(old, editor.userId, 'done');
+  const scheduled = await plan('Scheduled check', 'one_off', editor.userId, 'active');
+  const future = await job(scheduled, editor.userId, 'waiting');
+  await db.owner`update jobs set start_at=now()+interval '1 hour',start_zone='UTC' where id=${future}`;
+  const voice = randomUUID();
+  const version = randomUUID();
+  await db.owner`insert into voice_agents(id,workspace_id,name) values (${voice},${ws},'Reception without a line')`;
+  await db.owner`insert into voice_agent_versions(id,workspace_id,agent_id,definition,published_by)
+    values (${version},${ws},${voice},'{}',${db.owner.json(actor)})`;
+  await db.owner`update voice_agents set active_version_id=${version} where id=${voice}`;
+
+  const asEditor = client(editor);
+  const active = await asEditor.listAutomations({ view: 'active' });
+  expect(active.items.map(({ ref }) => ref.id).sort()).toEqual(
+    [manual.id, followUp.id, future].sort(),
+  );
+  expect(active.items.find(({ ref }) => ref.id === manual.id)).toMatchObject({
+    state: 'active',
+    start: { kind: 'record_action' },
+    createdAt: expect.any(String),
+  });
+  expect(active.items.find(({ ref }) => ref.id === manual.id)?.lastRunAt).toBeUndefined();
+  expect(active.items.find(({ ref }) => ref.id === future)).toMatchObject({ state: 'scheduled' });
+  expect(active.items.find(({ ref }) => ref.id === future)?.lastRunAt).toBeUndefined();
+  expect(active.items.find(({ ref }) => ref.id === followUp.id)).toMatchObject({
+    state: 'active',
+    activity: { running: 0, waiting: 1 },
+    lastRunAt: '2026-11-18T10:00:00+00:00',
+  });
+  const asViewer = await client(viewer).listAutomations({ view: 'active', q: 'patient' });
+  expect(asViewer.items[0]?.activity).toBeUndefined();
+  expect(asViewer.items[0]?.lastRunAt).toBeUndefined();
+  expect((await asEditor.listAutomations({ view: 'paused' })).items).toHaveLength(2);
+  expect(
+    (await asEditor.listAutomations({ view: 'paused', q: 'paused notices' })).items,
+  ).toMatchObject([{ ref: { id: paused.id } }]);
+  expect((await asEditor.listAutomations({ view: 'paused', q: 'absent' })).items).toEqual([]);
+  expect((await asEditor.listAutomations({ view: 'off' })).items).toMatchObject([
+    { ref: { id: off.id }, state: 'off', start: { kind: 'manual' } },
+  ]);
+  const viewerOff = await client(viewer).listAutomations({ view: 'off' });
+  expect(viewerOff.items[0]?.start).toEqual({ kind: 'manual' });
+  const adminOff = await client(owner).listAutomations({ view: 'off' });
+  expect(adminOff.items).toMatchObject([
+    {
+      ref: { id: off.id },
+      state: 'off',
+      start: { kind: 'record_change', label: 'Task', operation: 'create' },
+    },
+  ]);
+  expect((await asEditor.listAutomations({ view: 'archived' })).items).toMatchObject([
+    { ref: { id: finished }, state: 'archived' },
+  ]);
+  const completed = await asEditor.listAutomations({ view: 'completed' });
+  expect(completed.items).toMatchObject([{ ref: { id: finished }, state: 'done' }]);
+  expect(completed.attentionCount).toBe(active.attentionCount);
+  const attention = await client(owner).listAutomations({ view: 'attention' });
+  expect(attention.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        ref: { kind: 'voice_agent', id: voice },
+        state: 'unassigned',
+        attention: ['assignment'],
+      }),
+      expect.objectContaining({
+        ref: { kind: 'plan', id: blocked.id },
+        state: 'blocked',
+        attention: ['blocked_trigger'],
+      }),
+    ]),
+  );
+  expect(
+    (await asEditor.listAutomations({ filter: 'all', q: 'Appointment reminder' })).items[0]?.state,
+  ).toBe('ready');
+});
+
+it('removes a cancelled shared draft from attention for its author and the admin', async () => {
+  const { client, owner, editor } = await setup('cancelled-review');
+  const editorApi = client(editor);
+  const prepared = await editorApi.prepareAutomation({
+    intent: 'create',
+    idempotencyKey: randomUUID(),
+    candidate: {
+      kind: 'shared',
+      version: {
+        name: 'New notification',
+        goal: 'Check the work.',
+        completionCriteria: 'The work is checked.',
+        source: 'export async function main() {}',
+        inputSchema: { type: 'object', additionalProperties: false },
+        intentSteps: {},
+        grantCeiling: { records: [], tools: [], model: false },
+        limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      },
+    },
+  });
+  const query = { view: 'attention' } as const;
+  const before = await editorApi.listAutomations(query);
+  expect(before.attentionCount).toBe(1);
+  expect(before.items).toMatchObject([{ setupRequests: [{ requestId: prepared.requestId }] }]);
+
+  await editorApi.prepareAutomation({
+    intent: 'cancel',
+    requestId: prepared.requestId,
+    expectedRevision: prepared.revision,
+    idempotencyKey: randomUUID(),
+  });
+  for (const caller of [editorApi, client(owner)]) {
+    expect(await caller.listAutomations(query)).toMatchObject({
+      items: [],
+      workspaceSetups: [],
+      attentionCount: 0,
+    });
+  }
+});
+
+it('pages a deduplicated attention queue and scopes saved setups to their owner', async () => {
+  const { owner, editor, viewer, client, ws, actor, plan, job } = await setup('workspace-queue');
+  const existing = await plan('Shared handoff', 'shared', null, 'active');
+  const stuck = await job(existing, editor.userId, 'stuck');
+  const assigned = await plan('Private patient', 'one_off', owner.userId, 'active');
+  const hidden = await job(assigned, owner.userId, 'waiting');
+  const question = randomUUID();
+  await db.owner`insert into job_questions (id,workspace_id,job_id,recipient_user_id,question)
+    values (${question},${ws},${hidden},${editor.userId},'Choose an option')`;
+  const linked = randomUUID();
+  const standalone = randomUUID();
+  const closed = randomUUID();
+  await db.owner`insert into automation_requests (id,workspace_id,owner_id,title,origin,intent,revision,target,control)
+    values
+      (${linked},${ws},${editor.userId},'Private title linked to handoff',${db.owner.json(actor)},'change',${randomUUID()},
+        jsonb_build_object('kind','plan','id',${existing.id}::uuid),'{"role":"editor"}'),
+      (${standalone},${ws},${editor.userId},'Unattached setup',${db.owner.json(actor)},'change',${randomUUID()},
+        null,'{"role":"editor"}'),
+      (${closed},${ws},${editor.userId},'Closed setup',${db.owner.json(actor)},'change',${randomUUID()},
+        null,'{"role":"editor","receipt":{"decision":"approve"}}')`;
+  const api = client(editor);
+  const result: AutomationPage[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await api.listAutomations({ view: 'attention', limit: 1, cursor });
+    result.push(page);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor && result.length < 5);
+  expect(result).toHaveLength(3);
+  expect(result.map((page) => page.attentionCount)).toEqual([3, 3, 3]);
+  expect(result.flatMap((page) => page.workspaceSetups)).toMatchObject([{ requestId: standalone }]);
+  const ids = result.flatMap((page) => page.items);
+  expect(ids.map(({ ref }) => ref.id).sort()).toEqual([existing.id, question].sort());
+  expect(ids.find(({ ref }) => ref.id === existing.id)).toMatchObject({
+    setupRequests: [{ requestId: linked }],
+    exceptions: [{ ref: { id: stuck } }],
+  });
+  const found = await api.listAutomations({ view: 'attention', q: 'private title' });
+  expect(found.items.map(({ ref }) => ref.id)).toEqual([existing.id]);
+  expect(found.attentionCount).toBe(3);
+  expect(JSON.stringify(result)).not.toContain(hidden);
+  for (const person of [owner, viewer]) {
+    const page = await client(person).listAutomations({ view: 'attention', q: 'private title' });
+    expect(page.items).toEqual([]);
+    expect(page.workspaceSetups).toEqual([]);
+    expect(JSON.stringify(page)).not.toContain(linked);
+  }
 });
