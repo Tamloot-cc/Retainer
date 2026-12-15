@@ -4,6 +4,7 @@ import {
   AUTOMATION_TOOLS,
   automationControlAction,
   CUSTOMER_UNANSWERED,
+  customerAction,
   FIELD_TYPES,
   FIELD_VALUE_FORMATS,
 } from '@retainer/shared';
@@ -411,7 +412,7 @@ describe('the discover_schema guide', () => {
         ...cardinalities,
         'this_quarter',
         'voice_agent',
-        'find_times',
+        ...customerAction.options.map((action) => action.shape.kind.value),
         ...(name === 'automations'
           ? ['inbound_call', 'one_off', 'voice_agent', ...automationControlAction.options]
           : []),

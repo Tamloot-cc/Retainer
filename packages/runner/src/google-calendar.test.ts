@@ -127,80 +127,93 @@ it.each([
   expect(peak).toBeLessThanOrEqual(2);
 });
 
-it('reuses the event ID after a duplicate create and resolves record guests before invitations', async () => {
-  const job = 'agent-calendar:stable-operation';
-  const eventId = googleEventId(job);
-  const called: string[] = [];
-  const clients = new RetainerClient({
-    baseUrl: 'https://retainer.test',
-    fetch: async (raw, init) => {
-      const path = new URL(String(raw)).pathname;
-      if (path.endsWith('/guest-emails')) {
-        called.push('resolve');
-        expect(JSON.parse(String(init?.body))).toEqual({ records: [person] });
-        return Response.json({ emails: ['dana@example.test'] });
-      }
-      if (path.endsWith('/observations')) {
-        called.push('observe');
-        expect(JSON.parse(String(init?.body))).toEqual({ calendar, generation: 1 });
-        return Response.json({ generation: 1, token: 8 });
-      }
-      if (path.endsWith('/copies')) {
-        called.push('publish');
-        expect(JSON.parse(String(init?.body))).toMatchObject({
-          token: 8,
-          copies: [{ sourceItemId: eventId, change: 'entry' }],
-        });
-        return Response.json({ accepted: 1, entries: { [eventId]: entry } });
-      }
-      throw new Error('unexpected call');
-    },
-  });
-  const output = await scheduleGoogleEvent(
-    clients,
-    async (url, init) => {
-      if (init?.method === 'POST') {
-        called.push('invite');
-        expect(url.searchParams.get('sendUpdates')).toBe('all');
-        expect(JSON.parse(String(init.body))).toMatchObject({
-          id: eventId,
-          attendees: [{ email: 'dana@example.test' }],
-          conferenceData: { createRequest: { requestId: eventId } },
-        });
-        return { ok: false, status: 409, body: null };
-      }
-      called.push('read-existing');
-      expect(url.pathname.endsWith(eventId)).toBe(true);
-      return {
-        ok: true,
-        status: 200,
-        body: {
-          id: eventId,
-          iCalUID: 'synthetic@example.test',
-          summary: 'Planning call',
-          start: { dateTime: '2030-01-02T09:00:00Z' },
-          end: { dateTime: '2030-01-02T10:00:00Z' },
-          organizer: { email: 'calendar@example.test', self: true },
-          attendees: [{ email: 'dana@example.test' }],
-          htmlLink: 'https://calendar.google.com/calendar/event?event=fixture',
-        },
-      };
-    },
-    { calendar, generation: 1, timeZone: 'UTC' },
-    GOOGLE_CALENDAR.create,
-    job,
-    {
-      title: 'Planning call',
-      start: '2030-01-02T09:00:00Z',
-      end: '2030-01-02T10:00:00Z',
-      timeZone: 'UTC',
-      guests: [{ person }],
-    },
-  );
-  expect(output).toMatchObject({ entry, eventId });
-  expect(eventId).toMatch(/^[0-9a-v]{52}$/);
-  expect(called).toEqual(['resolve', 'observe', 'invite', 'read-existing', 'publish']);
-});
+it.each([
+  { guests: [{ person }], attendees: [{ email: 'dana@example.test' }], notify: 'all' },
+  { guests: [], attendees: [], notify: 'none' },
+] as const)(
+  'reuses the event ID after a duplicate create with notify=$notify',
+  async ({ guests, attendees, notify }) => {
+    const job = 'agent-calendar:stable-operation';
+    const eventId = googleEventId(job);
+    const called: string[] = [];
+    const clients = new RetainerClient({
+      baseUrl: 'https://retainer.test',
+      fetch: async (raw, init) => {
+        const path = new URL(String(raw)).pathname;
+        if (path.endsWith('/guest-emails')) {
+          called.push('resolve');
+          expect(JSON.parse(String(init?.body))).toEqual({ records: [person] });
+          return Response.json({ emails: ['dana@example.test'] });
+        }
+        if (path.endsWith('/observations')) {
+          called.push('observe');
+          expect(JSON.parse(String(init?.body))).toEqual({ calendar, generation: 1 });
+          return Response.json({ generation: 1, token: 8 });
+        }
+        if (path.endsWith('/copies')) {
+          called.push('publish');
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            token: 8,
+            copies: [{ sourceItemId: eventId, change: 'entry' }],
+          });
+          return Response.json({ accepted: 1, entries: { [eventId]: entry } });
+        }
+        throw new Error('unexpected call');
+      },
+    });
+    const output = await scheduleGoogleEvent(
+      clients,
+      async (url, init) => {
+        if (init?.method === 'POST') {
+          called.push('invite');
+          expect(url.searchParams.get('sendUpdates')).toBe(notify);
+          expect(JSON.parse(String(init.body))).toMatchObject({
+            id: eventId,
+            attendees,
+            conferenceData: { createRequest: { requestId: eventId } },
+          });
+          return { ok: false, status: 409, body: null };
+        }
+        called.push('read-existing');
+        expect(url.pathname.endsWith(eventId)).toBe(true);
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            id: eventId,
+            iCalUID: 'synthetic@example.test',
+            summary: 'Planning call',
+            start: { dateTime: '2030-01-02T09:00:00Z' },
+            end: { dateTime: '2030-01-02T10:00:00Z' },
+            organizer: { email: 'calendar@example.test', self: true },
+            attendees,
+            htmlLink: 'https://calendar.google.com/calendar/event?event=fixture',
+          },
+        };
+      },
+      { calendar, generation: 1, timeZone: 'UTC' },
+      GOOGLE_CALENDAR.create,
+      job,
+      {
+        title: 'Planning call',
+        start: '2030-01-02T09:00:00Z',
+        end: '2030-01-02T10:00:00Z',
+        timeZone: 'UTC',
+        guests,
+        notify,
+      },
+    );
+    expect(output).toMatchObject({ entry, eventId });
+    expect(eventId).toMatch(/^[0-9a-v]{52}$/);
+    expect(called).toEqual([
+      ...(guests.length ? ['resolve'] : []),
+      'observe',
+      'invite',
+      'read-existing',
+      'publish',
+    ]);
+  },
+);
 
 it('finishes a resumed incremental sync and still reconciles the full window', async () => {
   const window = { from: '2030-01-01T00:00:00Z', to: '2031-01-01T00:00:00Z' };

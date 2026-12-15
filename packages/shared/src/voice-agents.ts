@@ -62,6 +62,23 @@ export const customerAction = z.discriminatedUnion('kind', [
     outputs: z.array(z.string().min(1).max(100)).max(30).default([]),
     example: z.json(),
   }),
+  baseAction.extend({
+    kind: z.literal('whatsapp_template'),
+    template: z.uuid(),
+    bookingContact: z.uuid(),
+    bookingStatus: z.uuid(),
+    confirmedValue: z.string().min(1).max(100),
+    consent: z.uuid(),
+    optOut: z.uuid().optional(),
+    variables: z.record(
+      z.string().regex(/^[1-9][0-9]{0,2}$/),
+      z.union([
+        z.strictObject({ field: z.uuid(), format: z.enum(['date', 'time']).optional() }),
+        z.strictObject({ contactName: z.literal(true) }),
+        z.strictObject({ value: z.string().min(1).max(1024) }),
+      ]),
+    ),
+  }),
   baseAction.extend({ kind: z.literal('end'), channels: z.tuple([z.literal('voice')]) }),
 ]);
 export const voiceAgentDefinition = z.strictObject({
