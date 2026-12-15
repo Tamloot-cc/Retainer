@@ -9,7 +9,9 @@ import type { z } from 'zod';
 import { type BuildReceipt, buildPreviewLink } from '../builds/service.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import type { JobVersion } from '../job-runtime/types.js';
 import { loadBulkReview } from '../jobs/bulk-reviews.js';
+import { jobConsentScope, jobPublicationRules, reusableJobConsent } from '../jobs/consent.js';
 import {
   draftCanActivate,
   findJobDraft,
@@ -161,14 +163,14 @@ export async function requestStatus(
       );
     } else if (kept && ref) {
       state = 'waiting_for_publication';
-      requireStep('A workspace admin must publish the exact Voice proposal.');
-      decide('publish_voice', 'admin', `${base}/voice-agents/${ref.id}?proposal=${kept.revision}`);
+      requireStep('Review and publish the Voice draft or decide the outstanding access request.');
+      decide('publish_voice', 'editor', `${base}/voice-agents/${ref.id}?proposal=${kept.revision}`);
     } else if (voice.expired) {
       state = 'expired';
       requireStep('The Voice review expired. Explicitly replace it.');
     } else {
       state = 'waiting_for_review';
-      requireStep('Review the Voice draft and propose publication.');
+      requireStep('Review the Voice draft.');
       decide(
         'propose_voice',
         'owner',
@@ -309,8 +311,8 @@ export async function requestStatus(
         );
         if (!allApplied && draftCanActivate(draft, version.active_version_id)) {
           state = 'needs_activation';
-          requireStep('An admin must review and enable the proposed start rules.');
-          decide('enable', 'admin', review.reviewPath);
+          requireStep('Review the start rules and publish.');
+          decide('enable', 'editor', review.reviewPath);
         } else if (!live) {
           state = 'superseded';
           if (!allApplied)
@@ -338,14 +340,33 @@ export async function requestStatus(
         state = 'needs_start';
         requireStep('The owner must review the exact Start.');
         decide('start', 'owner', review.reviewPath);
-      } else if (version.named && (!version.consented_by || version.consent_withdrawn_at)) {
-        state = 'needs_consent';
-        requireStep('The named member must review the plan grants and consent.');
-        decide('consent', 'member', review.reviewPath);
       } else {
-        state = 'needs_approval';
-        requireStep('A workspace admin must approve the Job version.');
-        decide('approve', 'admin', review.reviewPath);
+        const [candidate] =
+          version.named && !version.consented_by
+            ? await tx<
+                JobVersion[]
+              >`select * from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
+            : [];
+        const member = candidate?.grant_ceiling.triggerMember?.userId;
+        const requested = candidate?.consent_requested_by && !candidate.consent_declined_at;
+        if (member && requested && candidate) {
+          const rules = await jobPublicationRules(tx, workspaceId, draft.plan_id, draft);
+          const scope = await jobConsentScope(tx, workspaceId, candidate, rules);
+          if (!(await reusableJobConsent(tx, workspaceId, candidate, scope))) {
+            state = 'needs_consent';
+            requireStep('Waiting for the account owner to decide.');
+            decide('consent', 'member', review.reviewPath);
+          }
+        }
+        if (state !== 'needs_consent') {
+          state = 'needs_approval';
+          requireStep(
+            candidate?.consent_declined_at
+              ? 'The account owner declined access.'
+              : 'Review the Job draft.',
+          );
+          decide('approve', 'editor', review.reviewPath);
+        }
       }
       steps.push({
         kind: 'job',

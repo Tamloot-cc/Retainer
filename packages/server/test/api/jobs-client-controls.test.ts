@@ -196,20 +196,24 @@ async function prepareSharedPlan(objectTypeId?: string) {
     return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: true };
   }`;
   const inputSchema = { type: 'object', properties: {}, additionalProperties: false } as const;
-  const draft = await callTool<{ planId: string; versionId: string }>(client, 'prepare_job', {
-    kind: 'shared',
-    version: {
-      name: 'Review a shared Jobs plan',
-      goal: 'Review a shared Jobs plan',
-      completionCriteria: 'The job ends',
-      source,
-      inputSchema,
-      grantCeiling: { records: [], tools: [], model: false },
-      ...(objectTypeId ? { recordAction: { objectTypeId, label: 'Follow up' } } : {}),
-      intentSteps: {},
-      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+  const draft = await callTool<{ planId: string; versionId: string; draftId: string }>(
+    client,
+    'prepare_job',
+    {
+      kind: 'shared',
+      version: {
+        name: 'Review a shared Jobs plan',
+        goal: 'Review a shared Jobs plan',
+        completionCriteria: 'The job ends',
+        source,
+        inputSchema,
+        grantCeiling: { records: [], tools: [], model: false },
+        ...(objectTypeId ? { recordAction: { objectTypeId, label: 'Follow up' } } : {}),
+        intentSteps: {},
+        limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      },
     },
-  });
+  );
   expect(draft.isError, JSON.stringify(draft.body)).toBe(false);
   return { ...draft.body, source };
 }
@@ -382,7 +386,7 @@ it('stages a bulk Start through the CLI for signed-in browser confirmation', asy
   });
 });
 
-it('approves a validated named version and starts its reviewed records once through an unattended window', async () => {
+it('requires browser publication and starts reviewed records once through an unattended window', async () => {
   const { app, person, workspace } = mcpFixture;
   const headers = { ...(await cliHeaders(mcpFixture)), 'content-type': 'application/json' };
   const req = (path: string, body: object = {}) =>
@@ -408,8 +412,17 @@ it('approves a validated named version and starts its reviewed records once thro
     req(plan + `/versions/${draft.versionId}/approve`, { expectedActiveVersionId: null });
   expect((await approve()).ok).toBe(false);
   await validateSharedPlan(draft);
-  const approves = await Promise.all([approve(), approve()]);
-  for (const r of approves) expect(r.status, await r.clone().text()).toBe(200);
+  expect((await approve()).status).toBe(403);
+  expect(await db.owner`select active_version_id from job_plans where id=${draft.planId}`).toEqual([
+    { active_version_id: null },
+  ]);
+  const published = await app.v1(`/v1/job-drafts/${draft.draftId}/publish`, {
+    method: 'POST',
+    cookie: person.cookie,
+    workspace: workspace.id,
+    body: {},
+  });
+  expect(published.status, await published.clone().text()).toBe(200);
   const record = await app.v1('/v1/objects/deal/records', {
     method: 'POST',
     cookie: person.cookie,
@@ -430,8 +443,8 @@ it('approves a validated named version and starts its reviewed records once thro
   expect(await started[0]?.json()).toEqual(await started[1]?.json());
   expect(
     await db.owner`select kind from cli_notices where window_id=${id} order by created_at`,
-  ).toEqual([{ kind: 'Approved job plan version' }, { kind: 'Started jobs' }]);
+  ).toEqual([{ kind: 'Started jobs' }]);
   expect(
     await db.owner`select approved_by->>'via' as via from job_plan_versions where id=${draft.versionId}`,
-  ).toEqual([{ via: 'Retainer CLI, unattended' }]);
+  ).toEqual([{ via: null }]);
 });

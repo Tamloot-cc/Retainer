@@ -80,6 +80,8 @@ async function fixture(
     {
       admin: { actor: adminActor, scopes: ['admin'] },
       editor: { actor: { type: 'user', id: 'editor' }, scopes: ['read', 'write'] },
+      viewer: { actor: { type: 'user', id: 'viewer' }, scopes: ['read'] },
+      agent: { actor: { type: 'agent', id: 'agent' }, scopes: ['read', 'write'] },
     },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
@@ -184,7 +186,7 @@ async function fixture(
   };
 }
 
-it('prepares the fourth build kind, keeps it in a browser, and requires a person with admin to publish', async () => {
+it('lets an Editor publish and edit a Voice in the same browser review, with paused work preserved', async () => {
   const f = await fixture();
   const prepared = await f.request('/v1/builds', {
     key: f.keys.editor,
@@ -193,22 +195,40 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
   expect(prepared.body).toMatchObject({ ok: true, feature: 'voice_agent' });
   const headers = { cookie: `retainer_session=${f.keys.editor}`, 'x-retainer-client': 'web' };
   const path = `/v1/builds/${prepared.body.draftId}`;
-  const browser = await f.request('/auth/session', { body: { key: f.keys.editor } });
-  const cookie = browser.headers.get('set-cookie')?.split(';')[0] ?? headers.cookie;
-  const keep = await f.request(`${path}/keep`, {
-    headers: { ...headers, cookie },
-    body: { action: 'propose' },
+  const keep = () => f.request(`${path}/keep`, { headers, body: { action: 'publish' } });
+  const results = await Promise.all([keep(), keep()]);
+  expect(results.map(({ status }) => status)).toEqual([200, 200]);
+  const saved = results[0]?.body;
+  expect(results[1]?.body).toEqual(saved);
+  const live = (await f.agents.read(f.admin, saved.savedId)).agent.active_version_id;
+  expect(live).toBeTruthy();
+  const pause = `/v1/voice-agents/${saved.savedId}/pause`;
+  expect((await f.request(pause, { key: f.keys.editor, body: { paused: true } })).status).toBe(200);
+  const edit = await f.request('/v1/builds', {
+    key: f.keys.editor,
+    body: {
+      feature: 'voice_agent',
+      target: { id: saved.savedId, expectedVersionId: live },
+      definition: { ...f.draft, voice: { ...f.draft.voice, greeting: 'Clinic reception' } },
+    },
   });
-  expect(keep.status, JSON.stringify(keep.body)).toBe(200);
-  const publish = `/v1/voice-agents/${keep.body.savedId}/publish`;
+  const next = await f.request(`/v1/builds/${edit.body.draftId}/keep`, {
+    headers,
+    body: { action: 'publish' },
+  });
+  expect(next.status, JSON.stringify(next.body)).toBe(200);
+  const after = await f.agents.read(f.admin, saved.savedId);
+  expect(after.agent.active_version_id).not.toBe(live);
+  expect(after.agent.pause_reason).toBe('admin');
+  const directPublish = `/v1/voice-agents/${saved.savedId}/publish`;
+  for (const key of [f.keys.viewer, f.keys.agent])
+    expect(
+      (await f.request(directPublish, { key, body: { proposalId: next.body.revision } })).status,
+    ).toBe(403);
   expect(
-    (await f.request(publish, { key: f.keys.editor, body: { proposalId: keep.body.revision } }))
+    (await f.request(`/v1/voice-agents/${saved.savedId}/lines`, { key: f.keys.editor, body: {} }))
       .status,
   ).toBe(403);
-  expect(
-    (await f.request(publish, { key: f.keys.admin, body: { proposalId: keep.body.revision } }))
-      .status,
-  ).toBe(200);
 });
 
 it('keeps a published legacy agent available while requiring bindings for the next version', async () => {
@@ -2032,4 +2052,31 @@ describe('inbound phone calls', () => {
     expect(twiml.filter((response) => response.includes('<Stream'))).toHaveLength(6);
     expect(await (await dial(f)).text()).toContain('<Stream');
   });
+});
+
+it('refuses to publish a reviewed Voice edit after its unchanged version gets another line', async () => {
+  const f = await fixture();
+  const active = await f.publish();
+  const { body: draft } = await f.request('/v1/builds', {
+    key: f.keys.editor,
+    body: {
+      feature: 'voice_agent',
+      target: { id: active.id, expectedVersionId: active.versionId },
+      definition: { ...f.draft, instructions: 'Ask for a callback time.' },
+    },
+  });
+  expect(draft.ok).toBe(true);
+  await assignCustomerNumber(db.owner, {
+    workspace: f.workspace.id,
+    confirmWorkspace: f.workspace.id,
+    agent: active.id,
+    number: '+12025550149',
+    providerId: `PN${'b'.repeat(32)}`,
+  });
+  const response = await f.request(`/v1/builds/${draft.draftId}/keep`, {
+    headers: { cookie: `retainer_session=${f.keys.editor}`, 'x-retainer-client': 'web' },
+    body: { action: 'publish' },
+  });
+  expect(response.status, JSON.stringify(response.body)).toBe(409);
+  expect((await f.agents.read(f.admin, active.id)).agent.active_version_id).toBe(active.versionId);
 });

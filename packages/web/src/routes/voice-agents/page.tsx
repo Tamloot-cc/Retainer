@@ -1,6 +1,6 @@
 import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Pause, Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -27,19 +27,19 @@ import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { ConversationTrace } from './conversation-trace.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
+import { CustomerPreview, missingVoiceOwners, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
-  return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
+  return agent.active_version_id ? <Badge tone="success">Active</Badge> : <Badge>Draft</Badge>;
 }
 
 const reasonText: Readonly<Record<string, string>> = {
   admin:
     'New inbound and outbound calls and messages are paused. Follow-up from accepted calls can continue.',
   account_owner_unavailable:
-    'The account owner needs to reconnect before an admin publishes a new version.',
+    'The account owner needs to reconnect before publishing a new version.',
   tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
   schema_changed: 'The workspace schema changed. Review the proposal and publish a new version.',
 };
@@ -61,12 +61,41 @@ export function VoiceAgentPage() {
     ]);
   const [confirmPause, setConfirmPause] = useState(false);
   const publish = useMutation({
-    mutationFn: (proposal: string) => api.publishVoiceAgent(id, proposal),
+    mutationFn: ({
+      proposal,
+      allowAccess,
+      impact,
+    }: {
+      proposal: string;
+      allowAccess?: string | undefined;
+      impact?: string | undefined;
+    }) => api.publishVoiceAgent(id, proposal, allowAccess, impact),
     onSuccess: () =>
       Promise.all([
         refresh(),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
       ]),
+  });
+  const access = useMutation({
+    mutationFn: ({
+      proposal,
+      action,
+      digest,
+    }: {
+      proposal: string;
+      action: 'allow' | 'decline' | 'request';
+      digest?: string | undefined;
+    }) => api.decideVoiceAccess(id, proposal, action, digest),
+    onSettled: refresh,
+  });
+  const navigate = useNavigate();
+  const restore = useMutation({
+    mutationFn: ({ version, base }: { version: string; base: string }) =>
+      api.restoreVoiceVersion(id, version, base),
+    onSuccess: async ({ proposalId }) => {
+      await refresh();
+      await navigate({ to: '/voice-agents/$id', params: { id }, search: { proposal: proposalId } });
+    },
   });
   const pause = useMutation({
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
@@ -195,50 +224,113 @@ export function VoiceAgentPage() {
         {selected && !shown.length && !publish.isSuccess && (
           <Notice>This proposal is already decided or needs a fresh review.</Notice>
         )}
-        {shown.map((proposal, index) => (
-          <DraftCard
-            key={proposal.id}
-            notice={
-              publish.error &&
-              publish.variables === proposal.id && <Notice error>{publish.error.message}</Notice>
-            }
-            actions={
-              admin &&
-              !proposal.check.problems.length && (
-                <Button
-                  variant="primary"
-                  disabled={publish.isPending}
-                  onClick={() => publish.mutate(proposal.id)}
-                >
-                  {publish.isPending && publish.variables === proposal.id
-                    ? 'Publishing…'
-                    : agent.pause_reason
-                      ? 'Publish and resume'
-                      : 'Publish proposal'}
-                </Button>
-              )
-            }
-          >
-            <h2 className="font-semibold wrap-anywhere">
-              {current.length > 1 && index === 0 ? 'Latest proposal' : 'Proposal'}
-              {proposal.definition.name !== agent.name && (
+        {shown.map((proposal) => {
+          const review = proposal.review;
+          const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
+          const canDecide = !failure && canMutate(session) && !proposal.check.problems.length;
+          const canPublish =
+            canDecide &&
+            (review?.canPublish ?? admin) &&
+            !review?.declinedOwners.length &&
+            !review?.canDecideAccess;
+          const digest = review?.accessDigest ?? undefined;
+          const pending = publish.isPending || access.isPending;
+          const error =
+            (publish.variables?.proposal === proposal.id && publish.error) ||
+            (access.variables?.proposal === proposal.id && access.error);
+          return (
+            <DraftCard
+              key={proposal.id}
+              notice={error && <Notice error>{error.message}</Notice>}
+              actions={
                 <>
-                  {' '}
-                  · <bdi>{proposal.definition.name}</bdi>
+                  {canDecide && review?.canDecideAccess && digest && (
+                    <>
+                      <Button
+                        touch
+                        disabled={pending}
+                        onClick={() =>
+                          access.mutate({ proposal: proposal.id, action: 'decline', digest })
+                        }
+                      >
+                        Decline
+                      </Button>
+                      <Button
+                        touch
+                        variant="primary"
+                        disabled={pending}
+                        onClick={() =>
+                          access.mutate({ proposal: proposal.id, action: 'allow', digest })
+                        }
+                      >
+                        Allow access
+                      </Button>
+                    </>
+                  )}
+                  {canPublish && otherOwners.length > 0 && !review?.requested && (
+                    <Button
+                      touch
+                      variant="primary"
+                      disabled={pending}
+                      onClick={() => access.mutate({ proposal: proposal.id, action: 'request' })}
+                    >
+                      Request access
+                    </Button>
+                  )}
+                  {canPublish && otherOwners.length === 0 && (
+                    <Button
+                      touch
+                      variant="primary"
+                      disabled={pending}
+                      onClick={() =>
+                        publish.mutate({
+                          proposal: proposal.id,
+                          allowAccess: ownAccess ? digest : undefined,
+                          impact: review?.impactDigest ?? undefined,
+                        })
+                      }
+                    >
+                      {pending
+                        ? 'Publishing…'
+                        : ownAccess
+                          ? 'Allow access and publish'
+                          : active
+                            ? 'Publish changes'
+                            : 'Publish'}
+                    </Button>
+                  )}
                 </>
+              }
+            >
+              <h2 className="font-semibold wrap-anywhere">
+                {active ? 'Review changes' : 'Review voice'} · <bdi>{proposal.definition.name}</bdi>
+              </h2>
+              {review?.blocker && <Notice error>{review.blocker}</Notice>}
+              {!!review?.declinedOwners.length && (
+                <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
               )}
-            </h2>
-            <VoiceDefinition
-              definition={proposal.definition}
-              disclosure={proposal.check.disclosure}
-              warnings={proposal.check.warnings}
-            />
-            <BuildProblems problems={proposal.check.problems} />
-            {!proposal.check.problems.length && canMutate(session) && (
-              <CustomerPreview id={id} proposalId={proposal.id} definition={proposal.definition} />
-            )}
-          </DraftCard>
-        ))}
+              {otherOwners.length > 0 && (
+                <Muted>
+                  {review?.requested ? 'Waiting for access from' : 'Needs access from'}{' '}
+                  {otherOwners.map(({ name }) => name).join(', ')}.
+                </Muted>
+              )}
+              <VoiceDefinition
+                definition={proposal.definition}
+                disclosure={proposal.check.disclosure}
+                warnings={proposal.check.warnings}
+              />
+              <BuildProblems problems={proposal.check.problems} />
+              {canDecide && (
+                <CustomerPreview
+                  id={id}
+                  proposalId={proposal.id}
+                  definition={proposal.definition}
+                />
+              )}
+            </DraftCard>
+          );
+        })}
         {previous.length > 0 && (
           <details className="text-sm space-y-3">
             <summary className="cursor-pointer pointer-coarse:min-h-11">
@@ -263,9 +355,36 @@ export function VoiceAgentPage() {
             <VoiceDefinition definition={active.definition} />
           </section>
         )}
+        {active && versions.length > 1 && (
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer pointer-coarse:min-h-11">Version history</summary>
+            {restore.error && <Notice error>{restore.error.message}</Notice>}
+            {versions
+              .filter((version) => version.id !== active.id)
+              .map((version) => (
+                <div key={version.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <bdi>{version.definition.name}</bdi>
+                  {version.created_at && (
+                    <time dateTime={version.created_at}>
+                      {new Date(version.created_at).toLocaleString()}
+                    </time>
+                  )}
+                  {canMutate(session) && agent.pause_reason !== 'archived' && (
+                    <Button
+                      touch
+                      disabled={restore.isPending}
+                      onClick={() => restore.mutate({ version: version.id, base: active.id })}
+                    >
+                      Restore version
+                    </Button>
+                  )}
+                </div>
+              ))}
+          </details>
+        )}
         {active && (
           <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
-            <section className="min-w-0 space-y-3">
+            <section id="phone-numbers" className="min-w-0 space-y-3">
               <h2 className="font-semibold">Phone numbers</h2>
               {phoneNumbers.length ? (
                 <ul className="space-y-1">

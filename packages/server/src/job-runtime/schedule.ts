@@ -13,8 +13,11 @@ export function jobScheduleDueAt(triggerId: string, tick: Date): Date {
 
 export async function rescheduleJobsInZone(tx: Tx, workspaceId: string, zone: string) {
   const rows = await tx<{ id: string; cron: string; now: Date }[]>`
-    select id,source_spec->>'cron' as cron,statement_timestamp() as now from job_triggers
-    where workspace_id=${workspaceId} and source_kind='schedule' and status='enabled' order by id`;
+    select t.id,t.source_spec->>'cron' as cron,statement_timestamp() as now from job_triggers t
+    join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where t.workspace_id=${workspaceId} and t.source_kind='schedule' and t.status='enabled'
+      and v.consent_scope->>'zone' is null order by t.id`;
   for (const { id, cron, now } of rows) {
     const next = nextInZone(cron, now, zone);
     await tx`update job_triggers set next_tick_at=${next},due_at=${jobScheduleDueAt(id, next)}

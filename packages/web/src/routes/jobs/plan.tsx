@@ -32,6 +32,7 @@ import { AutomationLink } from '../automations/page.js';
 import { byCursor, QueryError } from '../state.js';
 import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
+import { StoredJobDraftCard } from './draft-review.js';
 import { jobsKey, notAllowed, useJobWords } from './model.js';
 import { count, countOf, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
@@ -55,6 +56,12 @@ export function JobPlanPage() {
   const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const navigate = useNavigate();
   const edit = useStartChat();
+  const restore = useMutation({
+    mutationFn: ({ version, base }: { version: string; base: string }) =>
+      api.restoreJobPlanVersion(planId, version, base, crypto.randomUUID()),
+    onSuccess: (draft) =>
+      void navigate({ to: '/jobs/drafts/$draftId', params: { draftId: draft.draftId } }),
+  });
   const base =
     plan?.kind === 'shared' &&
     plan.canEdit &&
@@ -101,6 +108,7 @@ export function JobPlanPage() {
       }
     >
       <Stack>
+        {restore.error && <Notice error>{restore.error.message}</Notice>}
         {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
         {plan?.operatorPauses?.map((pause) => (
           <Notice key={pause.at} announce={false}>
@@ -156,9 +164,25 @@ export function JobPlanPage() {
                       Details
                     </Link>
                   ) : null}
+                  {plan.kind === 'shared' &&
+                    plan.canEdit &&
+                    plan.status !== 'archived' &&
+                    active &&
+                    version.id !== active.id &&
+                    version.approvedAt &&
+                    !version.withdrawnAt && (
+                      <Button
+                        touch
+                        disabled={restore.isPending}
+                        onClick={() => restore.mutate({ version: version.id, base: active.id })}
+                      >
+                        Restore version
+                      </Button>
+                    )}
                   {version.validation.status === 'valid' &&
                   !version.withdrawnAt &&
                   plan.status !== 'archived' &&
+                  (!version.reviewDraftId || version.approvedAt || plan.kind !== 'shared') &&
                   canMutate(session) &&
                   (plan.kind !== 'one_off' || plan.canEdit) ? (
                     <JobPreview key={version.id} version={version} />
@@ -568,6 +592,8 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
         : version.validation.status === 'pending'
           ? 'Checking the plan…'
           : undefined;
+  if (version.reviewDraftId && ready && plan.kind === 'shared')
+    return <StoredJobDraftCard draftId={version.reviewDraftId} standalone />;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
       {!valid && !!version.validation.problems?.length && (

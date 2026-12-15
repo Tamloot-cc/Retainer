@@ -128,8 +128,8 @@ test('reviews the sender and template and shows delivery on the job and event', 
   await expect(page.getByText(/https:\/\/clinic.example\/visit\/\{\{2\}\}/).first()).toBeVisible();
   await expect(page.getByText(/3 WhatsApp messages/)).toBeVisible();
   await capture('template-approval');
-  await page.getByRole('button', { name: /approve/i }).click();
-  await expect(page.getByText('Version approved')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Published', { exact: true })).toBeVisible();
 
   const { jobId } = await request<JobStartReceipt>(
     `/v1/job-plans/${draft.planId}/jobs`,

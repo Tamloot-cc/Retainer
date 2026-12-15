@@ -288,6 +288,19 @@ export type VoiceAgentList = {
   availability: { voice: boolean; text: boolean };
 };
 export type CustomerWebLink = { id: string; slug: string; created_at: string };
+export type VoicePublicationReview = {
+  accessDigest: string | null;
+  missingOwners: { id: string; name: string }[];
+  declinedOwners: string[];
+  requested: boolean;
+  canDecideAccess?: boolean;
+  impactDigest?: string | null;
+  canPublish: boolean;
+  lines: string[];
+  followUps: number;
+  outbound: number;
+  blocker?: string;
+};
 export type VoiceAgentDetail = {
   agent: VoiceAgentItem;
   phoneNumbers: string[];
@@ -296,11 +309,16 @@ export type VoiceAgentDetail = {
   webLinks: CustomerWebLink[];
   /** Whether this deployment can serve web links (a voice runtime and Turnstile). */
   webLinksAvailable: boolean;
-  versions: Array<{ id: string; definition: import('@retainer/shared').VoiceAgentDefinition }>;
+  versions: Array<{
+    id: string;
+    created_at?: string;
+    definition: import('@retainer/shared').VoiceAgentDefinition;
+  }>;
   proposals: Array<{
     id: string;
     base_version_id?: string | null;
     definition: import('@retainer/shared').VoiceAgentDefinition;
+    review?: VoicePublicationReview;
     check: {
       problems: FeatureBuildProblem[];
       warnings: FeatureBuildProblem[];
@@ -353,7 +371,14 @@ export type CustomerPreviewReply = {
   text?: string;
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
 };
-export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose';
+export type FeatureBuildAction =
+  | 'pin'
+  | 'save_view'
+  | 'update'
+  | 'save_as_new'
+  | 'propose'
+  | 'publish'
+  | 'request_access';
 export type FeatureBuildReceipt = {
   draftId: string;
   action: FeatureBuildAction;
@@ -421,6 +446,7 @@ export type FeatureBuildReview = {
   receipt?: FeatureBuildReceipt;
   voicePublication?: VoicePublication;
   separatePublication?: true;
+  publicationReview?: VoicePublicationReview;
   target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
   actions?: FeatureBuildAction[];
   problems?: FeatureBuildProblem[];
@@ -856,9 +882,29 @@ export class RetainerClient {
   voiceAgent(id: string, signal?: AbortSignal) {
     return this.get<VoiceAgentDetail>(`/v1/voice-agents/${encodeURIComponent(id)}`, {}, signal);
   }
-  publishVoiceAgent(id: string, proposalId: string) {
+  publishVoiceAgent(id: string, proposalId: string, allowAccess?: string, reviewImpact?: string) {
     return this.post<{ versionId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/publish`, {
       proposalId,
+      allowAccess,
+      reviewImpact,
+    });
+  }
+  decideVoiceAccess(
+    id: string,
+    proposalId: string,
+    action: 'request' | 'allow' | 'decline',
+    digest?: string,
+  ) {
+    return this.post(`/v1/voice-agents/${encodeURIComponent(id)}/access`, {
+      proposalId,
+      action,
+      digest,
+    });
+  }
+  restoreVoiceVersion(id: string, versionId: string, baseVersionId: string) {
+    return this.post<{ proposalId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/restore`, {
+      versionId,
+      baseVersionId,
     });
   }
   addCustomerWebLink(id: string) {
@@ -918,9 +964,16 @@ export class RetainerClient {
   featureBuild(draftId: string, signal?: AbortSignal) {
     return this.get<FeatureBuildReview>(`/v1/builds/${encodeURIComponent(draftId)}`, {}, signal);
   }
-  keepFeatureBuild(draftId: string, action: FeatureBuildAction) {
+  keepFeatureBuild(
+    draftId: string,
+    action: FeatureBuildAction,
+    allowAccess?: string,
+    reviewImpact?: string,
+  ) {
     return this.post<FeatureBuildReceipt>(`/v1/builds/${encodeURIComponent(draftId)}/keep`, {
       action,
+      allowAccess,
+      reviewImpact,
     });
   }
   checkView(draft: unknown, object?: string, signal?: AbortSignal) {
@@ -2131,6 +2184,28 @@ export class RetainerClient {
     return this.post<{ versionId: string }>(
       `/v1/job-drafts/${encodeURIComponent(draftId)}/approve`,
       {},
+    );
+  }
+  publishJobDraft(
+    draftId: string,
+    input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined } = {},
+  ) {
+    return this.post<{ versionId: string }>(
+      `/v1/job-drafts/${encodeURIComponent(draftId)}/publish`,
+      input,
+    );
+  }
+  decideJobDraftAccess(draftId: string, action: 'request' | 'decline') {
+    return this.post<{ status: string }>(`/v1/job-drafts/${encodeURIComponent(draftId)}/access`, {
+      action,
+    });
+  }
+  restoreJobPlanVersion(planId: string, versionId: string, baseVersionId: string, key: string) {
+    return this.post<JobDraftReference>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { baseVersionId },
+      undefined,
+      key,
     );
   }
   activateJobDraftTrigger(draftId: string, index: number) {

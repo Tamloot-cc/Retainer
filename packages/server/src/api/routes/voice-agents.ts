@@ -155,9 +155,59 @@ export function voiceAgentRoutes(
   app.get('/voice-agents/:id', requireScope('read'), async (c) =>
     c.json(await agents.read(c.get('caller'), idParam(c))),
   );
-  app.post('/voice-agents/:id/publish', requireScope('admin'), async (c) => {
-    const { proposalId } = await readBody(c, z.strictObject({ proposalId: z.uuid() }), 1024);
-    return c.json(await agents.publish(c.get('caller'), idParam(c), proposalId));
+  app.post('/voice-agents/:id/publish', requireScope('write'), async (c) => {
+    const { proposalId, allowAccess, reviewImpact } = await readBody(
+      c,
+      z.strictObject({
+        proposalId: z.uuid(),
+        allowAccess: z.string().optional(),
+        reviewImpact: z.string().optional(),
+      }),
+      1024,
+    );
+    return c.json(
+      await agents.publish(c.get('caller'), idParam(c), proposalId, allowAccess, reviewImpact),
+    );
+  });
+  app.post('/voice-agents/:id/access', requireScope('write'), async (c) => {
+    const input = await readBody(
+      c,
+      z.discriminatedUnion('action', [
+        z.strictObject({ proposalId: z.uuid(), action: z.literal('request') }),
+        z.strictObject({
+          proposalId: z.uuid(),
+          action: z.enum(['allow', 'decline']),
+          digest: z.string(),
+        }),
+      ]),
+      1024,
+    );
+    const id = idParam(c);
+    return c.json(
+      input.action === 'request'
+        ? await agents.requestAccess(c.get('caller'), id, input.proposalId)
+        : await agents.decideAccess(
+            c.get('caller'),
+            id,
+            input.proposalId,
+            input.digest,
+            input.action === 'allow',
+          ),
+    );
+  });
+  app.delete('/voice-agents/:id/versions/:versionId/access', requireScope('write'), async (c) =>
+    c.json(await agents.revokeAccess(c.get('caller'), idParam(c), idParam(c, 'versionId'))),
+  );
+  app.post('/voice-agents/:id/restore', requireScope('write'), async (c) => {
+    const input = await readBody(
+      c,
+      z.strictObject({ versionId: z.uuid(), baseVersionId: z.uuid() }),
+      1024,
+    );
+    return c.json(
+      await agents.restore(c.get('caller'), idParam(c), input.versionId, input.baseVersionId),
+      202,
+    );
   });
   app.post('/voice-agents/:id/lines', requireScope('admin'), async (c) =>
     c.json(await agents.addWebLink(c.get('caller'), idParam(c)), 201),
@@ -181,7 +231,7 @@ export function voiceAgentRoutes(
   app.get('/customer-conversations/:id', requireScope('read'), async (c) =>
     c.json(await readCustomerConversation(agents.sql, c.get('caller'), idParam(c))),
   );
-  app.post('/voice-agents/:id/pause', requireScope('admin'), async (c) => {
+  app.post('/voice-agents/:id/pause', requireScope('write'), async (c) => {
     const { paused } = await readBody(c, z.strictObject({ paused: z.boolean() }), 1024);
     return c.json(await agents.pause(c.get('caller'), idParam(c), paused));
   });

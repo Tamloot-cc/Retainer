@@ -149,7 +149,7 @@ export function JobTriggers({
                   <p key={line}>{line}</p>
                 ))}
               </div>
-              {trigger.status === 'enabled' && canMutate(session, 'admin') ? (
+              {trigger.status === 'enabled' && canMutate(session) ? (
                 <Button
                   touch
                   variant="outline"

@@ -107,6 +107,12 @@ const automationItem = z.object({
   followUps: z.array(callFollowUp).optional(),
   counts: z.object({ active: z.int().nonnegative(), attention: z.int().nonnegative() }).optional(),
   setupRequestId: z.uuid().optional(),
+  review: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('job'), draftId: z.uuid() }),
+      z.object({ kind: z.literal('voice'), id: z.uuid(), proposalId: z.uuid() }),
+    ])
+    .optional(),
 });
 export type AutomationItem = z.infer<typeof automationItem>;
 
@@ -282,7 +288,7 @@ export const automationChangeReview = z.strictObject({
   action: automationControlAction,
   component: automationControlComponent,
   planId: z.uuid().optional(),
-  role: z.enum(['owner', 'admin']),
+  role: z.enum(['owner', 'editor', 'admin']),
   impact: automationChangeImpact,
   digest: targetRevision,
   state: z.enum(['pending', 'stale', 'blocked', 'cancelled', 'declined', 'applied']),
@@ -335,7 +341,7 @@ const decision = z.strictObject({
     'start',
     'change',
   ]),
-  role: z.enum(['owner', 'member', 'admin']),
+  role: z.enum(['owner', 'member', 'editor', 'admin']),
   path: z.string(),
   url: z.url().optional(),
 });

@@ -74,6 +74,7 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
     ...voice,
     lines,
     bindings,
+    outbound: outbound?.digest ?? '',
     revision: requestHash([
       voice.active_version_id,
       voice.pause_reason,

@@ -2,6 +2,9 @@
 
 **Status** · Approved for implementation, 2026-12-14. Two PRs.
 
+[Simpler automation publishing](automation-publishing.md) proposes changes
+to Editor permissions, account consent and the publication flow described here.
+
 Start with [PR 1 — Build, resume and edit across clients](#pr-1--build-resume-and-edit-across-clients).
 [PR 2 — Manage, retire and release](#pr-2--manage-retire-and-release)
 follows after PR 1 ships. The [original Automations rollout](automations.md)
@@ -234,9 +237,9 @@ Read queued results through status. A revision invalidates prior previews.
 
 Web Chat renders the same reviews inline. CLI Chat, MCP, SDK and CLI get
 trusted links or workspace-relative paths. A link opens a read-only review
-until a person acts. Keep separate decisions for proposing and publishing a
-Voice, assigning a number, member consent, approving a shared version,
-enabling a rule and confirming a Start. Reuse existing browser routes and
+until a person acts. Open a single publication review for a Voice or shared Job. The account
+owner authorizes new private account use. Number assignment and private
+Starts keep their separate controls. Reuse existing browser routes and
 add a browser decision for scoped changes. A request carries no approval.
 
 A review shows the exact request revision, pending decision and consequences.
@@ -366,7 +369,7 @@ For a timing, code or instruction change with the same eligible callers,
 keep the old approved behavior running during drafting, validation, consent
 and review. Explain the continuity in the confirmation. Approval of the
 new version explicitly covers continuing the displayed unchanged rule.
-A new rule or changed routing still needs its own activation decision.
+The publication review shows and enables reviewed new rules and confirms routing replacements.
 If the acting member or accounts change, require fresh consent, show the
 impact on live work, and require explicit confirmation of continued
 routing. Never switch an existing job to a different principal.
@@ -523,9 +526,9 @@ serve different roles.
   Authorize through the request and linked step. Keep
   unrelated private drafts and original Chat history inaccessible. Preserve per-client
   actor attribution even when two clients continue the same request.
-- An eligible editor can propose new work. Only an admin edits a live shared
-  plan. The named member consents to exact grants. An admin approves shared
-  work, publication, routing, shared controls and permanent deletion.
+- Editors can prepare, publish and operate shared Jobs and Voice agents.
+  The named member authorizes private account use. Admins manage shared
+  connections, phone assignments and permanent deletion.
   Owners confirm private Starts and control their own jobs under existing
   rules. No agent can confirm its own pending review. Keep existing explicit
   CLI decision paths within their current authority. Do not add an

@@ -11,7 +11,7 @@ import { automationCopy, automationLanguage } from './copy.js';
 
 const labels = {
   propose_voice: ['Review Voice', 'בדיקת הקול'],
-  publish_voice: ['Review publication', 'בדיקת פרסום'],
+  publish_voice: ['Review Voice', 'בדיקת הקול'],
   consent: ['Review access', 'בדיקת גישה'],
   approve: ['Review plan', 'בדיקת התוכנית'],
   enable: ['Review activation', 'בדיקת הפעלה'],
@@ -73,6 +73,8 @@ export function AutomationSetup({
   const canContinue = setup.steps.some((step) =>
     ['ready_to_prepare', 'invalid', 'expired', 'withdrawn'].includes(step.state),
   );
+  const voice = setup.steps.find(({ kind }) => kind === 'voice_agent')?.ref;
+  const waitingForLine = setup.steps.some(({ state }) => state === 'waiting_for_line');
   return (
     <section aria-labelledby={heading} className="space-y-3 rounded-xl border border-border p-4">
       <div>
@@ -100,7 +102,13 @@ export function AutomationSetup({
                     : 'Job'}
             </dt>
             <dd>
-              <Badge>{states[step.state][language]}</Badge>
+              <Badge>
+                {step.kind === 'voice_agent' && step.state === 'active'
+                  ? language
+                    ? 'פורסם'
+                    : 'Published'
+                  : states[step.state][language]}
+              </Badge>
             </dd>
           </div>
         ))}
@@ -109,6 +117,13 @@ export function AutomationSetup({
         {language ? setup.steps.map(({ state }) => states[state][1]).join(' · ') : setup.next}
       </p>
       <div className="flex flex-wrap gap-2">
+        {waitingForLine && voice && (
+          <Button asChild touch size="small">
+            <Link to="/voice-agents/$id" params={{ id: voice.id }} hash="phone-numbers">
+              {language ? 'מספרי טלפון' : 'Phone numbers'}
+            </Link>
+          </Button>
+        )}
         {setup.decisions.map((decision) => (
           <Button asChild key={decision.kind} touch size="small">
             <a href={decision.path} aria-describedby={heading}>

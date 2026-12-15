@@ -164,10 +164,12 @@ export async function inspectControl(
     throw notFound('automation plan');
   const role =
     action === 'delete' ||
-    (plan.kind === 'shared' && !single) ||
+    (plan.kind === 'shared' && (action === 'archive' || action === 'remove_follow_up')) ||
     (job && job.authority.principalUserId !== identity.userId)
       ? 'admin'
-      : 'owner';
+      : plan.kind === 'shared' && !single
+        ? 'editor'
+        : 'owner';
   if (role === 'admin' && identity.role !== 'admin')
     throw forbidden('A workspace admin must review this change.');
 
@@ -322,7 +324,8 @@ async function inspectVoice(
     action,
     target: { id },
   } = scope;
-  if (identity.role !== 'admin')
+  const role = action === 'pause' || action === 'resume' ? 'editor' : 'admin';
+  if (role === 'admin' && identity.role !== 'admin')
     throw forbidden('A workspace admin must review this Voice change.');
   if (!['pause', 'resume', 'archive', 'delete'].includes(action)) throw invalidScope();
   const usage = await voiceControlImpact(tx, workspace, id, identity.userId);
@@ -375,7 +378,7 @@ async function inspectVoice(
   return {
     title: voice.name,
     revision: voice.revision,
-    role: 'admin',
+    role,
     impact: out,
     configuration: requestHash([
       scope,

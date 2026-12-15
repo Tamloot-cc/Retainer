@@ -54,7 +54,9 @@ export async function listAutomations(
   const { filter, q, limit, cursor } = input;
   const jobsAvailable = availability.jobs && !caller.staff;
   const canPublishVoice =
-    caller.scopes.includes('admin') && !caller.agent && caller.actor.type === 'user';
+    !caller.agent &&
+    caller.actor.type === 'user' &&
+    (caller.scopes.includes('admin') || caller.scopes.includes('write'));
   const boundary = readCursor(cursor);
   const unavailable = (['jobs', 'calling', 'chat'] as const).filter(
     (key) => !(key === 'jobs' ? jobsAvailable : availability[key]),
@@ -69,6 +71,15 @@ export async function listAutomations(
       const visibleObjects = jobsAvailable
         ? (await getSchema(tx, caller.workspaceId)).visibleObjectIds
         : [];
+      const canReviewVoice = tx`${canPublishVoice} and (
+        ${caller.scopes.includes('admin')} or proposal.proposed_by->>'id'=${caller.actor.id}
+        or (proposal.access_requested_by is not null and proposal.account_decisions->${caller.userId ?? ''}::text is null
+          and proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)))
+      )`;
+      const canReviewJob = tx`${admin(caller)} or ${editor(caller)} and (
+        d.member_id=${member(caller)} or (draft.consent_requested_by is not null
+          and draft.consented_by is null and draft.consent_declined_at is null
+          and draft.grant_ceiling#>>'{triggerMember,userId}'=${member(caller)}))`;
       return tx<
         {
           kind: AutomationItem['ref']['kind'];
@@ -83,6 +94,7 @@ export async function listAutomations(
           counts: AutomationItem['counts'] | null;
           follow_ups: AutomationItem['followUps'] | null;
           setup_request_id: string | null;
+          review: AutomationItem['review'] | null;
           priority: number;
           stamp: string;
         }[]
@@ -90,7 +102,7 @@ export async function listAutomations(
       ${jobCandidates(tx, caller, jobsAvailable, visibleObjects)},
       voice_proposals as (
         select v.id as agent_id, max(proposal.created_at) as changed_at,
-          max(proposal.created_at) filter (where ${canPublishVoice}) as review_at
+          max(proposal.created_at) filter (where ${canReviewVoice}) as review_at
         from voice_agents v join voice_agent_proposals proposal
           on proposal.workspace_id=v.workspace_id and proposal.agent_id=v.id
           and proposal.published_version_id is null and proposal.withdrawn_at is null
@@ -169,12 +181,14 @@ export async function listAutomations(
             case when coalesce(t.blocked,false) or p.feed_error is not null and ${admin(caller)} then 'blocked_trigger' end,
             case when p.status<>'archived' and exists (
               select 1 from job_plan_versions draft
+              left join job_drafts d on d.workspace_id=draft.workspace_id and d.version_id=draft.id
               where draft.workspace_id=${caller.workspaceId} and draft.plan_id=p.id
                 and draft.validation->>'status'='valid' and draft.approved_at is null and draft.withdrawn_at is null
                 and draft.created_at>=coalesce((select created_at from job_plan_versions where id=p.active_version_id),'-infinity')
-                and (${admin(caller)} or ${editor(caller)}
-                  and draft.grant_ceiling#>>'{triggerMember,userId}'=${member(caller)}
-                  and draft.consented_by is distinct from ${member(caller)}::uuid)
+                and (d.id is null or (not exists (select 1 from job_drafts successor where successor.workspace_id=d.workspace_id and successor.predecessor_id=d.id) and d.cancelled_at is null
+                  and d.base_version_id is not distinct from p.active_version_id))
+                and (${canReviewJob} or (d.id is null and ${editor(caller)}
+                  and draft.grant_ceiling#>>'{triggerMember,userId}'=${member(caller)}))
             ) then 'review' end
           ],null) || coalesce(er.reasons,'{}'::text[]) as attention,
           coalesce(ex.items,'[]'::jsonb) as exceptions,
@@ -321,7 +335,29 @@ export async function listAutomations(
       select kind,id,name,description,label,state,start,reasons as attention,exceptions,counts,follow_ups,priority,stamp::text,
         (select a.id ${setupSources(tx, caller)}
           and ${setupMatches(tx, tx`r.kind`, tx`r.id`)}
-          order by a.updated_at desc,a.id desc limit 1) as setup_request_id
+          order by a.updated_at desc,a.id desc limit 1) as setup_request_id,
+        coalesce(
+          (select jsonb_build_object('kind','voice','id',v.id,'proposalId',proposal.id)
+            from voice_agent_proposals proposal join voice_agents v
+              on v.workspace_id=proposal.workspace_id and v.id=proposal.agent_id
+            where v.workspace_id=${caller.workspaceId} and ${canReviewVoice}
+              and v.id::text=case when r.kind='voice_agent' then r.id::text else r.voice_id end
+              and proposal.published_version_id is null and proposal.withdrawn_at is null
+              and proposal.base_version_id is not distinct from v.active_version_id
+              and r.review_at is not null
+            order by proposal.created_at desc,proposal.id desc limit 1),
+          (select jsonb_build_object('kind','job','draftId',d.id)
+            from job_drafts d join job_plan_versions draft on draft.workspace_id=d.workspace_id and draft.id=d.version_id
+              join job_plans p on p.workspace_id=d.workspace_id and p.id=d.plan_id
+            where p.workspace_id=${caller.workspaceId} and p.status<>'archived' and ${canReviewJob}
+              and (r.kind='plan' and p.id=r.id or r.kind='voice_agent' and exists (
+                select 1 from job_triggers t where t.workspace_id=p.workspace_id and t.plan_id=p.id
+                  and t.status='enabled' and t.source_kind='inbound_call' and t.source_spec->>'agentId'=r.id::text))
+              and d.start_request_id is null and not exists (select 1 from job_drafts successor where successor.workspace_id=d.workspace_id and successor.predecessor_id=d.id) and d.cancelled_at is null
+              and d.base_version_id is not distinct from p.active_version_id
+              and draft.approved_at is null and draft.withdrawn_at is null
+            order by draft.created_at desc,d.id desc limit 1)
+        ) as review
       from ordered r
       where ${
         boundary
@@ -349,6 +385,7 @@ export async function listAutomations(
         counts,
         follow_ups,
         setup_request_id,
+        review,
       }) => ({
         ref: { kind, id },
         name,
@@ -361,6 +398,7 @@ export async function listAutomations(
         ...(counts ? { counts } : {}),
         ...(follow_ups ? { followUps: follow_ups } : {}),
         ...(setup_request_id && { setupRequestId: setup_request_id }),
+        ...(review && { review }),
       }),
     ),
     nextCursor:

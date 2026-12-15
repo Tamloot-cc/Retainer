@@ -107,7 +107,7 @@ const reply = (text: string) => ({
 test.describe('Calls and follow-up', () => {
   test.use({ phoneFixture: true });
 
-  test('continues the saved voice setup after a failed review and enables follow-up separately', async ({
+  test('opens Voice and follow-up publication directly and preserves the rule on an edit', async ({
     accounts,
     browser,
     context,
@@ -161,13 +161,10 @@ test.describe('Calls and follow-up', () => {
     await send(page, 'Set up reception and check bookings after answered calls.');
     await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Propose for approval', exact: true }).click();
     const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
     if (!setup) throw new Error('Missing durable setup');
-    await expect(page.getByRole('link', { name: 'Review publication', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Review publication', exact: true }).click();
-    await page.getByRole('button', { name: 'Publish proposal', exact: true }).click();
-    await expect(page.getByText('Published version', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
     await page.goto(`${accounts.url}${setup.statusPath}`);
     await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
     const [build] = await accounts.owner<{ definition: Record<string, unknown> }[]>`
@@ -267,15 +264,18 @@ test.describe('Calls and follow-up', () => {
     expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
     await accounts.checkJobDrafts(ws.id);
     await page.goto(`${accounts.url}${replacement.statusPath}`);
-    await page.getByRole('link', { name: 'Review access', exact: true }).click();
+    await page.getByRole('link', { name: 'Review plan', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
-    const approve = page.getByRole('button', { name: 'Approve version', exact: true });
-    await expect(approve).toBeEnabled();
-    await approve.click();
-    await expect(page.getByRole('button', { name: 'Enable follow-up' })).toBeVisible();
-    expect(await accounts.owner`select id from job_triggers`).toEqual([]);
-    await page.getByRole('button', { name: 'Enable follow-up' }).click();
+    const publishWithAccess = page.getByRole('button', {
+      name: 'Allow access and publish',
+      exact: true,
+    });
+    await expect(publishWithAccess).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-publish.png`,
+      });
+    await publishWithAccess.click();
     await expect(page.getByRole('button', { name: 'Disable follow-up' })).toBeVisible();
     const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
     const binding = detail.voice?.followUps[0];
@@ -288,12 +288,15 @@ test.describe('Calls and follow-up', () => {
       expectedRevision: binding.revision,
       candidate: {
         ...prepare.candidate,
-        version: { ...prepare.candidate.version, goal: 'Check the booking at 14:00 tomorrow.' },
+        version: {
+          ...prepare.candidate.version,
+          description: 'Check the booking after a reception call.',
+        },
       },
     });
     await accounts.checkJobDrafts(ws.id);
     await page.goto(`${accounts.url}${edit.statusPath}`);
-    await page.getByRole('link', { name: 'Review access', exact: true }).click();
+    await page.getByRole('link', { name: 'Review plan', exact: true }).click();
     await expect(
       page.getByText('The current start rules and their cutoffs continue with this version.'),
     ).toBeVisible();
@@ -302,9 +305,8 @@ test.describe('Calls and follow-up', () => {
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-edit.png`,
         fullPage: true,
       });
-    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
-    await approve.click();
-    await expect(page.getByText('Version approved', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
+    await expect(page.getByText('Published', { exact: true })).toBeVisible();
     expect(await accounts.owner`select id,status from job_triggers`).toEqual([
       { id: binding.triggerId, status: 'enabled' },
     ]);
@@ -926,7 +928,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   }
 });
 
-test('reviews shared consent and trigger activation separately and keeps bulk review links', async ({
+test('requests an owner’s access and publishes changed start rules once', async ({
   accounts,
   page,
   context,
@@ -1022,23 +1024,25 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     // The proposed schedule reads plainly once on the card.
     await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
     await expect(page.getByText('0 8 * * *')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Request access', exact: true }).click();
     await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
-    const activate = page.getByRole('button', { name: 'Activate replacement', exact: true });
-    await expect(activate).toHaveCount(0);
 
     const consent = await member.newPage();
     await consent.goto(new URL(draft.reviewPath, accounts.url).href);
-    await expect(consent.getByRole('button', { name: 'Approve version' })).toHaveCount(0);
-    await consent.getByRole('button', { name: 'Consent to use my account' }).click();
-    await expect(consent.getByRole('button', { name: 'Consent to use my account' })).toHaveCount(0);
+    await expect(consent.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
+    const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+    await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toBeVisible();
+    if (reviewShots)
+      await consent.screenshot({ path: `${reviewShots}/follow-up-allow-access.png` });
+    await consent.getByRole('button', { name: 'Allow access', exact: true }).click();
+    await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toHaveCount(0);
     await page.reload();
-    await page.getByRole('button', { name: 'Approve version' }).click();
-    await expect(page.getByText('Version approved')).toBeVisible();
-    expect(
-      await accounts.owner`select id from job_triggers where plan_id=${draft.planId}`,
-    ).toHaveLength(0);
-    await activate.click();
+    const publish = page.getByRole('button', { name: 'Publish changes', exact: true });
+    await expect(publish).toBeDisabled();
+    await page.getByRole('radio', { name: 'Let pending starts finish' }).check();
+    if (reviewShots)
+      await page.screenshot({ path: `${reviewShots}/schedule-replacement-phone.png` });
+    await publish.click();
     await expect(
       page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
     ).toBeVisible();
@@ -1046,7 +1050,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(
       page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
     ).toBeVisible();
-    await expect(activate).toHaveCount(0);
+    await expect(publish).toHaveCount(0);
     // This admin cannot edit the schedule owner's inputs. No empty form or repeated review.
     await page.getByRole('link', { name: 'View plan' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
@@ -1179,8 +1183,8 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(base.validation.status).toBe('pending');
     await accounts.checkJobDrafts(workspace.id);
     await page.goto(new URL(base.reviewPath, accounts.url).href);
-    await page.getByRole('button', { name: 'Approve version' }).click();
-    await expect(page.getByText('Version approved')).toBeVisible();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Published', { exact: true })).toBeVisible();
     const lookup = JSON.parse(
       await run(['job-plan', 'show', base.planId, '--for-edit', ...sequence]),
     ) as { result: JobPlanAuthoring };

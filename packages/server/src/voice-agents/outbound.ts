@@ -28,6 +28,7 @@ import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { sameVoiceAccountUse } from './publication-scope.js';
 import {
   type ConversationRow,
   conversationVersion,
@@ -219,7 +220,7 @@ export class OutboundCalls {
     const record = await findLiveRecord(tx, lease.workspaceId, schema, input.id);
     if (record.object_type_id !== object.id)
       throw new AppError(404, 'not_found', `no ${object.name} has this ID`);
-    return { ...input, schema, grant, record };
+    return { ...input, schema, grant, record, principal: authority.principalUserId };
   }
 
   /**
@@ -245,6 +246,16 @@ export class OutboundCalls {
     if (!voice || !versionId) return 'call_agent_unavailable';
     const version = await loadCustomerVersion(tx, versionId);
     const { definition } = version;
+    if (Object.values(version.contracts.owners).some(({ id }) => id !== input.principal))
+      return 'call_agent_unavailable';
+    if (
+      Object.keys(version.contracts.owners).length &&
+      versionId !== grant.voiceVersionId &&
+      grant.voiceVersionId
+    ) {
+      const reviewed = await loadCustomerVersion(tx, grant.voiceVersionId);
+      if (!sameVoiceAccountUse(reviewed, version)) return 'call_agent_unavailable';
+    }
     if (
       !definition.voice.outboundGreeting ||
       (await this.agents.invalidVersion(tx, workspace, version))

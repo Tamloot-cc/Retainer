@@ -32,7 +32,7 @@ import { findJobDraft, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting } from '../jobs/edit-routing.js';
 import type { Jobs } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
-import { admin, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
+import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import {
@@ -202,23 +202,27 @@ export class Automations {
         await lockJobConfiguration(tx, workspace);
         const current = await planTarget(tx, workspace, id);
         const canPrepareEdit =
-          access?.role === 'admin' && current.kind === 'shared' && current.status !== 'archived';
+          !!access &&
+          access.role !== 'viewer' &&
+          current.kind === 'shared' &&
+          current.status !== 'archived';
         const definition = canPrepareEdit && (await planDefinition(tx, workspace, id));
         const controls: AutomationControlOption[] = [];
-        const sharedAdmin = current.kind === 'shared' && access?.role === 'admin';
+        const sharedEditor = current.kind === 'shared' && !!access && access.role !== 'viewer';
         const privateOwner = current.kind === 'one_off' && access?.userId === current.owner_user_id;
-        if (sharedAdmin || privateOwner) {
+        if (sharedEditor || privateOwner) {
           const option = (
             action: AutomationControlOption['action'],
             component: AutomationControlOption['component'] = { kind: 'plan' },
           ) => controls.push({ action, component, expectedRevision: current.revision });
-          if (current.status !== 'archived') option('archive');
+          if (current.status !== 'archived' && (privateOwner || access?.role === 'admin'))
+            option('archive');
           if (
             access?.role === 'admin' &&
             (current.status === 'archived' || current.status === 'draft')
           )
             option('delete');
-          if (sharedAdmin) {
+          if (sharedEditor) {
             if (current.status === 'active') option('pause');
             if (current.status === 'paused') option('resume');
             for (const rule of current.routing.triggers)
@@ -238,7 +242,7 @@ export class Automations {
           revision: current.revision,
           controls,
           ...(changes && { history: changes }),
-          actions: { ...off, canPrepareEdit, canApprove: admin(caller) && canPrepareEdit },
+          actions: { ...off, canPrepareEdit, canApprove: editor(caller) && canPrepareEdit },
           plan: {
             plan,
             routing: current.routing.triggers,
@@ -280,7 +284,7 @@ export class Automations {
     if (!current.active_version_id && !current.setupRequestId && !admin(caller))
       throw notFound('voice automation');
     const controls: AutomationControlOption[] = [];
-    if (access?.role === 'admin') {
+    if (access && access.role !== 'viewer') {
       const voiceOption = (action: AutomationControlOption['action']) =>
         controls.push({
           action,
@@ -289,8 +293,10 @@ export class Automations {
         });
       if (current.active_version_id && !current.pause_reason) voiceOption('pause');
       if (current.pause_reason === 'admin' && current.active_version_id) voiceOption('resume');
-      if (current.pause_reason !== 'archived') voiceOption('archive');
-      voiceOption('delete');
+      if (access.role === 'admin') {
+        if (current.pause_reason !== 'archived') voiceOption('archive');
+        voiceOption('delete');
+      }
       for (const binding of current.followUps) {
         const component = {
           kind: 'follow_up' as const,
@@ -302,11 +308,12 @@ export class Automations {
           component,
           expectedRevision: binding.revision,
         });
-        controls.push({
-          action: 'remove_follow_up',
-          component,
-          expectedRevision: binding.revision,
-        });
+        if (access.role === 'admin')
+          controls.push({
+            action: 'remove_follow_up',
+            component,
+            expectedRevision: binding.revision,
+          });
       }
     }
     return {
@@ -315,8 +322,8 @@ export class Automations {
       revision: current.revision,
       actions: {
         ...off,
-        canPrepareEdit: access?.role === 'admin' && current.pause_reason !== 'archived',
-        canApprove: admin(caller) && current.pause_reason !== 'archived',
+        canPrepareEdit: !!access && access.role !== 'viewer' && current.pause_reason !== 'archived',
+        canApprove: editor(caller) && current.pause_reason !== 'archived',
       },
       controls,
       ...(current.history && { history: current.history }),
@@ -326,7 +333,9 @@ export class Automations {
         lines: current.lines,
         followUps: current.followUps,
         usedBy,
-        ...(access?.role === 'admin' && current.definition && { definition: current.definition }),
+        ...(access &&
+          access.role !== 'viewer' &&
+          current.definition && { definition: current.definition }),
       },
       ...(current.setupRequestId && { setupRequestId: current.setupRequestId }),
     };
@@ -636,7 +645,7 @@ export class Automations {
       'prepare',
       input.idempotencyKey,
       input,
-      async (tx, owner, role) => {
+      async (tx, owner) => {
         const previous =
           input.intent === 'continue' || input.intent === 'cancel'
             ? await this.exactRequest(tx, workspace, owner, input.requestId, input.expectedRevision)
@@ -695,7 +704,7 @@ export class Automations {
         } else {
           if (input.intent === 'edit') automation.target = input.target;
           if ('target' in input) automation.expected_revision = input.expectedRevision;
-          await this.prepareStep(tx, caller, surface, input, role, automation);
+          await this.prepareStep(tx, caller, surface, input, automation);
         }
         const {
           title,
@@ -730,7 +739,6 @@ export class Automations {
     caller: Caller,
     surface: BuildSurface,
     input: Exclude<PrepareRequest, { intent: 'cancel' | 'start' }>,
-    role: string,
     request: RequestRow,
   ) {
     const workspace = caller.workspaceId;
@@ -766,8 +774,6 @@ export class Automations {
           input.routing
         )
           throw invalid('A Voice edit needs a Voice target and component.');
-        if (role !== 'admin')
-          throw forbidden('A workspace admin must prepare edits to a published Voice.');
         target = await voiceEditTarget(tx, workspace, input.target, input.expectedRevision);
       }
       if (input.intent === 'continue') {
@@ -782,7 +788,6 @@ export class Automations {
         if (request.intent === 'edit') {
           if (request.target?.kind !== 'voice_agent')
             throw invalid('The original Voice target is missing.');
-          if (role !== 'admin') throw forbidden('A workspace admin must edit a published Voice.');
           target = await voiceEditTarget(tx, workspace, request.target, request.expected_revision);
         }
         await this.builds.retireAutomationVoice(
@@ -818,8 +823,8 @@ export class Automations {
     let draft: JobDraftInput = candidate;
     let expectedRoutingDigest: string | undefined;
     if (input.intent === 'edit') {
-      if (candidate.kind !== 'shared' || role !== 'admin')
-        throw forbidden('A workspace admin must edit a shared plan.');
+      if (candidate.kind !== 'shared')
+        throw invalid('Use a shared plan candidate to edit a shared automation.');
       let planId = input.target.id;
       if (input.component.kind === 'follow_up') {
         if (input.target.kind !== 'voice_agent')
