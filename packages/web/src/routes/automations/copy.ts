@@ -102,7 +102,7 @@ const english = {
     schedule: 'On a schedule',
     incoming: 'Incoming calls',
     voice: 'Voice settings',
-    review: 'Review inbox',
+    review: 'Needs review',
   } satisfies Record<AutomationItem['start']['kind'], string>,
   onCreate: 'When a record is created',
   unavailable: {

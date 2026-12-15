@@ -15,7 +15,7 @@ import {
   type WorkspaceKey,
   workspaceHref,
 } from '../api/account.js';
-import { api, useWorkspace } from '../api/client.js';
+import { useWorkspace } from '../api/client.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
@@ -30,12 +30,10 @@ import {
   Label,
   Muted,
   Notice,
-  Page,
   Segmented,
   SelectMenu,
   Stack,
   Table,
-  Tabs,
   Td,
   Tr,
 } from '../ui/index.js';
@@ -55,43 +53,29 @@ import {
   WORKSPACE_ROLE_OPTIONS,
 } from './format.js';
 import { MemoryTab } from './memory.js';
+import { SettingsFrame, useSettingsNavigation } from './settings-navigation.js';
 import { TimeZoneSetting } from './time-zone.js';
 import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
 /** `/app/w/<slug>/settings`: people, agents and the workspace (accounts spec 5.1). */
 
-type Tab = 'workspace' | 'memory' | 'connections' | 'recording' | 'organization';
-
-const legacyTabs = new Map<string, Tab>([
+const legacyTabs = new Map([
   ['members', 'workspace'],
   ['agents', 'connections'],
   ['whatsapp', 'connections'],
 ]);
 
 export function SettingsPage() {
-  const state = useAccount();
+  const { state, admin, whatsappStatus, tabs } = useSettingsNavigation();
   const { session } = useWorkspace();
-  const { search, setSearch } = useView();
-  const managesOrganization =
-    !!state?.organization.role && isOrganizationManager(state.organization.role);
-  const organization = useQuery({
-    queryKey: ['account', 'organization', state?.organization.id],
-    queryFn: () => accountApi.organization(state?.organization.id ?? ''),
-    enabled: managesOrganization,
-  });
-  const whatsapp = useQuery({
-    queryKey: ['agent-whatsapp', state?.workspace.id],
-    queryFn: ({ signal }) => api.agentWhatsApp(signal),
-    enabled: !!state && !state.staff,
-  });
+  const { search } = useView();
   if (!state)
     return (
-      <Page title="Settings">
+      <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
           <Notice>
-            Settings are for accounts. With an API key, your operator manages people and keys with
-            the command line.
+            Your operator manages workspace members and API keys from the command line.
           </Notice>
           {session.scopes.includes('admin') ? (
             <>
@@ -102,12 +86,11 @@ export function SettingsPage() {
             </>
           ) : null}
         </Stack>
-      </Page>
+      </SettingsFrame>
     );
-  const admin = state.workspace.role === 'admin';
   if (state.staff)
     return (
-      <Page title="Settings" description={state.workspace.name}>
+      <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
           <SettingsSection title="Extension AI">
             <ExtensionAiSetting />
@@ -120,61 +103,15 @@ export function SettingsPage() {
             </SettingsSection>
           ) : null}
         </Stack>
-      </Page>
+      </SettingsFrame>
     );
-  // Hidden while the organization is one person with one workspace (A5).
-  const showOrganization =
-    !!organization.data &&
-    (organization.data.members.length > 1 || organization.data.workspaces.length > 1);
-  const whatsappStatus = whatsapp.data?.available ? whatsapp.data : undefined;
-  const tabs: { value: Tab; label: string; hint: string }[] = [
-    {
-      value: 'workspace',
-      label: 'Workspace',
-      hint: admin
-        ? 'Members, roles and workspace settings'
-        : 'Who has access to this workspace, and their roles',
-    },
-    {
-      value: 'memory',
-      label: 'Memory',
-      hint: 'What agents remember about this workspace and about you',
-    },
-    ...(admin || whatsappStatus
-      ? [
-          {
-            value: 'connections' as const,
-            label: 'Connections',
-            hint: admin
-              ? `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`
-              : 'Chat privately with your workspace agent on WhatsApp',
-          },
-        ]
-      : []),
-    ...(admin
-      ? ([
-          {
-            value: 'recording',
-            label: 'Recording',
-            hint: 'Recording meetings, and how long their audio is kept',
-          },
-        ] as const)
-      : []),
-    ...(showOrganization
-      ? ([
-          {
-            value: 'organization',
-            label: 'Organization',
-            hint: 'Everyone in the organization, invitations and workspaces',
-          },
-        ] as const)
-      : []),
-  ];
   const requestedTab = search.tab && (legacyTabs.get(search.tab) ?? search.tab);
-  const tab = tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace';
+  const tab =
+    requestedTab !== 'schema' && requestedTab !== 'extensions'
+      ? (tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace')
+      : 'workspace';
   return (
-    <Page title="Settings" description={state.workspace.name}>
-      <Tabs items={tabs} value={tab} onChange={(v) => void setSearch({ tab: v })} sticky wrap />
+    <SettingsFrame tabs={tabs} current={tab}>
       {tab === 'workspace' ? (
         <Stack>
           <WorkspaceMembers state={state} />
@@ -210,7 +147,7 @@ export function SettingsPage() {
       ) : (
         <OrganizationTab state={state} />
       )}
-    </Page>
+    </SettingsFrame>
   );
 }
 

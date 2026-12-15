@@ -35,7 +35,7 @@ export function AgentQuestionCard({
   usePageShortcuts(
     canAnswer
       ? {
-          label: inline ? 'Job' : 'Review inbox',
+          label: inline ? 'Job' : 'Needs review',
           entries: [['Answer a question', SUBMIT_SHORTCUT]],
         }
       : undefined,

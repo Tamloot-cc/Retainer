@@ -58,8 +58,31 @@ test('Home combines conversations and grouped record updates, preserves filters,
   );
   await r.request(`/records/${sarah.id}`, { values: { jobTitle: 'COO' } }, r.keys.agent, 'PATCH');
   await signIn(page, r.url, r.keys.user);
-  await expect(page).toHaveURL(`${r.url}/app/`);
-  await expect(page.getByRole('link', { name: '1 item needs your review' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/review/);
+  await expect(page.getByRole('link', { name: /^Needs review/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  const content = page.locator('[data-home-scroll] > div');
+  const reviewBounds = await content.boundingBox();
+  await page.getByRole('link', { name: 'Activity', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search activity' })).toBeVisible();
+  const activityBounds = await content.boundingBox();
+  expect(reviewBounds?.width).toBe(activityBounds?.width);
+  expect(reviewBounds?.x).toBe(activityBounds?.x);
+  await page.goto(`${r.url}/app/activity`);
+  await expect(page.getByRole('link', { name: 'Activity', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: /^Home/ })
+    .click();
+  await expect(page).toHaveURL(/\/app\/review$/);
+  const activity = page.getByRole('link', { name: 'Activity', exact: true });
+  await activity.press('Enter');
+  await expect(activity).toBeFocused();
   const cards = page.getByRole('article');
   await expect(cards).toHaveCount(5);
   await expect(cards.first()).toContainText('Negotiation');
@@ -267,8 +290,6 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   const navRight = await nav.evaluate((el) => el.getBoundingClientRect().right);
   const dividerLeft = await divider.evaluate((el) => el.getBoundingClientRect().left);
   expect(navRight).toBeLessThanOrEqual(dividerLeft);
-  await nav.getByRole('button', { name: 'Records', exact: true }).click();
-  await nav.getByRole('button', { name: 'Events', exact: true }).click();
   await nav.hover();
   await page.mouse.wheel(0, 1200);
   await expect.poll(() => nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
@@ -316,20 +337,19 @@ test('sidebar icons play from the full row and respect reduced motion', async ({
   expect(await frames()).toBe(reducedFrame);
 });
 
-test('Extensions and record glyphs animate from their row including in the collapsed sidebar', async ({
+test('Settings and record glyphs animate from their row including in the collapsed sidebar', async ({
   page,
   retainer: r,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signIn(page, r.url, r.keys.user);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await nav.getByRole('button', { name: 'Workspace' }).click();
-  const extensions = nav.getByRole('link', { name: 'Extensions' });
-  const extensionGlyph = extensions.locator('[data-useanimations] svg');
-  await expect(extensionGlyph).toBeVisible();
-  const extensionFrame = await extensionGlyph.innerHTML();
-  await extensions.getByText('Extensions', { exact: true }).hover();
-  await expect.poll(() => extensionGlyph.innerHTML(), { intervals: [16] }).not.toBe(extensionFrame);
+  const settings = nav.getByRole('link', { name: 'Settings' });
+  const settingsGlyph = settings.locator('[data-useanimations] svg');
+  await expect(settingsGlyph).toBeVisible();
+  const settingsFrame = await settingsGlyph.innerHTML();
+  await settings.getByText('Settings', { exact: true }).hover();
+  await expect.poll(() => settingsGlyph.innerHTML(), { intervals: [16] }).not.toBe(settingsFrame);
 
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await nav.getByRole('button', { name: 'Records', exact: true }).click();
@@ -371,43 +391,43 @@ test('Extensions and record glyphs animate from their row including in the colla
   expect(await signOutGlyph.innerHTML()).toBe(reducedSignOutFrame);
 });
 
-test('pins a record type to the sidebar and restores it after reload', async ({
+test('record and event links stay visible and the table keeps the workspace divider', async ({
   page,
   retainer: r,
 }) => {
+  await r.request('/objects/person/records', { values: { name: 'Dana Levi' } });
   await signIn(page, r.url, r.keys.user);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  const browse = nav.getByRole('button', { name: 'Records', exact: true });
-  const favorites = nav.getByRole('group', { name: 'Favorites' });
-  const pin = nav.getByRole('button', { name: 'Pin People to Favorites' });
-
-  await expect(favorites).toHaveCount(0);
-  await browse.press('Enter');
-  await expect(browse).toHaveAttribute('aria-expanded', 'true');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const pinGlyph = pin.locator('[data-useanimations] svg');
-  await expect(pinGlyph).toBeVisible();
-  // An unpinned pin shows only while its row is hovered or focused.
-  const dealsPin = nav.getByRole('button', { name: 'Pin Deals to Favorites' });
-  await expect(dealsPin).toHaveCSS('opacity', '0');
-  await dealsPin.focus();
-  await expect(dealsPin).toHaveCSS('opacity', '1');
-  const unpinnedFrame = await pinGlyph.innerHTML();
-  await pin.press('Space');
-  await expect(pin).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => pinGlyph.innerHTML()).not.toBe(unpinnedFrame);
-  await browse.click();
-  const pinnedPeople = favorites.getByRole('link', { name: 'People' });
-  await pinnedPeople.click();
-  await expect(pinnedPeople).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  const people = nav.getByRole('group', { name: 'Records' }).getByRole('link', { name: 'People' });
+  await expect(
+    nav.getByRole('group', { name: 'Events' }).getByRole('link', { name: 'Conversations' }),
+  ).toBeVisible();
+  await people.click();
+  await expect(page.getByRole('row', { name: /Dana Levi/ })).toBeVisible();
+  await expect(people).toHaveAttribute('aria-current', 'page');
   await page.reload();
-  await expect(pinnedPeople).toBeVisible();
+  await expect(people).toBeVisible();
+  const divider = await page.getByRole('main').evaluate((main) => {
+    const frame = main.ownerDocument.defaultView?.getComputedStyle(main, '::after');
+    if (!frame) throw new Error('The workspace frame has no computed style');
+    return {
+      shadow: frame.boxShadow,
+      pointerEvents: frame.pointerEvents,
+      bottom: frame.bottom,
+      clip: frame.clipPath,
+      headerHeight: main.querySelector('header')?.getBoundingClientRect().height,
+    };
+  });
+  expect(divider.shadow).toContain('inset');
+  expect(divider.pointerEvents).toBe('none');
+  expect(divider.bottom).toBe('0px');
+  expect(divider.clip).toBe(`inset(${divider.headerHeight}px 0px 0px)`);
 
-  await browse.click();
-  await pin.click();
-  await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  await expect(favorites).toHaveCount(0);
+  const search = nav.getByRole('button', { name: 'Search' });
+  await search.press('Tab');
+  const home = nav.getByRole('link', { name: 'Home', exact: true });
+  await expect(home).toBeFocused();
+  await expect(home).toHaveCSS('box-shadow', /inset/);
 });
 
 test('the desktop sidebar remembers its dragged width across collapse and reload', async ({
@@ -462,12 +482,7 @@ test.describe('touch navigation', () => {
     await opener.tap();
     await expect(close).toBeFocused();
     await expect(close).toHaveCSS('height', '44px');
-    await drawer.getByRole('button', { name: 'Records', exact: true }).tap();
     await expect(drawer.getByRole('link', { name: 'People' })).toHaveCSS('height', '44px');
-    await expect(drawer.getByRole('button', { name: 'Pin People to Favorites' })).toHaveCSS(
-      'opacity',
-      '1',
-    );
     await expect(page.getByRole('main')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(opener).toBeFocused();
@@ -489,10 +504,9 @@ test.describe('touch navigation', () => {
 
     await page.setViewportSize({ width: 667, height: 375 });
     await opener.tap();
-    await drawer.getByRole('button', { name: 'Workspace', exact: true }).tap();
-    const schema = drawer.getByRole('link', { name: 'Schema' });
-    await schema.scrollIntoViewIfNeeded();
-    await expect(schema).toBeInViewport();
+    const settings = drawer.getByRole('link', { name: 'Settings' });
+    await settings.scrollIntoViewIfNeeded();
+    await expect(settings).toBeInViewport();
     await expect(drawer.getByRole('button', { name: /^Account:/ })).toBeInViewport();
     await drawer.getByRole('button', { name: 'Search', exact: true }).tap();
     const command = page.getByRole('dialog', { name: 'Search and commands' });
@@ -501,7 +515,6 @@ test.describe('touch navigation', () => {
     await page.keyboard.press('Escape');
 
     await opener.tap();
-    await drawer.getByRole('button', { name: 'Records', exact: true }).tap();
     await drawer.getByRole('link', { name: 'People' }).tap();
     await expect(drawer).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
@@ -516,11 +529,11 @@ test('an empty workspace welcomes people, and old activity and review links stil
   await signIn(page, r.url, r.keys.user);
   await expect(page.getByText('Your workspace story starts here')).toBeVisible();
   await page.goto(`${r.url}/app/activity?tab=events&channel=zoom`);
-  await expect(page).toHaveURL(/\/app\/\?tab=events&channel=zoom/);
+  await expect(page).toHaveURL(/\/app\/\?.*tab=events.*channel=zoom/);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   await page.goto(`${r.url}/app/?tab=schema`);
   await expect(page).toHaveURL(/\/app\/review\?tab=schema/);
-  await expect(page.getByRole('heading', { name: 'Review inbox' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
 });
 
 test('new activity waits for the person to refresh the feed', async ({ page, retainer: r }) => {
