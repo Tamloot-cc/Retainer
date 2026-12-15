@@ -70,7 +70,11 @@ export function templateBindings(template: Template): WorkspaceBindingsInput {
   const { contact, conversation } = STARTER_WORKSPACE_BINDINGS;
   const object = objectNames(template).get(STARTER_OBJECT_IDS.person) ?? contact.object;
   return {
-    contact: { ...contact, object, ...(template.contactLinkedIn ? { linkedin: template.contactLinkedIn } : {}) },
+    contact: {
+      ...contact,
+      object,
+      ...(template.contactLinkedIn ? { linkedin: template.contactLinkedIn } : {}),
+    },
     conversation,
   };
 }
