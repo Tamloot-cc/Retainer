@@ -23,6 +23,7 @@ import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
+import { PHONE_QUERY, usePhoneLayout } from '../../ui/phone-layout.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
 import { QueryError } from '../state.js';
@@ -43,7 +44,7 @@ import {
   type Slot,
   visibleDates,
 } from './calendar-model.js';
-import { PHONE_QUERY, PhoneLayout, usePhoneLayout } from './meeting-card.js';
+import { PhoneLayout } from './meeting-card.js';
 import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
 
@@ -281,7 +282,6 @@ export function CalendarsPage() {
           <CalendarHeader
             title={heading}
             period={rangeLabel[period]}
-            responsive
             picker={{ value: selected, today, shown: [first, last], onPick: setSelected }}
             onPrevious={previous}
             onNext={next}
@@ -293,7 +293,12 @@ export function CalendarsPage() {
               align="end"
               onKeyDown={(event) => calendarKey(event.nativeEvent)}
               trigger={
-                <Button size="small" touch aria-label={`Calendar view: ${periodLabel}`}>
+                <Button
+                  size="small"
+                  touch
+                  className="w-24"
+                  aria-label={`Calendar view: ${periodLabel}`}
+                >
                   {periodLabel}
                   <ChevronDown size={14} aria-hidden />
                 </Button>

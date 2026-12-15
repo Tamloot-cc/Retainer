@@ -1,8 +1,6 @@
 import type { CreateViewInput, SavedView, UpdateViewInput } from '@retainer/shared';
 
-export type ViewDraft =
-  | (CreateViewInput & { object: string })
-  | (UpdateViewInput & { view: string });
+type ViewDraft = (CreateViewInput & { object: string }) | (UpdateViewInput & { view: string });
 
 /** Parse the envelope. The server validates the settings against the current schema. */
 export function parseViewDraft(raw: string): ViewDraft {

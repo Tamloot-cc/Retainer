@@ -35,7 +35,10 @@ test('searches the workspace with the command palette and keeps list filters in 
   await r.request('/objects/person/records', { values: { name: 'Other person', jobTitle: 'CEO' } });
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'People');
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'View controls' })
+    .getByRole('button', { name: 'Filter', exact: true })
+    .click();
   await page.getByRole('combobox', { name: 'Filter by' }).fill('job');
   await page.getByRole('option', { name: 'Job title' }).click();
   await page.getByLabel('Job title', { exact: true }).fill('CTO');
@@ -61,11 +64,18 @@ test('a narrow records table keeps the name and data visible and preserves its p
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'People');
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'View controls' })
+    .getByRole('button', { name: 'View tools' })
+    .click();
+  await page.getByRole('menuitem', { name: 'Filter', exact: true }).click();
   await page.getByRole('combobox', { name: 'Filter by' }).fill('job');
   await page.getByRole('option', { name: 'Job title' }).click();
   await page.getByLabel('Job title', { exact: true }).fill('CTO');
   await page.getByRole('button', { name: 'Apply filter' }).click();
+  await expect(page.getByRole('button', { name: 'View tools' })).toHaveAccessibleDescription(
+    '1 active filter',
+  );
   const grid = page.getByRole('region', { name: 'People' });
   await expect(grid.getByRole('link', { name: 'Other person' })).toHaveCount(0);
   const rowHeader = grid.getByRole('rowheader', { name: /Dana Levi/ });
@@ -447,7 +457,7 @@ test.describe('Sales workspace', () => {
     // By the plural name, which the address also takes; views are the object's either way.
     await page.goto(`${r.url}/app/o/deals`);
 
-    await page.getByRole('button', { name: 'View: All deals' }).click();
+    await page.getByRole('button', { name: 'Add view' }).click();
     await page.getByRole('menuitem', { name: 'New view…' }).click();
     const dialog = page.getByRole('dialog', { name: 'New view' });
     await dialog.getByRole('textbox', { name: 'Name' }).fill('Pipeline');
@@ -465,11 +475,13 @@ test.describe('Sales workspace', () => {
     await expect(page.getByRole('region', { name: 'No stage, 1' })).toBeVisible();
 
     // A column total is a view setting, saved for everyone.
-    await page.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('button', { name: 'Board options' }).click();
     await page.getByRole('button', { name: /^Column total/ }).click();
     await page.getByRole('option', { name: 'Sum of Amount' }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('region', { name: 'Lead, 2' })).toContainText('Sum');
+    expect((await r.request(`/views/${viewId}`)).groupAggregate).toBeNull();
+    await page.getByRole('button', { name: 'Save view', exact: true }).click();
     await expect
       .poll(async () => (await r.request(`/views/${viewId}`)).groupAggregate)
       .toEqual({ field: 'amount', op: 'sum' });
@@ -548,8 +560,11 @@ test.describe('Sales workspace', () => {
     await expect(page.getByRole('dialog', { name: 'Acme renewal' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(movedEntry).toBeFocused();
-    await page.getByRole('button', { name: 'Next month' }).click();
+    const nextMonth = page.getByRole('button', { name: 'Next month' });
+    const position = await nextMonth.boundingBox();
+    await nextMonth.click();
     await expect(page.getByText('April 2026')).toBeVisible();
+    expect(await nextMonth.boundingBox()).toEqual(position);
     expect(new URL(page.url()).searchParams.get('month')).toBe('2026-04');
     await page.screenshot({ path: '/tmp/retainer-web-calendar.png' });
   });

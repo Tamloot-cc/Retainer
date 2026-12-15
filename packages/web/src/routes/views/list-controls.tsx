@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
-  Ellipsis,
   ListFilter,
   X,
 } from 'lucide-react';
@@ -42,6 +41,7 @@ import {
   setColumnVisible,
   shiftColumn,
 } from './list-state.js';
+import type { MobilePanel } from './view-tools.js';
 
 const BUILT_IN_SORTS = [
   { name: 'updatedAt', label: 'Updated' },
@@ -78,10 +78,12 @@ function FieldLabel({ field }: { field: FieldView }) {
 
 /** Pick a field to sort by; the direction applies to whichever is chosen. */
 export function SortMenu({
+  mobile,
   object,
   sort,
   onChange,
 }: {
+  mobile?: MobilePanel;
   object: ObjectView;
   sort: SortState | undefined;
   onChange: (sort: SortState | undefined) => void;
@@ -103,22 +105,20 @@ export function SortMenu({
       trigger={
         <Button
           variant="ghost"
-          size="small"
+          size="icon"
           touch
-          className={cn(
-            'shrink-0 @max-[19rem]/view:pointer-coarse:min-w-11',
-            sort && 'bg-selection text-foreground',
-          )}
+          className={cn('shrink-0', sort && 'bg-selection text-foreground')}
+          aria-label="Sort"
           tooltip={
             sort
               ? `Sort by ${current} (${sort.direction === 'asc' ? 'ascending' : 'descending'})`
               : 'Choose how to sort'
           }
         >
-          <ArrowUpDown size={14} aria-hidden />
-          <span className="@max-[19rem]/view:sr-only">Sort</span>
+          <ArrowUpDown size={16} aria-hidden />
         </Button>
       }
+      {...mobile}
     >
       <OptionList
         label="Sort by"
@@ -128,7 +128,8 @@ export function SortMenu({
         selected={sort ? [sort.field] : []}
         onPick={(field) => {
           onChange({ field, direction: shownDirection });
-          setOpen(false);
+          if (mobile) mobile.onOpenChange(false);
+          else setOpen(false);
         }}
       />
       <PanelFooter>
@@ -158,14 +159,20 @@ export function SortMenu({
 
 /** First the field to filter on, from a searchable list; then its condition and value. */
 export function FilterMenu({
+  mobile,
   object,
   onApply,
   onError,
+  filters,
+  clear,
   custom,
   onEditAgent,
 }: {
+  mobile?: MobilePanel;
   object: ObjectView;
-  custom?: boolean;
+  filters: { id: string; text: string; remove: () => void }[];
+  clear: () => void;
+  custom: boolean;
   onEditAgent?: () => void;
   onApply: (clause: FilterClause) => void;
   onError: (message: string) => void;
@@ -175,6 +182,7 @@ export function FilterMenu({
     [field, setField] = useState(''),
     [operator, setOperator] = useState('eq'),
     [value, setValue] = useState<unknown>('');
+  const count = filters.length;
   const selected = object.fields.find((f) => f.name === field);
   function choose(name: string) {
     const f = object.fields.find((f) => f.name === name);
@@ -187,7 +195,8 @@ export function FilterMenu({
     if (!selected) return;
     try {
       onApply({ field: selected.name, operator, value: filterValue(selected, operator, value) });
-      setOpen(false);
+      if (mobile) mobile.onOpenChange(false);
+      else setOpen(false);
       setField('');
     } catch (e) {
       onError((e as Error).message);
@@ -204,17 +213,45 @@ export function FilterMenu({
       trigger={
         <Button
           variant="ghost"
-          size="small"
+          size="icon"
           touch
-          className="shrink-0 @max-[19rem]/view:pointer-coarse:min-w-11"
-          tooltip="Add a filter"
+          className={cn('shrink-0', count > 0 && 'bg-selection text-foreground')}
+          aria-label="Filter"
+          tooltip={count ? `Add a filter · ${count} active` : 'Add a filter'}
         >
-          <ListFilter size={14} aria-hidden />
-          <span className="@max-[19rem]/view:sr-only">Filter</span>
+          <ListFilter size={16} aria-hidden />
         </Button>
       }
+      {...mobile}
     >
-      {custom && (
+      {!selected && count > 0 && (
+        <div className="max-h-[30dvh] overflow-auto border-b border-border p-2 text-sm">
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            Active filters
+            {count > 1 && (
+              <Button variant="ghost" size="small" onClick={clear}>
+                Clear all
+              </Button>
+            )}
+          </div>
+          {filters.map(({ id, text, remove }) => (
+            <div key={id} className="flex items-center gap-2 ps-1">
+              <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
+              <Button
+                variant="ghost"
+                size="iconSmall"
+                touch
+                aria-label={`Remove filter: ${text}`}
+                tooltip="Remove filter"
+                onClick={remove}
+              >
+                <X size={14} />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!selected && custom && (
         <PanelBody>
           <p className="text-sm text-muted-foreground">
             This view has a filter the menu can’t edit.
@@ -276,6 +313,7 @@ export function FilterMenu({
 
 /** `columns` is what the grid shows, label first; `order` is the rest by name. */
 export function ColumnsMenu({
+  mobile,
   title,
   object,
   columns,
@@ -284,6 +322,7 @@ export function ColumnsMenu({
   onReset,
   rowHeight,
 }: {
+  mobile?: MobilePanel;
   /** "Columns" for a table, "Card fields" for a board. */
   title: string;
   object: ObjectView;
@@ -305,15 +344,14 @@ export function ColumnsMenu({
       trigger={
         <Button
           variant="ghost"
-          size="iconSmall"
+          size="icon"
           aria-label={rowHeight ? 'Columns and row height' : title}
           touch
-          className="ms-auto shrink-0"
         >
-          <Columns3 size={16} aria-hidden className="@max-[28rem]/view:hidden" />
-          <Ellipsis size={18} aria-hidden className="@[28rem]/view:hidden" />
+          <Columns3 size={16} aria-hidden />
         </Button>
       }
+      {...mobile}
     >
       <PanelHeader
         title={title}

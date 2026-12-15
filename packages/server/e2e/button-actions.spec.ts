@@ -26,16 +26,23 @@ test.describe('touch toolbar', () => {
       await page.goto(`${r.url}/app/o/person`);
       await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
       const group = page.getByRole('group', { name: 'View controls' });
-      const display = group.getByRole('button', { name: 'Columns and row height' });
-      const sort = group.getByRole('button', { name: 'Sort' });
-      const filter = group.getByRole('button', { name: 'Filter' });
+      const tools = group.getByRole('button', { name: 'View tools' });
+      const add = group.getByRole('button', { name: 'Add view' });
       const view = group.getByRole('button', { name: 'View: All people' });
-
+      const controls = [view, add, tools];
+      await expect(group.getByRole('button')).toHaveCount(3);
+      const positions = () => Promise.all(controls.map((control) => control.boundingBox()));
+      const choose = async (name: string) => {
+        await tools.tap();
+        const menu = page.getByRole('menu', { name: 'View tools' });
+        const item = menu.getByRole('menuitem', { name, exact: true });
+        await expect(item).toBeInViewport({ ratio: 1 });
+        expect((await item.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        await item.tap();
+      };
       for (const direction of ['ltr', 'rtl']) {
         await page.locator('html').evaluate((html, dir) => (html.dir = dir), direction);
-        const boxes = await Promise.all(
-          [view, filter, sort, display].map((item) => item.boundingBox()),
-        );
+        const boxes = await positions();
         expect(new Set(boxes.map((box) => box?.y)).size).toBe(1);
         for (const box of boxes) {
           expect(box?.height).toBeGreaterThanOrEqual(44);
@@ -46,13 +53,23 @@ test.describe('touch toolbar', () => {
         if (direction === 'rtl' && width === 320) await capture(page, 'people-320-rtl');
       }
 
-      await filter.tap();
+      const initial = await positions();
+      await choose('Search this view');
+      await expect(group.getByRole('searchbox')).toBeInViewport({ ratio: 1 });
+      await expect(group.getByRole('searchbox')).toBeFocused();
+      expect(await positions()).toEqual(initial);
+      await page.keyboard.press('Escape');
+      expect(await positions()).toEqual(initial);
+      await expect(tools).toBeFocused();
+      await choose('Filter');
       await expect(page.getByRole('dialog', { name: 'Add a filter' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await sort.tap();
+      await expect(tools).toBeFocused();
+      await choose('Sort');
       await expect(page.getByRole('dialog', { name: 'Sort records' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await display.tap();
+      await expect(tools).toBeFocused();
+      await choose('Columns and row height');
       const options = page.getByRole('dialog', { name: 'Visible columns' });
       await expect(options).toBeVisible();
       await expect(options.getByRole('checkbox', { name: 'Emails' })).toBeChecked();
@@ -98,7 +115,7 @@ test('display settings work with hover, keyboard and a narrow desktop pane', asy
   await page.setViewportSize({ width: 1040, height: 800 });
   // Constrain the content without changing the viewport's desktop breakpoints.
   await group.locator('..').evaluate((element) => (element.style.maxWidth = '320px'));
-  await expect(display.locator('.lucide-ellipsis')).toBeVisible();
+  await expect(display.locator('.lucide-columns-3')).toBeVisible();
   await expect(group.getByRole('button', { name: 'Sort' })).toBeVisible();
   await capture(page, 'people-narrow-desktop-toolbar');
 
@@ -138,4 +155,22 @@ test.describe('calendar on touch', () => {
       await expect(action).toBeFocused();
     }
   });
+});
+
+test('selection keeps rows and bulk actions anchored', async ({ page, retainer: r }) => {
+  await page.goto(`${r.url}/app/o/person`);
+  const first = page.getByRole('checkbox', { name: 'Select Alex Morgan' });
+  await expect(first).toBeVisible();
+  const position = await first.boundingBox();
+  await first.check();
+  const remove = page.getByRole('button', { name: 'Delete…', exact: true });
+  await expect(remove).toBeVisible();
+  const hitArea = await remove.boundingBox();
+  expect(await first.boundingBox()).toEqual(position);
+  await page.getByRole('checkbox', { name: 'Select Dana Levi' }).check();
+  expect(await page.getByRole('button', { name: 'Delete 2 people…' }).boundingBox()).toEqual(
+    hitArea,
+  );
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  expect(await first.boundingBox()).toEqual(position);
 });

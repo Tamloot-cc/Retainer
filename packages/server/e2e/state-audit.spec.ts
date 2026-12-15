@@ -85,8 +85,7 @@ test('saved-view reads fail closed, recover the requested filter, and require an
 
   fail = false;
   await refreshVisiblePage(page);
-  await page.getByRole('button', { name: 'View: All deals' }).click();
-  await page.getByRole('menuitemradio', { name: 'Open proposals' }).click();
+  await page.getByRole('button', { name: 'Open proposals' }).click();
   await expect(page.getByRole('link', { name: 'Closed deal' })).toHaveCount(0);
   fail = true;
   reads.length = 0;

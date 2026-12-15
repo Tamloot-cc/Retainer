@@ -1,4 +1,5 @@
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu';
+import { Slot } from '@radix-ui/react-slot';
 import { Check } from 'lucide-react';
 import {
   type ComponentPropsWithoutRef,
@@ -15,6 +16,11 @@ import {
 } from 'react';
 import { cn, PANEL, PLACEMENT, ShortcutKeys } from './core.js';
 
+// Radix normally opens on pointerdown, which cancels native drag on a draggable trigger.
+function ClickTrigger({ onPointerDown: _, ...props }: React.ComponentProps<typeof Slot>) {
+  return <Slot {...props} />;
+}
+
 const ITEM =
   'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-11 [&_svg]:shrink-0';
 
@@ -24,14 +30,18 @@ const ITEM =
  */
 export function Menu({
   trigger,
+  openOnClick,
   label,
   align = 'start',
   onKeyDown,
+  onCloseAutoFocus,
   children,
 }: {
   trigger: ReactNode;
+  openOnClick?: boolean;
   label: string;
   align?: 'start' | 'end';
+  onCloseAutoFocus?: (event: Event) => void;
   /** Return true when the menu handled a key and should close. */
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => boolean;
   children: ReactNode;
@@ -40,10 +50,17 @@ export function Menu({
   return (
     // Not modal, so a dialog opened from an item gets focus and pointer events.
     <MenuPrimitive.Root modal={false} open={open} onOpenChange={setOpen}>
-      <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
+      <MenuPrimitive.Trigger asChild>
+        {openOnClick ? (
+          <ClickTrigger onClick={() => setOpen(!open)}>{trigger}</ClickTrigger>
+        ) : (
+          trigger
+        )}
+      </MenuPrimitive.Trigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content
           aria-label={label}
+          onCloseAutoFocus={onCloseAutoFocus}
           onKeyDown={
             onKeyDown
               ? (event) => {

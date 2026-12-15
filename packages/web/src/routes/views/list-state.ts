@@ -306,7 +306,7 @@ const isSortEntry = (v: unknown): v is SortState =>
 // for the API.
 // ---------------------------------------------------------------------------
 
-export type ListSearch = FilterParts & {
+type ListSearch = FilterParts & {
   sort: SortState | undefined;
   query: Pick<QueryInput, 'filter' | 'sort'>;
   error: string;
@@ -377,7 +377,7 @@ export function pageRange(
 // ---------------------------------------------------------------------------
 
 /** Menu labels; dates read as earliest and latest rather than min and max. */
-export const AGGREGATE_LABELS: Record<AggregateOp, string> = {
+const AGGREGATE_LABELS: Record<AggregateOp, string> = {
   countEmpty: 'Empty',
   countNotEmpty: 'Not empty',
   percentEmpty: 'Percent empty',

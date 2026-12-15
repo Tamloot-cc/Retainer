@@ -1027,7 +1027,6 @@ export {
   FilterChip,
   GridFooter,
   type GridSelection,
-  Toolbar,
 } from './data-grid.js';
 export {
   DiagramDashedKey,

@@ -5,6 +5,29 @@ import type { ViewSearch } from '../state.js';
 const lastViewKey = (workspace: string, object: string) =>
   `retainer:view:v1:${workspace}:${object}`;
 
+export function usePinnedView(workspace: string, object: string) {
+  const key = `retainer:pinned-view:v1:${workspace}:${object}`;
+  const [pinned, setPinned] = useState(() => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  });
+  return [
+    pinned,
+    (id: string | null) => {
+      setPinned(id);
+      try {
+        if (id === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, id);
+      } catch {
+        /* Storage may be disabled. */
+      }
+    },
+  ] as const;
+}
+
 export function rememberView(workspace: string, object: string, id: string | undefined) {
   try {
     localStorage.setItem(lastViewKey(workspace, object), id ?? '');
@@ -13,20 +36,33 @@ export function rememberView(workspace: string, object: string, id: string | und
   }
 }
 
+export function hasExplicitView(search: ViewSearch) {
+  return !!(
+    search.layout ||
+    search.view ||
+    search.draft ||
+    search.build ||
+    search.filter ||
+    search.sort
+  );
+}
+
 /**
  * Opening an object without `?view=` (from the sidebar, say) shows the view
- * last shown here. Only once per visit, and never over
+ * pinned here, falling back to the last selection. Only once per visit, and never over
  * an address that has its own filter or sort.
  */
 export function useLastView(
   workspace: string,
   object: string,
   search: ViewSearch,
+  pinned: string | null,
   select: (id: string | undefined, options: { replace?: boolean }) => void,
 ): boolean {
-  const explicit = !!(search.view || search.draft || search.build || search.filter || search.sort);
+  const explicit = hasExplicitView(search);
   const [last] = useState(() => {
     if (explicit) return '';
+    if (pinned !== null) return pinned;
     try {
       return localStorage.getItem(lastViewKey(workspace, object)) ?? '';
     } catch {

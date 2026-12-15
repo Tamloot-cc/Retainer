@@ -1,19 +1,7 @@
 import type { ObjectView, QueryInput, RecordPage, UpdateViewInput } from '@retainer/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
-import {
-  BookmarkPlus,
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Play,
-  Plus,
-  Save,
-  Search,
-  Table2,
-  X,
-} from 'lucide-react';
+import { BookmarkPlus, ChevronLeft, ChevronRight, Play, Plus, Save, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -42,10 +30,9 @@ import {
   Page,
   RecordAvatar,
   RecordLink,
-  Segmented,
-  Toolbar,
 } from '../../ui/index.js';
 import { composing, nextIndex, usePageKeys } from '../../ui/keyboard.js';
+import { usePhoneLayout } from '../../ui/phone-layout.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
@@ -74,7 +61,7 @@ import { QueryError, recordTitle, useView } from '../state.js';
 import { BoardView } from './board-view.js';
 import { CalendarView } from './calendar-view.js';
 import { GroupedTable } from './grouped-table.js';
-import { rememberView, useLastView } from './last-view.js';
+import { rememberView, useLastView, usePinnedView } from './last-view.js';
 import { ColumnsMenu, FilterMenu, SortMenu } from './list-controls.js';
 import {
   addClause,
@@ -108,6 +95,7 @@ import {
   ViewSwitcher,
 } from './view-bar.js';
 import { parseViewDraft, viewSettings } from './view-draft.js';
+import { ViewTools } from './view-tools.js';
 import {
   applyChange,
   changesToSave,
@@ -188,7 +176,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const history = listHistory(client);
   const [entry, setEntry] = useState(() => ({ key: entryKey, restored: history.get(entryKey) }));
   const listSearch = useRef<HTMLInputElement>(null);
-  const searchButton = useRef<HTMLButtonElement>(null);
+  const phone = usePhoneLayout();
+  const searchTrigger = useRef<HTMLButtonElement>(null);
   const focusAfterViewRecovery = useRef(false);
   const writable = canMutate(session);
   // Events are created only by logging them, and cannot be merged.
@@ -196,10 +185,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const [localPrefs, setLocalPrefs] = useState(() =>
     loadColumnPrefs(() => localStorage, workspace, name),
   );
-  // Column changes to a saved view this key cannot save, kept for the visit.
-  const [unsaved, setUnsaved] = useState<Record<string, ColumnPrefs>>({});
 
-  // Saved views (ARCHITECTURE.md 1.4): `?view=` picks one; without it, all records.
+  // A direct view link takes precedence over the pinned or last visited view.
   // Keyed by the singular name, as the view dialogs are, whichever name the address uses.
   const objectName = object.nameSingular;
   const viewListKey = viewsKey(workspace, objectName);
@@ -259,15 +246,19 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const configuredSearch = !!active && (active.search != null || !!base?.search);
   const filterText = configuredSearch ? (active.search ?? '') : currentFilter.text;
   const grouped = kind === 'table' && !!active?.groupBy;
+  const [pinned, pin] = usePinnedView(workspace, objectName);
+  const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const details = detailsKey === settingsKey;
   const selectView = useCallback(
     (
       id: string | undefined,
       { clearRecord, ...options }: { replace?: boolean; clearRecord?: boolean } = {},
     ) => {
+      setDetailsKey(null);
       rememberView(workspace, objectName, id);
       void setSearch(
         {
-          view: id,
+          view: id === 'calendar' ? undefined : id,
           draft: undefined,
           build: undefined,
           filter: undefined,
@@ -275,14 +266,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           cursor: undefined,
           ...(clearRecord ? { record: undefined } : {}),
           month: undefined,
-          layout: undefined,
+          layout: id === 'calendar' ? 'calendar' : undefined,
         },
         { ...options, state: (previous) => ({ ...previous, resetListView: true }) },
       );
     },
     [workspace, objectName, setSearch],
   );
-  const opening = useLastView(workspace, objectName, search, selectView);
+  const opening = useLastView(workspace, objectName, search, pinned, selectView);
   // Until the view is known, nothing loads, so the wrong records never flash.
   const resolving =
     opening ||
@@ -295,7 +286,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   useEffect(() => {
     if (blocked || !focusAfterViewRecovery.current) return;
     focusAfterViewRecovery.current = false;
-    if (document.activeElement === document.body) searchButton.current?.focus();
+    if (document.activeElement === document.body) searchTrigger.current?.focus();
   }, [blocked]);
   useSavedFeatureOpen(
     'view',
@@ -337,7 +328,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     () => base && viewColumns({ ...base, columns: activeColumns ?? null }),
     [base, activeColumns],
   );
-  const prefs = base ? (unsaved[base.id] ?? viewPrefs) : localPrefs;
+  const prefs = base ? viewPrefs : localPrefs;
 
   // Cursors only go forward; remember each page's predecessor for "Previous".
   const viewKey = `${settingsKey}|${effective.filter ?? ''}|${effective.sort ?? ''}|${input.search ?? ''}`;
@@ -625,16 +616,15 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   );
 
   const saveView = useSaveView(object);
-  async function changeView(change: UpdateViewInput): Promise<boolean> {
-    if (!saved) return false;
-    try {
-      await saveView(saved.id, change);
-      return true;
-    } catch (e) {
-      setError(`The view could not be saved: ${(e as Error).message}`);
-      return false;
-    }
-  }
+  const update = useMutation({
+    mutationFn: ({ id, change }: { id: string; change: UpdateViewInput }) => saveView(id, change),
+    onError: (error) => setError(`The view could not be saved: ${error.message}`),
+  });
+  const editVersion = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a delayed save must not reset a newer edit or another view.
+  useLayoutEffect(() => {
+    editVersion.current++;
+  }, [settingsKey, settings, search.filter, search.sort]);
 
   function amend(patch: UpdateViewInput) {
     if (patch.groupBy !== undefined && patch.groupBy !== active?.groupBy) {
@@ -645,6 +635,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     const { sort, ...settingsPatch } = patch;
     if (Object.keys(settingsPatch).length)
       setSettings({ key: settingsKey, patch: { ...overrides, ...settingsPatch } });
+    if (sort === undefined && !search.cursor) return;
     void setSearch({
       cursor: undefined,
       ...(sort !== undefined
@@ -652,10 +643,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         : {}),
     });
   }
+  const agentAvailable = canStart('view', session);
   const editWithAgent = useMutation({
-    mutationFn: async () => {
-      if (!saved) return;
-      const current = await api.view(saved.id);
+    mutationFn: async (id: string) => {
+      const current = await api.view(id);
       const context = {
         target: { id: current.id, expectedUpdatedAt: current.updatedAt },
         definition: { object: current.object, ...viewSettings(current) },
@@ -672,14 +663,10 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     },
     onError: (error) => setError(error.message),
   });
+  const onEditAgent = saved && agentAvailable ? () => editWithAgent.mutate(saved.id) : undefined;
+
   function savePrefs(next: ColumnPrefs) {
-    if (draftView) return amend({ columns: next });
-    if (saved) {
-      // A view's columns are part of the view; a key that can't save keeps them for the visit.
-      if (!writable) return setUnsaved((u) => ({ ...u, [saved.id]: next }));
-      void changeView({ columns: next });
-      return;
-    }
+    if (base) return amend({ columns: next });
     setLocalPrefs(next);
     if (!saveColumnPrefs(() => localStorage, workspace, name, next))
       setError('Column preferences could not be saved in this browser');
@@ -718,18 +705,48 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       if ('status' in error && error.status === 409) await draft.refetch();
     },
   });
-  async function saveChanges() {
+  function saveChanges() {
     if (search.build) return;
     if (draftView) return keep.mutate();
     const patch =
       overrides.search === undefined
         ? overrides
         : { ...overrides, search: overrides.search?.trim() || null };
-    if (saved && active && (await changeView({ ...patch, ...changesToSave(active, search) })))
-      resetChanges();
+    if (!saved || !active) return;
+    const version = editVersion.current;
+    const { filter, sort } = changesToSave(active, search);
+    update.mutate(
+      {
+        id: saved.id,
+        change: {
+          ...patch,
+          ...(search.filter !== undefined ? { filter } : {}),
+          ...(search.sort !== undefined ? { sort } : {}),
+        },
+      },
+      {
+        onSuccess: () => {
+          if (version === editVersion.current) resetChanges();
+        },
+      },
+    );
   }
-  const layoutChange = (change: UpdateViewInput) =>
-    draftView ? amend(change) : void changeView(change);
+  const filters = clauses.map((c, i) => ({
+    id: JSON.stringify(c),
+    ...describeClause(
+      c,
+      object.fields.find((f) => f.name === c.field),
+      references,
+      schema.objects,
+    ),
+    remove: () => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom }),
+  }));
+  const extraFilters = custom.map((part, index) => ({
+    id: JSON.stringify(part),
+    text: describeFilter(part, object),
+    remove: () => removeCustom(index),
+  }));
+  const filterCount = filters.length + extraFilters.length;
   const grid = {
     label: object.labelPlural,
     expanded: density === 'expanded',
@@ -758,6 +775,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       className="text-foreground"
       onClick={() => {
         focusAfterViewRecovery.current = true;
+        if (pinned === search.view) pin(null);
         selectView(undefined, { replace: true, clearRecord: true });
       }}
     >
@@ -849,164 +867,250 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       <DescriptionLine className="shrink-0 border-b border-border px-3 py-2 md:px-5">
         {agentDescription(schemaObject.description)}
       </DescriptionLine>
-      {blocked ? null : showSelectBar ? (
-        <Toolbar
-          end={
-            <Button
-              variant="ghost"
-              size="iconSmall"
-              aria-label="Clear selection"
-              touch
-              onClick={() => selectRows([])}
-            >
-              <X size={16} aria-hidden />
-            </Button>
-          }
-        >
-          <Muted>{selectedIds.length} selected</Muted>
-          <SelectionActions actions={barActions} isEvent={isEvent} count={selectedIds.length} />
-        </Toolbar>
-      ) : (
-        <div className="@container/view shrink-0 border-b border-border px-3 py-1.5 md:px-5">
-          <fieldset className="flex min-w-0 items-center gap-2 @max-[19rem]/view:gap-1.5">
-            <legend className="sr-only">View controls</legend>
-            <ViewSwitcher
-              object={object}
-              views={views.data?.views ?? []}
-              current={active}
-              writable={writable}
-              onSelect={(id) => selectView(id)}
-              onNew={() => setViewDialog('new')}
-              newWithAgent={canStart('view', session)}
-              onEdit={() => setViewDialog('edit')}
-              onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
-              onDelete={() => setViewDialog('delete')}
-            />
-            <FilterMenu
-              object={object}
-              custom={custom.length > 0}
-              onEditAgent={saved ? () => editWithAgent.mutate() : undefined}
-              onApply={(clause) => {
-                setError('');
-                setFilter({ clauses: addClause(clauses, clause), custom });
-              }}
-              onError={setError}
-            />
-            <SortMenu object={object} sort={sort} onChange={(next) => setSort(encodeSort(next))} />
-            {kind !== 'calendar' ? (
-              <ColumnsMenu
-                title={kind === 'board' ? 'Card fields' : 'Columns'}
-                object={object}
-                columns={columns}
-                order={order}
-                onChange={saveOrder}
-                onReset={() => savePrefs({ order: defaultColumnOrder(object), widths: {} })}
-                rowHeight={
-                  kind === 'table'
-                    ? {
-                        value: density,
-                        onChange: (next) => {
-                          setDensity(next);
-                          saveRowDensity(() => localStorage, workspace, name, next);
-                        },
+      {!blocked && (
+        <div className="@container/view shrink-0 border-b border-border bg-muted/40 px-1 md:px-5">
+          {showSelectBar ? (
+            <div className="flex h-10 items-center gap-2 pointer-coarse:h-12">
+              <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap tabular-nums">
+                <span className="min-w-20">
+                  <Muted>{selectedIds.length} selected</Muted>
+                </span>
+                <SelectionActions
+                  actions={barActions}
+                  isEvent={isEvent}
+                  count={selectedIds.length}
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="shrink-0"
+                aria-label="Clear selection"
+                touch
+                onClick={() => selectRows([])}
+              >
+                <X size={16} aria-hidden />
+              </Button>
+            </div>
+          ) : (
+            <fieldset className="flex min-h-10 min-w-0 items-center pt-1 @[30rem]/view:gap-1">
+              <legend className="sr-only">View controls</legend>
+              <ViewSwitcher
+                key={`${workspace}:${session.actor.id}:${objectName}`}
+                phone={phone}
+                searchField={
+                  searchExpanded ? (
+                    <div
+                      className={
+                        phone
+                          ? 'absolute inset-x-1 z-10 rounded-md bg-background not-focus-within:pointer-events-none not-focus-within:opacity-0'
+                          : 'absolute end-1 z-10 w-48 rounded-md bg-background @max-[13rem]/space:not-focus-within:pointer-events-none @max-[13rem]/space:not-focus-within:opacity-0 @max-[27rem]/view:start-[calc(100%+2rem)] @max-[27rem]/view:w-24 @max-[27rem]/view:pointer-coarse:start-[calc(100%+2.75rem)] @max-[27rem]/view:pointer-coarse:w-32'
                       }
+                    >
+                      <Input
+                        ref={listSearch}
+                        type="search"
+                        aria-label="Search this view"
+                        placeholder="Search"
+                        value={filterText}
+                        maxLength={200}
+                        onBlur={(event) => {
+                          if (
+                            !filterText &&
+                            !configuredSearch &&
+                            event.relatedTarget !== searchTrigger.current
+                          )
+                            setListFilter({ key: listKey, text: '', open: false });
+                        }}
+                        onFocus={() => {
+                          const visit = history.get(entryKey);
+                          if (visit) visit.focus = 'search';
+                        }}
+                        onChange={(event) => {
+                          const text = event.currentTarget.value;
+                          if (configuredSearch) amend({ search: text });
+                          else {
+                            setListFilter({ key: listKey, text, open: true });
+                            if (search.cursor)
+                              void setSearch({ cursor: undefined }, { replace: true });
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== 'Escape' ||
+                            event.repeat ||
+                            composing(event.nativeEvent)
+                          )
+                            return;
+                          event.preventDefault();
+                          if (!filterText && !configuredSearch)
+                            setListFilter({ key: listKey, text: '', open: false });
+                          searchTrigger.current?.focus();
+                        }}
+                      />
+                    </div>
+                  ) : null
+                }
+                object={object}
+                views={views.data?.views ?? []}
+                current={active}
+                writable={writable}
+                calendar={isEvent ? calendarLayout : undefined}
+                draft={!!draftView}
+                pinned={pinned}
+                onPin={pin}
+                details={details}
+                onDetails={() => setDetailsKey(details ? null : settingsKey)}
+                onSelect={(id) => {
+                  if (isEvent && !active && (!id || id === 'calendar')) {
+                    rememberView(workspace, objectName, id);
+                    void setSearch({
+                      layout: id ? 'calendar' : undefined,
+                      cursor: undefined,
+                      month: undefined,
+                    });
+                  } else selectView(id || undefined);
+                }}
+                onNew={() => setViewDialog('new')}
+                newWithAgent={agentAvailable}
+                onEdit={() => setViewDialog('edit')}
+                onEditAgent={onEditAgent}
+                onDelete={() => setViewDialog('delete')}
+              />
+              <ViewTools
+                filterCount={filterCount}
+                key={`${listKey}:${phone}`}
+                phone={phone}
+                buttonRef={searchTrigger}
+                openSearch={openListSearch}
+                query={filterText}
+                columnsLabel={kind === 'board' ? 'Card fields' : 'Columns and row height'}
+                optionsLabel={kind === 'board' ? 'Board options' : 'Calendar options'}
+                reserveOptions={
+                  !!(writable && (views.data?.views.some((v) => v.kind !== 'table') || draftView))
+                }
+                search={
+                  <Button
+                    ref={searchTrigger}
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Search this view"
+                    aria-expanded={searchExpanded}
+                    shortcut="/"
+                    touch
+                    className="shrink-0 aria-expanded:bg-selection"
+                    tooltip={filterText ? `Search this view · ${filterText}` : 'Search this view'}
+                    onClick={() => {
+                      if (searchExpanded && !filterText && !configuredSearch)
+                        setListFilter({ key: listKey, text: '', open: false });
+                      else openListSearch();
+                    }}
+                  >
+                    <Search size={16} aria-hidden />
+                  </Button>
+                }
+                filter={(mobile) => (
+                  <FilterMenu
+                    mobile={mobile}
+                    filters={[
+                      ...filters.map(({ id, field, operator, value, remove }) => ({
+                        id,
+                        text: [field, operator, value].filter(Boolean).join(' '),
+                        remove,
+                      })),
+                      ...extraFilters,
+                    ]}
+                    clear={() => setFilter(undefined)}
+                    object={object}
+                    custom={custom.length > 0}
+                    onEditAgent={onEditAgent}
+                    onApply={(clause) => {
+                      setError('');
+                      setFilter({ clauses: addClause(clauses, clause), custom });
+                    }}
+                    onError={setError}
+                  />
+                )}
+                sort={(mobile) => (
+                  <SortMenu
+                    mobile={mobile}
+                    object={object}
+                    sort={sort}
+                    onChange={(next) => setSort(encodeSort(next))}
+                  />
+                )}
+                columns={
+                  kind !== 'calendar'
+                    ? (mobile) => (
+                        <ColumnsMenu
+                          mobile={mobile}
+                          title={kind === 'board' ? 'Card fields' : 'Columns'}
+                          object={object}
+                          columns={columns}
+                          order={order}
+                          onChange={saveOrder}
+                          onReset={() =>
+                            savePrefs({ order: defaultColumnOrder(object), widths: {} })
+                          }
+                          rowHeight={
+                            kind === 'table'
+                              ? {
+                                  value: density,
+                                  onChange: (next) => {
+                                    setDensity(next);
+                                    saveRowDensity(() => localStorage, workspace, name, next);
+                                  },
+                                }
+                              : undefined
+                          }
+                        />
+                      )
+                    : undefined
+                }
+                options={
+                  writable && active && active.kind !== 'table'
+                    ? (mobile) => (
+                        <ViewOptions
+                          mobile={mobile}
+                          object={object}
+                          view={active}
+                          onChange={amend}
+                        />
+                      )
                     : undefined
                 }
               />
-            ) : null}
-            {canSearchList ? (
-              <Button
-                ref={searchButton}
-                variant="ghost"
-                size="iconSmall"
-                aria-label="Search this view"
-                aria-expanded={searchExpanded}
-                shortcut="/"
-                touch
-                className="ms-auto shrink-0"
-                onClick={openListSearch}
-              >
-                <Search size={14} aria-hidden />
-              </Button>
-            ) : null}
-          </fieldset>
-          {searchExpanded ? (
-            <div className="mt-2 max-w-xs">
-              <Input
-                ref={listSearch}
-                type="search"
-                aria-label="Search this view"
-                placeholder="Search this view"
-                value={filterText}
-                maxLength={200}
-                onFocus={() => {
-                  const visit = history.get(entryKey);
-                  if (visit) visit.focus = 'search';
-                }}
-                onChange={(event) => {
-                  const text = event.currentTarget.value;
-                  if (configuredSearch) amend({ search: text });
-                  else {
-                    setListFilter({ key: listKey, text, open: true });
-                    if (search.cursor) void setSearch({ cursor: undefined }, { replace: true });
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape' || event.repeat || composing(event.nativeEvent))
-                    return;
-                  event.preventDefault();
-                  if (!filterText && !configuredSearch)
-                    setListFilter({ key: listKey, text: '', open: false });
-                  searchButton.current?.focus();
-                }}
-              />
-            </div>
-          ) : null}
-          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
-            {clauses.map((c, i) => (
-              <FilterChip
-                key={`${c.field}:${c.operator}:${JSON.stringify(c.value)}`}
-                {...describeClause(
-                  c,
-                  object.fields.find((f) => f.name === c.field),
-                  references,
-                  schema.objects,
-                )}
-                onRemove={() => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom })}
-              />
-            ))}
-            {clauses.length + custom.length > 1 ? (
-              <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
-                Clear filters
-              </Button>
-            ) : null}
-            {active && active.kind !== 'table' && writable ? (
-              <ViewOptions object={object} view={active} onChange={layoutChange} />
-            ) : null}
-            {isEvent && !active ? (
-              <Segmented
-                label="Layout"
-                value={calendarLayout ? 'calendar' : 'table'}
-                options={[
-                  { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
-                  { value: 'calendar', label: 'Calendar', icon: <CalendarDays size={12} /> },
-                ]}
-                onChange={(next) =>
-                  void setSearch({
-                    layout: next === 'calendar' ? 'calendar' : undefined,
-                    cursor: undefined,
-                    month: undefined,
-                  })
-                }
-              />
-            ) : null}
+            </fieldset>
+          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 empty:hidden">
+            {(!active || details || changed) && (
+              <>
+                {filters.map(({ id, remove, ...chip }) => (
+                  <FilterChip key={id} {...chip} onRemove={remove} />
+                ))}
+                {filterCount > 1 ? (
+                  <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
+                    Clear filters
+                  </Button>
+                ) : null}
+              </>
+            )}
             {changed ? (
               <>
                 <Button variant="ghost" size="small" onClick={resetChanges}>
                   Reset
                 </Button>
                 {writable && !view.error && !search.build ? (
-                  <Button size="small" disabled={keep.isPending} onClick={() => void saveChanges()}>
+                  <Button
+                    size="small"
+                    disabled={keep.isPending || update.isPending}
+                    onClick={saveChanges}
+                    tooltip={
+                      saved?.visibility === 'workspace'
+                        ? 'Save changes for everyone'
+                        : 'Save changes to this view'
+                    }
+                  >
                     <Save size={14} />
                     Save view
                   </Button>
@@ -1021,17 +1125,20 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           </div>
         </div>
       )}
-      {!blocked && (active || custom.length > 0) && (
-        <div className="px-4 py-1.5">
+      {!blocked && (active ? details : custom.length > 0) && (
+        <div className="max-h-40 overflow-auto border-b border-border px-4 py-2">
+          {active && (
+            <p className="mb-1 text-xs text-muted-foreground">
+              Remove a setting to preview the change.{' '}
+              {writable ? 'Save the view to keep it or reset to undo.' : 'Reset to undo.'}
+            </p>
+          )}
           {active ? (
             <SettingsSummary
               view={{ ...active, sort: view.query.sort ?? null }}
               object={object}
               change={amend}
-              filters={custom.map((part, index) => ({
-                text: describeFilter(part, object),
-                remove: () => removeCustom(index),
-              }))}
+              filters={extraFilters}
             />
           ) : (
             custom.map((part, index) => (
@@ -1149,7 +1256,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             writable={writable}
             selected={search.record}
             onOpen={openRow}
-            onChangeView={layoutChange}
+            onChangeView={amend}
           />
         ) : active?.kind === 'calendar' || calendarLayout ? (
           <CalendarView
@@ -1163,7 +1270,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             selected={search.record}
             onOpen={openRow}
             onMonth={(month) => void setSearch({ month })}
-            onChangeView={layoutChange}
+            onChangeView={amend}
           />
         ) : kind !== 'table' ? null : grouped && active ? (
           <GroupedTable
@@ -1327,6 +1434,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           view={saved}
           onClose={() => setViewDialog(null)}
           onDeleted={() => {
+            if (saved.id === pinned) pin(null);
             setViewDialog(null);
             selectView(undefined, { replace: true });
           }}
@@ -1360,28 +1468,37 @@ function SelectionActions({
         <Menu
           label="Run"
           trigger={
-            <Button size="small">
-              <Play size={14} />
-              Run
-              <ChevronDown size={14} />
+            <Button variant="ghost" size="icon" touch aria-label="Run">
+              <Play size={16} />
             </Button>
           }
         >
           <RecordActionItems actions={run} />
         </Menu>
       ) : null}
-      {rest.map((a) => (
-        <Button
-          key={a.id}
-          size="small"
-          variant={a.destructive ? 'destructive' : undefined}
-          onClick={a.run}
-        >
-          <a.icon size={14} />
-          {a.label}
-        </Button>
-      ))}
-      {count === 2 && isEvent ? <Muted small>Events can’t be merged</Muted> : null}
+      <div className="ms-auto flex min-w-0 items-center gap-1">
+        {count === 2 && isEvent ? (
+          <span className="hidden @[30rem]/view:inline">
+            <Muted small>Events can’t be merged</Muted>
+          </span>
+        ) : null}
+        {rest.map((a) => (
+          <Button
+            key={a.id}
+            size="icon"
+            touch
+            className="shrink-0 @[30rem]/view:w-24"
+            aria-label={a.label}
+            variant={a.destructive ? 'destructive' : undefined}
+            onClick={a.run}
+          >
+            <a.icon size={14} />
+            <span className="hidden @[30rem]/view:inline text-xs">
+              {a.destructive ? 'Delete…' : 'Merge…'}
+            </span>
+          </Button>
+        ))}
+      </div>
     </>
   );
 }
