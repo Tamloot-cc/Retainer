@@ -24,6 +24,7 @@ export function automationRoutes(
     app.get(route, requireScope('read'), async (c) => {
       const input = automationListInput.safeParse({
         filter: c.req.query('filter'),
+        view: c.req.param('id') ? undefined : c.req.query('view'),
         q: c.req.query('q'),
         limit: limitParam(c, 30, 100),
         cursor: c.req.query('cursor'),

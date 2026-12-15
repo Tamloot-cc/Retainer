@@ -161,9 +161,9 @@ operations. Changing clients never grants authority.
 - Keep the existing filters, search, visibility and keyset pagination.
   Add `filter: "setups"` for the member's unfinished requests, including
   unpublished drafts. Return request IDs, safe titles, next steps and
-  references where available. Surface these in **Continue setup** and
-  link visible incomplete work from its normal row. Avoid duplicate live
-  rows. A second plan on another line is a distinct follow-up.
+  references where available. In the workspace list, merge these into
+  **Needs attention**, attaching each saved setup to a visible parent
+  when it has one. A second plan on another line is a distinct follow-up.
 - Detail returns the component tree, current revisions, start conditions,
   visible dependencies and **Used by**, approvals, enabled or blocked
   rules, pending decisions, last outcome, affected live and held work,

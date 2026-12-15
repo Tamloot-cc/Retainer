@@ -1367,6 +1367,10 @@ endpoint({
       enum: ['all', 'attention', 'active', 'completed', 'setups'],
       default: 'all',
     }),
+    query('view', 'Select a workspace list view. This takes precedence over filter.', {
+      type: 'string',
+      enum: ['active', 'attention', 'completed', 'paused', 'archived', 'off'],
+    }),
     query(
       'q',
       'Literal, case-insensitive search over visible titles, descriptions and record labels.',

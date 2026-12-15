@@ -6,7 +6,7 @@ import type {
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Notice, Radio } from '../../ui/index.js';
 import { automationLanguage } from './copy.js';
@@ -32,6 +32,7 @@ export function AutomationChangeCard({
   const { session } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
+  const outcomeRef = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<'finish' | 'stop'>();
   const submitted = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   const mutation = useMutation({
@@ -43,6 +44,10 @@ export function AutomationChangeCard({
   const effectiveReceipt = receipt ?? mutation.data;
   const counts = effectiveReceipt?.impact ?? impact;
   const ready = state === 'pending' && !effectiveReceipt;
+  const dismissible = (state === 'stale' || state === 'blocked') && !effectiveReceipt;
+  useEffect(() => {
+    if (mutation.data) outcomeRef.current?.focus();
+  }, [mutation.data]);
   const choose = (decision: 'approve' | 'decline', form?: FormData) => {
     if (mutation.isPending) return;
     const held = form?.get('held');
@@ -107,7 +112,7 @@ export function AutomationChangeCard({
           )}
         </p>
       </div>
-      <div role="status" className="text-sm">
+      <div ref={outcomeRef} role="status" tabIndex={-1} className="text-sm">
         {outcome}
         {cleanup && (
           <>
@@ -220,7 +225,7 @@ export function AutomationChangeCard({
           </ul>
         </details>
       )}
-      {impact.blockers.length > 0 && (
+      {impact.blockers.length > 0 && !effectiveReceipt && (
         <Notice error>
           <ul>
             {impact.blockers.map(({ code, message }) => (
@@ -228,6 +233,20 @@ export function AutomationChangeCard({
             ))}
           </ul>
         </Notice>
+      )}
+      {mutation.error && <Notice error>{mutation.error.message}</Notice>}
+      {dismissible && (
+        <Button
+          touch
+          type="button"
+          variant="outline"
+          disabled={mutation.isPending}
+          onClick={() => choose('decline')}
+        >
+          {mutation.isPending
+            ? ['Saving…', 'שומר…'][lang]
+            : ['Dismiss review', 'סגירת הסקירה'][lang]}
+        </Button>
       )}
       {ready && (
         <form onSubmit={approve} className="space-y-3">
@@ -294,7 +313,6 @@ export function AutomationChangeCard({
               }
             />
           )}
-          {mutation.error && <Notice error>{mutation.error.message}</Notice>}
           <div className="flex flex-wrap gap-2">
             <Button
               touch

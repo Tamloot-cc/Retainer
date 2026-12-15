@@ -596,7 +596,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     const page = await member.newPage();
     const app = `${accounts.url}/app/w/browser-jobs`;
     const endpoint = '**/v1/automations?**';
-    const empty = page.getByRole('heading', { name: 'No automations yet' });
+    const empty = page.getByRole('heading', { name: 'No active automations' });
     let release!: () => void;
     const delayed = new Promise<void>((resolve) => {
       release = resolve;
@@ -692,7 +692,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     const heading = page.getByRole('heading', { name: 'Automations' });
     expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const tabs = page.getByRole('navigation', { name: 'Filter automations' });
-    const firstTab = await tabs.getByRole('link', { name: 'All', exact: true }).boundingBox();
+    const firstTab = await tabs.getByRole('link', { name: 'Active', exact: true }).boundingBox();
     const lastTab = await tabs.getByRole('link', { name: 'Completed', exact: true }).boundingBox();
     expect(firstTab?.y).toBe(lastTab?.y);
     await captureState(page, 'automations-workspace');
@@ -722,7 +722,7 @@ test('Automations keeps filters across details and recovers from a failed read o
         },
       }),
     );
-    await page.getByRole('link', { name: 'All', exact: true }).click();
+    await page.getByRole('link', { name: 'Completed', exact: true }).click();
     await expect(
       page.getByRole('alert').filter({ hasText: 'Couldn’t load automations' }),
     ).toBeVisible();
@@ -1028,7 +1028,13 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
 
     const consent = await member.newPage();
-    await consent.goto(new URL(draft.reviewPath, accounts.url).href);
+    await consent.goto(`${accounts.url}/app/w/browser-jobs/automations?filter=attention`);
+    const approvalQueue = consent.getByRole('list', { name: 'Automations' });
+    await expect(
+      approvalQueue.getByRole('link', { name: /Check this handoff.*Active/ }),
+    ).toBeVisible();
+    await approvalQueue.getByRole('link', { name: 'Review access' }).click();
+    await expect(consent).toHaveURL(new URL(draft.reviewPath, accounts.url).href);
     await expect(consent.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
     await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toBeVisible();

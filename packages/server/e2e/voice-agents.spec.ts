@@ -292,7 +292,8 @@ for (const role of ['user', 'writer'] as const) {
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Automations' })
       .click();
-    await expect(page.getByRole('link', { name: /Bookings.*Ready/ })).toBeVisible();
+    await page.getByRole('link', { name: /Needs attention/ }).click();
+    await expect(page.getByRole('link', { name: /Bookings.*No line assigned/ })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/voice-list-phone.png` });
     await page.getByRole('link', { name: 'New automation' }).click();
     await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
