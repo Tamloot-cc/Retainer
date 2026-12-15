@@ -991,9 +991,8 @@ export class Jobs {
               named?.userId ?? identity.userId,
             )
           : undefined;
-      const previous =
-        draft.base_version_id &&
-        (await this.version(tx, workspaceId, plan.id, draft.base_version_id));
+      const comparisonId = routeStale ? plan.active_version_id : draft.base_version_id;
+      const previous = comparisonId && (await this.version(tx, workspaceId, plan.id, comparisonId));
       const changes = previous
         ? [
             ...(previous.name !== version.name ? ['Name changed.'] : []),

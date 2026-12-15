@@ -235,7 +235,9 @@ export function VoiceAgentPage() {
             !review?.canDecideAccess;
           const digest = review?.accessDigest ?? undefined;
           const pending = publish.isPending || access.isPending;
-          const error = publish.error ?? access.error;
+          const error =
+            (publish.variables?.proposal === proposal.id && publish.error) ||
+            (access.variables?.proposal === proposal.id && access.error);
           return (
             <DraftCard
               key={proposal.id}
@@ -382,7 +384,7 @@ export function VoiceAgentPage() {
         )}
         {active && (
           <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
-            <section className="min-w-0 space-y-3">
+            <section id="phone-numbers" className="min-w-0 space-y-3">
               <h2 className="font-semibold">Phone numbers</h2>
               {phoneNumbers.length ? (
                 <ul className="space-y-1">

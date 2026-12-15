@@ -139,6 +139,11 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   const { draftId, version, start } = draft;
   const replace = draft.routing?.kind === 'replace';
   const followUp = draft.proposals.find(({ input }) => input.source.kind === 'inbound_call');
+  const followUpLine =
+    followUp?.line ??
+    (!replace
+      ? draft.triggers.find(({ source }) => source.kind === 'inbound_call')?.sourceLabel
+      : undefined);
   const startAt = start?.input.startAt;
   const timing = jobTimingCopy();
   const [startLabel, startingLabel] = startAt
@@ -242,7 +247,9 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           limits: version.limits,
           sendNoun: noun,
           ...(draft.kind === 'shared' ? { rules: rulesText(version.rules, objects, noun) } : {}),
-          ...(pending && draft.liveJobs ? { liveJobs: draft.liveJobs } : {}),
+          ...(pending && draft.baseVersionId && draft.liveJobs !== undefined
+            ? { liveJobs: draft.liveJobs }
+            : {}),
           ...(currentProof ? preparedDetails(currentProof) : {}),
           version: String(version.number),
           ...(draft.baseVersionId ? { baseVersion: draft.baseVersionId } : {}),
@@ -389,9 +396,9 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           <p>Existing wake times stay scheduled. In-flight runs finish on their current version.</p>
         </section>
       )}
-      {followUp?.line && (
+      {followUpLine && (
         <p className="text-sm">
-          {automationCopy().followUpLine} · <bdi dir="ltr">{followUp.line}</bdi>
+          {automationCopy().followUpLine} · <bdi dir="ltr">{followUpLine}</bdi>
         </p>
       )}
       {followUp?.overlaps && (

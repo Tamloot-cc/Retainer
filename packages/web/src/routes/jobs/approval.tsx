@@ -205,13 +205,15 @@ export function JobApproval({
         {!concise && rules}
         <dt>Limits</dt>
         <dd>{limitsText(details.limits, details.sendNoun)}</dd>
-        {details.liveJobs ? (
+        {details.liveJobs !== undefined ? (
           <>
             <dt>Live jobs</dt>
             <dd>
-              {details.liveJobs === 1
-                ? '1 live job continues on this version at its next run.'
-                : `${details.liveJobs} live jobs continue on this version at their next run.`}
+              {details.liveJobs === 0
+                ? 'No live jobs will adopt this change.'
+                : details.liveJobs === 1
+                  ? '1 live job continues on this version at its next run.'
+                  : `${details.liveJobs} live jobs continue on this version at their next run.`}
             </dd>
           </>
         ) : null}

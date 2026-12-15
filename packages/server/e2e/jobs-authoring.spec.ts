@@ -164,7 +164,7 @@ test.describe('Calls and follow-up', () => {
     const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
     if (!setup) throw new Error('Missing durable setup');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
+    await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
     await page.goto(`${accounts.url}${setup.statusPath}`);
     await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
     const [build] = await accounts.owner<{ definition: Record<string, unknown> }[]>`
