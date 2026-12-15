@@ -242,11 +242,18 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     new RegExp(`/jobs/drafts/${referralSetup.steps[0]?.draftId}$`),
   );
   await captureState(page, 'list-attention');
+  const reviewStart = page
+    .getByRole('region', { name: version.name, exact: true })
+    .getByRole('link', { name: 'Review Start', exact: true });
   await list.getByRole('link', { name: /Review next week’s appointments/ }).click();
   await expect(page).toHaveURL(new RegExp(`setup=${setup.requestId}`));
-  await expect(page.getByRole('link', { name: 'Review Start' })).toBeVisible();
+  await expect(reviewStart).toBeVisible();
+  await expect(reviewStart).toHaveAttribute(
+    'href',
+    new RegExp(`/jobs/drafts/${setup.steps[0]?.draftId}$`),
+  );
   await page.goto(`${accounts.url}${setup.statusPath}`);
-  await expect(page.getByRole('link', { name: 'Review Start' })).toBeVisible();
+  await expect(reviewStart).toBeVisible();
   await page.goto(`${app}/automations?filter=setups`);
   await expect(attention).toHaveAttribute('aria-current', 'page');
 
