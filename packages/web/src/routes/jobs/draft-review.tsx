@@ -247,7 +247,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           limits: version.limits,
           sendNoun: noun,
           ...(draft.kind === 'shared' ? { rules: rulesText(version.rules, objects, noun) } : {}),
-          ...(pending && draft.baseVersionId && draft.liveJobs !== undefined
+          ...(pending && (draft.liveJobs || (draft.baseVersionId && draft.liveJobs === 0))
             ? { liveJobs: draft.liveJobs }
             : {}),
           ...(currentProof ? preparedDetails(currentProof) : {}),
