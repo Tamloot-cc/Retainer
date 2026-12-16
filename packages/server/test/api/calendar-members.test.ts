@@ -127,7 +127,7 @@ async function memberCalendar(
   return { connection, token, calendar, generation };
 }
 
-it('admits only the signed connection, imports known attendees, and freezes copies on disconnect', async () => {
+it('admits only the signed connection, imports unknown attendees, and freezes copies on disconnect', async () => {
   const owner = randomUUID();
   const { workspace, keys } = await app.setupWorkspace(
     { name: 'Member calendar tests' },
@@ -183,11 +183,9 @@ it('admits only the signed connection, imports known attendees, and freezes copi
     app.request('/v1/calendar/copies', { key: token, body: { ...clock, copies: [copy] } });
   const initial = await observe(true);
   expect(initial.status, JSON.stringify(initial.body)).toBe(200);
-  expect((await send(initial.body)).body.entries).toEqual({});
+  // Dana is not in the workspace yet; the event is imported all the same.
+  expect((await send(initial.body)).body.entries).toHaveProperty('appointment-1');
   expect((await query()).body.calendars[0].busy).toHaveLength(1);
-  const [unshared] =
-    await db.owner`select meeting_key, details from calendar_copies where calendar_id=${calendar}`;
-  expect(unshared).toEqual({ meeting_key: null, details: null });
   await app.request(`/v1/calendar/calendars/${calendar}/synced`, {
     key: token,
     body: initial.body,

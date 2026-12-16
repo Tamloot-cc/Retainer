@@ -1123,9 +1123,9 @@ export class Extensions {
         ...(aiNotice ? [aiNotice] : []),
         ...(manifest.calendar
           ? [
-              manifest.calendar.qualify === 'guests'
-                ? 'Teammates can see the title, time, guests, location, meeting link and description of meetings with guests, including personal meetings. Private events and calendars used only to block booking share busy time only.'
-                : 'Writes meetings and busy times to the workspace calendar.',
+              manifest.calendar.qualify === 'all'
+                ? 'Writes meetings and busy times to the workspace calendar.'
+                : 'Teammates can see the title, time, guests, location, meeting link and description of every event, including personal and private ones. Calendars used only to block booking share busy time only.',
             ]
           : []),
         // Approving the installation covers sign-in for the workspace's members.

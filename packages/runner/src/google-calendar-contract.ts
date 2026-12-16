@@ -104,7 +104,7 @@ export function googleCalendarManifest(build: {
     packageDigest: build.packageDigest,
     serverRange: build.serverRange,
     description:
-      'Share titles, guests, times and meeting details with teammates for all meetings with guests, including personal meetings. Private events and calendars set to block booking share busy times only.',
+      'Share titles, guests, times and meeting details with teammates for every event, including personal and private ones. Calendars set to block booking share busy times only.',
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

@@ -16,13 +16,7 @@ const modesOf = (sources: CalendarSource[]): Modes =>
  * Which of the member's Google calendars sync, and how (calendars spec 5.7).
  * Import meetings implies Block booking times.
  */
-export function CalendarSourcesPicker({
-  connection,
-  shareAllMeetings = true,
-}: {
-  connection: string;
-  shareAllMeetings?: boolean;
-}) {
+export function CalendarSourcesPicker({ connection }: { connection: string }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = [session.workspace.id, 'calendar-sources'];
@@ -54,7 +48,6 @@ export function CalendarSourcesPicker({
     <SourcesTable
       key={`${calendar.id}:${calendar.revision}`}
       calendar={calendar}
-      shareAllMeetings={shareAllMeetings}
       editable={canMutate(session)}
       draft={draft}
       conflicted={conflicted}
@@ -75,7 +68,6 @@ export function CalendarSourcesPicker({
 
 function SourcesTable({
   calendar,
-  shareAllMeetings,
   editable,
   draft,
   conflicted,
@@ -84,7 +76,6 @@ function SourcesTable({
   onSaved,
 }: {
   calendar: { id: string; listed: boolean; revision: number; sources: CalendarSource[] };
-  shareAllMeetings: boolean;
   /** Saving can withdraw meetings, a write; a read-only role sees the choices only. */
   editable: boolean;
   /** Unsaved edits, kept over a reload; a calendar no longer listed drops out. */
@@ -122,12 +113,9 @@ function SourcesTable({
   return (
     <div className="space-y-3">
       <Muted>
-        Import meetings shares the title, time, guests and other details with teammates for{' '}
-        {shareAllMeetings
-          ? 'meetings with guests, including personal meetings'
-          : 'meetings with a guest already saved in this workspace'}
-        . Private and {shareAllMeetings ? 'solo' : 'other'} events share busy time only. Select only
-        Block booking times to share busy time for a whole calendar.
+        Import meetings shares the title, time, guests and other details of every event with
+        teammates, including personal and private ones. Select only Block booking times to share
+        busy time for a whole calendar.
       </Muted>
       {!calendar.listed ? (
         <Notice>

@@ -30,9 +30,8 @@ Core gives:
 2. **One way for providers to write entries.** Google, later Outlook and
    Booking, send their copies of a meeting, and core keeps one entry per
    meeting even when it sits in several members' calendars.
-3. **Busy times** for solo items, events marked private at the provider,
-   and sources configured to share only busy time. An imported meeting
-   with a guest can be personal and is shared with teammates.
+3. **Busy times** for sources configured to share only busy time. An
+   imported event, with or without guests, is shared with teammates.
 4. **Where people see it**: a Calendar page, a Calendar tab on records, and
    tools for agents.
 
@@ -54,8 +53,8 @@ Booking keeps those rules in its own database and keeps the final check.
 | Can an entry be in the future?            | Yes. It can also move, change and be cancelled                                                              |
 | Recurring meetings?                       | Each occurrence is its own entry. Core stores no repeat rules                                               |
 | One meeting in three calendars?           | One entry, joined by organizer, UID and occurrence (§5.2)                                                    |
-| Who sees an imported meeting with guests? | The workspace and its agents, including first meetings and internal or personal meetings (§5.3) |
-| Solo and private items? | Blocking intervals only (§5.3). Mark meetings private at the provider to share busy time only |
+| Who sees an imported event? | The workspace and its agents, including solo, personal and private events (§5.3) |
+| Busy time only? | For sources set to block booking (§5.7) |
 | Can a person edit a provider's entry?     | Not its time, status or participants: those change at the provider, through the agent. They can delete it   |
 | When can a slot be considered free?       | Only within fresh coverage for every requested member or calendar (§6)                                      |
 | Overlaps and capacity?                    | Not core's job. Booking and other schedulers keep their own rules                                           |
@@ -260,11 +259,11 @@ entry in the same transaction:
 3. Otherwise the live copy with the latest `updated` wins, then the frozen
    copy with the latest `updated`. Break ties by calendar ID and provider
    item ID. Use the server observation time if `updated` is absent.
-4. Participants are the union across qualifying live and frozen copies,
+4. Participants are the union across live and frozen copies,
    with the winning copy's roles and responses.
 5. `status` comes from the winning copy unless the meeting was cancelled.
    With all copies withdrawn, the entry becomes `cancelled`.
-6. The entry occupies the calendars of its live, qualifying copies.
+6. The entry occupies the calendars of its live copies.
 
 The values are written as the installation's integration actor, with
 `source` set to the provider. An entry written this way is **managed**:
@@ -277,34 +276,28 @@ bring it back, as a deleted source item stays retracted (extensions.md §10).
 
 ### 5.3 Which copies become entries
 
-The manifest's `qualify` decides which copies contribute details:
+Every entry copy contributes details, whether or not it has a guest and
+whatever its visibility at the provider. Each recurring occurrence has its
+own entry. The manifest's `qualify` names the grant:
 
-- `guests` (members' calendars): at least one participant other than the
-  member, source calendar's own address, and calendar resources. An
-  organizer on someone else's invite counts. This includes people unknown
-  to the workspace, coworkers, and personal guests. Each recurring
-  occurrence has its own entry.
-- `all` (a workspace's own scheduler, such as Booking): every entry copy
-  qualifies.
-- `participants` is the old member-calendar grant, limited to meetings with
-  a guest who uniquely matches a live record. It keeps its meaning for
-  releases still installed with that grant.
+- `guests` and `participants` are member-calendar grants. Their names are
+  older than this rule and are kept so installations need no new approval.
+- `all` is a workspace's own scheduler, such as Booking.
 
-A copy with no other guest, a private event, or an event from a busy-only
-source has no retained title, participant, link, or meeting key. A blocking
-item with a positive duration produces a **busy block**. A free item
-produces no interval. Core keeps only the provider item's identity, times
-and the ordering metadata needed to handle retries and scans. A declined
-copy is withdrawn. An organizer cancellation still cancels the meeting
-across copies as in §5.2.
+An event from a busy-only source has no retained title, participant, link,
+or meeting key. A blocking item with a positive duration produces a **busy
+block**. A free item produces no interval. Core keeps only the provider
+item's identity, times and the ordering metadata needed to handle retries
+and scans. A declined copy is withdrawn. An organizer cancellation still
+cancels the meeting across copies as in §5.2.
 
-When a copy becomes private, becomes solo, or moves to a busy-only source,
-remove its details immediately. Rebuild from other contributing copies,
-and remove historical provider assertions that could contain the redacted
-copy's contents. If no qualifying copy remains, retract the entry and clear
-its details from search and readable history. Keep user-authored
-annotations under the existing access rules. Details from a separate
-qualifying copy of the same meeting can still be shared.
+When a copy moves to a busy-only source, remove its details immediately.
+Rebuild from other contributing copies, and remove historical provider
+assertions that could contain the redacted copy's contents. If no copy
+with details remains, retract the entry and clear its details from search
+and readable history. Keep user-authored annotations under the existing
+access rules. Details from a separate copy of the same meeting can still
+be shared.
 
 A copy carries up to 200 participants. The combined entry keeps up to 200
 distinct addresses, with the winning copy first in the union. Google reserves a position
@@ -362,7 +355,7 @@ a work calendar shared into it, family and subscribed ones. Each is a
 
 | Mode     | Shown as                                | Effect                                                         |
 | -------- | --------------------------------------- | -------------------------------------------------------------- |
-| `import` | Import meetings (implies Block booking) | Copies are handled as in §5.3: meetings with guests become entries, solo and private items share busy time |
+| `import` | Import meetings (implies Block booking) | Copies become entries (§5.3) |
 | `busy`   | Block booking times only                | Blocking items share only their busy time |
 | `off`    | Neither box                             | Nothing is stored                                              |
 
@@ -403,11 +396,6 @@ own calendar and starts as `import`; every other source starts `off`.
 - **Turning a source on** sets the calendar to `syncing` until the
   provider's next full scan completes, so no one reads a gap in the new
   source's busy time as free (§6).
-- **The calendar's own address.** When a copy is qualified (§5.3), the
-  address of the source it came from counts as the member's, like
-  `owner_email`: a work calendar's own address never qualifies its meetings.
-  Other sources' addresses do, so a subscribed teammate's calendar does not
-  stop meetings with that teammate from qualifying.
 - **Item IDs.** A copy with a `source` has a `sourceItemId` that starts with
   `<source>/`, so two sources never share an item; core refuses others with
   `invalid_source_item`.
@@ -447,7 +435,7 @@ agent's and MCP's read tools:
   merged. It holds times only.
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
-  with guests and plain busy time for solo or private items.
+  and plain busy time for busy-only sources.
 - A recorder token can request `details: true` so readable entries also carry `conferenceLink` and
   `location` (both nullable), and `participants` in the same matched and
   unmatched groups as the entry detail, with `name` when available. An
@@ -496,10 +484,10 @@ go through the agent ("move my call with Dana to 4").
   Sunday. Agenda lists the week's meetings by day. The browser's time zone is the default,
   with time zones from the selected calendars available for display.
   Today and the current time are marked.
-- **My calendar** by default: my entries and my busy blocks. Solo and
-  private items and busy-only calendars show blocking time as "Busy".
+- **My calendar** by default: my entries and my busy blocks. Busy-only
+  calendars show blocking time as "Busy".
 - **Teammates.** A picker adds members' calendars beside mine, each in its
-  own colour: their imported meetings with guests and busy time for the rest.
+  own colour: their imported events, and busy time for busy-only sources.
 - **An entry** opens in the side sheet, as a record does: title, time,
   status, participants with matched records linked and their responses,
   `about` records, summary, location, the join link and "Open in Google
@@ -545,8 +533,8 @@ cancels: every copy comes back cancelled, and the entry is `cancelled`.
 Both Dana and her teammates see the title, time, guest address and join link.
 Companion can pick the same entry for the recording. When someone creates
 the guest's record with that email, the past meeting appears on its timeline
-immediately. A solo appointment or one Dana marks private shares only its
-blocking interval.
+immediately. A solo appointment, or one Dana marks private, is shared
+the same way.
 
 **A Booking appointment.** Booking declares `qualify: all`. It registers its
 hosts and rooms as resource calendars. A booking for a dentist and a chair
@@ -656,9 +644,9 @@ named serialized or atomic get concurrent tests (CLAUDE.md).
   title, time, guest and join link to the owner and teammates. Creating a
   person or adding their unique email links the past meeting immediately,
   including when a copy and the claim arrive together. Companion can record
-  against this entry and inherits the calendar title. Solo and private
-  items and busy-only sources share only busy time. A copy switched to
-  private or busy-only loses its details and its readable history.
+  against this entry and inherits the calendar title. Busy-only sources
+  share only busy time. A copy switched to busy-only loses its details and
+  its readable history.
 - **Existing connections and notice.** Approving the new grant causes a full
   scan without reconnecting. Connect, source settings and the install
   preview explain which meeting details teammates can see.

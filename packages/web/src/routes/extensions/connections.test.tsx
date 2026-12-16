@@ -362,9 +362,11 @@ describe('connecting with OAuth', () => {
       inst: { ...both, settings: { historyDays: 90 }, grantedUses: ['calendar_guests'] },
       rel: { ...oauthRelease, manifest: { ...oauthRelease.manifest, name: 'google-calendar' } },
     });
-    const notice = await screen.findByText(/including personal meetings/);
+    const notice = await screen.findByText(/including personal and private ones/);
     expect(notice.textContent).toContain('Teammates can see the title, time, guests');
-    expect(notice.textContent).toContain('Private and solo events share busy time only.');
+    expect(notice.textContent).toContain(
+      'of every event on calendars you choose to import, including personal and private ones.',
+    );
   });
 
   it("keeps today's tab when the server offers no OAuth", async () => {

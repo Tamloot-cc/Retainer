@@ -438,7 +438,9 @@ async function sync(
   };
   if (reconcile && state.pending) await checkpoint();
   let pending = state.pending ?? (await begin(false));
-  for (let pages = 0; pages < 8; pages++) {
+  // Each event is written as a record, so a job takes few pages to stay well
+  // inside its timeout; the continuation job reads on.
+  for (let pages = 0; pages < 4; pages++) {
     const source = pending.sources[pending.index];
     if (!source) {
       // Every chosen calendar is read (or none is chosen): the pass is complete.

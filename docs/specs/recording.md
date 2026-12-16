@@ -587,8 +587,8 @@ A calendar entry is a meeting that is planned; the event is the meeting that
 happened. A recording of a scheduled meeting names its entry, at the start
 or when it is sealed. The web recorder and the private clients offer the
 entries the member takes part in that are on now.
-The offer includes first meetings with guests unknown to Retainer. Private
-events, solo items and busy-only sources offer no entry or meeting details.
+The offer includes first meetings with guests unknown to Retainer. Busy-only
+sources offer no entry or meeting details.
 Companion uses its consented member schedule and sends the entry's ID.
 
 

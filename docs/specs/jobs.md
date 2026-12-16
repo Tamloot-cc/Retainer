@@ -773,7 +773,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
   there. It reads as the member the job acts for (the member who started it,
   or the one a shared plan names): their calendar by default, and any member
   or resource calendar by name, since any member can read those (calendars
-  §6). Private and solo meetings come back as busy time only, and
+  §6). Busy-only calendars come back as busy time only, and
   `details` is not offered. Each call checks the grant, the member's access
   and role again, so a member who lost access stops the job with
   `job_authority_lost`. A time is free only when `availability` says

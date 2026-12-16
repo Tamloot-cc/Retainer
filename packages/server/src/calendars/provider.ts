@@ -25,11 +25,9 @@ import { requestHash } from '../idempotency.js';
 import {
   addLinks,
   loadLinks,
-  lockLinkTargets,
   MAX_PARTICIPANTS,
   normalizeParticipants,
 } from '../memory/event-links.js';
-import { matchEmails } from '../records/participant-matches.js';
 import { findLiveRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
@@ -293,51 +291,6 @@ function applySourceMode(copy: CalendarCopy, mode: CalendarSourceMode): Calendar
     return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
   }
   return copy;
-}
-
-/**
- * The addresses a copy's own calendar stands for: the member's, and the
- * source calendar's when its key is an address. They never qualify a meeting.
- */
-function ownEmails(owner: string | null, copy: EntryCopy) {
-  const source = copy.source && z.email().safeParse(copy.source).success ? copy.source : null;
-  return new Set([owner, source].flatMap((value) => (value ? [normalizeEmail(value)] : [])));
-}
-
-function otherGuestEmails(owner: string | null, copy: EntryCopy) {
-  const own = ownEmails(owner, copy);
-  return copy.entry.participants.flatMap((person) => {
-    const email = normalizeEmail(person.email);
-    return email && !own.has(email) && !person.resource ? [email] : [];
-  });
-}
-
-async function qualifiesForMember(
-  tx: Tx,
-  context: WriteContext,
-  owner: string | null,
-  copy: EntryCopy,
-  grant: 'guests' | 'participants',
-) {
-  const emails = otherGuestEmails(owner, copy);
-  if (grant === 'guests') return emails.length > 0;
-  // Old releases keep the scope their workspace approved.
-  const matched = await matchEmails(tx, context.workspaceId, context.schema, emails, true);
-  const live = await lockLinkTargets(
-    tx,
-    context.workspaceId,
-    context.schema,
-    [...matched.values()].flatMap((entry) => entry.live),
-  );
-  return [...matched.values()].some(
-    (entry) =>
-      new Set(
-        entry.live.flatMap((id) => {
-          const record = live.get(id);
-          return record && !record.deleted ? [record.id] : [];
-        }),
-      ).size === 1,
-  );
 }
 
 /**
@@ -757,10 +710,7 @@ export class CalendarProvider {
           }
         }
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
-        const live =
-          copy.change === 'entry' &&
-          (grant.qualify === 'all' ||
-            (await qualifiesForMember(tx, context, calendar.owner_email, copy, grant.qualify)));
+        const live = copy.change === 'entry';
         const authority =
           copy.change === 'entry' &&
           (grant.qualify === 'all' ||
@@ -773,9 +723,7 @@ export class CalendarProvider {
           !(live && authority && incomingKey === previous.meeting_key);
         // A private restoration can block this member's time while the old
         // shared cancellation still fences the other copies of the meeting.
-        const redactedRestoration =
-          retainsCancellation &&
-          (copy.change === 'busy_only' || (copy.change === 'entry' && !live));
+        const redactedRestoration = retainsCancellation && copy.change === 'busy_only';
         if (retainsCancellation && !redactedRestoration) {
           fence.push(copy.sourceItemId);
           if (copy.change === 'withdraw' || copy.change === 'cancel') clear.push(copy.sourceItemId);
@@ -789,13 +737,9 @@ export class CalendarProvider {
               : 'private'
             : authoritativeCancel
               ? 'cancelled'
-              : copy.change !== 'entry'
-                ? 'withdrawn'
-                : live
-                  ? 'live'
-                  : previous?.meeting_key && grant.qualify === 'participants'
-                    ? 'unmatched'
-                    : 'busy';
+              : live
+                ? 'live'
+                : 'withdrawn';
         const hidden = state === 'busy' || state === 'private';
         const redacted = hidden || redactedRestoration;
         const key = live ? incomingKey : hidden ? null : (previous?.meeting_key ?? null);
@@ -815,7 +759,7 @@ export class CalendarProvider {
         }
         const blocks =
           timed?.showAs === 'busy' &&
-          (redacted || state === 'unmatched') &&
+          redacted &&
           Date.parse(timed.startsAt) < Date.parse(timed.endsAt);
         writes.push({
           source_item_id: copy.sourceItemId,
