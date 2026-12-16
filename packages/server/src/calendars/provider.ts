@@ -8,7 +8,6 @@ import {
   isIanaTimeZone,
   normalizeEmail,
 } from '@retainer/shared';
-import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import {
@@ -710,7 +709,6 @@ export class CalendarProvider {
           }
         }
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
-        const live = copy.change === 'entry';
         const authority =
           copy.change === 'entry' &&
           (grant.qualify === 'all' ||
@@ -719,8 +717,7 @@ export class CalendarProvider {
         const authoritativeCancel =
           copy.change === 'cancel' && previous?.authority && previous.meeting_key;
         const retainsCancellation =
-          previous?.state === 'cancelled' &&
-          !(live && authority && incomingKey === previous.meeting_key);
+          previous?.state === 'cancelled' && !(authority && incomingKey === previous.meeting_key);
         // A private restoration can block this member's time while the old
         // shared cancellation still fences the other copies of the meeting.
         const redactedRestoration = retainsCancellation && copy.change === 'busy_only';
@@ -737,20 +734,22 @@ export class CalendarProvider {
               : 'private'
             : authoritativeCancel
               ? 'cancelled'
-              : live
+              : copy.change === 'entry'
                 ? 'live'
                 : 'withdrawn';
-        const hidden = state === 'busy' || state === 'private';
-        const redacted = hidden || redactedRestoration;
-        const key = live ? incomingKey : hidden ? null : (previous?.meeting_key ?? null);
-        const details = live
-          ? {
-              entry: copy.entry,
-              installation: grant.installation,
-              provider: grant.provider,
-              updated: copy.updated ?? null,
-            }
-          : null;
+        const redacted = copy.change === 'busy_only';
+        // A redacted restoration keeps its key; other busy copies drop theirs.
+        const key =
+          redacted && !redactedRestoration ? null : (incomingKey ?? previous?.meeting_key ?? null);
+        const details =
+          copy.change === 'entry'
+            ? {
+                entry: copy.entry,
+                installation: grant.installation,
+                provider: grant.provider,
+                updated: copy.updated ?? null,
+              }
+            : null;
         const timed =
           copy.change === 'entry' ? copy.entry : copy.change === 'busy_only' ? copy : null;
         if (copy.change === 'entry') validateCalendarEntry(copy.entry);
@@ -769,8 +768,8 @@ export class CalendarProvider {
           starts_at: timed?.startsAt ?? null,
           ends_at: timed?.endsAt ?? null,
           state,
-          authority: Boolean(redactedRestoration || authoritativeCancel || (live && authority)),
-          response: live ? (copy.self?.response ?? null) : null,
+          authority: Boolean(redactedRestoration || authoritativeCancel || authority),
+          response: copy.change === 'entry' ? (copy.self?.response ?? null) : null,
           details: details ? tx.json(jsonValue(details)) : null,
         });
         (blocks ? block : clear).push(copy.sourceItemId);

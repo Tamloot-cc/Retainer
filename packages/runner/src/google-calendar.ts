@@ -438,9 +438,9 @@ async function sync(
   };
   if (reconcile && state.pending) await checkpoint();
   let pending = state.pending ?? (await begin(false));
-  // Each event is written as a record, so a job takes few pages to stay well
-  // inside its timeout; the continuation job reads on.
-  for (let pages = 0; pages < 4; pages++) {
+  // Each event is written as a record, so a job also stops after enough of them
+  // to stay well inside its timeout; the continuation job reads on.
+  for (let pages = 0, events = 0; pages < 8 && events < 1000; pages++) {
     const source = pending.sources[pending.index];
     if (!source) {
       // Every chosen calendar is read (or none is chosen): the pass is complete.
@@ -501,6 +501,7 @@ async function sync(
           busyOnly: source.mode === 'busy',
         }),
       );
+      events += copies.length;
       for (let offset = 0; offset < copies.length; offset += 50) {
         await sdk.syncCalendarCopies({ ...clock, copies: copies.slice(offset, offset + 50) });
       }
