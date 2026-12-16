@@ -613,8 +613,8 @@ shares, and can link a capture using that entry's ID. The recording
 inherits the entry title and participant handles when the client omits
 them. Meetings with coworkers and personal guests are shared too.
 
-A private event, solo item, or item from a calendar set to block booking
-times only can appear as Busy. It exposes no title, guests or join link
+Solo and private events are shared the same way. An item from a calendar
+set to block booking times only appears as Busy. It exposes no title, guests or join link
 for Companion to use.
 
 ### 8.3 A meeting's page

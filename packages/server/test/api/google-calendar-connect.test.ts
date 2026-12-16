@@ -357,8 +357,8 @@ async function copies(workspace: string) {
 
 describe('Connect Google Calendar through the real API, Postgres and bundle', () => {
   it('connects and finishes the first sync across continuation jobs', async () => {
-    // Exercise over eight pages with ordinary busy items, and project an
-    // unknown guest on both the first and last page.
+    // Exercise nine pages over several jobs, with an unknown guest on both the first and
+    // last page and no other guest on the rest.
     const google = fakeGoogle({
       primary: {
         name: 'Dana',
@@ -372,8 +372,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const runs = await h.drain();
     expect(runs.map((run) => [run.trigger, run.result.status])).toEqual([
       ['connect', 'succeeded'],
-      ['job', 'succeeded'],
-      ['job', 'succeeded'],
+      ...Array.from({ length: 3 }, () => ['job', 'succeeded']),
     ]);
     const [connection] =
       await db.owner`select state,last_error from extension_connections where id=${cid}`;
@@ -382,9 +381,10 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(row).toMatchObject({ state: 'active' });
     expect(row?.synced_at).not.toBeNull();
     expect(google.lists.at(-1)?.searchParams.get('pageToken')).toBe('2000');
-    expect(await h.copies()).toEqual({ primary: { busy: 2098, live: 2 } });
+    expect(await h.copies()).toEqual({ primary: { live: 2100 } });
     expect(await h.calendar()).toMatchObject({ freshness: 'fresh', connected: true });
-  });
+    // Every event becomes a record, which takes longer than a test's default limit.
+  }, 120_000);
 
   it('requires a guest-qualified connection to register a member calendar', async () => {
     const h = await setup(fakeGoogle({ primary: { name: 'Primary', events: [] } }));
@@ -412,7 +412,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const h = await setup(google, { legacy: true });
     const connection = await h.connect();
     await h.drain();
-    expect(await h.copies()).toEqual({ primary: { busy: 2 } });
+    expect(await h.copies()).toEqual({ primary: { live: 2 } });
     // Represent a checkpoint from an installed runner that predates guest scans.
     await db.owner`update extension_kv set value=value-'guestScan'
       where connection_id=${connection} and key='google-calendar-sync'`;
@@ -459,10 +459,14 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
       });
       expect(result.status, JSON.stringify(result.body)).toBe(200);
       const calendar = result.body.calendars[0];
-      expect(calendar.entries).toHaveLength(1);
-      expect(calendar.entries[0]).toMatchObject({ title: 'First visit 0' });
-      expect(calendar.busyBlocks).toEqual([{ start: expect.any(String), end: expect.any(String) }]);
-      entry = calendar.entries[0].id;
+      expect(calendar.entries.map((e: { title: string }) => e.title).sort()).toEqual([
+        'First visit 0',
+        'Only a room 0',
+        'Private 0',
+        'Solo 0',
+      ]);
+      expect(calendar.busyBlocks).toEqual([]);
+      entry = calendar.entries.find((e: { title: string }) => e.title === 'First visit 0').id;
     }
     const read = () => h.app.request(`/v1/records/${entry}`, { key: h.keys.admin });
     expect((await read()).body).toMatchObject({
@@ -500,17 +504,6 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const feed = await h.app.request('/v1/changes?limit=100', { key: h.keys.admin });
     expect(feed.body.changes).toContainEqual(
       expect.objectContaining({ recordId: entry, operation: 'links', relatedRecordIds: [id] }),
-    );
-    const privateCopies =
-      await db.owner`select meeting_key,details,authority,response from calendar_copies
-      where workspace_id=${h.workspace} and state in ('busy','private')`;
-    expect(privateCopies).toEqual(
-      Array.from({ length: 3 }, () => ({
-        meeting_key: null,
-        details: null,
-        authority: false,
-        response: null,
-      })),
     );
   });
 
@@ -611,7 +604,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
         name: 'dana@example.test',
         events: [
           ...meetings(2, 'own', () => 'known@customer.test'),
-          // A teammate whose calendar she subscribes to is still a guest who qualifies.
+          // A teammate whose calendar she subscribes to is a guest like any other.
           ...meetings(1, 'eli', () => 'eli@team.test'),
         ],
       },
@@ -620,7 +613,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
         name: 'Work',
         events: [
           ...meetings(2, 'work', () => 'known@customer.test'),
-          // Her own work address is a Person, but never qualifies her own meeting.
+          // A meeting with no guest but her own address is imported too.
           ...meetings(1, 'self', () => 'dana@work.test'),
         ],
       },
@@ -668,18 +661,18 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     await h.poll();
     expect(await h.copies()).toEqual({
       primary: { live: 3 },
-      'dana@work.test': { live: 2, busy: 1 },
+      'dana@work.test': { live: 3 },
       // Busy-only calendars keep times, as busy time rather than private events.
       'family@group.calendar.google.com': { busy: 2 },
     });
-    // Two family blocks, and the work meeting with only her own address.
-    expect(await h.busy()).toBe(3);
+    // The two family blocks.
+    expect(await h.busy()).toBe(2);
     expect(await h.calendar()).toMatchObject({ freshness: 'fresh' });
     expect(await h.entries()).toEqual({
       statuses: ['confirmed'],
       deleted: 0,
-      records: 5,
-      onCalendar: 5,
+      records: 6,
+      onCalendar: 6,
     });
 
     // Unticking hides at once, before any sync.
@@ -691,7 +684,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(off.status).toBe(200);
     expect(await h.copies()).toEqual({
       primary: { live: 3 },
-      'dana@work.test': { unmatched: 2, withdrawn: 1 },
+      'dana@work.test': { unmatched: 3 },
       'family@group.calendar.google.com': { withdrawn: 2 },
     });
     expect(await h.busy()).toBe(0);
@@ -699,19 +692,19 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const hidden = {
       statuses: ['confirmed'],
       deleted: 0,
-      records: 5,
+      records: 6,
       onCalendar: 3,
     };
     expect(await h.entries()).toEqual(hidden);
     await h.poll();
     expect(await h.entries()).toEqual(hidden);
-    expect((await h.copies())['dana@work.test']).toEqual({ unmatched: 2, withdrawn: 1 });
+    expect((await h.copies())['dana@work.test']).toEqual({ unmatched: 3 });
 
     // Ticking it again brings its meetings back at the next sync.
     const [again] = await h.as('member').sources();
     await h.as('member').choose(mine.id, again?.revision ?? 0, { 'dana@work.test': 'import' });
     await h.poll();
-    expect((await h.copies())['dana@work.test']).toEqual({ live: 2, busy: 1 });
+    expect((await h.copies())['dana@work.test']).toEqual({ live: 3 });
 
     // Import to Block booking only redacts the meetings and keeps busy intervals immediately.
     const [last] = await h.as('member').sources();

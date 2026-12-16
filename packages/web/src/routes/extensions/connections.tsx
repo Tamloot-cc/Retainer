@@ -91,8 +91,6 @@ export function MemberConnectionPanel({
   // methods only decide which connect actions are shown (spec 4.8, 6.2).
   const gmail = release.manifest.name === 'gmail';
   const calendar = release.manifest.name === 'google-calendar';
-  const shareAllMeetings =
-    calendar && installation.grantedUses?.includes('calendar_guests') === true;
   const oauthRelease = !!release.manifest.oauth,
     oauth = oauthRelease && !!installation.connectionMethods?.includes('oauth'),
     keyMethod =
@@ -276,14 +274,10 @@ export function MemberConnectionPanel({
               {human && oauth && calendar ? (
                 <Muted>
                   Teammates can see the title, time, guests, location, meeting link and description
-                  for{' '}
-                  {shareAllMeetings
-                    ? 'meetings with guests, including personal meetings'
-                    : 'meetings with a guest already saved in this workspace'}{' '}
-                  on calendars you choose to import. Sync starts with your primary calendar and
-                  covers the past {installation.settings.historyDays ?? 90} days through the year
-                  ahead. Private and {shareAllMeetings ? 'solo' : 'other'} events share busy time
-                  only. You can also use a whole calendar to block booking times only.
+                  of every event on calendars you choose to import, including personal and private
+                  ones. Sync starts with your primary calendar and covers the past{' '}
+                  {installation.settings.historyDays ?? 90} days through the year ahead. You can
+                  also use a whole calendar to block booking times only.
                 </Muted>
               ) : null}
               {human && oauth ? (
@@ -310,7 +304,7 @@ export function MemberConnectionPanel({
             </>
           ) : null}
           {calendar && human && own?.state === 'active' ? (
-            <CalendarSourcesPicker connection={own.id} shareAllMeetings={shareAllMeetings} />
+            <CalendarSourcesPicker connection={own.id} />
           ) : null}
           {!enabled ? (
             <Muted>

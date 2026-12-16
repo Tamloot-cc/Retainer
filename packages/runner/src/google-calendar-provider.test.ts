@@ -54,16 +54,20 @@ it('normalizes all-day recurrence through the daylight-saving offset change', ()
   });
 });
 
-it('sends only busy-time metadata for private events, and addresses sparse cancellations by ID', () => {
-  const copy = normalizeGoogleEvent({ ...event, visibility: 'private' }, calendar, 'UTC', window);
-  expect(copy).toStrictEqual({
-    change: 'busy_only',
+it('shares private and guestless events like any other, and addresses sparse cancellations by ID', () => {
+  const copy = normalizeGoogleEvent(
+    { ...event, visibility: 'private', attendees: undefined } as typeof event,
     calendar,
+    'UTC',
+    window,
+  );
+  expect(copy).toMatchObject({
+    change: 'entry',
     sourceItemId: 'event1',
-    updated: undefined,
-    startsAt: '2030-03-10T00:00:00.000Z',
-    endsAt: '2030-03-11T00:00:00.000Z',
-    showAs: 'busy',
+    entry: {
+      title: 'Private title',
+      participants: [{ email: 'dana@example.com', role: 'organizer' }],
+    },
   });
   expect(
     normalizeGoogleEvent({ id: 'event1', status: 'cancelled' }, calendar, 'UTC', window),

@@ -113,9 +113,8 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
 
 Before opening Google, the Connections tab explains the sync window and
 sharing. Teammates can see the title, time, guests, location, meeting link
-and description for meetings with guests, including personal meetings.
-Private and solo events share busy time only. The sources page explains
-how to choose busy time only for a whole calendar.
+and description of every event, including personal and private ones. The
+sources page explains how to choose busy time only for a whole calendar.
 
 ### 3.4 Tokens, reconnect and disconnect
 
@@ -174,8 +173,7 @@ copies keep the bare event ID. Copies from a `busy` source are sent as
   The future bound rolls forward each day (§6.2). An entry that ages out of
   the window stays in Retainer.
 - **Which events.** Every `eventType` except `workingLocation` and
-  `birthday`, which do not take time. Focus time and out of office have no
-  guests, so core keeps them as busy blocks.
+  `birthday`, which do not take time.
 - **The copy.** The key is the organizer's email, the `iCalUID` and, for one
   occurrence of a recurring meeting, its `originalStartTime`. `self` carries
   whether the member organizes it and their response, so a declined meeting
@@ -188,12 +186,7 @@ copies keep the bare event ID. Copies from a `busy` source are sent as
   in Google Calendar (`sourceLink`). Attachments, reminders and colours are
   not sent.
 - **Private events.** Google events whose visibility is `private` or
-  `confidential` are always sent as `busy_only`, even with a known guest.
-  Send only the calendar and item IDs, ordering metadata, time and
-  free/busy state. Omit the meeting key, guests, title, description,
-  location and links. Send the same payload when a previously imported
-  event becomes private so core can retract its contribution (§5.3 of the
-  Calendar spec).
+  `confidential` are sent like any other event.
 
 An unknown guest becomes a linked participant when a shared record claims
 their email uniquely. Linking happens in core without a Google sync.
@@ -202,12 +195,11 @@ their email uniquely. Linking happens in core without a Google sync.
 
 The release declares `calendar: { qualify: 'guests' }` and asks the
 workspace admin to approve the `calendar_guests` grant. Importing a calendar
-shares meeting details with teammates, including personal meetings with
-guests. Private and solo items share busy time only. The first pass after
-adopting the grant rescans the configured window of connected calendars
-without requiring members to reconnect (calendars.md §5.1). A meeting
-becomes an entry when it has a guest besides the calendar's owner and
-resources. The extension declares no bindings and creates no objects.
+shares the details of every event with teammates, including solo, personal
+and private ones. A full scan of the configured window brings in events that
+an earlier release kept as busy time, without requiring members to reconnect
+(calendars.md §5.1). The nightly reconcile does this. The extension declares
+no bindings and creates no objects.
 
 Entries from Google are managed (calendars.md §5.2): `source` is
 `google-calendar`, and nobody edits their time, status or guests in
@@ -328,8 +320,8 @@ Google emails every guest."
   call key too. A routine's key is its effect key; a chat's key is
   described in §8.1.
 - The tool sends the new copy to core, like a sync page does, so the entry
-  appears at once and `entry` is its ID. It is `null` when no guest is a
-  known record: core keeps such a meeting as busy time only.
+  appears at once and `entry` is its ID. It is `null` when the primary
+  calendar is not set to import, since core keeps no entry for it.
 
 ### 7.2 Update and cancel
 
@@ -485,10 +477,9 @@ calendars.md; these test Google's side.
 - **Tokens.** An expired access token is refreshed and written back; a
   revoked grant shows **Needs reconnect** and stops the schedules.
   Disconnect deletes the tokens and calls no revoke endpoint.
-- **What is sent.** A meeting with a guest, including an unknown guest, becomes an entry with
-  location and links, and no object is created; a dentist appointment
-  becomes a busy block; a private meeting with a known Person sends only
-  busy data; a working location event is not sent. A declined meeting frees
+- **What is sent.** Every event, including a solo or private one, becomes an entry with
+  location and links, and no object is created; a working location event is
+  not sent. A declined meeting frees
   the member's time. A recurring meeting gives one copy per occurrence in
   the window, and a moved occurrence keeps its entry.
 - **Sync.** A `410` runs a full sync. A sync token is saved only after all
