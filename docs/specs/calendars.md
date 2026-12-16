@@ -347,6 +347,10 @@ configured sync window. The checkpoint marks the new scan complete only
 after core closes it successfully, so subsequent passes can use incremental
 sync again.
 
+Events that release kept as busy time, being solo or private, need no new
+grant. The extension upgrades on its own, and the nightly reconcile rewrites
+them as entries.
+
 ### 5.7 Sources: which of the member's calendars sync
 
 A member's provider account usually holds several calendars: their own,
@@ -647,9 +651,10 @@ named serialized or atomic get concurrent tests (CLAUDE.md).
   against this entry and inherits the calendar title. Busy-only sources
   share only busy time. A copy switched to busy-only loses its details and
   its readable history.
-- **Existing connections and notice.** Approving the new grant causes a full
-  scan without reconnecting. Connect, source settings and the install
-  preview explain which meeting details teammates can see.
+- **Existing connections and notice.** A release that keeps the same grant
+  upgrades on its own, and the nightly reconcile brings in events an earlier
+  release kept as busy time. Connect, source settings and the install
+  preview explain which event details teammates can see.
 - **Disconnect.** Copies freeze and keep their values; busy blocks go;
   another member's live copy still updates a shared entry. A copy with an
   old generation is refused.
