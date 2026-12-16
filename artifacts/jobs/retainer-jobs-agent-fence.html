@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs: a fenced agent</title>
+<meta name="claude:search" content="A visual design proposal for Retainer Jobs in which an agent does the work behind a data fence. Diagrams and tables cover the v1 scope, one run, how family links are stored, the fence rules, size limits, and known gaps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Retainer web palette (packages/web/src/palette.css). Colour = who acts:
+   plum = plan code, violet = model, teal = outside effect, amber = person, neutral = engine. */
+:root {
+  --bg:#ffffff; --fg:#18181b; --muted:#52525b; --surface:#f6f6f8; --line:#e4e4e7; --edge:#85858f;
+  --primary:#a83e71; --accent:#c00080; --ok:#287715; --warn:#925400; --bad:#b42318;
+  --code-fg:#a83e71; --code-bg:#f8ecf2;
+  --model-fg:#60418b; --model-bg:#f0e8fa;
+  --fx-fg:#23645e; --fx-bg:#e5f2ef;
+  --who-fg:#805615; --who-bg:#faf0d8;
+  --bad-bg:#fbeceb; --logo:#3ba820; --on-primary:#fff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#000; --fg:#fafafa; --muted:#a1a1aa; --surface:#17171b; --line:#27272a; --edge:#71717a;
+    --primary:#a74f81; --accent:#ff35bb; --ok:#5cff39; --warn:#ffbe55; --bad:#ff7878;
+    --code-fg:#f2a6cf; --code-bg:#3a1f2e;
+    --model-fg:#d5bcfc; --model-bg:#3c2d50;
+    --fx-fg:#9dd4c9; --fx-bg:#203c36;
+    --who-fg:#e6c180; --who-bg:#433722;
+    --bad-bg:#3d1c1c; --logo:#5cff39; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#000; --fg:#fafafa; --muted:#a1a1aa; --surface:#17171b; --line:#27272a; --edge:#71717a;
+  --primary:#a74f81; --accent:#ff35bb; --ok:#5cff39; --warn:#ffbe55; --bad:#ff7878;
+  --code-fg:#f2a6cf; --code-bg:#3a1f2e; --model-fg:#d5bcfc; --model-bg:#3c2d50;
+  --fx-fg:#9dd4c9; --fx-bg:#203c36; --who-fg:#e6c180; --who-bg:#433722;
+  --bad-bg:#3d1c1c; --logo:#5cff39; color-scheme: dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.5;padding:32px 16px 72px}
+main{max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+h1{font-size:1.9rem;letter-spacing:-.02em;margin:0;line-height:1.2;display:flex;gap:12px;align-items:center}
+h1::before{content:"";width:18px;height:18px;background:var(--logo);flex:none;border-radius:3px}
+h2{font-size:1.25rem;margin:0;line-height:1.3}
+h3{font-size:.95rem;margin:8px 0 0}
+p{margin:0}
+.sub{color:var(--muted)}
+section,header{display:flex;flex-direction:column;gap:16px;min-width:0}
+.lvl{font:500 .72rem "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+code,.ln{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.82em}
+.ln{color:var(--muted);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:500;border:1px solid transparent}
+.code{background:var(--code-bg);color:var(--code-fg)}
+.model{background:var(--model-bg);color:var(--model-fg)}
+.fx{background:var(--fx-bg);color:var(--fx-fg)}
+.who{background:var(--who-bg);color:var(--who-fg)}
+.eng{background:var(--surface);color:var(--fg);border-color:var(--line)}
+.bad{background:var(--bad-bg);color:var(--bad)}
+.alert{display:flex;gap:12px;flex-wrap:wrap;align-items:center;border:1.5px solid var(--bad);background:var(--bad-bg);border-radius:12px;padding:12px 16px}
+.alert b{color:var(--bad)}
+.alert a{color:var(--fg)}
+figure{margin:0;border:1px solid var(--line);border-radius:14px;padding:8px;overflow-x:auto}
+figcaption{color:var(--muted);font-size:.83rem;margin-top:8px}
+svg{display:block;width:100%;height:auto;min-width:500px}
+svg text{fill:var(--fg);font-size:15px;font-family:Inter,system-ui,sans-serif}
+svg .s{font-size:12.5px;fill:var(--muted)}
+svg .t{font-weight:600}
+svg rect{rx:10px;stroke-width:1.4}
+svg .b-code{fill:var(--code-bg);stroke:var(--code-fg)}
+svg .b-model{fill:var(--model-bg);stroke:var(--model-fg)}
+svg .b-fx{fill:var(--fx-bg);stroke:var(--fx-fg)}
+svg .b-who{fill:var(--who-bg);stroke:var(--who-fg)}
+svg .b-eng{fill:var(--surface);stroke:var(--edge)}
+svg .a{stroke:var(--edge);stroke-width:1.5;fill:none}
+svg marker path{fill:var(--edge)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h3{margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+/* pipeline */
+.pipe{display:flex;flex-direction:column}
+.step{display:grid;grid-template-columns:minmax(0,1.25fr) 26px minmax(0,1fr);align-items:center}
+.box{border-radius:12px;padding:10px 14px;border:1.4px solid currentColor}
+.box .t{font-weight:600;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.box .d{color:var(--fg);font-size:.85rem}
+.exit{border:1px dashed var(--edge);border-radius:10px;padding:6px 12px;font-size:.82rem;color:var(--muted)}
+.exit b{color:var(--fg);font-weight:600}
+.arr{text-align:center;color:var(--edge)}
+.down{width:58%;text-align:center;color:var(--edge);line-height:1;padding:3px 0}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}
+.wrap{overflow-x:auto}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.flow .chip{border-radius:8px;padding:6px 11px}
+.flow i{font-style:normal;color:var(--edge)}
+pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;font:.77rem/1.55 "IBM Plex Mono",ui-monospace,monospace;overflow-x:auto}
+pre mark{background:var(--bad-bg);color:var(--bad)}
+.meter{height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);position:relative;overflow:hidden}
+.meter span{position:absolute;inset:0 auto 0 0;background:var(--bad-bg);border-right:2px solid var(--bad)}
+.meter em{position:absolute;top:0;bottom:0;left:78.8%;border-left:2px dashed var(--fg)}
+.scale{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted);flex-wrap:wrap;gap:4px}
+@media (max-width:640px){
+  .step{grid-template-columns:1fr}
+  .arr{display:none}
+  .exit{margin:4px 0 0 18px}
+  .down{width:100%}
+}
+.ring{border:1.5px dashed var(--code-fg);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.ring>b{font-size:.8rem;color:var(--code-fg)}
+.out{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:.85rem}
+.out .chip{text-decoration:line-through}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <span class="lvl">Accepted · not built · docs/specs/jobs-agent-fence.md</span>
+  <h1>A fenced agent does the work</h1>
+  <p class="sub">The agent acts, sees the result and decides what is next. The server keeps it inside one family.</p>
+  <div class="legend"><span class="chip who">person</span><span class="chip code">plan code</span><span class="chip model">model</span><span class="chip fx">outside effect</span><span class="chip eng">Retainer engine</span></div>
+</header>
+
+<section>
+  <span class="lvl">Level 1 · scope</span>
+  <h2>Small change to the engine</h2>
+  <div class="cols">
+    <div class="card"><h3>v1 · engine</h3><div class="chips"><span class="chip eng">fence: reads, writes, recipients, calendar</span><span class="chip eng">much larger limits</span><span class="chip eng">clear error</span></div></div>
+    <div class="card"><h3>v1 · plan edit only</h3><div class="chips"><span class="chip code">agent sends, books and writes</span><span class="chip code">code pre-fetches</span></div></div>
+    <div class="card"><h3>Later</h3><div class="chips"><span class="chip eng">sending hours in tools</span><span class="chip eng">no slots</span><span class="chip eng">running code</span></div></div>
+  </div>
+  <p class="sub">Unchanged: a plan is code, it calls <code>retainer.agent()</code>, writes and sends use slots.</p>
+</section>
+
+<section>
+  <span class="lvl">Level 2 · one run</span>
+  <h2>Before: the model answers. After: the agent acts.</h2>
+  <figure>
+  <svg viewBox="0 0 880 250" role="img" aria-label="A wake runs the plan code, which exits early or pre-fetches, then calls the agent. The agent loops over tools through the fence and ends the run with wait, ask or finish.">
+    <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
+    <rect class="b-who" x="10" y="60" width="130" height="80"/><text class="t" x="75" y="90" text-anchor="middle">Wake</text><text class="s" x="75" y="112" text-anchor="middle">reply · timer</text><text class="s" x="75" y="128" text-anchor="middle">start · note</text>
+    <rect class="b-code" x="180" y="50" width="170" height="100"/><text class="t" x="265" y="80" text-anchor="middle">Plan code</text><text class="s" x="265" y="104" text-anchor="middle">cheap exits</text><text class="s" x="265" y="122" text-anchor="middle">pre-fetch history, slots</text>
+    <rect class="b-model" x="400" y="60" width="150" height="80"/><text class="t" x="475" y="95" text-anchor="middle">Agent</text><text class="s" x="475" y="117" text-anchor="middle">playbook + data</text>
+    <rect x="610" y="20" width="14" height="170" style="fill:var(--code-fg);stroke:none"/><text class="s" x="617" y="210" text-anchor="middle">fence</text>
+    <rect class="b-fx" x="680" y="30" width="190" height="150"/><text class="t" x="775" y="58" text-anchor="middle">Tools</text><text class="s" x="775" y="86" text-anchor="middle">read records</text><text class="s" x="775" y="106" text-anchor="middle">write records, facts, tasks</text><text class="s" x="775" y="126" text-anchor="middle">email · WhatsApp</text><text class="s" x="775" y="146" text-anchor="middle">calendar book / move</text>
+    <path class="a" marker-end="url(#h)" d="M140 100H178"/><path class="a" marker-end="url(#h)" d="M350 100H398"/>
+    <path class="a" marker-end="url(#h)" d="M550 85H678"/><path class="a" marker-end="url(#h)" d="M678 120H552"/><text class="s" x="580" y="77" text-anchor="middle">call</text><text class="s" x="580" y="138" text-anchor="middle">result</text>
+    <rect class="b-eng" x="400" y="190" width="150" height="50"/><text class="t" x="475" y="212" text-anchor="middle">End</text><text class="s" x="475" y="229" text-anchor="middle">wait · ask · finish</text>
+    <path class="a" marker-end="url(#h)" d="M475 140V188"/>
+    <path class="a" marker-end="url(#h)" d="M400 215H75V142"/><text class="s" x="230" y="207" text-anchor="middle">job sleeps</text>
+  </svg>
+  <figcaption>A slot is used once per run, so a retried run can't send twice.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <span class="lvl">Level 3 · family in the database</span>
+  <h2>One link, read from both sides</h2>
+  <figure>
+  <svg viewBox="0 0 880 260" role="img" aria-label="A child person record points to a parent person record through the parent field, stored as one row in record_links. Tasks and appointments point at a person.">
+    <rect class="b-who" x="130" y="30" width="200" height="70"/><text class="t" x="230" y="58" text-anchor="middle">person: child</text><text class="s" x="230" y="80" text-anchor="middle">parent → one person</text>
+    <rect class="b-who" x="550" y="30" width="200" height="70"/><text class="t" x="650" y="58" text-anchor="middle">person: parent</text><text class="s" x="650" y="80" text-anchor="middle">children ← read only</text>
+    <path class="a" marker-end="url(#h)" d="M330 65H548"/><text class="t" x="440" y="56" text-anchor="middle">parent</text><text class="s" x="440" y="84" text-anchor="middle">one record_links row</text>
+    <rect class="b-eng" x="10" y="180" width="150" height="54"/><text x="85" y="212" text-anchor="middle">appointment</text>
+    <rect class="b-eng" x="180" y="180" width="150" height="54"/><text x="255" y="212" text-anchor="middle">task</text>
+    <rect class="b-eng" x="350" y="180" width="180" height="54"/><text x="440" y="212" text-anchor="middle">conversation</text>
+    <path class="a" marker-end="url(#h)" d="M85 180C85 140 160 140 175 102"/><text class="s" x="80" y="148">person</text>
+    <path class="a" marker-end="url(#h)" d="M255 180V102"/><text class="s" x="262" y="148">person</text>
+    <path class="a" marker-end="url(#h)" d="M290 180C290 140 570 150 590 102"/><text class="s" x="385" y="135">task.contactPerson</text>
+    <path class="a" marker-end="url(#h)" d="M440 180C440 160 320 150 300 102"/><text class="s" x="452" y="170">participants / about</text>
+  </svg>
+  </figure>
+  <div class="wrap"><table>
+    <tr><th>Piece</th><th>Where</th></tr>
+    <tr><td>The field</td><td><code>person.parent</code>, many to one, inverse <code>children</code></td></tr>
+    <tr><td>The edge</td><td><code>record_links</code>: <code>source_record_id</code> = child, <code>target_record_id</code> = parent</td></tr>
+    <tr><td>How it is written</td><td>a field assertion; the edge is derived from it</td></tr>
+    <tr><td>Parent deleted</td><td>edge kept, reads skip it (<code>set_null</code>)</td></tr>
+    <tr><td>Who defines it</td><td>Clinic Demo itself; the clinic template has no such field</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <span class="lvl">Level 4 · the fence</span>
+  <h2>The plan names the family</h2>
+  <pre>fence: { family: ['parent', 'children'] }</pre>
+  <div class="ring">
+    <b>INSIDE</b>
+    <div class="chips"><span class="chip who">patient</span><span class="chip who">parent</span><span class="chip who">children</span><span class="chip eng">their tasks</span><span class="chip eng">their appointments</span><span class="chip eng">their conversations</span></div>
+  </div>
+  <div class="out">Outside: <span class="chip eng">siblings</span><span class="chip eng">other families</span><span class="chip eng">group mail with another family</span></div>
+  <div class="wrap"><table>
+    <tr><th>What</th><th>Rule</th><th>Enforced by</th></tr>
+    <tr><td>Reads</td><td>family only, also in search, counts, timelines</td><td><span class="chip eng">database</span></td></tr>
+    <tr><td>Writes</td><td>family only; new records linked to it</td><td><span class="chip eng">database</span></td></tr>
+    <tr><td>Never</td><td>change contacts, family links, record owners</td><td><span class="chip eng">server</span></td></tr>
+    <tr><td>Recipients</td><td>email, reply, WhatsApp, guests: family addresses only</td><td><span class="chip eng">action broker</span></td></tr>
+    <tr><td>Calendar</td><td>free/busy only; move only own bookings</td><td><span class="chip eng">action broker</span></td></tr>
+    <tr><td>Other tools</td><td>no fence rule, no access</td><td><span class="chip eng">server</span></td></tr>
+  </table></div>
+  <p class="sub">A refusal names the rule, never the hidden record, so the agent can adapt.</p>
+</section>
+
+<section>
+  <span class="lvl">Level 5 · limits</span>
+  <h2>Raise all six, not just one</h2>
+  <div class="wrap"><table>
+    <tr><th>Limit</th><th>Today</th><th>v1</th></tr>
+    <tr><td>Playbook</td><td><span class="chip bad">8,000 chars</span></td><td><b>200,000 chars</b></td></tr>
+    <tr><td>Plan source</td><td>64 KiB</td><td>512 KiB</td></tr>
+    <tr><td>Compiled plan</td><td>128 KiB</td><td>640 KiB</td></tr>
+    <tr><td>Saving a plan</td><td>256 KiB</td><td>2 MiB</td></tr>
+    <tr><td>One call to the server</td><td>70 KB, 1 MiB pipe</td><td>2 MiB</td></tr>
+    <tr><td>Context to the agent</td><td>64 KiB</td><td>512 KiB</td></tr>
+  </table></div>
+  <div class="flow"><span class="chip bad">job_code_error</span><i>→</i><span class="chip eng">"the playbook is too long"</span></div>
+</section>
+
+<section>
+  <span class="lvl">Level 6 · done when</span>
+  <h2>Checks, and what stays open</h2>
+  <div class="two">
+    <div class="card"><h3>Must pass</h3><div class="chips"><span class="chip fx">can't see another patient</span><span class="chip fx">can't write outside</span><span class="chip fx">can't send outside</span><span class="chip fx">no calendar titles</span><span class="chip fx">200,000 Hebrew chars run</span><span class="chip fx">live test end to end</span></div></div>
+    <div class="card"><h3>Known gaps</h3><div class="chips"><span class="chip who">sending hours are guidance</span><span class="chip who">it can say something wrong</span><span class="chip who">only one parent per child</span><span class="chip who">parent mail about a sibling is readable</span><span class="chip who">parent's new thread doesn't wake the job</span></div></div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>
