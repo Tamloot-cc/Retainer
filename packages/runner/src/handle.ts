@@ -47,8 +47,13 @@ export async function handle(
   try {
     if (process.versions.node.split('.')[0] !== '24')
       return { status: 'failed', code: 'incompatible_runtime' };
-    if (Buffer.byteLength(text) > 524288) return { status: 'failed', code: 'invalid_invocation' };
+    const bytes = Buffer.byteLength(text);
+    if (bytes > JOB_RUNTIME_LIMITS.requestBytes)
+      return { status: 'failed', code: 'invalid_invocation' };
     const event: unknown = JSON.parse(text);
+    const kind = (event as { kind?: string })?.kind;
+    if (kind !== 'job_check' && kind !== 'job_plan' && bytes > 524288)
+      return { status: 'failed', code: 'invalid_invocation' };
     const releaseDigest = await bundledRelease();
     if (event && typeof event === 'object' && 'kind' in event && event.kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };

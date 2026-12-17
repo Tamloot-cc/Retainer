@@ -1,4 +1,5 @@
 import {
+  JOB_RUNTIME_LIMITS,
   JOB_RUNTIME_PREFIX,
   type JobActionResult,
   type JobEffectRequest,
@@ -61,12 +62,12 @@ export function jobRuntimeRoutes(
   });
   app.post(`${JOB_RUNTIME_PREFIX}read`, async (c) => {
     const credential = await lease(c);
-    const request = await readBody(c, jobReadRequestSchema, 70_000);
+    const request = await readBody(c, jobReadRequestSchema, JOB_RUNTIME_LIMITS.requestBytes);
     return c.json({ result: await runtime.read(credential, request) });
   });
   app.post(`${JOB_RUNTIME_PREFIX}effects`, async (c) => {
     const credential = await lease(c);
-    const request = await readBody(c, jobEffectRequestSchema, 70_000);
+    const request = await readBody(c, jobEffectRequestSchema, JOB_RUNTIME_LIMITS.requestBytes);
     return c.json(await runtime.invoke(credential, request));
   });
   app.get(`${JOB_RUNTIME_PREFIX}effects/:actionId`, async (c) =>
@@ -77,7 +78,11 @@ export function jobRuntimeRoutes(
   );
   app.post(`${JOB_RUNTIME_PREFIX}validate-ending`, async (c) => {
     const credential = await lease(c);
-    const { ending } = await readBody(c, z.strictObject({ ending: jobEndingSchema }), 70_000);
+    const { ending } = await readBody(
+      c,
+      z.strictObject({ ending: jobEndingSchema }),
+      JOB_RUNTIME_LIMITS.requestBytes,
+    );
     return c.json(await runtime.validateEnding(credential, ending));
   });
 }

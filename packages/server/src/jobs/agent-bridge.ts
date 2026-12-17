@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  AGENT_TASK_LIMITS,
   calendarQuerySchema,
   JOB_CALL_OPERATION,
   JOB_RUNTIME_LIMITS,
@@ -54,9 +53,17 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
   if (request.operation !== turnOperation || request.intent.scope !== 'batch')
     throw new AppError(422, 'invalid_intent', 'an agent call requires a declared batch intent');
   const parsed = jobAgentRequestSchema.safeParse(request.input);
-  if (!parsed.success)
-    throw new AppError(422, 'invalid_agent_request', 'the agent request must match the plan SDK');
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new AppError(
+      422,
+      'invalid_agent_request',
+      `agent request: ${issue?.path.join('.') ?? 'input'} ${issue?.message ?? 'is invalid'}`,
+    );
+  }
   const input = parsed.data;
+  if (Buffer.byteLength(JSON.stringify(input.input ?? null)) > JOB_RUNTIME_LIMITS.agentContextBytes)
+    throw new AppError(413, 'agent_context_too_large', 'agent context exceeds 512 KiB');
   const [version] = await tx<
     { intent_steps: IntentSteps; authority: JobAuthority }[]
   >`select v.intent_steps,j.authority from jobs j
@@ -389,10 +396,10 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       ...(focus ? { focus } : {}),
       input: request.input ?? null,
     });
-    if (Buffer.byteLength(JSON.stringify(agentInput)) > AGENT_TASK_LIMITS.inputBytes) {
+    if (Buffer.byteLength(JSON.stringify(agentInput)) > JOB_RUNTIME_LIMITS.agentContextBytes) {
       await resolveJobAction(tx, lease.workspaceId, action.id, action.dispatch_nonce, {
         status: 'failed',
-        errorCode: 'agent_context_too_large',
+        errorCode: 'agent_context_exceeds_512_kib',
       });
       return;
     }

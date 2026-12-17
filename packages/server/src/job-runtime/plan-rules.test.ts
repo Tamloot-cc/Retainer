@@ -20,6 +20,20 @@ const version = (calendar?: true, approvedBy?: string) =>
   }) as unknown as JobVersion;
 
 describe('movedAuthority', () => {
+  it('requires the acting member to widen or remove a family fence', () => {
+    const fenced = { ...authority, fence: { family: ['parent', 'children'] } };
+    const withFence = (family: string[]) => ({
+      ...version(),
+      grant_ceiling: { ...version().grant_ceiling, fence: { family } },
+    });
+    expect(movedAuthority(authority, withFence(['parent']))?.fence).toEqual({ family: ['parent'] });
+    expect(movedAuthority(fenced, withFence(['parent']))?.fence).toEqual({ family: ['parent'] });
+    expect(movedAuthority(fenced, withFence(['parent', 'children', 'other']))).toBeNull();
+    expect(movedAuthority(fenced, version())).toBeNull();
+    expect(
+      movedAuthority(fenced, version(undefined, authority.principalUserId)),
+    ).not.toHaveProperty('fence');
+  });
   it('can narrow calendar access and requires a decision by the acting member to expand it', () => {
     expect(movedAuthority(authority, version(true))).toBeNull();
     expect(movedAuthority(authority, version(true, authority.principalUserId))?.calendar).toBe(

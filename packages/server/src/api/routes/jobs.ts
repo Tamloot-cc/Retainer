@@ -1,4 +1,5 @@
 import {
+  JOB_RUNTIME_LIMITS,
   type JobActionView,
   type JobAuthoringInput,
   type JobBulkPrepareInput,
@@ -259,7 +260,7 @@ const filters = z.object({
     .transform((value) => value === 'true')
     .optional(),
 });
-const maxPlanBody = 256 * 1024;
+const maxPlanBody = JOB_RUNTIME_LIMITS.planBodyBytes;
 const maxDeliveryBody = 32 * 1024;
 
 function planKindFilter(kind: string | undefined) {

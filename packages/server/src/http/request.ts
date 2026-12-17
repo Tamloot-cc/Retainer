@@ -44,7 +44,11 @@ export async function readBody<T extends z.ZodType>(
     if (maxBytes && c.req.raw.body) {
       const bytes = await readCapped(c.req.raw.body, maxBytes);
       if (!bytes)
-        throw new AppError(413, 'quota_exceeded', 'request body exceeds the transport limit');
+        throw new AppError(
+          413,
+          'quota_exceeded',
+          `request body exceeds the ${maxBytes} byte transport limit`,
+        );
       text = Buffer.from(bytes).toString('utf8');
     } else text = await c.req.text();
     body = text.trim() === '' ? {} : JSON.parse(text);

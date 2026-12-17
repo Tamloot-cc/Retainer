@@ -697,10 +697,11 @@ export async function insertRecord(
   tx: Tx,
   context: WriteContext,
   object: CompiledObject,
+  id?: string,
 ): Promise<LockedRecord> {
   const [row] = await tx<LockedRecord[]>`
-    insert into records (workspace_id, object_type_id, created_by, updated_by)
-    values (${context.workspaceId}, ${object.id}, ${tx.json(context.actor)},
+    insert into records (id, workspace_id, object_type_id, created_by, updated_by)
+    values (coalesce(${id ?? null}::uuid, uuidv7()), ${context.workspaceId}, ${object.id}, ${tx.json(context.actor)},
       ${tx.json(context.actor)})
     returning id, object_type_id, data, deleted_at, merged_into_id`;
   if (row) context.changes?.created(row.id);

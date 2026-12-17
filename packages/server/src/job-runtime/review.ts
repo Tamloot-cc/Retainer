@@ -75,7 +75,18 @@ export function jobAccess(
         ...(grant.calls ? ['Call people by phone'] : []),
         ...(grant.messages ? ['Send WhatsApp templates'] : []),
       ]),
-      ...(grant.calendar ? ['Read calendar availability and meetings'] : []),
+      ...(grant.fence
+        ? [
+            `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). Recipients limited to family.`,
+          ]
+        : []),
+      ...(grant.calendar
+        ? [
+            grant.fence
+              ? 'Read calendar free/busy and coverage'
+              : 'Read calendar availability and meetings',
+          ]
+        : []),
       ...(grant.model ? ['Use a model'] : []),
     ]),
   ];

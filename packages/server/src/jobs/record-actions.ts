@@ -4,6 +4,13 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import {
+  checkFamilyWrite,
+  familyScope,
+  fenceRefusal,
+  requireFamilyRecord,
+  restrictFamily,
+} from '../job-runtime/family-fence.js';
 import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
 import { lockSource } from '../memory/events.js';
 import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
@@ -82,7 +89,7 @@ export function jobRecordActions(sql: Sql) {
               return [field.name, value];
             }),
           );
-          const cited = input.source ? await lockSource(tx, context, input.source) : undefined;
+
           if (!input.id && object.isEvent)
             throw new AppError(
               422,
@@ -90,9 +97,33 @@ export function jobRecordActions(sql: Sql) {
               'create events through an approved event tool',
             );
           const writes = prepareValues(object, values, input.id ? 'update' : 'create');
+          const scope = await familyScope(tx, lease);
+          let createdId: string | undefined;
+          if (scope) {
+            checkFamilyWrite(scope, context.schema, object.id, input.id, writes);
+            if (input.id) {
+              // Replacing a relation cannot remove an edge to an out-of-family record.
+              const relations = [...writes.keys()].flatMap((field) =>
+                field.type === 'relation' && field.id ? [field.id] : [],
+              );
+              const [hidden] =
+                await tx`select 1 from record_links where source_record_id=${input.id}
+                and field_id=any(${relations}::uuid[]) and not(target_record_id=any(${scope.records}::uuid[])) limit 1`;
+              if (hidden)
+                throw fenceRefusal('record relations outside the family cannot be changed');
+            }
+            if (!input.id) {
+              const [row] = await tx<{ id: string }[]>`select uuidv7() as id`;
+              if (!row) throw new Error('could not allocate record ID');
+              createdId = row.id;
+              scope.records.push(createdId);
+            }
+            await restrictFamily(tx, scope);
+          }
+          const cited = input.source ? await lockSource(tx, context, input.source) : undefined;
           const record = input.id
             ? await lockRecord(tx, lease.workspaceId, input.id)
-            : await insertRecord(tx, context, object);
+            : await insertRecord(tx, context, object, createdId);
           if (record.object_type_id !== object.id)
             throw new AppError(
               422,
@@ -175,6 +206,11 @@ async function remember(
           const reserved = await reserveJobAction(tx, lease, action);
           await guard?.(tx);
           return reserved;
+        }
+        const scope = await familyScope(tx, lease);
+        if (scope) {
+          requireFamilyRecord(scope, input.id);
+          await restrictFamily(tx, scope);
         }
         const plan = await planRemember(tx, context, input.id, {
           text: input.text,

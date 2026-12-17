@@ -35,7 +35,13 @@ import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
 import { requestHash } from '../../src/idempotency.js';
+import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
+import {
+  checkFamilyTool,
+  familyScope,
+  restrictFamily,
+} from '../../src/job-runtime/family-fence.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
@@ -44,12 +50,16 @@ import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
 import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
 import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
+import { processJobPreview } from '../../src/jobs/previews.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
+import { logEventFor } from '../../src/memory/service.js';
 import { createModelProxy } from '../../src/model/proxy.js';
-import { withWrite } from '../../src/records/service.js';
-import { applyTemplate } from '../../src/templates/apply.js';
+import { createRecord, withWrite } from '../../src/records/service.js';
+import { getSchema } from '../../src/schema/compiled.js';
+import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { VERSION } from '../../src/version.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
@@ -325,12 +335,13 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
     required: ['contact'],
   } satisfies InputSchema;
   const confirmation = 'Dana confirmed she can attend Friday.';
+  const playbook = 'א'.repeat(200_000);
   const source = `
     export async function main({ job, deliveries, retainer }: JobContext): Promise<JobReport> {
       const note = deliveries.at(-1);
       if (note?.kind !== 'note') throw Error('claimed note unavailable');
       const agent = await retainer.agent({ scope: 'batch', step: 'followUp', item: 'primary' }, {
-        instructions: 'Follow up with Dana until she confirms.',
+        instructions: ${JSON.stringify(playbook)},
         includeRunContext: false,
         input: { contact: job.input.contact, confirmation: note.payload.text.slice(0, ${confirmation.length}) },
       });
@@ -425,6 +436,10 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
           body: { job: jobToken },
         });
         expect(claim.status, JSON.stringify(claim.body)).toBe(200);
+        const [session] = await db.owner<
+          { system_blocks: string[] }[]
+        >`select system_blocks from agent_sessions where id=${sessionId}`;
+        expect(session?.system_blocks.join('\n')).toContain(playbook);
         const message = String(claim.body.task.firstMessage);
         expect(JSON.parse(required(message.match(/<input>\n([\s\S]+)\n<\/input>/)?.[1]))).toEqual({
           context: null,
@@ -1466,6 +1481,19 @@ it('records missing Calendar entries as a failure before the provider is called'
   });
 });
 
+it('settles a calendar family refusal as a failed send instead of unknown', async () => {
+  const { workspaceId, lease, request, childId, queue, broker } = await parityToolJob('send');
+  const action = await broker.invoke(lease, request);
+  const child = required(
+    await queue.claim(workspaceId, await childId(action.actionId), 'family-refusal'),
+  );
+  await queue.complete(child, { status: 'failed', code: 'job_family_fence' });
+  expect(await broker.poll(lease, action.actionId)).toMatchObject({
+    status: 'failed',
+    errorCode: 'job_family_fence',
+  });
+});
+
 it('records a submitted extension claim released before launch as failed', async () => {
   const { workspaceId, lease, request, childId, queue, broker } = await parityToolJob('write');
   const action = await broker.invoke(lease, request);
@@ -2149,3 +2177,424 @@ it('names a Gmail job and lists the mailbox it sends from wherever it is shown',
     expect.objectContaining({ id: plan.id, ...named }),
   ]);
 });
+
+it('limits a focused job to one family, including related records, evidence and writes', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    await seedWorkspace(tx, workspaceId);
+    await applyTemplate(tx, {
+      workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    });
+    const changed = await runSchemaChange(tx, {
+      workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      operations: [
+        {
+          op: 'create_field',
+          object: 'person',
+          field: {
+            name: 'parent',
+            label: 'Parent',
+            type: 'relation',
+            settings: { targetObject: 'person', inverseField: 'children' },
+          },
+        },
+      ],
+    });
+    expect(changed.status).toBe('applied');
+  });
+  const makePerson = async (name: string, parent?: string) =>
+    (
+      await createRecord(sql, owner, 'person', {
+        name: { first: name },
+        emails: `${name}@example.test`,
+        ...(parent ? { parent } : {}),
+      })
+    ).id;
+  const parent = await makePerson('parent');
+  const focus = await makePerson('focus', parent);
+  const sibling = await makePerson('sibling', parent);
+  const child = await makePerson('child', focus);
+  const stranger = await makePerson('stranger');
+  const makeTask = async (person: string) =>
+    (await createRecord(sql, owner, 'task', { title: 'Follow up', person })).id;
+  const firstTask = await makeTask(focus);
+  const parentTask = await makeTask(parent);
+  const strangerTask = await makeTask(stranger);
+  const siblingTask = await makeTask(sibling);
+  const log = async (about: string[]) => {
+    const event = await logEventFor(sql, owner, {
+      type: 'conversation',
+      channel: 'api',
+      occurredAt: new Date().toISOString(),
+      title: 'Message',
+      summary: 'Test conversation',
+      fields: {},
+      participants: [],
+      about,
+    });
+    await db.owner`insert into event_bodies(workspace_id,event_id,occurred_at,body,search)
+      values(${workspaceId},${event.id},now(),'Test evidence',to_tsvector('simple','Test evidence'))`;
+    return event.id;
+  };
+  const directEvent = await log([focus]);
+  const parentEvent = await log([parent]);
+  const groupEvent = await log([focus, stranger]);
+  const otherEvent = await log([stranger]);
+  const schema = await inWorkspace(sql, workspaceId, (tx) => getSchema(tx, workspaceId));
+  const personObject = required(schema.objectsByName.get('person'));
+  const taskObject = required(schema.objectsByName.get('task'));
+  const eventObject = required(schema.objectsByName.get('conversation'));
+  const jobs = new Jobs(sql, { approvalSecret: 'job-family-test-approval-secret' });
+  const engine = new JobEngine(sql, 'job-family-test-ending-secret');
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: {kind: 'finish', outcome: 'done'}, notes:{}, log:'Done', changed:false };
+  }`;
+  await expect(
+    jobs.createVersion(owner, plan.id, {
+      name: 'Invalid family',
+      goal: 'Follow up',
+      completionCriteria: 'Done',
+      source,
+      inputSchema,
+      grantCeiling: { fence: { family: ['not_a_relation'] }, records: [], model: false, tools: [] },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+    }),
+  ).rejects.toMatchObject({ code: 'invalid_job_spec' });
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      name: 'Family follow-up',
+      goal: 'Follow up',
+      completionCriteria: 'Done',
+      source,
+      inputSchema,
+      grantCeiling: {
+        fence: {
+          family: ['parent', 'children'].map(
+            (name) => required(personObject.fieldsByName.get(name)).key,
+          ),
+        },
+        model: false,
+        tools: [],
+        records: [
+          ...[personObject, taskObject, eventObject].flatMap(({ id }) =>
+            ['records.get', 'records.query'].map((operation) => ({ operation, objectTypeId: id })),
+          ),
+          { operation: 'records.patch', objectTypeId: personObject.id },
+          { operation: 'records.patch', objectTypeId: taskObject.id },
+          { operation: 'records.upsert', objectTypeId: taskObject.id },
+          { operation: 'records.remember', objectTypeId: personObject.id },
+        ],
+      },
+      limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
+      intentSteps: {
+        task: { scope: 'batch', operation: 'records.patch' },
+        create: { scope: 'batch', operation: 'records.upsert' },
+        person: { scope: 'batch', operation: 'records.patch' },
+        fact: { scope: 'batch', operation: 'records.remember' },
+      },
+    }),
+  );
+  const checked = required(
+    (
+      await checkJobPlan(
+        source,
+        { input: inputSchema, objects: [], tools: [], model: false },
+        AbortSignal.timeout(10_000),
+      )
+    ).artifact,
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: checked,
+  });
+  await expect(
+    jobs.prepareStart(owner, plan.id, { expectedVersionId: version.id, input: {} }),
+  ).rejects.toMatchObject({ code: 'invalid_job_spec' });
+  const input = { expectedVersionId: version.id, input: {}, focusRecordId: focus };
+  const prepared = await jobs.prepareStart(owner, plan.id, input);
+  expect(prepared.permissions.join(' ')).toContain('Family only');
+  const accepted = await jobs.start(
+    owner,
+    plan.id,
+    { ...input, approvalProof: prepared.approvalProof },
+    'start-family',
+  );
+  const jobId = required(accepted.jobId);
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    for (const recordId of [directEvent, groupEvent])
+      await routeJobDelivery(tx, workspaceId, {
+        planId: plan.id,
+        sourceKind: 'record_event',
+        sourceScope: 'test',
+        sourceId: recordId,
+        kind: 'event',
+        jobIds: [jobId],
+        payload: { recordId },
+      });
+  });
+  const { lease } = required(await engine.claim(workspaceId, jobId));
+  const denyTool = async () => {
+    throw new Error('fixture has no tools');
+  };
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: { enqueue: denyTool, retry: denyTool },
+    recordWrite: jobRecordActions(sql),
+  });
+  const runtime = await broker.context(lease);
+  expect(runtime.deliveries).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'event', payload: { recordId: directEvent } }),
+    ]),
+  );
+  expect(JSON.stringify(runtime.deliveries)).not.toContain(groupEvent);
+  const get = (object: string, id: string) =>
+    broker.read(lease, { operation: 'records.get', args: { object, id } });
+  const query = (object: string, filter: Record<string, string> = {}) =>
+    broker.read(lease, { operation: 'records.query', args: { object, filter } });
+  expect(await get('person', stranger)).toBeNull();
+  expect(await get('person', sibling)).toBeNull();
+  expect(await get('person', parent)).toMatchObject({ id: parent, children: [focus] });
+  expect(await query('person')).toMatchObject({ count: 3 });
+  expect(await query('task')).toMatchObject({
+    count: 2,
+    records: expect.arrayContaining([
+      expect.objectContaining({ id: firstTask }),
+      expect.objectContaining({ id: parentTask }),
+    ]),
+  });
+  for (const id of [siblingTask, strangerTask]) expect(await get('task', id)).toBeNull();
+  expect(await query('conversation')).toMatchObject({ count: 2 });
+  for (const id of [groupEvent, otherEvent]) {
+    expect(await get('conversation', id)).toBeNull();
+    expect(
+      await broker.read(lease, {
+        operation: 'events.content',
+        args: { object: 'conversation', id },
+      }),
+    ).toBeNull();
+  }
+  for (const id of [directEvent, parentEvent]) {
+    expect(
+      await broker.read(lease, {
+        operation: 'events.content',
+        args: { object: 'conversation', id },
+      }),
+    ).toBe('Test evidence');
+  }
+  for (const operation of ['records.context', 'records.timeline'] as const) {
+    const result = JSON.stringify(
+      await broker.read(lease, { operation, args: { object: 'person', id: focus } }),
+    );
+    for (const hidden of [sibling, stranger, siblingTask, strangerTask, groupEvent, otherEvent])
+      expect(result).not.toContain(hidden);
+    expect(
+      await broker.read(lease, { operation, args: { object: 'person', id: stranger } }),
+    ).toBeNull();
+  }
+  const write = (
+    step: string,
+    item: string,
+    operation: string,
+    object: string,
+    values: Record<string, string>,
+    id?: string,
+  ) =>
+    broker.invoke(lease, {
+      kind: 'record_write',
+      operation,
+      intent: { scope: 'batch', step, item },
+      input: { object, values, ...(id ? { id } : {}) },
+    });
+  await expect(
+    write('person', 'email', 'records.patch', 'person', { emails: 'outside@example.test' }, focus),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('person', 'parent', 'records.patch', 'person', { parent: stranger }, focus),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('task', 'outside', 'records.patch', 'task', { title: 'Changed' }, strangerTask),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('task', 'owner', 'records.patch', 'task', { person: stranger }, firstTask),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('create', 'outside', 'records.upsert', 'task', { title: 'Outside', person: stranger }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('create', 'no-owner', 'records.upsert', 'task', { title: 'Outside' }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    write('task', 'allowed', 'records.patch', 'task', { title: 'Updated' }, firstTask),
+  ).resolves.toMatchObject({ status: 'done' });
+  const created = await write('create', 'allowed', 'records.upsert', 'task', {
+    title: 'Created',
+    person: child,
+  });
+  expect(created).toMatchObject({ status: 'done' });
+  expect(await query('task')).toMatchObject({ count: 3 });
+  await expect(
+    broker.invoke(lease, {
+      kind: 'record_write',
+      operation: 'records.remember',
+      intent: { scope: 'batch', step: 'fact', item: 'allowed' },
+      input: { object: 'person', id: focus, text: 'Prefers mornings' },
+    }),
+  ).resolves.toMatchObject({ status: 'done' });
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    const scope = required(await familyScope(tx, lease));
+    expect(scope.family.sort()).toEqual([focus, parent, child].sort());
+    await restrictFamily(tx, scope);
+    expect(await tx`select id from records where id=${stranger}`).toEqual([]);
+    expect(await tx`select event_id from event_bodies where event_id=${groupEvent}`).toEqual([]);
+    expect(
+      await tx`update records set label='Forbidden' where id=${stranger} returning id`,
+    ).toEqual([]);
+  });
+  // A normal transaction on the same connection has no fence.
+  expect(
+    await inWorkspace(sql, workspaceId, (tx) => tx`select id from records where id=${stranger}`),
+  ).toEqual([{ id: stranger }]);
+  // Provider rules are exercised against real family and booking records.
+  const bookingEntry = async (id: string) => {
+    const entry = await createRecord(sql, owner, 'calendarEntry', {
+      title: 'Fictional booking',
+      startsAt: '2031-01-01T10:00:00Z',
+      endsAt: '2031-01-01T11:00:00Z',
+    });
+    await db.owner`insert into event_links(workspace_id,event_id,position,handle,record_id,link,role)
+      values(${workspaceId},${entry.id},0,${id === focus ? 'focus@example.test' : 'stranger@example.test'},${id},'participant','attendee')`;
+    return entry.id;
+  };
+  const ours = await bookingEntry(focus);
+  const theirs = await bookingEntry(stranger);
+  const calendarAccount: JobAccountBinding = {
+    provider: 'google-calendar',
+    registrationId: GOOGLE_CALENDAR_REGISTRATION_ID,
+    installationId: randomUUID(),
+    connectionId: null,
+    ownerId: null,
+    generation: null,
+  };
+  const gmailAccount: JobAccountBinding = {
+    ...calendarAccount,
+    provider: 'gmail',
+    registrationId: GMAIL.registration,
+  };
+  const check = (
+    operation: string,
+    resolved_input: JobEffectRequest['input'],
+    account_binding: JobAccountBinding,
+  ) =>
+    inWorkspace(sql, workspaceId, (tx) =>
+      checkFamilyTool(tx, lease, { operation, resolved_input, account_binding }),
+    );
+  await expect(
+    check(
+      'google_calendar_create_event',
+      { guests: [{ person: parent }, { email: 'focus@example.test' }] },
+      calendarAccount,
+    ),
+  ).resolves.toBeUndefined();
+  await expect(
+    check(
+      'google_calendar_create_event',
+      { guests: [{ email: 'stranger@example.test' }] },
+      calendarAccount,
+    ),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    check('google_calendar_update_event', { entry: ours }, calendarAccount),
+  ).resolves.toBeUndefined();
+  await expect(
+    check('google_calendar_update_event', { entry: theirs }, calendarAccount),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await db.owner`insert into event_links(workspace_id,event_id,position,handle,link,role)
+    values(${workspaceId},${ours},1,'unknown-guest@example.test','participant','attendee')`;
+  await expect(
+    check('google_calendar_update_event', { entry: ours }, calendarAccount),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    check(
+      'gmail_send_email',
+      { to: ['parent@example.test'], cc: ['focus@example.test'], reply: null },
+      gmailAccount,
+    ),
+  ).resolves.toBeUndefined();
+  await expect(
+    check(
+      'gmail_send_email',
+      { to: ['parent@example.test'], cc: ['stranger@example.test'], reply: null },
+      gmailAccount,
+    ),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    check(
+      'gmail_send_email',
+      { to: ['focus@example.test'], cc: [], reply: { messageId: 'outside', threadId: 'outside' } },
+      gmailAccount,
+    ),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+
+  // The relation was valid when the preview was queued. Removing it before
+  // execution must settle the refused preview and let the next one run.
+  const refused = await jobs.preview(owner, plan.id, version.id, {
+    input: {},
+    focusRecordId: focus,
+  });
+  const otherPlan = required(await jobs.createPlan(owner, 'one_off'));
+  const otherVersion = required(
+    await jobs.createVersion(owner, otherPlan.id, {
+      name: 'Another preview',
+      goal: 'Done',
+      completionCriteria: 'Done',
+      source,
+      inputSchema,
+      grantCeiling: { records: [], model: false, tools: [] },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+    }),
+  );
+  await jobs.recordValidation(workspaceId, otherPlan.id, otherVersion.id, {
+    status: 'valid',
+    sourceDigest: otherVersion.source_digest,
+    sdkVersion: otherVersion.sdk_version,
+    artifact: checked,
+  });
+  const allowed = await jobs.preview(owner, otherPlan.id, otherVersion.id, { input: {} });
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    const removed = await runSchemaChange(tx, {
+      workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      operations: [{ op: 'delete_field', object: 'person', field: 'parent' }],
+    });
+    expect(removed.status).toBe('applied');
+  });
+  const execute = vi.fn(async () => ({
+    evidence: { status: 'complete' as const, ending: 'finish' as const, operations: [] },
+  }));
+  await processJobPreview(sql, workspaceId, execute);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await db.owner`select status from job_previews where id=${refused.id}`).toEqual([
+    { status: 'failed' },
+  ]);
+  await processJobPreview(sql, workspaceId, execute);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(await db.owner`select status from job_previews where id=${allowed.id}`).toEqual([
+    { status: 'complete' },
+  ]);
+}, 30_000);

@@ -5,9 +5,11 @@ import {
   type JOB_SDK_VERSION,
   type JOB_WHATSAPP_OPERATION,
   type JobDeliveryKind,
+  type JobFence,
   type JobPlanRules,
   type JobRecordActionConfig,
   type JobStartAt,
+  jobFenceSchema,
   jobTriggerSource,
   reviewAnswerOptionSchema,
 } from '@retainer/shared';
@@ -56,6 +58,7 @@ export const toolSchema = z.strictObject({
 });
 const recordGrant = z.strictObject({ operation: z.string().min(1), objectTypeId: z.uuid() });
 export const ceilingSchema = z.strictObject({
+  fence: jobFenceSchema.optional(),
   records: z.array(recordGrant).max(100),
   model: z.boolean(),
   /** Calendar availability, as the acting member could read it. Absent in versions that never granted it. */
@@ -75,6 +78,7 @@ export const ceilingSchema = z.strictObject({
 export type JobGrantCeiling = z.infer<typeof ceilingSchema>;
 export type JobAuthority = {
   basis: 'member' | 'shared_plan';
+  fence?: JobFence;
   principalUserId: string;
   questionRecipientUserId: string;
   trigger: boolean;

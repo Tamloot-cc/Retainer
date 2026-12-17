@@ -186,6 +186,16 @@ export async function scheduleGoogleEvent(
   ]);
   const existing = resultEvent(await request(url), retainReceipt);
   if (!existing.organizer?.self) throw new CalendarProviderError('not_organizer');
+  // The provider may have newer guests than Retainer's last calendar sync.
+  if (
+    own.familyEmails &&
+    (existing.attendees ?? []).some(
+      (person) =>
+        !person.organizer &&
+        (!person.email || !own.familyEmails?.includes(normalizeEmail(person.email))),
+    )
+  )
+    throw new CalendarProviderError('job_family_fence');
   const changed: Record<string, unknown> = {};
   const fields = [
     ['summary', update.title],

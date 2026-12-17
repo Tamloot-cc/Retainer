@@ -1,0 +1,285 @@
+import { GOOGLE_CALENDAR_REGISTRATION_ID, type JobFence } from '@retainer/shared';
+import { z } from 'zod';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { type FieldState, relationTargetIds } from '../schema/types.js';
+import type { JobAction, JobLease } from './types.js';
+
+export const fenceRefusal = (rule: string) => new AppError(403, 'job_family_fence', rule);
+
+export type FamilyScope = {
+  family: string[];
+  types: string[];
+  records: string[];
+  emails: string[];
+};
+
+type ScopeRow = { focus: string | null; fence: JobFence | null };
+
+/** Resolve the focus's named relations once, without following a second hop.
+ * This runs in the trusted broker before the transaction's CRM policy is set.
+ */
+export async function familyScope(tx: Tx, lease: JobLease): Promise<FamilyScope | null> {
+  const [job] = await tx<ScopeRow[]>`
+    select r.focus_at_claim as focus,j.authority->'fence' as fence
+    from jobs j join job_runs r on r.job_id=j.id and r.workspace_id=j.workspace_id
+    where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId} and r.id=${lease.runId}`;
+  if (!job?.fence) return null;
+  return resolveFamilyScope(tx, lease.workspaceId, job.focus, job.fence);
+}
+
+export async function resolveFamilyScope(
+  tx: Tx,
+  workspaceId: string,
+  focusId: string | null,
+  fence: JobFence,
+): Promise<FamilyScope> {
+  const [focus] = await tx<{ id: string; object_type_id: string }[]>`
+    select id,object_type_id from records where workspace_id=${workspaceId}
+      and id=${focusId}::uuid and deleted_at is null and merged_into_id is null`;
+  if (!focus) throw fenceRefusal('the fenced job needs a live focus record');
+  const schema = await getSchema(tx, workspaceId);
+  const object = schema.objectsById.get(focus.object_type_id);
+  if (!object) throw fenceRefusal('the focus object is unavailable');
+
+  const outgoing: string[] = [];
+  const incoming: string[] = [];
+  const familyTypes = new Set([object.id]);
+  for (const key of fence.family) {
+    const field = object.activeFields.find((entry) => entry.key === key);
+    if (field?.type !== 'relation' || !field.id)
+      throw fenceRefusal('a declared family field is not a live relation on the focus object');
+    const target = schema.objectsByUniversalId.get(field.settings.targetObjectId ?? '');
+    if (!target) throw fenceRefusal('the family relation target is unavailable');
+    familyTypes.add(target.id);
+    if (!field.settings.isInverse) outgoing.push(field.id);
+    else {
+      const forward = target.activeFields.find(
+        (candidate) => candidate.settings.inverseFieldId === field.universalId,
+      );
+      if (!forward?.id) throw fenceRefusal('the inverse family relation is unavailable');
+      incoming.push(forward.id);
+    }
+  }
+
+  const members = await tx<{ id: string; object_type_id: string }[]>`
+    select id,object_type_id from records
+    where workspace_id=${workspaceId} and deleted_at is null and merged_into_id is null
+      and object_type_id=any(${schema.visibleObjectIds}::uuid[])
+      and id in (
+        select ${focus.id}::uuid
+        union select target_record_id from record_links
+          where workspace_id=${workspaceId} and source_record_id=${focus.id}
+            and field_id=any(${outgoing}::uuid[])
+        union select source_record_id from record_links
+          where workspace_id=${workspaceId} and target_record_id=${focus.id}
+            and field_id=any(${incoming}::uuid[])
+      )`;
+  const family = members.map((row) => row.id);
+  const types = [...familyTypes];
+  // A record attached to two families is outside the scope, including events
+  // whose other participant or subject is a member of a different family.
+  const related = await tx<{ id: string }[]>`
+    with attachments as (
+      select l.source_record_id as id from record_links l join fields f on f.id=l.field_id
+        where l.workspace_id=${workspaceId} and l.target_record_id=any(${family}::uuid[]) and f.status='active'
+      union select event_id from event_links
+        where workspace_id=${workspaceId} and record_id=any(${family}::uuid[])
+    )
+    select r.id from attachments a join records r on r.id=a.id
+    where r.workspace_id=${workspaceId} and r.deleted_at is null and r.merged_into_id is null
+      and r.object_type_id=any(${schema.visibleObjectIds}::uuid[])
+      and not (r.object_type_id=any(${types}::uuid[]))
+      and not exists (
+        select 1 from record_links l join records other on other.id=l.target_record_id
+          join fields f on f.id=l.field_id and f.status='active'
+        where l.source_record_id=r.id and other.deleted_at is null
+          and other.object_type_id=any(${types}::uuid[]) and not (other.id=any(${family}::uuid[]))
+      )
+      and not exists (
+        select 1 from event_links l join records other on other.id=l.record_id
+        where l.event_id=r.id and other.deleted_at is null
+          and other.object_type_id=any(${types}::uuid[]) and not (other.id=any(${family}::uuid[]))
+      )`;
+  const emails = await tx<{ value: string }[]>`
+    select distinct i.value from record_identifiers i join fields f on f.id=i.field_id
+      where i.workspace_id=${workspaceId} and i.record_id=any(${family}::uuid[]) and i.kind='email' and f.status='active'`;
+  return {
+    family,
+    types,
+    records: [...family, ...related.map((row) => row.id)],
+    emails: emails.map((row) => row.value),
+  };
+}
+
+export async function restrictFamily(tx: Tx, scope: FamilyScope) {
+  await tx`select set_config('app.job_fence_ids', ${scope.records.join(',')}, true),
+    set_config('app.job_fence_active', '1', true)`;
+}
+
+export function requireFamilyRecord(scope: FamilyScope, id: string, member = false) {
+  if (!(member ? scope.family : scope.records).includes(id))
+    throw fenceRefusal(
+      member ? 'the recipient must be a family member' : 'the record must belong to the family',
+    );
+}
+
+export function requireFamilyEmails(scope: FamilyScope, addresses: readonly string[]) {
+  if (
+    !addresses.length ||
+    addresses.some(
+      (address) =>
+        !z.email().safeParse(address).success ||
+        !scope.emails.includes(address.trim().toLowerCase()),
+    )
+  )
+    throw fenceRefusal('every recipient must have an email address on a family record');
+}
+
+/** Ownership edges and contact fields are fixed on existing records. New
+ * non-family records must name a family member in an owning relation. */
+export function checkFamilyWrite(
+  scope: FamilyScope,
+  schema: CompiledSchema,
+  type: string,
+  id: string | undefined,
+  writes: Map<FieldState, unknown>,
+) {
+  if (id) requireFamilyRecord(scope, id);
+  else if (scope.types.includes(type)) throw fenceRefusal('a job cannot create a family member');
+  let attached = false;
+  for (const [field, value] of writes) {
+    if (field.type === 'emails' || field.type === 'phones')
+      throw fenceRefusal('contact details cannot be changed by a fenced job');
+    if (field.type !== 'relation') continue;
+    const familyLink = relationTargetIds(field.settings).some((target) => {
+      const type = schema.objectsByUniversalId.get(target)?.id;
+      return type !== undefined && scope.types.includes(type);
+    });
+    if (id && familyLink)
+      throw fenceRefusal('family relations and record ownership cannot be changed');
+    for (const target of [value].flat()) {
+      if (target === null) continue;
+      if (typeof target !== 'string') throw fenceRefusal('a relation must name a visible record');
+      requireFamilyRecord(scope, target);
+      if (scope.family.includes(target)) attached = true;
+    }
+  }
+  if (!id && !attached) throw fenceRefusal('a new record must link to a family member');
+}
+
+/** Fenced extension tools are deliberately limited to the first-party
+ * adapters whose destinations the broker can resolve. */
+export async function checkFamilyTool(
+  tx: Tx,
+  lease: JobLease,
+  action: Pick<JobAction, 'operation' | 'account_binding' | 'resolved_input'>,
+) {
+  const scope = await familyScope(tx, lease);
+  if (!scope) return;
+  const account = action.account_binding;
+  const input = action.resolved_input as Record<string, unknown>;
+  if (!account || !input || typeof input !== 'object')
+    throw fenceRefusal('this tool has no family fence rule');
+
+  if (account.provider === 'gmail' && action.operation === 'gmail_send_email') {
+    const envelope = z
+      .object({
+        to: z.array(z.email()),
+        cc: z.array(z.email()),
+        reply: z
+          .object({
+            messageId: z.string(),
+            threadId: z.string(),
+          })
+          .nullable(),
+      })
+      .parse(input);
+    requireFamilyEmails(scope, [...envelope.to, ...envelope.cc]);
+    if (envelope.reply) {
+      const [target] = await tx<{ id: string }[]>`select message_id as id from gmail_deliveries
+        where workspace_id=${lease.workspaceId} and connection_id=${account.connectionId}
+          and provider_message_id=${envelope.reply.messageId} and provider_thread_id=${envelope.reply.threadId}`;
+      if (!target) throw fenceRefusal('the reply must be on a family conversation');
+      requireFamilyRecord(scope, target.id);
+    }
+    return;
+  }
+
+  if (account.registrationId === '0ced3312-0fca-40da-aad8-3c0e43e764a7') {
+    if (action.operation === 'inbox_send_email') {
+      const { to } = z.object({ to: z.email() }).parse(input);
+      requireFamilyEmails(scope, [to]);
+      return;
+    }
+    if (action.operation === 'inbox_reply') {
+      const { replyReference } = z.object({ replyReference: z.uuid() }).parse(input);
+      const [target] = await tx<{ id: string; body: string }[]>`
+        select b.event_id as id,b.body from source_items i
+          join source_bindings s on s.workspace_id=i.workspace_id and s.account_id=i.account_id
+          join source_revisions r on r.item_id=i.id and r.is_current
+          join event_bodies b on b.event_id=r.event_id
+        where i.workspace_id=${lease.workspaceId} and i.id=${replyReference} and i.state='live'
+          and s.installation_id=${account.installationId} and s.connection_id is null`;
+      if (!target) throw fenceRefusal('the reply must be on a family conversation');
+      requireFamilyRecord(scope, target.id);
+      // The inbox importer writes the metadata header above the email body.
+      const line = target.body
+        .split('\n\n', 1)[0]
+        ?.split('\n')
+        .find((entry) => entry.startsWith('Reply goes to: '));
+      const addresses =
+        line
+          ?.slice('Reply goes to: '.length)
+          .replace(/"(?:\\.|[^"\\])*"(?=\s*<)/g, '')
+          .split(',')
+          .map((address) => {
+            const raw = address.trim();
+            return /^[^<>]*<([^<>]+)>$/.exec(raw)?.[1]?.trim() ?? raw;
+          }) ?? [];
+      requireFamilyEmails(scope, addresses);
+      return;
+    }
+  }
+
+  if (account.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID) {
+    const guest = z.union([
+      z.strictObject({ person: z.uuid() }),
+      z.strictObject({ email: z.email() }),
+    ]);
+    const guests = z
+      .object({
+        entry: z.uuid().optional(),
+        guests: z.array(guest).optional(),
+        addGuests: z.array(guest).optional(),
+        removeGuests: z.array(guest).optional(),
+      })
+      .parse(input);
+    const checkGuests = (items: z.infer<typeof guest>[]) => {
+      for (const item of items) {
+        if ('person' in item) requireFamilyRecord(scope, item.person, true);
+        else requireFamilyEmails(scope, [item.email]);
+      }
+    };
+    if (action.operation === 'google_calendar_create_event') {
+      if (!guests.guests?.length) throw fenceRefusal('a family booking needs a family guest');
+      checkGuests(guests.guests);
+      return;
+    }
+    if (action.operation === 'google_calendar_update_event') {
+      if (!guests.entry) throw fenceRefusal('the booking must belong to the family');
+      requireFamilyRecord(scope, guests.entry);
+      const [entry] = await tx`select 1 from calendar_entries where record_id=${guests.entry}`;
+      if (!entry) throw fenceRefusal('the booking must belong to the family');
+      const attendees = await tx<
+        { handle: string | null }[]
+      >`select handle from event_links where event_id=${guests.entry} and link='participant' and role is distinct from 'organizer'`;
+      if (attendees.some(({ handle }) => !handle || !scope.emails.includes(handle)))
+        throw fenceRefusal('every booking guest must be a family recipient');
+      checkGuests([...(guests.addGuests ?? []), ...(guests.removeGuests ?? [])]);
+      return;
+    }
+  }
+  throw fenceRefusal('this tool has no family fence rule');
+}

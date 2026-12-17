@@ -24,7 +24,7 @@ type Options = {
   validate?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   preview?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
-  fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
+  fail: (lease: JobTokenLease, code: string, message?: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
   runActions?: (claim: JobExecution, signal: AbortSignal) => Promise<void>;
   driver: {
@@ -100,7 +100,7 @@ export class JobExecutor {
       const output =
         result.status === 'succeeded' ? outputSchema.safeParse(result.output) : undefined;
       if (output?.success) await this.options.settle(lease, output.data.report);
-      else await this.options.fail(lease, result.code ?? 'invalid_job_report');
+      else await this.options.fail(lease, result.code ?? 'invalid_job_report', result.message);
     } catch (error) {
       if (!alreadyFenced(error)) throw error;
     }

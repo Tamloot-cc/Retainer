@@ -23,6 +23,7 @@ import {
   lockPlanRouting,
   routeJobDelivery,
 } from '../job-runtime/delivery.js';
+import { familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js';
 import { sendRefusal } from '../job-runtime/plan-rules.js';
 import { lockJob } from '../job-runtime/state.js';
 import type {
@@ -157,6 +158,8 @@ export class OutboundWhatsApp {
     locked = false,
   ) {
     const workspace = lease.workspaceId;
+    const scope = await familyScope(tx, lease);
+    if (scope) requireFamilyRecord(scope, input.id, true);
     const grant = authority.messages;
     if (!grant?.templates.includes(input.template)) return 'whatsapp_template_unavailable' as const;
     if (locked) await lockWorkspaceTemplates(tx, workspace);
@@ -181,6 +184,7 @@ export class OutboundWhatsApp {
       throw error;
     });
     if (!record || record.object_type_id !== object.id) return 'whatsapp_no_number' as const;
+    if (scope) requireFamilyRecord(scope, record.id, true);
     const numbers = await callableNumbers(tx, workspace, schema, line.definition, record.id);
     const [to] = numbers;
     if (numbers.length > 1) return 'whatsapp_number_ambiguous' as const;

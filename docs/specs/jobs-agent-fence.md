@@ -1,6 +1,7 @@
 # Jobs: a fenced agent that does the work
 
-Status: accepted, 2026-12-17. Not built. Builds on [jobs.md](jobs.md).
+Status: accepted, 2026-12-17. Runtime implemented. The consultation plan
+revision and live fixture run follow workspace approval. Builds on [jobs.md](jobs.md).
 
 ## 1. Why
 
@@ -48,27 +49,36 @@ part is an edit to the follow-up plan, with no engine change:
 
 ## 4. The fence
 
-A plan declares which relations make a family, for example:
+A plan declares which relations make a family in its approved grant, for example:
 
 ```ts
-fence: { family: ['parent', 'children'] }
+grantCeiling: { /* other grants */ fence: { family: ['parent', 'children'] } }
 ```
 
 - **Family:** the focus record and the records those relations name. Siblings are
-  not included.
+  not included. Use stable field keys of active, single-target relations on
+  the focus object (including inverse relations). Resolve them one hop from
+  the focus, never from its relatives. An unavailable focus or declared
+  relation refuses the operation.
 - **Their records:** any record that points at a family member, such as a task,
-  appointment or conversation, except another record of the member's own type.
+  appointment or conversation. This includes event participants and subjects.
+  The family types are the focus type and the targets of its named family
+  relations. Records of those types must be family members themselves. A
+  record attached to another live customer of a family type is excluded.
 
-The fence narrows the approved grant and never widens it. It applies to the whole
-run, so plan code and agent get the same view. The approval card states it. A
-fenced plan needs a focus record.
+The fence narrows the approved grant and never widens it. It is part of the
+version approval and the job authority. Resolve the current family at every
+read and action admission, for both plan code and the agent. The approval card
+states it. A fenced plan needs a focus record, including when manually started
+or previewed. Delivered event references and implicit agent context use the same
+fence.
 
 | What       | Rule                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------- |
 | Reads      | Family and their records only, including search filters, linked records, counts and timelines                 |
-| Events     | Hidden if another customer also takes part or is the subject, such as a group email with two families         |
+| Events     | Hidden if another known customer of a family type also takes part or is the subject, such as a group email with two families |
 | Writes     | Family and their records only. A new record is linked to the family                                           |
-| Never      | The agent cannot change contact details, family links or whom a record belongs to                             |
+| Never      | The plan and agent cannot create family members, change email or phone fields, family links or whom a record belongs to |
 | Recipients | Every address or number reached is on a family record: email, reply, WhatsApp, calendar guests                |
 | Calendar   | Free and busy times and coverage. No titles, guests or entry IDs. Only the family's own bookings can be moved |
 | Other      | A tool or operation with no fence rule is refused                                                             |
@@ -79,10 +89,20 @@ can widen its own fence.
 **Where it is enforced.** Reads and writes: a restrictive row-level security
 policy, set from the job's identity, as [ARCHITECTURE.md](../../ARCHITECTURE.md)
 §7.2 requires for per-record access. It covers a query that someone forgets.
-Recipients and calendar: the job's action broker
-(`packages/server/src/jobs/action-broker.ts`), checked just before the send. For
-a reply, the server must look up who the reply goes to; today the tool passes
-only a reply reference.
+The broker resolves the allowed record IDs before the CRM transaction is
+restricted, including the ID allocated for a valid new related record. The
+restricted transaction also covers links, evidence, assertions, facts and
+calendar entry projections. The calendar availability query itself uses
+busy-only across the requested calendars so hidden entries still block time.
+
+Recipients and calendar effects are checked before enqueue and when submitting
+the action. For Resend Inbox replies, use the imported reply destination, not
+the sender or a reply reference alone. For Gmail, validate the resolved To and
+Cc envelope and the reply event. For a move, the provider also checks the
+current guests of the meeting before changing it. The calendar organizer is
+the acting account. Calendar entry data for the family's own bookings remains
+available through the ordinary granted record reads. Other tools without a
+specific fence rule are refused.
 
 A refusal tells the agent what rule it hit, without naming the hidden record, so
 it can adapt.
@@ -95,13 +115,15 @@ it can adapt.
 | Plan source                               | 64 KiB                 | 512 KiB            |
 | Compiled plan                             | 128 KiB                | 640 KiB            |
 | Saving a plan (`api/routes/jobs.ts`)      | 256 KiB                | 2 MiB              |
-| One call from plan code to the server     | 70 KB body, 1 MiB pipe | 2 MiB              |
+| One call from plan code to the server     | 70 KB body, 1 MiB pipe | 2 MiB payload          |
+| Runner invocation and compile result     | 512 KiB / 256 KiB      | 2 MiB                  |
 | Context passed to the agent               | 64 KiB                 | 512 KiB            |
 
 `job-agent.ts` is in `packages/shared/src/`, `api/` in `packages/server/src/`.
 
-**Clear error.** The runner drops the error's code and message and reports
-`job_code_error` (`packages/runner/src/job.ts`). It must keep them, so a run says,
+**Clear error.** The runner previously dropped the error's code and message and reported
+`job_code_error` (`packages/runner/src/job.ts`). Preserve the code and bounded
+message in the run log, so a run says,
 for example, that the playbook is too long. A fixed limit that can be checked when
 the plan is saved is checked then.
 
@@ -117,7 +139,8 @@ the plan is saved is checked then.
 6. A 200,000-character Hebrew playbook saves and runs.
 7. An oversized request fails with an error that names the limit.
 8. The rewritten follow-up passes a live test with fictional patients: summary,
-   reply, booking, move and confirmation.
+   reply, booking, move and confirmation. This is a workspace plan revision
+   using the deployed runtime. It follows the normal plan approval flow.
 
 ## 7. Known gaps in v1
 
@@ -125,6 +148,8 @@ the plan is saved is checked then.
 - The agent can still say something wrong to the right person, and a hostile
   email can still influence it. The damage stays inside one family.
 - A parent's email about another child, attached only to the parent, is readable.
+  The fence uses the CRM relations and participant matches, and cannot infer
+  additional customers from free text.
 - A new thread from a parent does not wake the child's job, as today.
 - In the Clinic Demo, `parent` holds one person, so a second parent is outside the
   family.

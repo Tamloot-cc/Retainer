@@ -9892,7 +9892,7 @@
         "source": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 65536
+          "maxLength": 524288
         },
         "inputSchema": {
           "type": "object",
@@ -9904,6 +9904,22 @@
         "grantCeiling": {
           "type": "object",
           "properties": {
+            "fence": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              },
+              "required": ["family"],
+              "additionalProperties": false
+            },
             "records": {
               "maxItems": 100,
               "type": "array",
@@ -10682,7 +10698,7 @@
             "source": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 65536
+              "maxLength": 524288
             },
             "inputSchema": {
               "type": "object",
@@ -10694,6 +10710,22 @@
             "grantCeiling": {
               "type": "object",
               "properties": {
+                "fence": {
+                  "type": "object",
+                  "properties": {
+                    "family": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    }
+                  },
+                  "required": ["family"],
+                  "additionalProperties": false
+                },
                 "records": {
                   "maxItems": 100,
                   "type": "array",

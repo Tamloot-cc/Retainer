@@ -165,7 +165,9 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
   if (
     !old.trigger &&
     version.approved_by?.id !== old.principalUserId &&
-    ((grant.model && !old.model) ||
+    ((old.fence &&
+      (!grant.fence || grant.fence.family.some((key) => !old.fence?.family.includes(key)))) ||
+      (grant.model && !old.model) ||
       (grant.calendar && !old.calendar) ||
       (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||
       (grant.messages && requestHash(grant.messages) !== requestHash(old.messages ?? null)) ||
@@ -189,10 +191,11 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  const { calendar: _calendar, calls: _calls, messages: _messages, ...kept } = old;
+  const { calendar: _calendar, calls: _calls, messages: _messages, fence: _fence, ...kept } = old;
   return {
     ...kept,
     records: grant.records,
+    ...(grant.fence ? { fence: grant.fence } : {}),
     model: grant.model,
     ...(grant.calendar ? { calendar: true as const } : {}),
     ...(grant.calls ? { calls: grant.calls } : {}),

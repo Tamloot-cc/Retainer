@@ -8,6 +8,7 @@ import { installedTools } from '../extensions/tools.js';
 import { claimJobThread, reserveJobAction } from '../job-runtime/actions.js';
 import { accessLost, admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { lockJobThread } from '../job-runtime/delivery.js';
+import { checkFamilyTool } from '../job-runtime/family-fence.js';
 import {
   type JobAction,
   type JobAuthority,
@@ -42,6 +43,7 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         matchesJobTool(candidate, grant),
     );
     if (!account || !tool) throw accessLost('the approved extension tool is unavailable');
+    await checkFamilyTool(tx, lease, action);
 
     const [run] = await tx<
       (Pick<JobRun, 'effects_until' | 'cause' | 'cause_depth'> & { plan_id: string })[]

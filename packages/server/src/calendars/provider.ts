@@ -21,6 +21,12 @@ import {
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { requestHash } from '../idempotency.js';
+import { extensionJobAction } from '../job-runtime/extension-tools.js';
+import {
+  familyScope,
+  requireFamilyEmails,
+  requireFamilyRecord,
+} from '../job-runtime/family-fence.js';
 import {
   addLinks,
   loadLinks,
@@ -607,7 +613,12 @@ export class CalendarProvider {
         throw new AppError(404, 'not_on_calendar', 'this meeting has no copy on your calendar');
       if (!copy.authority)
         throw new AppError(403, 'not_organizer', 'you must organize this meeting to change it');
+      const parent =
+        caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
+      const fence = parent && (await familyScope(tx, parent.lease));
+      if (fence) requireFamilyRecord(fence, id);
       return {
+        ...(fence ? { familyEmails: fence.emails } : {}),
         calendar: copy.calendar_id,
         sourceItemId: copy.source_item_id,
         generation: grant.generation,
@@ -619,17 +630,25 @@ export class CalendarProvider {
     return withRead(this.sql, caller, async (tx, schema) => {
       const grant = await this.grant(tx, caller);
       if (!grant.connection) throw forbidden('a member calendar is required');
+      const parent =
+        caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
+      const fence = parent && (await familyScope(tx, parent.lease));
+      if (fence) for (const id of ids) requireFamilyRecord(fence, id, true);
       return {
         emails: await Promise.all(
           ids.map(async (id) => {
             const record = await findLiveRecord(tx, caller.workspaceId, schema, id);
+            if (fence) requireFamilyRecord(fence, record.id, true);
             const object = schema.objectsById.get(record.object_type_id);
             const fields =
               object?.activeFields.filter((field) => field.type === 'emails' && field.isUnique) ??
               [];
             for (const field of fields) {
               const value = record.data[field.key] as { primary?: string } | undefined;
-              if (value?.primary) return value.primary;
+              if (value?.primary) {
+                if (fence) requireFamilyEmails(fence, [value.primary]);
+                return value.primary;
+              }
             }
             throw new AppError(
               422,

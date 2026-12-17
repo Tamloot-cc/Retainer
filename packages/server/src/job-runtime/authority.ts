@@ -124,6 +124,8 @@ export async function checkOperation(
   } else if (op.kind === 'whatsapp') {
     if (authority.messages && scopes.includes('write')) return admission;
   } else if (op.kind === 'call') {
+    if (authority.fence)
+      throw new AppError(403, 'job_family_fence', 'phone calls have no family fence rule');
     if (authority.calls && scopes.includes('write')) return admission;
   } else if (op.kind === 'tool') {
     const tool = authority.tools.find((grant) => grant.operation === op.operation);

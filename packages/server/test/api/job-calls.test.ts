@@ -276,6 +276,7 @@ type World = Awaited<ReturnType<typeof clinicWorkspace>>;
 
 type PlanOptions = {
   shared?: boolean;
+  fence?: JobPlanVersionInput['grantCeiling']['fence'];
   calls?: boolean;
   templates?: string[];
   triggerMember?: boolean;
@@ -305,6 +306,7 @@ async function plan(
     source: planSource,
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     grantCeiling: {
+      ...(options.fence ? { fence: options.fence } : {}),
       records:
         options.records === false
           ? []
@@ -2719,4 +2721,15 @@ it('deletes an unused Voice and its drafts while keeping its detached number', a
   expect(
     await db.owner`select id from customer_numbers where workspace_id=${world.workspaceId}`,
   ).toEqual([{ id: world.numberId }]);
+});
+
+it('sends a fenced WhatsApp template only to the focus family', async () => {
+  const world = await whatsappWorld();
+  const focus = await world.person('Fictional patient', dana);
+  const outside = await world.person('Other patient', '+972525555559');
+  const j = await job(world, focus, { ...world.options, fence: { family: [] } });
+  await expect(world.message(j.lease, outside)).rejects.toMatchObject({ code: 'job_family_fence' });
+  expect(world.send).not.toHaveBeenCalled();
+  await expect(world.message(j.lease, focus)).resolves.toMatchObject({ status: 'done' });
+  expect(world.send).toHaveBeenCalledOnce();
 });

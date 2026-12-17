@@ -186,6 +186,7 @@ export function authorityFor(
     trigger,
     scopes: write ? ['read', 'write'] : ['read'],
     records: version.grant_ceiling.records,
+    ...(version.grant_ceiling.fence ? { fence: version.grant_ceiling.fence } : {}),
     model: version.grant_ceiling.model,
     ...(version.grant_ceiling.calendar ? { calendar: true as const } : {}),
     ...(version.grant_ceiling.calls ? { calls: version.grant_ceiling.calls } : {}),
@@ -716,6 +717,7 @@ export class JobSources {
       const reason = await inboundDispatchProblem(tx, workspaceId, trigger, source.eventId, focus);
       if (reason) return ignore(reason);
     }
+    if (current.grant_ceiling.fence && !focus) return ignore('focus_unavailable');
     // A trigger's filter is checked against the record as it is now (§7.1, §8.1).
     // An inbound call trigger has none.
     if (
