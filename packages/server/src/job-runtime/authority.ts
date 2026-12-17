@@ -3,6 +3,7 @@ import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } f
 import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockJobConfiguration } from './delivery.js';
+import { fenceRefusal } from './family-fence.js';
 import { assertJobPlanNotStopping, isLiveJob, lockJob, staleLease } from './state.js';
 import type {
   JobAccountBinding,
@@ -124,8 +125,7 @@ export async function checkOperation(
   } else if (op.kind === 'whatsapp') {
     if (authority.messages && scopes.includes('write')) return admission;
   } else if (op.kind === 'call') {
-    if (authority.fence)
-      throw new AppError(403, 'job_family_fence', 'phone calls have no family fence rule');
+    if (authority.fence) throw fenceRefusal('phone calls have no family fence rule');
     if (authority.calls && scopes.includes('write')) return admission;
   } else if (op.kind === 'tool') {
     const tool = authority.tools.find((grant) => grant.operation === op.operation);

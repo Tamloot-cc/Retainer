@@ -55,11 +55,11 @@ export async function handle(
     if (kind !== 'job_check' && kind !== 'job_plan' && bytes > 524288)
       return { status: 'failed', code: 'invalid_invocation' };
     const releaseDigest = await bundledRelease();
-    if (event && typeof event === 'object' && 'kind' in event && event.kind === 'health') {
+    if (kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };
       return { protocolVersion: 1, runtimeVersion: 'node24', releaseDigest, mode };
     }
-    if ((event as { kind?: string })?.kind === 'job_check') {
+    if (kind === 'job_check') {
       if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
       const check = jobCheckInvocationSchema.parse(event);
       if (!releaseDigest || check.releaseDigest !== releaseDigest)
@@ -78,7 +78,7 @@ export async function handle(
         output: { ...result, problems: result.problems.slice(0, 100) },
       };
     }
-    if ((event as { kind?: string })?.kind === 'job_plan') {
+    if (kind === 'job_plan') {
       if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
       const job = jobInvocationSchema.parse(event);
       if (!releaseDigest || job.releaseDigest !== releaseDigest)
@@ -88,7 +88,7 @@ export async function handle(
         return { status: 'failed', code: 'invalid_deadline' };
       return await executeJobPlan(job, AbortSignal.timeout(remaining));
     }
-    const verifying = (event as { kind?: string })?.kind === 'webhook';
+    const verifying = kind === 'webhook';
     if ((verifying && mode === 'job') || (!verifying && mode === 'verify'))
       return { status: 'failed', code: 'invalid_invocation' };
     const invocation = verifying ? decodeVerification(text) : decodeInvocation(text);

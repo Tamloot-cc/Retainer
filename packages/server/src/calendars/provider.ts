@@ -594,6 +594,13 @@ export class CalendarProvider {
     });
   }
 
+  /** The family scope of the job that called this extension, if it is fenced. */
+  private async callerFence(tx: Tx, caller: Caller) {
+    const parent =
+      caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
+    return parent ? familyScope(tx, parent.lease) : null;
+  }
+
   async ownCopy(caller: Caller, id: string, includeCancelled: boolean) {
     return withRead(this.sql, caller, async (tx) => {
       const grant = await this.grant(tx, caller);
@@ -613,9 +620,7 @@ export class CalendarProvider {
         throw new AppError(404, 'not_on_calendar', 'this meeting has no copy on your calendar');
       if (!copy.authority)
         throw new AppError(403, 'not_organizer', 'you must organize this meeting to change it');
-      const parent =
-        caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
-      const fence = parent && (await familyScope(tx, parent.lease));
+      const fence = await this.callerFence(tx, caller);
       if (fence) requireFamilyRecord(fence, id);
       return {
         ...(fence ? { familyEmails: fence.emails } : {}),
@@ -630,9 +635,7 @@ export class CalendarProvider {
     return withRead(this.sql, caller, async (tx, schema) => {
       const grant = await this.grant(tx, caller);
       if (!grant.connection) throw forbidden('a member calendar is required');
-      const parent =
-        caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
-      const fence = parent && (await familyScope(tx, parent.lease));
+      const fence = await this.callerFence(tx, caller);
       if (fence) for (const id of ids) requireFamilyRecord(fence, id, true);
       return {
         emails: await Promise.all(

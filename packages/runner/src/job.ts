@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ExecutionResult } from '@retainer/extension';
+import { type ExecutionResult, executionResultSchema } from '@retainer/extension';
 import {
   JOB_RUNTIME_LIMITS,
   JOB_RUNTIME_PREFIX,
@@ -243,11 +243,8 @@ export async function runJobSandbox(
       terminalMessage = true;
       void pending.then(() => {
         if (message.kind === 'error') {
-          const code =
-            typeof message.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(message.code)
-              ? message.code
-              : 'job_code_error';
-          return fail(code, message.message);
+          const code = executionResultSchema.shape.code.safeParse(message.code);
+          return fail(code.success && code.data ? code.data : 'job_code_error', message.message);
         }
         const report = jobReportSchema.safeParse(message.result);
         if (!report.success) return fail('invalid_job_report');

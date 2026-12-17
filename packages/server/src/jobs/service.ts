@@ -16,6 +16,7 @@ import {
   type JobDraftCard,
   type JobDraftInput,
   type JobDraftStatus,
+  type JobFence,
   type JobHeldInput,
   type JobHeldResult,
   type JobPlan,
@@ -288,6 +289,18 @@ const pageSize = (options: JobPage) => Math.min(100, Math.max(1, options.limit ?
 
 function fieldError(message: string) {
   return new AppError(422, 'invalid_job_spec', message);
+}
+
+/** A fenced job cannot start without a live focus whose family resolves. */
+async function checkFencedFocus(
+  tx: Tx,
+  workspaceId: string,
+  focus: string | null,
+  fence: JobFence | undefined,
+) {
+  if (!fence) return;
+  if (!focus) throw fieldError('a fenced job needs a focus record');
+  await resolveFamilyScope(tx, workspaceId, focus, fence);
 }
 
 export { jobReviewDigest } from '../job-runtime/review.js';
@@ -840,10 +853,7 @@ export class Jobs {
         ? await lockJobFocus(tx, workspaceId, draft.focusRecordId)
         : null;
     if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
-    if (isOneOff && version.grantCeiling.fence) {
-      if (!focus) throw fieldError('a fenced job needs a focus record');
-      await resolveFamilyScope(tx, workspaceId, focus, version.grantCeiling.fence);
-    }
+    if (isOneOff) await checkFencedFocus(tx, workspaceId, focus, version.grantCeiling.fence);
     const isEdit = draft.kind === 'shared' && planId && !!plan.active_version_id;
     const routing = draft.kind === 'shared' ? draft.routing : undefined;
     const current = isEdit ? await currentRouting(tx, workspaceId, plan.id) : undefined;
@@ -2173,10 +2183,7 @@ export class Jobs {
     const data = normalizedStartInput(version, input.input);
     const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job preview focus');
-    if (version.grant_ceiling.fence) {
-      if (!focus) throw fieldError('a fenced job needs a focus record');
-      await resolveFamilyScope(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
-    }
+    await checkFencedFocus(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
     await lockPlanRouting(tx, workspaceId, planId);
     if (access.oauth)
       await this.authoringAccess(
@@ -2282,10 +2289,7 @@ export class Jobs {
     await lockJobConfiguration(tx, caller.workspaceId);
     const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job focus');
-    if (version.grant_ceiling.fence) {
-      if (!focus) throw fieldError('a fenced job needs a focus record');
-      await resolveFamilyScope(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
-    }
+    await checkFencedFocus(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
     const draft =
       plan.kind === 'one_off'
         ? await findJobDraft(tx, caller.workspaceId, { versionId: version.id })

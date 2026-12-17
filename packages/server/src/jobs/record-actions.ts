@@ -111,8 +111,7 @@ export function jobRecordActions(sql: Sql) {
                 and field_id=any(${relations}::uuid[]) and not(target_record_id=any(${scope.records}::uuid[])) limit 1`;
               if (hidden)
                 throw fenceRefusal('record relations outside the family cannot be changed');
-            }
-            if (!input.id) {
+            } else {
               const [row] = await tx<{ id: string }[]>`select uuidv7() as id`;
               if (!row) throw new Error('could not allocate record ID');
               createdId = row.id;
