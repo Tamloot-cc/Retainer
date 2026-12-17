@@ -65,7 +65,6 @@ feature was built and keep that voice. For current behavior, read
 | [Automations](specs/automations.md) | Built | Start here: one place for Jobs and calling |
 | [Authoring and managing](specs/automation-authoring.md) | Built | Preparing, editing and retiring work across Chat, MCP, CLI and SDK |
 | [Simpler publishing](specs/automation-publishing.md) | Built | One review to publish, Editor permissions, account consent |
-| [One-time v1 cutover](specs/automation-v1-cutover.md) | Runbook | Resetting test automations from before v1 |
 | [Jobs](specs/jobs.md) | Built | The engine: plan, trigger, job, run |
 | [Jobs contract](specs/jobs-contract.md) | Built | Jobs tables, routes and the sandbox SDK |
 | [Authoring Jobs](specs/jobs-authoring.md) | Built | Drafts, validation and review |
