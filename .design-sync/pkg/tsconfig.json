@@ -1,0 +1,13 @@
+{
+  "extends": "../../packages/web/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "sourceMap": false,
+    "rootDir": "../../packages/web/src",
+    "outDir": "dist/types"
+  },
+  "include": ["../../packages/web/src/ui/*.ts", "../../packages/web/src/ui/*.tsx"],
+  "exclude": ["../../packages/web/src/ui/*.test.ts", "../../packages/web/src/ui/*.test.tsx"]
+}
