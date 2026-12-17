@@ -34,6 +34,21 @@ describe('movedAuthority', () => {
       movedAuthority(fenced, version(undefined, authority.principalUserId)),
     ).not.toHaveProperty('fence');
   });
+  it('requires the acting member to approve a new guestless booking field', () => {
+    const before = { ...authority, fence: { family: [] } };
+    const field = '00000000-0000-4000-8000-000000000002';
+    const withField = (approvedBy?: string) => ({
+      ...version(undefined, approvedBy),
+      grant_ceiling: {
+        ...version().grant_ceiling,
+        fence: { family: [], calendarEntryField: field },
+      },
+    });
+    expect(movedAuthority(before, withField())).toBeNull();
+    expect(
+      movedAuthority(before, withField(authority.principalUserId))?.fence?.calendarEntryField,
+    ).toBe(field);
+  });
   it('can narrow calendar access and requires a decision by the acting member to expand it', () => {
     expect(movedAuthority(authority, version(true))).toBeNull();
     expect(movedAuthority(authority, version(true, authority.principalUserId))?.calendar).toBe(

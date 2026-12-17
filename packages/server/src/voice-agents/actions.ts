@@ -36,10 +36,16 @@ import {
   conversationVersion,
   customerActor,
 } from './conversation.js';
-import { actionBindings, activeField, customerTool, definitionObject } from './definition.js';
+import {
+  actionBindings,
+  activeField,
+  customerTool,
+  definitionObject,
+  takesMessage,
+} from './definition.js';
 import { callableNumbers, resolveScope, type ScopedRecord } from './scope.js';
 import { type CustomerAuthority, CustomerSendRefused, customerOwnerConnection } from './service.js';
-import { findCustomerTimes, slotStillFree } from './slots.js';
+import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
 import {
   renderWhatsAppTemplate,
@@ -328,19 +334,24 @@ export class CustomerActions {
           const expected = tool.parameters.required;
           let execution: Execution;
           if (
-            expected.length !== Object.keys(input).length ||
+            Object.keys(input).some((name) => !Object.hasOwn(tool.parameters.properties, name)) ||
             expected.some((name) => !Object.hasOwn(input, name))
           ) {
             execution = refused('Supply the declared action arguments');
           } else {
             const limits = this.conversations.agents.options.limits;
-            const [used] = await tx<{ writes: number; creates: number }[]>`select
+            const messageNames = definition.actions
+              .filter((entry) => takesMessage(definition, entry))
+              .map(({ name }) => name);
+            const [used] = await tx<{ writes: number; creates: number; messages: number }[]>`select
           count(*) filter (where effect in ('write','send'))::int as writes,
-          count(*) filter (where effect = 'create')::int as creates
+          count(*) filter (where effect = 'create')::int as creates,
+          count(*) filter (where name = any(${messageNames}::text[]))::int as messages
           from customer_action_calls where conversation_id = ${id}
           and (result is null or result->>'outcome' <> 'refused')`;
             if (
               (tool.effect === 'write' || tool.effect === 'send') &&
+              !(takesMessage(definition, action) && !used?.messages) &&
               ((used?.writes ?? 0) + (used?.creates ?? 0) >= (limits?.writes ?? 10) ||
                 (action.kind === 'create' && (used?.creates ?? 0) >= (limits?.creates ?? 3)))
             ) {
@@ -502,15 +513,22 @@ export class CustomerActions {
       }
       if (row.preview_by && row.tester_person_id !== action.accountOwner)
         return refused('Preview availability on your own calendar');
-      const slots = await findCustomerTimes(tx, schema, caller, action);
-      if (!slots) return refused('Calendar coverage is unavailable');
+      const preference = timePreference.safeParse(input);
+      if (!preference.success)
+        return refused(
+          'Give an ordered date range as YYYY-MM-DD and morning, afternoon or evening, or omit the preferences',
+        );
+      const timeZone = await workspaceZone(tx, row.workspace_id);
+      const found = await findCustomerTimes(tx, schema, caller, action, preference.data, timeZone);
+      if (!found) return refused('Calendar coverage is unavailable');
+      const { slots, status } = found;
       await tx`update customer_conversations set slots = slots || ${tx.json(jsonValue(slots))}::jsonb where id = ${row.id}`;
       // Every time an agent is given is in the workspace's zone, whatever zone the hours use.
-      const timeZone = await workspaceZone(tx, row.workspace_id);
       return {
         result: {
           outcome: 'done',
           output: {
+            status,
             slots: Object.entries(slots).map(([slot, { start, end }]) => ({
               slot,
               start: localTime(start, timeZone),

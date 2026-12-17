@@ -104,6 +104,17 @@ the acting account. Calendar entry data for the family's own bookings remains
 available through the ordinary granted record reads. Other tools without a
 specific fence rule are refused.
 
+Guestless appointments may also be moved when the approved fence names an
+active text field on the appointment object as `calendarEntryField` (its
+workspace field ID). Its active assertion must contain the Retainer calendar
+entry ID and originate from staff or a reception conversation whose successful
+calendar creation returned that ID. Job-authored references cannot confer
+authority. The appointment must belong exclusively to the family, and
+conflicting trusted references or participant/subject attachments exclude
+the guestless path. This grants the calendar move only, with the same
+account and live guest checks. Adding or replacing the field requires
+approval as a wider grant.
+
 A refusal tells the agent what rule it hit, without naming the hidden record, so
 it can adapt.
 

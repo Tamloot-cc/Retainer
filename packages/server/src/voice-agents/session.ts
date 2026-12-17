@@ -1,5 +1,4 @@
 import type {
-  CustomerAction,
   CustomerChannel,
   CustomerModel,
   CustomerSession,
@@ -7,7 +6,7 @@ import type {
   CustomerTranscript,
   VoiceAgentDefinition,
 } from '@retainer/shared';
-import { type CustomerContracts, customerTool } from './definition.js';
+import { type CustomerContracts, customerTool, takesMessage } from './definition.js';
 import { timeContext } from './times.js';
 
 const rules = [
@@ -106,9 +105,6 @@ export function compileCustomerSession(
   ]
     .filter(Boolean)
     .join('\n\n');
-  const handOver = definition.actions.find(({ name }) => name === definition.handOver);
-  const takesMessage = (action: CustomerAction) =>
-    action.kind === 'create' && handOver?.kind === 'create' && action.object === handOver.object;
   return {
     instructions,
     tools: [
@@ -116,7 +112,7 @@ export function compileCustomerSession(
         .filter((action) => action.channels.some((entry) => entry === channel))
         .map((action) => ({
           ...customerTool(action, contracts),
-          ...(takesMessage(action) && { message: true as const }),
+          ...(takesMessage(definition, action) && { message: true as const }),
         })),
       ...(outbound ? [voicemailTool] : []),
     ],

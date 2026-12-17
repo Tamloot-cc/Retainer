@@ -654,6 +654,15 @@ name and a description the builder writes for the model.
   length, the step, the notice and how far ahead. It answers only inside
   fresh coverage of the account owner's calendar. It returns a few times,
   each with a slot ID, and nothing about what fills the other times.
+  The model can pass optional `fromDate` and `toDate` (inclusive
+  YYYY-MM-DD dates), and `timeOfDay` (`morning`, `afternoon`, or `evening`).
+  These preferences use the workspace time zone. Morning is before noon,
+  afternoon is noon through 4:59 PM, and evening starts at 5 PM. The
+  search stays inside the configured hours, notice and booking window.
+  At most five times are offered, one per available day before filling
+  the remaining choices. The result status is `available`,
+  `no_matching_times` (other times are free), or `no_available_times`
+  (no times in the configured window).
 - **A time is not held** while the customer decides. If it is gone when
   the booking runs, the agent offers another.
 - An action lists the channels it applies to. `end` is voice only.
@@ -761,7 +770,11 @@ Every version names a **hand-over**: a `create` action that takes a
 message when the agent cannot help, an action is refused or an outcome is
 unknown. It holds what the customer wants, a name and a number to call
 back. The builder proposes the object for it, such as the workspace's
-tasks. The check warns when a draft has none.
+tasks. The check warns when a draft has none. If no message has been
+saved in the conversation, one message creation may exceed the normal
+create or write budget. This applies to the named hand-over and creates
+of the same object type. It is counted with other writes, and the locked
+conversation makes the extra allowance safe under concurrent attempts.
 
 Handing a live call to a person is later (§14).
 

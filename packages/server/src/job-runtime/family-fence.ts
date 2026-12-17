@@ -15,6 +15,7 @@ export type FamilyScope = {
   types: string[];
   records: string[];
   emails: string[];
+  calendarBookings: string[];
 };
 
 type ScopeRow = { focus: string | null; fence: JobFence | null };
@@ -107,11 +108,54 @@ export async function resolveFamilyScope(
   const emails = await tx<{ value: string }[]>`
     select distinct i.value from record_identifiers i join fields f on f.id=i.field_id
       where i.workspace_id=${workspaceId} and i.record_id=any(${family}::uuid[]) and i.kind='email' and f.status='active'`;
+  // A job may write its own appointment records. Only a staff assertion or
+  // a reception conversation that actually created this calendar entry can
+  // establish the reference. A job-authored ID grants no calendar access.
+  const appointments = related.map(({ id }) => id);
+  const bookings =
+    fence.calendarEntryField && appointments.length
+      ? await tx<{ id: string }[]>`
+      with trusted as (
+        select a.record_id, a.value #>> '{}' as entry
+        from field_assertions a
+        join fields f on f.id=a.field_id and f.status='active' and f.type='text'
+        join records r on r.id=a.record_id and r.object_type_id=f.object_type_id
+          and r.deleted_at is null and r.merged_into_id is null
+        where a.workspace_id=${workspaceId} and a.field_id=${fence.calendarEntryField}
+          and a.status='active' and a.private_to_user is null and (
+            a.actor->>'type'='user'
+            or (a.actor->>'type'='agent' and exists (
+              select 1 from customer_conversations c
+              join voice_agent_versions v on v.id=c.version_id and v.workspace_id=c.workspace_id
+              join customer_action_calls call on call.conversation_id=c.id and call.workspace_id=c.workspace_id
+              cross join lateral jsonb_array_elements(v.definition->'actions') as action
+              where c.workspace_id=a.workspace_id and c.preview_by is null
+                and a.actor->>'id'=c.agent_id::text
+                and a.actor->>'via'='voice_agent:' || c.version_id::text || ':' || c.id::text
+                and action->>'name'=call.name and action->>'kind'='tool'
+                and action->>'tool'='google_calendar_create_event'
+                and v.contracts->'tools'->call.name->>'registrationId'=${GOOGLE_CALENDAR_REGISTRATION_ID}
+                and call.result->>'outcome'='done'
+                and call.result->'output'->>'entry'=(a.value #>> '{}')
+            ))
+          )
+      )
+      select distinct e.record_id as id from calendar_entries e
+      join trusted t on t.entry=e.record_id::text
+      join records r on r.id=e.record_id and r.deleted_at is null and r.merged_into_id is null
+      where e.workspace_id=${workspaceId} and t.record_id=any(${appointments}::uuid[])
+        and not exists (select 1 from trusted outside where outside.entry=t.entry
+          and not (outside.record_id=any(${appointments}::uuid[])))
+        and not exists (select 1 from event_links l where l.event_id=e.record_id
+          and (l.link='participant' and l.role is distinct from 'organizer' or l.link='about'))
+      `
+      : [];
   return {
     family,
     types,
     records: [...family, ...related.map((row) => row.id)],
     emails: emails.map((row) => row.value),
+    calendarBookings: bookings.map(({ id }) => id),
   };
 }
 
@@ -154,6 +198,10 @@ export function requireFamilyRecord(scope: FamilyScope, id: string, member = fal
     throw fenceRefusal(
       member ? 'the recipient must be a family member' : 'the record must belong to the family',
     );
+}
+
+export function requireFamilyCalendar(scope: FamilyScope, entry: string) {
+  if (!scope.calendarBookings.includes(entry)) requireFamilyRecord(scope, entry);
 }
 
 export function requireFamilyEmails(scope: FamilyScope, addresses: readonly string[]) {
@@ -299,7 +347,7 @@ export async function checkFamilyTool(
     }
     if (action.operation === 'google_calendar_update_event') {
       if (!guests.entry) throw fenceRefusal('the booking must belong to the family');
-      requireFamilyRecord(scope, guests.entry);
+      requireFamilyCalendar(scope, guests.entry);
       const [entry] = await tx`select 1 from calendar_entries where record_id=${guests.entry}`;
       if (!entry) throw fenceRefusal('the booking must belong to the family');
       const attendees = await tx<
