@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { InputSchema } from '@retainer/extension';
-import { type VoiceAgentDefinition, voiceAgentDefinition } from '@retainer/shared';
+import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  type VoiceAgentDefinition,
+  voiceAgentDefinition,
+} from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { resolveFamilyScope } from '../../src/job-runtime/family-fence.js';
 import { runCli } from '../../src/operator/commands.js';
 import {
   assignCustomerNumber,
@@ -535,6 +540,9 @@ async function bookingDraft(f: Awaited<ReturnType<typeof fixture>>) {
 it('creates a patient once, scopes the handle to the call, and links the appointment and event', async () => {
   const f = await fixture(undefined, { clinic: true, limits: { creates: 2, writes: 3 } });
   const { create, book, rename, draft } = await bookingDraft(f);
+  const callback = draft.actions.find(({ name }) => name === 'callback');
+  if (!callback) throw new Error('Missing callback action');
+  draft.actions.push({ ...callback, name: 'alternate_callback' });
   const mcp = await f.mcpClient(f.keys.admin);
   try {
     expect((await mcp.call('check_voice_agent', { draft })).body).toMatchObject({
@@ -603,6 +611,13 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
     reason: 'The conversation has reached its write limit',
   });
 
+  const messages = await Promise.all(
+    ['callback', 'alternate_callback', 'callback'].map((name, index) =>
+      run(name, `message-${index}`, { task: 'Please call back' }),
+    ),
+  );
+  expect(messages.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused', 'refused']);
+
   const other = await f.conversations.admitPublished(f.workspace.id, agent.id, 'voice');
   const otherClaim = await f.conversations.claim(other.id, other.admission, secret);
   const otherPerson = await f.actions.run(other.id, otherClaim.token, create.name, 'first', input);
@@ -617,7 +632,11 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
 
   const [saved] = await db.owner<{ scope: { id: string; handle: string }[] }[]>`
     select scope from customer_conversations where id = ${open.id}`;
-  expect(saved?.scope.map(({ handle }) => handle)).toEqual([record, appointment.output?.record]);
+  expect(saved?.scope.map(({ handle }) => handle)).toEqual([
+    record,
+    appointment.output?.record,
+    messages.find(({ outcome }) => outcome === 'done')?.output?.record,
+  ]);
   const patientId = saved?.scope[0]?.id as string;
   const appointmentId = saved?.scope[1]?.id as string;
   expect(
@@ -648,7 +667,7 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
   expect(event.body.event.participants.matched).toMatchObject([
     { handle: callerNumber, role: 'customer', recordId: patientId },
   ]);
-  expect(event.body.event.about).toEqual([appointmentId]);
+  expect(event.body.event.about).toEqual([appointmentId, saved?.scope[2]?.id]);
 });
 
 it.each(['voice', 'text'] as const)(
@@ -934,6 +953,83 @@ async function familyClinic() {
     create('appointment', { title, patient: person, startsAt: '2026-12-20T09:00:00Z' });
   return { ...f, draft, create, child, appointment };
 }
+
+it('uses a durable reception booking receipt to authorize a linked guestless appointment', async () => {
+  const f = await familyClinic();
+  const changed = await f.request('/v1/schema/changes', {
+    key: f.keys.admin,
+    body: {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'appointment',
+          field: { name: 'calendarEntryId', label: 'Calendar entry', type: 'text' },
+        },
+      ],
+    },
+  });
+  expect(changed.status).toBe(200);
+  const schema = await inWorkspace(f.sql, f.workspace.id, (tx) => getSchema(tx, f.workspace.id));
+  const object = schema.objectsByName.get('appointment');
+  const field = object?.fieldsByName.get('calendarEntryId');
+  if (!object || !field?.id) throw new Error('Missing appointment field');
+  const calendarEntryField = field.id;
+  const number = '+12025550151';
+  const patient = await f.addPerson('Alex', number);
+  await f.appointment('Visit', patient);
+  const entry = await f.create('calendarEntry', {
+    title: 'Visit',
+    startsAt: '2031-01-01T10:00:00Z',
+    endsAt: '2031-01-01T11:00:00Z',
+  });
+  const { id, versionId } = await f.publish({
+    ...f.draft,
+    actions: [
+      ...f.draft.actions,
+      {
+        name: 'save_entry',
+        kind: 'update',
+        description: 'Save booking ID',
+        channels: ['voice'],
+        object: object.id,
+        values: { [field.id]: { source: 'caller', argument: 'entry', type: 'string' } },
+      },
+    ],
+  });
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const [row] = await db.owner<
+    { scope: CustomerScope }[]
+  >`select scope from customer_conversations where id=${open.id}`;
+  const appointment = row?.scope.find((item) => item.object === object.id);
+  expect(
+    await f.actions.run(open.id, claim.token, 'save_entry', 'save', {
+      record: appointment?.handle,
+      entry,
+    }),
+  ).toMatchObject({ outcome: 'done' });
+  const bookings = () =>
+    inWorkspace(
+      f.sql,
+      f.workspace.id,
+      async (tx) =>
+        (await resolveFamilyScope(tx, f.workspace.id, patient, { family: [], calendarEntryField }))
+          .calendarBookings,
+    );
+  expect(await bookings()).toEqual([]);
+  // Seed the retained, server-authored receipt of a successful provider
+  // action. No extension job remains after normal job-history retention.
+  await db.owner`update voice_agent_versions set
+    definition=jsonb_set(definition,'{actions}',(definition->'actions') || '[{"kind":"tool","name":"book","tool":"google_calendar_create_event"}]'::jsonb),
+    contracts=jsonb_set(contracts,'{tools}',jsonb_build_object('book',jsonb_build_object('registrationId',${GOOGLE_CALENDAR_REGISTRATION_ID}::text)))
+    where id=${versionId}`;
+  await db.owner`insert into customer_action_calls(workspace_id,conversation_id,key,name,input,effect,result)
+    values(${f.workspace.id},${open.id},'receipt','book','{}','write',${db.owner.json({ outcome: 'done', output: { entry } })})`;
+  expect(await bookings()).toEqual([entry]);
+  await db.owner`update customer_action_calls set result='{"outcome":"unknown"}'
+    where conversation_id=${open.id} and key='receipt'`;
+  expect(await bookings()).toEqual([]);
+});
 
 type BriefEntry = {
   record?: string;

@@ -24,6 +24,7 @@ import { requestHash } from '../idempotency.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import {
   familyScope,
+  requireFamilyCalendar,
   requireFamilyEmails,
   requireFamilyRecord,
 } from '../job-runtime/family-fence.js';
@@ -621,7 +622,7 @@ export class CalendarProvider {
       if (!copy.authority)
         throw new AppError(403, 'not_organizer', 'you must organize this meeting to change it');
       const fence = await this.callerFence(tx, caller);
-      if (fence) requireFamilyRecord(fence, id);
+      if (fence) requireFamilyCalendar(fence, id);
       return {
         ...(fence ? { familyEmails: fence.emails } : {}),
         calendar: copy.calendar_id,

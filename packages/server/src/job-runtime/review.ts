@@ -80,6 +80,11 @@ export function jobAccess(
             `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). Recipients limited to family.`,
           ]
         : []),
+      ...(grant.fence?.calendarEntryField
+        ? [
+            `Move guestless family bookings referenced by ${schema.fieldOwners.get(grant.fence.calendarEntryField)?.fieldsById.get(grant.fence.calendarEntryField)?.label ?? 'the approved appointment field'}`,
+          ]
+        : []),
       ...(grant.calendar
         ? [
             grant.fence

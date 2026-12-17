@@ -515,6 +515,19 @@ export class Jobs {
       )
     )
       throw fieldError('family fields must be active relations on the focus object');
+    if (fence?.calendarEntryField) {
+      const object = schema.fieldOwners.get(fence.calendarEntryField);
+      const field = object?.fieldsById.get(fence.calendarEntryField);
+      if (
+        !object ||
+        !schema.entityTypeIds.includes(object.id) ||
+        field?.status !== 'active' ||
+        field.type !== 'text'
+      )
+        throw fieldError(
+          'the calendar entry field must be an active text field on a record object',
+        );
+    }
     if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
       throw fieldError('a one-off version cannot run from a trigger');
     if (

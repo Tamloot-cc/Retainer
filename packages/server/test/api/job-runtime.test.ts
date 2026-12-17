@@ -2198,6 +2198,11 @@ it('limits a focused job to one family, including related records, evidence and 
       operations: [
         {
           op: 'create_field',
+          object: 'task',
+          field: { name: 'calendarEntryId', label: 'Calendar entry', type: 'text' },
+        },
+        {
+          op: 'create_field',
           object: 'person',
           field: {
             name: 'parent',
@@ -2279,6 +2284,7 @@ it('limits a focused job to one family, including related records, evidence and 
       inputSchema,
       grantCeiling: {
         fence: {
+          calendarEntryField: required(taskObject.fieldsByName.get('calendarEntryId')?.id),
           family: ['parent', 'children'].map(
             (name) => required(personObject.fieldsByName.get(name)).key,
           ),
@@ -2507,6 +2513,29 @@ it('limits a focused job to one family, including related records, evidence and 
       values(${workspaceId},${entry.id},0,${id === focus ? 'focus@example.test' : 'stranger@example.test'},${id},'participant','attendee')`;
     return entry.id;
   };
+  const guestless = async () =>
+    (
+      await createRecord(sql, owner, 'calendarEntry', {
+        title: 'Guestless booking',
+        startsAt: '2031-01-01T10:00:00Z',
+        endsAt: '2031-01-01T11:00:00Z',
+      })
+    ).id;
+  const ownGuestless = await guestless();
+  const outsideGuestless = await guestless();
+  const forgedGuestless = await guestless();
+  await patchRecord(sql, owner, firstTask, { values: { calendarEntryId: ownGuestless } });
+  await patchRecord(sql, owner, strangerTask, { values: { calendarEntryId: outsideGuestless } });
+  await expect(
+    write(
+      'task',
+      'forged-entry',
+      'records.patch',
+      'task',
+      { calendarEntryId: forgedGuestless },
+      parentTask,
+    ),
+  ).resolves.toMatchObject({ status: 'done' });
   const ours = await bookingEntry(focus);
   const theirs = await bookingEntry(stranger);
   const calendarAccount: JobAccountBinding = {
@@ -2543,6 +2572,18 @@ it('limits a focused job to one family, including related records, evidence and 
       { guests: [{ email: 'stranger@example.test' }] },
       calendarAccount,
     ),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    check('google_calendar_update_event', { entry: ownGuestless }, calendarAccount),
+  ).resolves.toBeUndefined();
+  for (const entry of [outsideGuestless, forgedGuestless]) {
+    await expect(
+      check('google_calendar_update_event', { entry }, calendarAccount),
+    ).rejects.toMatchObject({ code: 'job_family_fence' });
+  }
+  await patchRecord(sql, owner, strangerTask, { values: { calendarEntryId: ownGuestless } });
+  await expect(
+    check('google_calendar_update_event', { entry: ownGuestless }, calendarAccount),
   ).rejects.toMatchObject({ code: 'job_family_fence' });
   await expect(
     check('google_calendar_update_event', { entry: ours }, calendarAccount),

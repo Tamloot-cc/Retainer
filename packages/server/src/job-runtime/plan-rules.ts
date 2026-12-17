@@ -166,7 +166,10 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
     !old.trigger &&
     version.approved_by?.id !== old.principalUserId &&
     ((old.fence &&
-      (!grant.fence || grant.fence.family.some((key) => !old.fence?.family.includes(key)))) ||
+      (!grant.fence ||
+        grant.fence.family.some((key) => !old.fence?.family.includes(key)) ||
+        (grant.fence.calendarEntryField !== undefined &&
+          grant.fence.calendarEntryField !== old.fence.calendarEntryField))) ||
       (grant.model && !old.model) ||
       (grant.calendar && !old.calendar) ||
       (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||

@@ -38,6 +38,8 @@ const jobAccountBinding = z.strictObject({
 
 /** Optional focus-relative family fence, pinned as part of plan approval. */
 export const jobFenceSchema = z.strictObject({
+  /** Approved text field on related appointment records holding Retainer calendar entry IDs. */
+  calendarEntryField: z.uuid().optional(),
   family: z
     .array(z.string().min(1).max(128))
     .max(20)

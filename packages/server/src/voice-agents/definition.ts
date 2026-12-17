@@ -71,6 +71,13 @@ export function actionBindings(action: CustomerAction) {
   }
 }
 
+export function takesMessage(definition: VoiceAgentDefinition, action: CustomerAction) {
+  const handOver = definition.actions.find(({ name }) => name === definition.handOver);
+  return (
+    action.kind === 'create' && handOver?.kind === 'create' && action.object === handOver.object
+  );
+}
+
 export function customerTool(action: CustomerAction, contracts: CustomerContracts): CustomerTool {
   const properties: CustomerTool['parameters']['properties'] = Object.create(null);
   const record = { type: 'string' as const, pattern: customerHandlePattern };
@@ -101,6 +108,21 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
       };
     }
   }
+  if (action.kind === 'find_times') {
+    properties.fromDate = {
+      type: 'string',
+      description: 'Optional first date (inclusive), YYYY-MM-DD in the workspace time zone.',
+    };
+    properties.toDate = {
+      type: 'string',
+      description: 'Optional last date (inclusive), YYYY-MM-DD in the workspace time zone.',
+    };
+    properties.timeOfDay = {
+      type: 'string',
+      description:
+        'Optional: morning (before noon), afternoon (noon to 5 PM), or evening (5 PM onward).',
+    };
+  }
   const effect =
     action.kind === 'whatsapp_template'
       ? 'send'
@@ -113,11 +135,14 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
             : 'write';
   return {
     name: action.name,
-    description: action.description,
+    description:
+      action.kind === 'find_times'
+        ? `${action.description} Search with a date range and time of day when requested. No matching times means other times are free; no available times means the configured booking window is full.`
+        : action.description,
     parameters: {
       type: 'object',
       properties,
-      required: Object.keys(properties),
+      required: action.kind === 'find_times' ? [] : Object.keys(properties),
       additionalProperties: false,
     },
     effect,
