@@ -14,8 +14,12 @@ export const JOB_RUNTIME_LIMITS = {
   modelCallsPerRun: 50,
   modelOutputTokens: 4096,
   scheduleMinutes: 15,
-  sourceBytes: 65_536,
-  compiledBytes: 131_072,
+  sourceBytes: 512 * 1024,
+  compiledBytes: 640 * 1024,
+  requestBytes: 2 * 1024 * 1024,
+  agentContextBytes: 512 * 1024,
+  playbookChars: 200_000,
+  planBodyBytes: 2 * 1024 * 1024,
   resultBytes: 32_768,
   defaultRunSeconds: 120,
   maxRunSeconds: 600,
@@ -353,7 +357,7 @@ export const jobSdkDescriptionSchema = z.strictObject({
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 
 export const JOB_CHECK_SECONDS = 30;
-export const JOB_CHECK_OUTPUT_BYTES = 256 * 1024;
+export const JOB_CHECK_OUTPUT_BYTES = 2 * 1024 * 1024;
 const jobPreviewOperationSchema = z.strictObject({
   operation: z.string().min(1).max(160),
   disposition: z.enum(['sample_read', 'requires_live_result']),

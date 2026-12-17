@@ -10,6 +10,7 @@ import { installedTools } from '../extensions/tools.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
+import { checkFamilyTool, familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js';
 import {
   type JobAction,
   type JobAuthority,
@@ -78,6 +79,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
       where r.id=${lease.runId} and j.id=${lease.jobId}`;
     if (!run?.effects_until)
       throw new AppError(409, 'stale_lease', 'the job has no live effect window');
+    await checkFamilyTool(tx, lease, action);
     const { to, cc, subject, body, reply } = envelopeSchema.parse(action.resolved_input);
     const request = gmailComposeInputSchema.parse((action.request as { input: unknown }).input);
     const id =
@@ -152,6 +154,12 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
       if (!installation)
         throw new AppError(409, 'tool_unavailable', 'the Gmail installation is unavailable');
       const schema = await getSchema(tx, lease.workspaceId);
+      const scope = await familyScope(tx, lease);
+      if (scope) {
+        for (const recipient of [...input.to, ...(input.cc ?? [])])
+          if ('person' in recipient) requireFamilyRecord(scope, recipient.person, true);
+        if (input.replyTo) requireFamilyRecord(scope, input.replyTo);
+      }
       const to = await resolveGmailRecipients(
         tx,
         lease.workspaceId,

@@ -1,7 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeInvocation, decodeVerification } from '@retainer/extension';
-import { jobCheckInvocationSchema, jobInvocationSchema } from '@retainer/shared';
+import {
+  JOB_RUNTIME_LIMITS,
+  jobCheckInvocationSchema,
+  jobInvocationSchema,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { bundleSchema, DockerSandbox } from './launcher/docker.js';
 
@@ -78,7 +82,7 @@ const server = createServer(async (req, res) => {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > (verifying ? 1048576 : 524288)) {
+      if (bytes > (verifying ? 1048576 : JOB_RUNTIME_LIMITS.requestBytes)) {
         res.writeHead(413);
         res.end();
         return;

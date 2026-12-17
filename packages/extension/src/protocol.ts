@@ -62,6 +62,7 @@ export const executionResultSchema = z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,79}$/)
       .optional(),
+    message: z.string().max(1000).optional(),
     retryAfterSeconds: z.number().int().min(0).max(3600).optional(),
     output: z.json().optional(),
     /**

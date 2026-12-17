@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { type AgentOutputSchema, agentOutputSchemaSchema, answerProblem } from './agent-tasks.js';
-import { jobIntentSchema, jobReportSchema } from './job-runtime.js';
+import { JOB_RUNTIME_LIMITS, jobIntentSchema, jobReportSchema } from './job-runtime.js';
 
 export const jobAgentRequestSchema = z.strictObject({
-  instructions: z.string().min(1).max(8_000),
+  instructions: z.string().min(1).max(JOB_RUNTIME_LIMITS.playbookChars),
   input: z.json().optional(),
   includeRunContext: z.boolean().optional(),
   output: agentOutputSchemaSchema.optional(),

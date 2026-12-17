@@ -5,6 +5,7 @@ import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, lockJobAdmission } from './authority.js';
 import { findJobThreadOwner, lockJobThread } from './delivery.js';
+import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
 import { lockJob } from './state.js';
 import {
@@ -156,10 +157,11 @@ export async function submitJobAction(
   dispatch: JobDispatch = {},
 ): Promise<JobAction> {
   const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
-  await admitJob(tx, lease, actionOperation(initial));
+  const { authority } = await admitJob(tx, lease, actionOperation(initial));
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   if (action.status !== 'pending' || action.dispatch_state !== 'reserved')
     return { ...action, dispatchGranted: false };
+  if (authority.fence && action.kind === 'tool') await checkFamilyTool(tx, lease, action);
   if (action.retry_of) {
     const [authorized] =
       await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}

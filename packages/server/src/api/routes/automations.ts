@@ -5,6 +5,7 @@ import {
   automationListInput,
   automationPrepareInput,
   automationPreviewInput,
+  JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { requireScope } from '../../auth/middleware.js';
@@ -60,7 +61,7 @@ export function automationRoutes(
     return c.json(await service.decideChange(c.get('caller'), idParam(c), input));
   });
   app.post('/automations/prepare', requireScope('write'), async (c) => {
-    const input = await readBody(c, automationPrepareInput, 256 * 1024);
+    const input = await readBody(c, automationPrepareInput, JOB_RUNTIME_LIMITS.planBodyBytes);
     c.header('Cache-Control', 'no-store');
     return c.json(await service.prepare(c.get('caller'), 'rest', input), 202);
   });

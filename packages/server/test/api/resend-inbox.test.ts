@@ -701,10 +701,11 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
   const limits = { maxRuns: 40, maxDays: 45, maxSends: 10, runSeconds: 300 };
 
   /** An approved shared plan that may send from the inbox, with an optional Conversation trigger. */
-  async function plan(mode?: 'wake' | 'start') {
+  async function plan(mode?: 'wake' | 'start', fenced = false) {
     const planId = randomUUID();
     const versionId = randomUUID();
     const ceiling = {
+      ...(fenced ? { fence: { family: [] } } : {}),
       records: [],
       model: false,
       tools: grants,
@@ -744,6 +745,7 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
       principalUserId: userId,
       questionRecipientUserId: userId,
       scopes: ['read', 'write'],
+      ...(fenced ? { fence: { family: [] } } : {}),
       records: [],
       model: false,
       tools: grants,
@@ -1134,4 +1136,43 @@ describe('Replies to mail a Job sent from the inbox', () => {
     expect(await b.woke(jobB.jobId)).toEqual([]);
     expect(await a.woke(jobA.jobId)).toEqual([]);
   });
+});
+
+it('checks fenced inbox sends and the resolved reply recipient before dispatch', async () => {
+  const d = await deployment();
+  const w = await jobInbox(d);
+  const plan = await w.plan(undefined, true);
+  const patient = await w.person('Fictional patient', 'patient@example.com');
+  await w.person('Other patient', 'other@example.com');
+  const { lease } = await w.start(plan, patient);
+  const message = { subject: 'Follow-up', body: 'A fictional message' };
+  await expect(
+    w.invoke(lease, 'send', { to: 'other@example.com', ...message }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await w.send(lease, 'send', { to: 'patient@example.com', ...message });
+  const allowed = w.receive('"Cohen, Dana" <patient@example.com>');
+  const foreign = w.receive('Other patient <other@example.com>');
+  const redirected = d.resend.deliver(w.inbox.id, {
+    direction: 'inbound',
+    from: 'patient@example.com',
+    to: [w.inbox.address],
+    cc: [],
+    reply_to: ['outside@example.com'],
+    subject: 'Reply',
+    text: 'Redirected reply',
+    html: null,
+    attachments: [],
+  });
+  await w.sync();
+  const allowedRef = (await w.eventOf(allowed.email))?.item ?? '';
+  const otherRef = (await w.eventOf(foreign.email))?.item ?? '';
+  const redirectedRef = (await w.eventOf(redirected.email))?.item ?? '';
+  expect([allowedRef, otherRef, redirectedRef].every(Boolean)).toBe(true);
+  await expect(
+    w.invoke(lease, 'reply', { replyReference: otherRef, body: 'No' }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await expect(
+    w.invoke(lease, 'reply', { replyReference: redirectedRef, body: 'No' }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  await w.send(lease, 'reply', { replyReference: allowedRef, body: 'See you then.' });
 });

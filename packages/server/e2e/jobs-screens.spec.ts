@@ -201,6 +201,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       additionalProperties: false,
     },
     grantCeiling: {
+      fence: { family: [] },
       records: [
         { operation: 'records.get', objectTypeId: person.id },
         { operation: 'records.query', objectTypeId: task.id },
@@ -267,6 +268,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
   const card = page.getByText('Shared job plan').locator('xpath=ancestor::*[.//dt][1]');
   await expect(page.getByRole('heading', { name: 'Pre-treatment follow-up' })).toBeVisible();
+  await expect(card.getByText(/Family only/)).toBeVisible();
   await capture(page, '1-review-card');
   const timing = card.getByText('Sun–Thu at 09:00 · up to 100 jobs');
   await expect(timing).toBeVisible();

@@ -189,7 +189,7 @@ export class JobEngine {
           job.authority.principalUserId !== candidate.authority.principalUserId
         )
           return null;
-        if (!plannedAuthority) {
+        if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
           await stickJob(tx, job, 'job_authority_lost');
           return null;
         }
@@ -668,7 +668,7 @@ export class JobEngine {
     });
   }
 
-  async fail(lease: JobLease, code: string): Promise<JobSettlement> {
+  async fail(lease: JobLease, code: string, message?: string): Promise<JobSettlement> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, now);
@@ -681,6 +681,7 @@ export class JobEngine {
           retrying: false,
         };
       }
+      await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
       return this.failAttempt(tx, job, run, now, code);
     });
   }

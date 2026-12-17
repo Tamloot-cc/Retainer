@@ -6,6 +6,7 @@ import {
   inputSchema,
   JOB_CALL_OPERATION,
   JOB_PLAN_LIVE_JOBS_MAX,
+  JOB_RUNTIME_LIMITS,
   JOB_SDK_VERSION,
   JOB_SWEEP_DEFAULT_STARTS,
   JOB_WHATSAPP_OPERATION,
@@ -15,6 +16,7 @@ import {
   type JobDraftCard,
   type JobDraftInput,
   type JobDraftStatus,
+  type JobFence,
   type JobHeldInput,
   type JobHeldResult,
   type JobPlan,
@@ -70,6 +72,7 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
+import { resolveFamilyScope } from '../job-runtime/family-fence.js';
 import {
   type InboundCallSource,
   inboundLineProblem,
@@ -288,12 +291,25 @@ function fieldError(message: string) {
   return new AppError(422, 'invalid_job_spec', message);
 }
 
+/** A fenced job cannot start without a live focus whose family resolves. */
+async function checkFencedFocus(
+  tx: Tx,
+  workspaceId: string,
+  focus: string | null,
+  fence: JobFence | undefined,
+) {
+  if (!fence) return;
+  if (!focus) throw fieldError('a fenced job needs a focus record');
+  await resolveFamilyScope(tx, workspaceId, focus, fence);
+}
+
 export { jobReviewDigest } from '../job-runtime/review.js';
 
 function normalizeVersion(input: unknown) {
   const parsed = sourceSchema.safeParse(input);
-  if (!parsed.success || Buffer.byteLength(parsed.data.source) > 65536)
-    throw fieldError('the plan version is invalid or exceeds source limits');
+  if (!parsed.success) throw fieldError('the plan version is invalid');
+  if (Buffer.byteLength(parsed.data.source) > JOB_RUNTIME_LIMITS.sourceBytes)
+    throw fieldError('plan source exceeds 512 KiB');
   const version = parsed.data;
   try {
     checkInputSchema(version.inputSchema);
@@ -483,6 +499,22 @@ export class Jobs {
       version.grantCeiling.records.some((op) => !schema.visibleObjectIds.includes(op.objectTypeId))
     )
       throw fieldError('the plan grants an unavailable record type');
+    const fence = version.grantCeiling.fence;
+    if (
+      fence &&
+      ![...schema.objectsById.values()].some(
+        (object) =>
+          schema.visibleObjectIds.includes(object.id) &&
+          (!version.recordAction || object.id === version.recordAction.objectTypeId) &&
+          fence.family.every((key) =>
+            object.activeFields.some(
+              (field) =>
+                field.key === key && field.type === 'relation' && field.settings.targetObjectId,
+            ),
+          ),
+      )
+    )
+      throw fieldError('family fields must be active relations on the focus object');
     if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
       throw fieldError('a one-off version cannot run from a trigger');
     if (
@@ -821,6 +853,7 @@ export class Jobs {
         ? await lockJobFocus(tx, workspaceId, draft.focusRecordId)
         : null;
     if (isOneOff && draft.focusRecordId && !focus) throw notFound('job focus');
+    if (isOneOff) await checkFencedFocus(tx, workspaceId, focus, version.grantCeiling.fence);
     const isEdit = draft.kind === 'shared' && planId && !!plan.active_version_id;
     const routing = draft.kind === 'shared' ? draft.routing : undefined;
     const current = isEdit ? await currentRouting(tx, workspaceId, plan.id) : undefined;
@@ -852,6 +885,11 @@ export class Jobs {
     if (routingReview?.kind === 'replace' && !triggers.length)
       throw fieldError('a routing replacement needs at least one proposed rule');
     const preserved = routingReview?.kind === 'preserve' ? current?.triggers : undefined;
+    if (
+      version.grantCeiling.fence &&
+      (preserved ?? triggers).some(({ source }) => source.kind === 'schedule' && !source.records)
+    )
+      throw fieldError('a fenced schedule needs a record sweep');
     const inbound = inboundSource(triggers) ?? inboundSource(preserved);
     if (inbound) {
       const rules = preserved ?? triggers;
@@ -1123,7 +1161,7 @@ export class Jobs {
         artifact.sourceDigest !== validation.sourceDigest ||
         String(artifact.sdkVersion) !== validation.sdkVersion ||
         !/^[a-f0-9]{64}$/.test(artifact.sdkDigest) ||
-        Buffer.byteLength(artifact.javascript) > 131072 ||
+        Buffer.byteLength(artifact.javascript) > JOB_RUNTIME_LIMITS.compiledBytes ||
         createHash('sha256').update(artifact.javascript).digest('hex') !== artifact.compiledDigest
       ) {
         throw fieldError(
@@ -1889,6 +1927,8 @@ export class Jobs {
     const plan = await this.plan(tx, caller, planId, true);
     requireSharedVersion(plan, input.expectedVersionId, ['active', 'paused']);
     const version = await this.version(tx, caller.workspaceId, planId, input.expectedVersionId);
+    if (version.grant_ceiling.fence && source.kind === 'schedule' && !source.records)
+      throw fieldError('a fenced schedule needs a record sweep');
     if (input.mode === 'start') validateInput(inputSchema.parse(version.input_schema), {});
     if (input.mode === 'start' && (!version.consented_by || version.consent_withdrawn_at))
       throw conflict('job_consent_required', 'a start trigger needs a consenting member');
@@ -2143,6 +2183,7 @@ export class Jobs {
     const data = normalizedStartInput(version, input.input);
     const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job preview focus');
+    await checkFencedFocus(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
     await lockPlanRouting(tx, workspaceId, planId);
     if (access.oauth)
       await this.authoringAccess(
@@ -2248,6 +2289,7 @@ export class Jobs {
     await lockJobConfiguration(tx, caller.workspaceId);
     const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job focus');
+    await checkFencedFocus(tx, caller.workspaceId, focus, version.grant_ceiling.fence);
     const draft =
       plan.kind === 'one_off'
         ? await findJobDraft(tx, caller.workspaceId, { versionId: version.id })

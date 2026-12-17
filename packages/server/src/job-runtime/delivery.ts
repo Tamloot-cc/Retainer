@@ -209,6 +209,8 @@ export async function createJob(
     unavailable?: string;
   },
 ) {
+  if (input.authority.fence && !input.focusRecordId)
+    throw new AppError(422, 'job_fence_focus_required', 'a fenced job needs a focus record');
   const [job] = await tx<JobView[]>`with timing as (
     select clock_timestamp() as requested_at,${input.startAt?.at ?? null}::timestamptz as start_at
   )

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
-import type { JobPreviewEvidence } from './job-runtime.js';
+import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
@@ -36,7 +36,17 @@ const jobAccountBinding = z.strictObject({
   releaseDigest: z.string().min(1).optional(),
 });
 
+/** Optional focus-relative family fence, pinned as part of plan approval. */
+export const jobFenceSchema = z.strictObject({
+  family: z
+    .array(z.string().min(1).max(128))
+    .max(20)
+    .refine((keys) => new Set(keys).size === keys.length, 'family field keys must be distinct'),
+});
+export type JobFence = z.infer<typeof jobFenceSchema>;
+
 export const jobGrantCeiling = z.strictObject({
+  fence: jobFenceSchema.optional(),
   records: z
     .array(
       z.strictObject({
@@ -158,7 +168,10 @@ export const jobPlanVersionInput = z.strictObject({
   source: z
     .string()
     .min(1)
-    .max(64 * 1024),
+    .max(JOB_RUNTIME_LIMITS.sourceBytes)
+    .refine((source) => new TextEncoder().encode(source).length <= JOB_RUNTIME_LIMITS.sourceBytes, {
+      message: 'plan source exceeds 512 KiB',
+    }),
   inputSchema: jsonObject,
   grantCeiling: jobGrantCeilingInput,
   limits: jobLimits,

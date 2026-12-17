@@ -628,10 +628,12 @@ export class RetainerClient {
     );
   }
   ownCalendarCopy(entry: string, includeCancelled = false) {
-    return this.get<{ calendar: string; sourceItemId: string; generation: number }>(
-      `/v1/extensions/calendar/entries/${encodeURIComponent(entry)}/copy`,
-      { includeCancelled },
-    );
+    return this.get<{
+      calendar: string;
+      sourceItemId: string;
+      generation: number;
+      familyEmails?: string[];
+    }>(`/v1/extensions/calendar/entries/${encodeURIComponent(entry)}/copy`, { includeCancelled });
   }
   calendarGuestEmails(records: string[]) {
     return this.post<{ emails: string[] }>('/v1/extensions/calendar/guest-emails', { records });

@@ -115,7 +115,13 @@ const busy = (workspaceId: string, calendarId: string, item: string, start: stri
 
 /** One plan, one started job and its claimed run, with or without the calendar grant. */
 async function calendarJob(
-  options: { calendar?: boolean; agent?: boolean; source?: string; world?: World } = {},
+  options: {
+    calendar?: boolean;
+    agent?: boolean;
+    source?: string;
+    world?: World;
+    focus?: string;
+  } = {},
 ) {
   const world = options.world ?? (await workspace());
   const { workspaceId, owner, sql } = world;
@@ -153,6 +159,7 @@ async function calendarJob(
     inputSchema,
     grantCeiling: {
       records: [],
+      ...(options.focus ? { fence: { family: [] } } : {}),
       model: agent,
       ...(options.calendar ? { calendar: true as const } : {}),
       tools: [],
@@ -181,7 +188,11 @@ async function calendarJob(
     sdkVersion: version.sdk_version,
     artifact,
   });
-  const input = { expectedVersionId: version.id, input: {} };
+  const input = {
+    expectedVersionId: version.id,
+    input: {},
+    ...(options.focus ? { focusRecordId: options.focus } : {}),
+  };
   const approval = await api.prepare(owner, plan.id, input);
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof: approval.approvalProof }, 'start'))
@@ -545,4 +556,17 @@ it('does not offer the job’s agent get_calendar when the plan lacks the grant'
     ok: false,
     error: { code: 'tool_not_available' },
   });
+});
+
+it('forces calendar availability to busy-only when a focused job has a family fence', async () => {
+  const world = await workspace();
+  const own = await memberCalendar(world, world.owner.userId);
+  await meetings(world, own);
+  const focus = await createRecord(world.sql, world.owner, 'person', { name: 'Fictional patient' });
+  const job = await calendarJob({ world, calendar: true, focus: focus.id });
+  const result = (await read(job, { busyOnly: false })) as Result;
+  expect(result.calendars[0]?.entries).toBeUndefined();
+  expect(result.calendars[0]?.busy).toHaveLength(2);
+  expect(result.availability[0]?.coverage).toBe('complete');
+  expect(JSON.stringify(result)).not.toContain('Planning with Dana');
 });
