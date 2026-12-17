@@ -115,6 +115,35 @@ export async function resolveFamilyScope(
   };
 }
 
+/** A CRM writer can change a relation while a job waits for a record lock.
+ * Lock the cited source first, then the family relation owners and the
+ * destination, and resolve the scope again before installing its policies.
+ */
+export async function lockFamilyWriteScope(
+  tx: Tx,
+  lease: JobLease,
+  id?: string,
+  source?: string,
+): Promise<FamilyScope | null> {
+  const before = await familyScope(tx, lease);
+  if (!before) return null;
+  if (id) requireFamilyRecord(before, id);
+  if (source) {
+    requireFamilyRecord(before, source);
+    await tx`select id from records where workspace_id=${lease.workspaceId} and id=${source}
+      for no key update`;
+  }
+  const ids = id ? [...before.family, id] : before.family;
+  await tx`select id from records where workspace_id=${lease.workspaceId} and id=any(${ids}::uuid[])
+    order by id for no key update`;
+  const scope = await familyScope(tx, lease);
+  if (!scope || scope.family.some((member) => !before.family.includes(member)))
+    throw fenceRefusal('the family changed while the write was waiting');
+  if (id) requireFamilyRecord(scope, id);
+  if (source) requireFamilyRecord(scope, source);
+  return scope;
+}
+
 export async function restrictFamily(tx: Tx, scope: FamilyScope) {
   await tx`select set_config('app.job_fence_ids', ${scope.records.join(',')}, true),
     set_config('app.job_fence_active', '1', true)`;

@@ -6,9 +6,8 @@ import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import {
   checkFamilyWrite,
-  familyScope,
   fenceRefusal,
-  requireFamilyRecord,
+  lockFamilyWriteScope,
   restrictFamily,
 } from '../job-runtime/family-fence.js';
 import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
@@ -97,7 +96,7 @@ export function jobRecordActions(sql: Sql) {
               'create events through an approved event tool',
             );
           const writes = prepareValues(object, values, input.id ? 'update' : 'create');
-          const scope = await familyScope(tx, lease);
+          const scope = await lockFamilyWriteScope(tx, lease, input.id, input.source);
           let createdId: string | undefined;
           if (scope) {
             checkFamilyWrite(scope, context.schema, object.id, input.id, writes);
@@ -206,11 +205,8 @@ async function remember(
           await guard?.(tx);
           return reserved;
         }
-        const scope = await familyScope(tx, lease);
-        if (scope) {
-          requireFamilyRecord(scope, input.id);
-          await restrictFamily(tx, scope);
-        }
+        const scope = await lockFamilyWriteScope(tx, lease, input.id, input.source);
+        if (scope) await restrictFamily(tx, scope);
         const plan = await planRemember(tx, context, input.id, {
           text: input.text,
           ...(input.source ? { source: input.source } : {}),

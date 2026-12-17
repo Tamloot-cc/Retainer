@@ -56,14 +56,14 @@ import { Jobs } from '../../src/jobs/service.js';
 import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { createModelProxy } from '../../src/model/proxy.js';
-import { createRecord, withWrite } from '../../src/records/service.js';
+import { createRecord, patchRecord, withWrite } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { VERSION } from '../../src/version.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { type Received, testRunTokens } from '../helpers/model.js';
 
@@ -2468,6 +2468,34 @@ it('limits a focused job to one family, including related records, evidence and 
   expect(
     await inWorkspace(sql, workspaceId, (tx) => tx`select id from records where id=${stranger}`),
   ).toEqual([{ id: stranger }]);
+  // An ordinary CRM patch may move a task while a fenced write waits on its row.
+  const racingTask = await makeTask(focus);
+  const held = await holdLock(
+    db,
+    (tx) => tx`select id from records where id=${racingTask} for no key update`,
+  );
+  try {
+    const moved = patchRecord(sql, owner, racingTask, { values: { person: stranger } });
+    await lockWaiters(db, 1);
+    const waiting = write(
+      'task',
+      'racing',
+      'records.patch',
+      'task',
+      { title: 'Forbidden' },
+      racingTask,
+    ).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await lockWaiters(db, 2);
+    await held.release();
+    await moved;
+    expect(await waiting).toMatchObject({ error: { code: 'job_family_fence' } });
+    expect(await get('task', racingTask)).toBeNull();
+  } finally {
+    await held.release();
+  }
   // Provider rules are exercised against real family and booking records.
   const bookingEntry = async (id: string) => {
     const entry = await createRecord(sql, owner, 'calendarEntry', {
