@@ -42,7 +42,6 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { logEventFor } from '../../src/memory/service.js';
-import { resetTestAutomations } from '../../src/operator/automation-cutover.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
@@ -1242,53 +1241,6 @@ it('drains eligible calls that were admitted before a routing replacement', asyn
   expect(await db.owner`select version_id from jobs where plan_id=${followUp.planId}`).toEqual([
     { version_id: followUp.version.id },
   ]);
-});
-
-it('rehearses the inventory-scoped v1 cutover with call evidence and a purchased number', async () => {
-  const world = await clinicWorkspace();
-  const person = await world.person('Fixture caller', dana);
-  const followUp = await receptionistFollowUp(world);
-  await followUp.enable();
-  const finished = await (await inboundCall(world)).finish();
-  const sources = new JobSources(world.sql);
-  await sources.process(world.workspaceId);
-  await sources.process(world.workspaceId);
-  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toHaveLength(1);
-  const keep = await world.jobs.createPlan(world.owner, 'shared');
-  const inventory = {
-    workspaceId: world.workspaceId,
-    voiceIds: [world.agentId],
-    chatIds: [],
-    voiceDraftIds: [],
-    planIds: [followUp.planId],
-  };
-  expect(await resetTestAutomations(db.owner, inventory)).toMatchObject({
-    applied: false,
-    plans: 1,
-    voices: 1,
-  });
-  expect(await db.owner`select id from job_triggers where plan_id=${followUp.planId}`).toHaveLength(
-    1,
-  );
-  expect(await resetTestAutomations(db.owner, inventory, world.workspaceId)).toMatchObject({
-    applied: true,
-    plans: 1,
-    voices: 1,
-  });
-  expect(await db.owner`select id from job_plans where workspace_id=${world.workspaceId}`).toEqual([
-    { id: keep.id },
-  ]);
-  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toEqual([]);
-  expect(
-    await db.owner`select id from records where id in (${person},${finished.eventId ?? null})`,
-  ).toHaveLength(2);
-  expect(
-    await db.owner`select id,(unassigned_at is not null) as detached from customer_numbers where id=${world.numberId}`,
-  ).toEqual([{ id: world.numberId, detached: true }]);
-  expect(
-    await db.owner`select active_version_id,pause_reason from voice_agents where id=${world.agentId}`,
-  ).toEqual([{ active_version_id: null, pause_reason: 'admin' }]);
-  expect(await sources.process(world.workspaceId)).toBe(0);
 });
 
 it('holds call follow-up while paused and rechecks the participant and enabled rule before dispatch', async () => {

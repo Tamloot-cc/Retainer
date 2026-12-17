@@ -73,7 +73,7 @@ export async function purgeJobPlan(
   return inWorkspace(sql, workspace.id, (tx) => purgeJobPlanInTransaction(tx, workspace, input));
 }
 
-export async function purgeJobPlanInTransaction(
+async function purgeJobPlanInTransaction(
   tx: Tx,
   workspace: { id: string; name: string; slug: string },
   input: { plan: string; confirmWorkspace?: string },
