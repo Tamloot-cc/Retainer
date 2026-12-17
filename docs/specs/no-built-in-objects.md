@@ -1,7 +1,9 @@
 # Workspaces without built-in objects
 
-Status: accepted, 2026-11-22; revised after five review rounds, then the
-`closed` mark was dropped for linked records. Amends
+Status: **built**, 2026-11-23 (#154, #157). Later changes win where they
+differ: Last Contact was removed, a destination may wait instead of blocking an
+install, and upgrades apply without a review
+([extensions-simple-access.md](extensions-simple-access.md)). Amends
 [ARCHITECTURE.md](../../ARCHITECTURE.md) 1.1 (protection), 3 (seeding and
 upgrades), 3.1 (base objects and templates) and 6.2 (`get_context`);
 [extensions.md](extensions.md) §6 and §7 (contributions and installation),

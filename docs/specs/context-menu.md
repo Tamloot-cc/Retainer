@@ -1,6 +1,6 @@
 # Right-click menu for records: spec
 
-Status: **proposed**, 2026-11-28. Prior art: Twenty's right-click menu
+Status: **built**, 2026-11-28 (#220, #221). Prior art: Twenty's right-click menu
 ([§8](#8-prior-art-twenty)), read in `~/Development/twenty` at `037adf06b`.
 
 This spec amends:

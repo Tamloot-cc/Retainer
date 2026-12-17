@@ -9,7 +9,7 @@ git clone https://github.com/Tamloot-cc/Retainer.git
 cd Retainer
 docker compose -f docker/compose.yml up --build -d
 curl localhost:8787/health
-# {"status":"ok","version":"0.1.0","database":"ok"}
+# {"status":"ok","version":"…","database":"ok"}
 ```
 
 On startup, Retainer applies pending migrations, then starts the server. On first boot it creates `Default` and prints its admin API key once.
@@ -130,7 +130,7 @@ On the public voice origin, proxy `/browser` and `/twilio` to the voice
 container. Preserve the WebSocket upgrade and forward `X-Twilio-Signature`
 on `/twilio`. The incoming call webhook goes to the API origin.
 
-Once a workspace admin publishes a voice agent, use Twilio Console to
+Once a workspace editor or admin publishes a voice agent, use Twilio Console to
 select a voice-capable number in your account and set **A call comes in**
 to **Webhook**, **HTTP POST**, and
 `https://retainer.example/voice-agents/hooks/twilio/call`. Substitute

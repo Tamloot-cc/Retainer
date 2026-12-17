@@ -1,10 +1,7 @@
 # Member connections and the Tamloot extension: implementation spec
 
-Status: implemented and locally verified, 2026-11-13. Member connections,
-managed tasks and the Tamloot bundle are complete on this branch. Build,
-typecheck, lint, the full test suite (1,340 server tests), release artifact
-checks and all 71 browser tests passed. Hosted rollout and a real-key test
-remain out of scope. `forget` and its erasure hooks were removed on
+Status: **built** and live on hosted, 2026-11-13. Member connections,
+managed tasks and the Tamloot bundle are complete. `forget` and its erasure hooks were removed on
 2026-11-29 ([remove-forget.md](remove-forget.md)); the test plan keeps them
 as history.
 Implements the product spec

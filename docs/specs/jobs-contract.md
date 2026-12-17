@@ -1,12 +1,12 @@
 # Jobs implementation contract
 
-Proposed for PR 1 of [Jobs](jobs.md). This document defines the database,
-HTTP and sandbox interfaces for the first engine. PR 1 ships the fixed-step
+Status: **built** (#346 onward). The database, HTTP and sandbox interfaces of
+[Jobs](jobs.md). PR 1 shipped the fixed-step
 path, including a typed model call and a Gmail send for “email me a summary
-when a task moves to Done.” PR 2 adds the blocking agent call and the Start
+when a task moves to Done.” PR 2 added the blocking agent call and the Start
 card on the same admission and effect contracts.
 
-[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) proposes the
+[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) describes the
 shared preparation and browser review flow for new plans and revisions.
 
 Updated on 2026-12-10 for the [Jobs upgrade](jobs-upgrade.md): §1, §2 and

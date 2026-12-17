@@ -44,8 +44,7 @@ managed-source attestation continue to require a leased hosted invocation.
 See [standalone app connections](../../docs/standalone-apps.md) for registration,
 consent, SDK usage, credential rotation and source-write boundaries.
 
-See `docs/specs/extensions.md` for the full acceptance specification and
-`docs/specs/extensions-implementation.md` for outstanding delivery phases.
+See `docs/specs/extensions.md` for the design.
 
 ## Configure on the installed release
 

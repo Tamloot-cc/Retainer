@@ -81,7 +81,7 @@ fence.
 | Never      | The plan and agent cannot create family members, change email or phone fields, family links or whom a record belongs to |
 | Recipients | Every address or number reached is on a family record: email, reply, WhatsApp, calendar guests                |
 | Calendar   | Free and busy times and coverage. No titles, guests or entry IDs. Only the family's own bookings can be moved |
-| Other      | A tool or operation with no fence rule is refused                                                             |
+| Other      | A tool or operation with no fence rule is refused. Phone calls have none, so a fenced job cannot place one    |
 
 The "Never" row matters: an agent that can edit an email address or a parent link
 can widen its own fence.

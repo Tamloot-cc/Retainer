@@ -1,4 +1,10 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Schema</title>
+<meta name="claude:search" content="How a Retainer workspace's schema works: the workspace designs its own objects, and only the calendar and memory profiles are built in. Covers templates, the contact and conversation bindings, linked records, and how extensions bind to whatever objects exist. Also covers installs, waiting destinations, automatic upgrades and the rules that keep a plan valid.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -127,8 +133,6 @@ svg .bar-alt { fill: var(--ws-line); }
 .track p { font-size: 0.86rem; color: var(--muted); }
 @media (max-width: 760px) { .track { grid-template-columns: 1fr; } }
 .chip { display: inline-block; align-self: flex-start; font-size: 0.72rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid; }
-.chip.pr1 { color: var(--accent); border-color: var(--trusted-line); background: var(--trusted); }
-.chip.pr2 { color: var(--plan); border-color: var(--plan); background: var(--surface); }
 .chip.ws { color: var(--ws-ink); border-color: var(--ws-line); background: var(--ws); }
 .chip.closed { color: var(--good); border-color: var(--good); background: var(--surface); }
 .chip.open { color: var(--plan); border-color: var(--plan); background: var(--surface); }
@@ -217,30 +221,31 @@ svg .bar-alt { fill: var(--ws-line); }
 .layer { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
 </style>
+</head>
+<body>
 
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · schema design</span>
-    <h1>Retainer schema: no built-in objects</h1>
-    <p class="lead">Retainer used to expect four built-in objects in every workspace, and its own features and every extension found them by fixed IDs. That is gone. The workspace's schema is its own, core gives no field a special meaning, and each extension writes through an approved plan of where its data goes.</p>
+    <h1>Retainer schema: the workspace's own objects</h1>
+    <p class="lead">A workspace designs its own CRM objects, in its own words. Retainer builds in only the calendar and two memory profiles. It asks the workspace where contacts and conversations live, and each extension keeps a plan of where its data goes.</p>
     <div class="status">
-      <span>Spec <b>docs/specs/no-built-in-objects.md</b></span>
-      <span>Status <b>shipped in #154 and #157</b></span>
-      <span>Reviewed <b>5 rounds, Claude Code + Codex</b></span>
-      <span>Updated <b>2026-12-03</b></span>
+      <span>Source <b>ARCHITECTURE.md sections 1 to 3</b></span>
+      <span>Specs <b>no-built-in-objects.md, minimal-workspace-schema.md, extensions-simple-access.md</b></span>
+      <span>Updated <b>2026-12-17</b></span>
     </div>
     <nav class="map" aria-label="Sections">
       <a href="#picture">1. Big picture</a>
-      <a href="#why">2. What broke</a>
-      <a href="#moves">3. Three changes</a>
+      <a href="#why">2. What broke before</a>
+      <a href="#moves">3. Four ideas</a>
       <a href="#workspace" class="sub">4. Workspaces and templates</a>
-      <a href="#open" class="sub">5. Linked records</a>
-      <a href="#bindings" class="sub">6. Bindings</a>
-      <a href="#review" class="sub">7. Install review</a>
-      <a href="#plan" class="sub">8. The plan over time</a>
-      <a href="#runtime" class="sub">9. At run time</a>
-      <a href="#delivery">10. How it shipped</a>
-      <a href="#history">11. How it was reviewed</a>
+      <a href="#native" class="sub">5. Contacts and conversations</a>
+      <a href="#open" class="sub">6. Linked records</a>
+      <a href="#bindings" class="sub">7. Extension bindings</a>
+      <a href="#review" class="sub">8. Install and approve</a>
+      <a href="#plan" class="sub">9. The plan over time</a>
+      <a href="#runtime" class="sub">10. At run time</a>
+      <a href="#delivery">11. How it changed</a>
     </nav>
   </header>
 
@@ -248,10 +253,10 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="picture">
     <span class="eyebrow">1 · Big picture</span>
     <h2>Who decides the schema</h2>
-    <p class="prose">Before #157, Retainer assumed four objects existed. Now the agent designs the schema, and Retainer and its extensions adapt to it.</p>
+    <p class="prose">Retainer once assumed four objects existed. Now a person or their agent designs the schema, and Retainer and its extensions adapt to it.</p>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 400" role="img" aria-label="Before: Retainer core and extensions found Person, Company, Task and Conversation by fixed IDs; agent-made objects sat beside them. Now: the workspace has only its own objects; core lists linked records in any object, and each extension writes through an installation plan the admin approved.">
+      <svg viewBox="0 0 960 400" role="img" aria-label="Before: Retainer core and extensions found Person, Company, Task and Conversation by fixed IDs; agent-made objects sat beside them. Now: the CRM objects are the workspace's own. Core builds in the calendar and memory profiles, is told which object holds contacts and which event type holds conversations, and lists linked records in any object. Each extension writes through an installation plan.">
         <defs>
           <marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="h1f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-fixed"/></marker>
@@ -297,12 +302,12 @@ svg .bar-alt { fill: var(--ws-line); }
         <line x1="140" y1="100" x2="270" y2="184" class="arrow-fixed" marker-end="url(#h1f)"/>
         <line x1="330" y1="100" x2="200" y2="184" class="arrow-fixed" marker-end="url(#h1f)"/>
         <line x1="380" y1="100" x2="395" y2="184" class="arrow-fixed" marker-end="url(#h1f)"/>
-        <text x="148" y="134" class="small">find by fixed ID</text>
+        <text x="196" y="122" class="small">find by fixed ID</text>
 
         <!-- now -->
         <rect x="500" y="40" width="200" height="58" rx="8" class="b-trusted"/>
         <text x="600" y="64" text-anchor="middle">Retainer core</text>
-        <text x="600" y="82" text-anchor="middle" class="small">no object has a special meaning</text>
+        <text x="600" y="82" text-anchor="middle" class="small">told where contacts live</text>
         <rect x="740" y="40" width="204" height="58" rx="8" class="b-ext"/>
         <text x="842" y="64" text-anchor="middle">Extensions</text>
         <text x="842" y="82" text-anchor="middle" class="small">declare bindings, own words</text>
@@ -312,7 +317,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <line x1="842" y1="100" x2="842" y2="116" class="arrow-plan" marker-end="url(#h1p)"/>
 
         <rect x="500" y="176" width="444" height="208" rx="12" class="z-ws"/>
-        <text x="514" y="198" class="zlabel">WORKSPACE · THE AGENT'S DESIGN</text>
+        <text x="514" y="198" class="zlabel">WORKSPACE</text>
         <rect x="514" y="212" width="98" height="64" rx="8" class="b-ws"/>
         <text x="563" y="238" text-anchor="middle">contact</text>
         <text x="563" y="258" text-anchor="middle" class="tiny">any name</text>
@@ -325,23 +330,23 @@ svg .bar-alt { fill: var(--ws-line); }
         <rect x="832" y="212" width="98" height="64" rx="8" class="b-ws"/>
         <text x="881" y="238" text-anchor="middle">deal</text>
         <text x="881" y="258" text-anchor="middle" class="tiny">any stages</text>
-        <text x="514" y="304" class="small">every object is the workspace's own: no fixed IDs, nothing protected</text>
-        <text x="514" y="324" class="small">core lists what links to a record; the agent judges it</text>
+        <text x="514" y="304" class="small">the workspace names and shapes all of these</text>
+        <text x="514" y="324" class="small">built in beside them: calendar entry, two memory profiles</text>
 
         <path d="M600,100 C600,150 600,180 640,208" class="arrow" marker-end="url(#h1)"/>
-        <text x="508" y="146" class="small">lists linked records,</text>
-        <text x="508" y="160" class="small">in any object</text>
+        <text x="508" y="146" class="small">lists linked</text>
+        <text x="508" y="160" class="small">records</text>
         <line x1="800" y1="160" x2="676" y2="208" class="arrow-plan" marker-end="url(#h1p)"/>
         <line x1="820" y1="160" x2="775" y2="208" class="arrow-plan" marker-end="url(#h1p)"/>
         <line x1="760" y1="160" x2="580" y2="208" class="arrow-plan" marker-end="url(#h1p)"/>
-        <text x="760" y="366" class="plantxt" style="font-size:11px">an admin approved where each goes</text>
+        <text x="760" y="366" class="plantxt" style="font-size:11px">where each output goes</text>
       </svg>
       </div>
       <div class="legend">
         <span><i class="sw" style="background:var(--trusted)"></i>Retainer core</span>
         <span><i class="sw" style="background:var(--ext)"></i>Extension</span>
         <span><i class="sw" style="background:var(--ws)"></i>The workspace's own schema</span>
-        <span><i class="sw" style="background:var(--plan-bg);border:1px solid var(--plan)"></i>Approved installation plan</span>
+        <span><i class="sw" style="background:var(--plan-bg);border:1px solid var(--plan)"></i>Installation plan</span>
         <span><i class="sw" style="border:2px solid var(--fg)"></i>Built-in, found by fixed ID</span>
       </div>
     </div>
@@ -359,41 +364,37 @@ svg .bar-alt { fill: var(--ws-line); }
       <div class="panel next">
         <span class="tag">Now</span>
         <ul class="ticks dot">
-          <li><span>No built-ins. The four are the <code>starter</code> template</span></li>
-          <li><span>Core reads structure only: relations, field types. Open tasks are now linked records</span></li>
-          <li><span>Extensions name nothing; each installation holds a plan</span></li>
-          <li><span>A person approves every plan. A model may propose one</span></li>
+          <li><span>Person, Company, Task and Conversation are the <code>starter</code> template, not built-ins</span></li>
+          <li><span>The workspace declares two bindings: its contact object and its conversation event type</span></li>
+          <li><span>Extensions name no workspace object; each installation holds a plan</span></li>
+          <li><span>A person approves what an extension adds to objects it didn't create. A model may suggest it</span></li>
         </ul>
       </div>
+    </div>
+
+    <h3>What a schema is made of</h3>
+    <div class="cards3">
+      <div class="dcard"><span class="q">Objects</span><p>Rows in <code>object_types</code>. An <b>entity</b> has state people change. An <b>event</b> happened and is cited as evidence. <b>Calendar</b> is a third class with one built-in type.</p></div>
+      <div class="dcard"><span class="q">Fields</span><p>Rows in <code>fields</code>, of 16 types. Each has a permanent key, which is how <code>records.data</code> stores its value, so a rename never touches data.</p></div>
+      <div class="dcard"><span class="q">Changes</span><p>All go through the schema engine. Additive ones apply at once. Destructive ones, such as a rename or delete, need a person with <code>admin</code>.</p></div>
     </div>
   </section>
 
   <!-- 2 -->
   <section id="why">
-    <span class="eyebrow">2 · What broke</span>
-    <h2>Installing Tamloot in a workspace designed from scratch</h2>
-    <p class="prose">This is what started the change. The Co-Retainer test workspace was designed by its agent. It had a <code>task</code> object, but not <em>the</em> built-in Task.</p>
+    <span class="eyebrow">2 · What broke before</span>
+    <h2>Built-ins failed in a workspace designed from scratch</h2>
+    <p class="prose">This is what started the change, in November 2026. An agent had designed a workspace with a <code>task</code> object, but not <em>the</em> built-in Task.</p>
     <div class="chain">
-      <div class="node w">New hosted workspace<small>no built-ins seeded</small></div>
+      <div class="node w">New workspace<small>no built-ins seeded</small></div>
       <span class="arr">→</span>
       <div class="node w">Agent builds <code>task</code>, <code>person</code>…<small>same names, new IDs</small></div>
       <span class="arr">→</span>
-      <div class="node e">Tamloot install<small>adds a field to the built-in Task's ID</small></div>
+      <div class="node e">Extension install<small>adds a field to the built-in Task's ID</small></div>
       <span class="arr">→</span>
       <div class="node x">"the schema change is invalid"<small>that ID doesn't exist here</small></div>
     </div>
-    <div class="tablewrap">
-      <table>
-        <thead><tr><th>Also quietly off in that workspace</th><th>Needed</th><th>Code, before the change</th></tr></thead>
-        <tbody>
-          <tr><th>Open tasks in <code>get_context</code></th><td>Task, its status, <code>done</code></td><td><code>retrieval/context.ts:200</code></td></tr>
-          <tr><th>Open-task count on the record page</th><td>Task, its status</td><td><code>reads/records.ts:151</code></td></tr>
-          <tr><th>Creating people from sources</th><td>Person and its emails</td><td><code>sources/service.ts:628</code></td></tr>
-          <tr><th>Gmail matching and contact additions</th><td>Person; Conversation with <code>email</code></td><td><code>sources/gmail.ts:43</code></td></tr>
-          <tr><th>Every extension we ship</th><td>Person, Company, Task or Conversation</td><td><code>runner/src/*-contract.ts</code></td></tr>
-        </tbody>
-      </table>
-    </div>
+    <p class="prose">Open tasks, contact matching and every extension looked for the same fixed IDs, so they were quietly off too.</p>
     <h3>Options considered</h3>
     <div class="cards3">
       <div class="dcard">
@@ -409,33 +410,35 @@ svg .bar-alt { fill: var(--ws-line); }
       <div class="dcard">
         <span class="q">Nothing built in</span>
         <span class="chip closed">Chosen</span>
-        <p>Core gives no field a special meaning. Extensions bind to whatever the workspace has, through a plan a person approves.</p>
+        <p>The CRM objects belong to the workspace. Extensions bind to whatever it has. Two weeks later, two native bindings were added so recording and voice agents know where to write.</p>
       </div>
     </div>
   </section>
 
   <!-- 3 -->
   <section id="moves">
-    <span class="eyebrow">3 · The three changes</span>
-    <h2>Three changes. The rest of the page goes one layer deeper on each.</h2>
-    <ol class="track">
+    <span class="eyebrow">3 · Four ideas</span>
+    <h2>Four ideas. The rest of the page goes one layer deeper on each.</h2>
+    <ol class="track" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
       <li class="z-ws">
         <span class="n">1 · section 4</span>
-        <h3>Built-ins became a template</h3>
-        <p>New workspaces start empty. <code>starter</code> holds Person, Company, Task, Conversation as ordinary objects, applied once, only to an empty workspace.</p>
-        <span class="chip pr2">#157</span>
+        <h3>Templates, not built-ins</h3>
+        <p>A workspace starts with no CRM objects. <code>starter</code> holds Person, Company, Task and Conversation as ordinary objects, copied once.</p>
       </li>
       <li class="z-t">
         <span class="n">2 · section 5</span>
-        <h3>Open tasks became linked records</h3>
+        <h3>Two native bindings</h3>
+        <p>The workspace says which object holds contacts and which event type holds conversations. Recording, AI notes and voice agents use that.</p>
+      </li>
+      <li class="z-t">
+        <span class="n">3 · section 6</span>
+        <h3>Linked records</h3>
         <p>Every record linked to this one, in any object, with its select values. The agent decides what's open.</p>
-        <span class="chip pr1">#154</span>
       </li>
       <li class="z-p">
-        <span class="n">3 · sections 6 to 9</span>
+        <span class="n">4 · sections 7 to 10</span>
         <h3>Extensions bind through a plan</h3>
-        <p>An extension declares what it reads and writes in its own words. Each installation holds an approved plan of where that goes.</p>
-        <span class="chip pr2">#157</span>
+        <p>An extension declares what it reads and writes in its own words. Each installation holds a plan of where that goes.</p>
       </li>
     </ol>
   </section>
@@ -444,17 +447,17 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="workspace">
     <span class="eyebrow">4 · Layer: workspaces and templates</span>
     <h2>A template is a one-time copy onto an empty workspace</h2>
-    <p class="prose">After that, the schema belongs to the workspace. Releases never change it, and templates are designs an agent can borrow from. There are six: <code>starter</code>, and <code>sales</code>, <code>services</code>, <code>clinic</code>, <code>real_estate</code> and <code>recruiting</code>, which each extend Starter. Hosted sign-up offers a template when the workspace is created.</p>
+    <p class="prose">After that, the objects belong to the workspace. Releases never change them, and templates are designs an agent can borrow from. There are six: <code>starter</code>, and <code>sales</code>, <code>services</code>, <code>clinic</code>, <code>real_estate</code> and <code>recruiting</code>, which each extend it. Clinic and Real estate leave out Company, and Clinic calls Person "Patient".</p>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 250" role="img" aria-label="A new workspace has only hidden types. Either a person chooses a template at creation, applied on the trusted path, or an agent's apply_template becomes a proposal an admin approves, re-checked for emptiness at approval. Or the agent designs from scratch. Afterwards the schema is the workspace's own; only approved changes alter it, and upgrades touch hidden types only.">
+      <svg viewBox="0 0 960 250" role="img" aria-label="A new workspace has only the calendar entry and two hidden memory profiles. Either a person chooses a template at creation, applied on the trusted path, or an agent's apply_template becomes a proposal an admin approves, re-checked for emptiness at approval. Or the agent designs from scratch. Afterwards the schema is the workspace's own; only approved changes alter it, and upgrades touch built-in types only.">
         <defs>
           <marker id="h4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
         <rect x="16" y="86" width="170" height="78" rx="10" class="b-ws"/>
         <text x="101" y="114" text-anchor="middle">New workspace</text>
-        <text x="101" y="134" text-anchor="middle" class="small">hidden types only</text>
-        <text x="101" y="150" text-anchor="middle" class="small">(notes, memory)</text>
+        <text x="101" y="134" text-anchor="middle" class="small">calendar entry,</text>
+        <text x="101" y="150" text-anchor="middle" class="small">memory profiles</text>
 
         <rect x="300" y="16" width="250" height="58" rx="8" class="b-trusted"/>
         <text x="425" y="40" text-anchor="middle">Template chosen at creation</text>
@@ -464,7 +467,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <text x="425" y="138" text-anchor="middle" class="small">a proposal · emptiness re-checked at approval</text>
         <rect x="300" y="176" width="250" height="58" rx="8" class="b-dash"/>
         <text x="425" y="200" text-anchor="middle">Agent designs from scratch</text>
-        <text x="425" y="218" text-anchor="middle" class="small">propose_schema_change, approved</text>
+        <text x="425" y="218" text-anchor="middle" class="small">propose_schema_change, then approval</text>
 
         <line x1="188" y1="112" x2="298" y2="46" class="arrow" marker-end="url(#h4)"/>
         <line x1="188" y1="125" x2="298" y2="125" class="arrow" marker-end="url(#h4)"/>
@@ -472,25 +475,25 @@ svg .bar-alt { fill: var(--ws-line); }
 
         <rect x="660" y="76" width="284" height="98" rx="10" class="z-ws"/>
         <text x="802" y="104" text-anchor="middle" class="wstxt">The workspace's own schema</text>
-        <text x="802" y="126" text-anchor="middle" class="small">rename, reshape, delete anything</text>
+        <text x="802" y="126" text-anchor="middle" class="small">rename, reshape or delete objects</text>
         <text x="802" y="144" text-anchor="middle" class="small">only approved changes alter it</text>
-        <text x="802" y="162" text-anchor="middle" class="small">upgrades bring hidden types only</text>
+        <text x="802" y="162" text-anchor="middle" class="small">upgrades touch built-in types only</text>
         <line x1="552" y1="46" x2="658" y2="104" class="arrow" marker-end="url(#h4)"/>
         <line x1="552" y1="125" x2="658" y2="125" class="arrow" marker-end="url(#h4)"/>
         <line x1="552" y1="204" x2="658" y2="148" class="arrow" marker-end="url(#h4)"/>
       </svg>
       </div>
-      <p class="caption">A template on a workspace that already has any visible type is refused with <code>workspace_not_empty</code>, so name clashes and partial applies can't happen.</p>
+      <p class="caption">A template on a workspace that already has CRM objects is refused with <code>workspace_not_empty</code>, so name clashes and partial applies can't happen.</p>
     </div>
     <div class="tablewrap">
       <table>
         <thead><tr><th></th><th>Before</th><th>Now</th></tr></thead>
         <tbody>
-          <tr><th>New workspace</th><td class="was">Self-host: built-ins seeded. Hosted: "from scratch"</td><td class="now">Always empty apart from hidden types</td></tr>
+          <tr><th>New workspace</th><td class="was">Self-host: built-ins seeded. Hosted: "from scratch"</td><td class="now">Always the same: the calendar entry and two memory profiles</td></tr>
           <tr><th>Person, Company, Task, Conversation</th><td class="was">Built in, protected, fixed IDs</td><td class="now">The <code>starter</code> template: ordinary objects</td></tr>
           <tr><th>Other templates</th><td class="was">Add to the built-ins; refused in from-scratch workspaces</td><td class="now">Extend <code>starter</code>; applied whole, once, to an empty workspace</td></tr>
-          <tr><th>Template upgrades</th><td class="was">New template fields reach every workspace that applied it</td><td class="now">None. A release never changes visible schema</td></tr>
-          <tr><th>Protected elements</th><td class="was">Built-ins, <code>task.status</code>, <code>task.dueDate</code>, <code>done</code></td><td class="now">Hidden types and event title/summary only</td></tr>
+          <tr><th>Template upgrades</th><td class="was">New template fields reach every workspace that applied it</td><td class="now">None. A release never changes the workspace's objects</td></tr>
+          <tr><th>Protected elements</th><td class="was">Built-ins, <code>task.status</code>, <code>task.dueDate</code>, <code>done</code></td><td class="now">The calendar entry, the memory profiles, and every event type's title and summary</td></tr>
           <tr><th>Shared constants</th><td class="was"><code>BASE_OBJECT_IDS</code>, <code>baseObject</code> in <code>describe_schema</code></td><td class="now">Removed. Agents find objects by name and description</td></tr>
         </tbody>
       </table>
@@ -498,8 +501,41 @@ svg .bar-alt { fill: var(--ws-line); }
   </section>
 
   <!-- 5 -->
+  <section id="native">
+    <span class="eyebrow">5 · Layer: contacts and conversations</span>
+    <h2>The first schema names two destinations</h2>
+    <p class="prose">A clinic can keep Patients and Consultations, a recruiter Candidates and Interviews. Retainer still needs to know where a person's details go and where to log a call. The first change that adds a business object must declare both, or it is refused with a list of what is missing.</p>
+    <div class="two">
+      <div class="panel">
+        <span class="tag">contact</span>
+        <h3>An entity, such as <code>patient</code></h3>
+        <ul class="ticks dot">
+          <li><span>A name as its label, an <b>emails</b> field that is unique, and a <b>phones</b> field that isn't</span></li>
+          <li><span>Can be created from a name, an email or a phone alone</span></li>
+          <li><span>Optionally, a links field for LinkedIn profiles</span></li>
+        </ul>
+        <p class="sub">Used to match callers and guests, and to create a guest when the workspace allows it.</p>
+      </div>
+      <div class="panel">
+        <span class="tag">conversation</span>
+        <h3>An event type, such as <code>consultation</code></h3>
+        <ul class="ticks dot">
+          <li><span>One optional <b>text</b> field for long notes, apart from the title and summary</span></li>
+          <li><span>Can be logged with a title and no participants</span></li>
+        </ul>
+        <p class="sub">A recording becomes an event of this type, and AI notes fill the notes field later.</p>
+      </div>
+    </div>
+<pre><code>"workspaceBindings": {
+  "contact":      { "object": "patient", "emails": "personalEmail", "phones": "phoneNumbers" },
+  "conversation": { "object": "consultation", "notes": "visitNotes" }
+}</code></pre>
+    <p class="note">The engine stores stable IDs in <code>workspaces.workspace_bindings</code>, so renames keep them. A change that would break a binding is refused unless it supplies a valid replacement. Every template brings its own pair. Nothing is guessed from a name.</p>
+  </section>
+
+  <!-- 6 -->
   <section id="open">
-    <span class="eyebrow">5 · Layer: linked records</span>
+    <span class="eyebrow">6 · Layer: linked records</span>
     <h2>Retainer lists what links to a record. The agent judges it.</h2>
     <p class="prose">Open tasks, the read this replaced, needed Retainer to know which object holds tasks and which status means done. Linked records need neither: they list every record that points to this one, or that it points to, in any object, with its select values.</p>
 
@@ -539,31 +575,31 @@ svg .bar-alt { fill: var(--ws-line); }
       </div>
     </div>
 <pre><code>"linkedRecords": [
-  { "object": "task", "total": 3, "items": [
-      { "title": "Send SSO docs to Noa", "via": "company", "selects": { "status": "todo" } },
-      { "title": "Draft proposal",       "via": "company", "selects": { "status": "done" } } ] },
+  { "object": "task", "total": 2, "items": [
+      { "title": "Send SSO docs to Noa", "via": { "field": "company", "on": "linked" }, "selects": { "status": "todo" } },
+      { "title": "Draft proposal",       "via": { "field": "company", "on": "linked" }, "selects": { "status": "done" } } ] },
   { "object": "deal", "total": 1, "items": [
-      { "title": "Acme renewal", "via": "company", "selects": { "stage": "negotiation" } } ] }
+      { "title": "Acme renewal", "via": { "field": "company", "on": "linked" }, "selects": { "stage": "negotiation" } } ] }
 ]</code></pre>
-    <p class="note">A <code>closed</code> mark on select options was in the spec through five review rounds, then dropped: it added a schema concept, guide rules, template marks, a migration and an install check, only to tell Retainer what "done" means. The agent that designed the statuses already knows.</p>
+    <p class="note">Retainer has no notion of "done". The agent that designed the statuses already knows which ones are closed.</p>
   </section>
 
-  <!-- 6 -->
+  <!-- 7 -->
   <section id="bindings">
-    <span class="eyebrow">6 · Layer: extension bindings</span>
+    <span class="eyebrow">7 · Layer: extension bindings</span>
     <h2>Extensions speak their own words. The installation translates.</h2>
-    <p class="prose">An extension declares <strong>bindings</strong>: "meetings", "tasks", "people", with the fields and values it produces. Each installation stores where every binding goes in this workspace.</p>
+    <p class="prose">An extension declares <strong>bindings</strong>: "meetings", "tasks", "people", with the fields and values it produces. Each installation stores where its bindings go in this workspace. An extension that only offers tools, such as treg, has none.</p>
 
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 470" role="img" aria-label="Tamloot's bindings meeting, task and person, with their fields and values, map through the installation plan to Co-Retainer's conversation, task and contact objects. Status value open maps to todo and done maps to done. The person match field maps to a unique emails field.">
+      <svg viewBox="0 0 960 470" role="img" aria-label="Tamloot's bindings meeting, task and person, with their fields and values, map through the installation plan to one workspace's conversation, task and contact objects. Status value open maps to todo and done maps to done. The person match field maps to a unique emails field.">
         <defs>
           <marker id="h6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-plan"/></marker>
         </defs>
         <rect x="16" y="12" width="300" height="446" rx="12" class="z-ext"/>
         <text x="30" y="34" class="zlabel">TAMLOOT'S MANIFEST · ITS OWN WORDS</text>
         <rect x="644" y="12" width="300" height="446" rx="12" class="z-ws"/>
-        <text x="658" y="34" class="zlabel">CO-RETAINER · ITS OWN SCHEMA</text>
+        <text x="658" y="34" class="zlabel">ONE WORKSPACE · ITS OWN SCHEMA</text>
         <text x="480" y="34" text-anchor="middle" class="zlabel">INSTALLATION PLAN</text>
         <rect x="380" y="46" width="200" height="404" rx="10" class="z-plan"/>
 
@@ -629,32 +665,33 @@ svg .bar-alt { fill: var(--ws-line); }
         <text x="676" y="340" class="ttl" style="font-size:14px">contact</text>
         <text x="918" y="340" text-anchor="end" class="tiny">entity</text>
         <text x="676" y="364" class="mono">fullName</text>
-        <text x="676" y="388" class="mono">emails  <tspan class="tiny">made unique in the review</tspan></text>
-        <text x="676" y="410" class="mono">company  <tspan class="tiny">made optional in the review</tspan></text>
+        <text x="676" y="388" class="mono">emails  <tspan class="tiny">unique</tspan></text>
+        <text x="676" y="410" class="mono">company  <tspan class="tiny">not filled by Tamloot</tspan></text>
 
         <line x1="300" y1="340" x2="660" y2="340" class="arrow-plan" marker-end="url(#h6)"/>
         <text x="480" y="334" text-anchor="middle" class="small">existing object</text>
         <line x1="300" y1="360" x2="660" y2="360" class="arrow-plan" marker-end="url(#h6)"/>
         <line x1="300" y1="384" x2="660" y2="384" class="arrow-plan" marker-end="url(#h6)"/>
-        <text x="480" y="436" text-anchor="middle" class="plantxt" style="font-size:11px">approved by an admin</text>
+        <text x="480" y="436" text-anchor="middle" class="plantxt" style="font-size:11px">shown on the install screen</text>
       </svg>
       </div>
       <p class="caption">The names on the right are whatever the workspace chose. Tamloot never sees them in its manifest; it learns them at run time from the plan.</p>
     </div>
 
-    <h3>For each binding, the admin picks one</h3>
+    <h3>A binding goes one of three ways, or waits</h3>
     <div class="cards3">
-      <div class="dcard"><span class="q">Existing</span><p class="big">Use an object you have</p><p>Same class (entity or event). Hidden types, inverse relations, read-only and event core fields can't be bound.</p></div>
+      <div class="dcard"><span class="q">Existing</span><p class="big">Use an object you have</p><p>Of the same class, entity or event.</p></div>
       <div class="dcard"><span class="q">Create</span><p class="big">Make the suggested one</p><p>An ordinary workspace object, which you can reshape later. If the name is taken, the extension's name goes in front: <code>tamlootMeeting</code>, "Meetings (Tamloot)".</p></div>
-      <div class="dcard"><span class="q">Skip</span><p class="big">Leave it out</p><p>Optional bindings only. Whatever uses it stays off, for example Tamloot's tasks.</p></div>
+      <div class="dcard"><span class="q">Skip</span><p class="big">Leave it out</p><p>Whatever uses it stays off, for example Tamloot's tasks. An admin can also dismiss a single field.</p></div>
     </div>
+    <p class="note"><b>Waiting</b> means nobody has decided yet. The extension runs without that destination: its writes there are dropped, reads return nothing, and a trigger on it doesn't fire.</p>
 
     <div class="two">
       <div class="panel">
         <h3><code>owned</code>: structure only the extension defines</h3>
-        <p class="sub">Always created by the extension, as an installation contribution, never bound to something you already have. It says nothing about who may write values.</p>
+        <p class="sub">Always created by the extension, never bound to something you already have. The extension can add fields to it later without asking. A field can also be marked so only the extension writes it.</p>
         <ul class="ticks dot">
-          <li><span>Booking's <code>booking</code> object, once Booking is built (it is still a proposal)</span></li>
+          <li><span>No shipped extension uses it yet. The proposed Booking extension would, for its <code>booking</code> object</span></li>
         </ul>
       </div>
       <div class="panel">
@@ -663,55 +700,57 @@ svg .bar-alt { fill: var(--ws-line); }
           <li><span><b>Tamloot</b>: meeting, task (optional), person</span></li>
           <li><span><b>Granola</b>: meeting (url, medium, transcript), person</span></li>
           <li><span><b>Gmail</b>: email (medium = email), person, match only</span></li>
-          <li><span><b>Exa Enrichment</b> (<code>exa-enrichment</code>): company, domain as lookup; person (optional); details as fields</span></li>
-          <li><span><b>WhatsApp</b>: conversation (write, with Message medium); person (read, match existing contacts by phone)</span></li>
+          <li><span><b>Resend Inbox</b>: email, person (optional)</span></li>
+          <li><span><b>Exa enrichment</b>: company, with its website as lookup; person (optional); details as fields</span></li>
+          <li><span><b>WhatsApp</b>: conversation (write, with Message medium); person (read, to match contacts by phone)</span></li>
         </ul>
       </div>
     </div>
-    <p class="note">Every binding field, and every object and field a binding creates, needs a description (#189). The configure model reads them to pick destinations, and created ones become part of the workspace schema. A release published before this rule keeps running where it is installed, but nothing new is planned from it (<code>release_retired</code>).</p>
-  </section>
-
-  <!-- 7 -->
-  <section id="review">
-    <span class="eyebrow">7 · Layer: the install review</span>
-    <h2>Someone proposes, a person approves</h2>
-    <p class="prose">The model can suggest a plan. It never decides one. Approval commits the plan, the schema changes it needs, the grants and the triggers in one transaction.</p>
-    <div class="chain">
-      <div class="node e">1 · configure run<small>the extension's own code, may call the model, gives a reason per choice</small></div>
-      <span class="arr">or</span>
-      <div class="node t">2 · your agent<small>through <code>preview_extension</code>, shown as an agent proposal</small></div>
-      <span class="arr">or</span>
-      <div class="node w">3 · fixed default<small>an object with a matching name and fitting fields, else create, else skip</small></div>
-      <span class="arr">→</span>
-      <div class="node p">Admin reviews and approves<small>edits any choice first</small></div>
-    </div>
-
-    <h3>Four checks in the review</h3>
-    <div class="cards4">
-      <div class="dcard"><span class="q">Match field unique</span><p>When the plan creates people, the emails field must be unique. The review can include making it unique.</p><span class="chip ws">fixable in review</span></div>
-      <div class="dcard"><span class="q">Required fields covered</span><p>Every required field of an object the extension creates records in must be one it fills. The review can make others optional.</p><span class="chip ws">fixable in review</span></div>
-      <div class="dcard"><span class="q">No shared destinations</span><p>Two outputs can't write one field, and nothing writes the lookup field.</p><span class="chip muted">refused</span></div>
-      <div class="dcard"><span class="q">Eligible targets only</span><p>Hidden types, inverse relations, read-only fields and event core fields can't be bound.</p><span class="chip muted">refused</span></div>
-    </div>
-    <p class="note">The review never shows "the schema change is invalid" alone. Each problem is in plain words, next to the binding it concerns.</p>
+    <p class="note">Every binding field, and every object and field a binding creates, needs a description. A model reads them to suggest destinations, and created ones become part of the workspace schema. An older release without them keeps running where it is installed, but nothing new installs it (<code>release_retired</code>).</p>
   </section>
 
   <!-- 8 -->
+  <section id="review">
+    <span class="eyebrow">8 · Layer: install and approve</span>
+    <h2>One click installs. New destinations wait for an admin.</h2>
+    <p class="prose">Installing grants the extension access to the whole workspace, so there is no second approval to read or write. What still needs an admin is adding fields to objects the extension didn't create.</p>
+    <div class="chain">
+      <div class="node w">1 · Install screen<small>settings, an AI notice if it uses a model, and a proposed destination per binding</small></div>
+      <span class="arr">→</span>
+      <div class="node p">2 · An admin clicks Install<small>approves the destinations shown; the plan, schema changes and triggers commit together</small></div>
+      <span class="arr">→</span>
+      <div class="node e">3 · Configure run<small>for what still waits: the extension may ask a model, and gives a reason per suggestion</small></div>
+      <span class="arr">→</span>
+      <div class="node p">4 · The card asks<small>an admin approves, maps to a field you have, or dismisses</small></div>
+    </div>
+    <p class="note">The proposed default is an object with a matching name and fitting fields, else create, else skip. An agent can propose choices with <code>preview_extension</code>. Only a person with <code>admin</code> commits an install, and no suggestion applies itself. An extension that adds business objects needs the bindings in section 5 first.</p>
+
+    <h3>Four checks on every plan</h3>
+    <div class="cards4">
+      <div class="dcard"><span class="q">Match field unique</span><p>When the plan creates people, the emails field must be unique. The install can make it unique, and names the records if duplicates prevent that.</p><span class="chip ws">fixed by the install</span></div>
+      <div class="dcard"><span class="q">Values and links fit</span><p>Each of the extension's select values has an option, and a relation points at the object its binding chose. A missing option can be added.</p><span class="chip ws">fixed by the install</span></div>
+      <div class="dcard"><span class="q">No shared destinations</span><p>Two outputs can't write one field, and nothing writes the lookup field.</p><span class="chip muted">refused</span></div>
+      <div class="dcard"><span class="q">Eligible targets only</span><p>Hidden types, inverse relations, read-only fields and event core fields can't be bound.</p><span class="chip muted">refused</span></div>
+    </div>
+    <p class="note">Each problem is shown in plain words, next to the binding it concerns. If an object has a required field the extension can't fill, the extension skips creating records there.</p>
+  </section>
+
+  <!-- 9 -->
   <section id="plan">
-    <span class="eyebrow">8 · Layer: the plan over time</span>
-    <h2>One plan, guarded while active, changed only by a re-plan</h2>
-    <p class="prose">This was the hardest part to get right: it took five review rounds. The final rule has four parts.</p>
+    <span class="eyebrow">9 · Layer: the plan over time</span>
+    <h2>One plan, guarded until uninstall, changed only by a re-plan</h2>
+    <p class="prose">The rule has four parts, numbered in the diagram and below it.</p>
 
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 304" role="img" aria-label="An approved plan is active and guarded: schema changes that would break it are refused. A re-plan, from a setup change, an upgrade that adds keys or a reinstall, goes through review and back to active. Uninstall releases the plan so the workspace may change anything; reinstall is a re-plan.">
+      <svg viewBox="0 0 960 304" role="img" aria-label="An approved plan is active and guarded: schema changes that would break it are refused. A re-plan, when an admin changes or approves a destination, an upgrade adds to the extension's own objects, or a reinstall, replaces the plan and returns to active. Uninstall releases the plan so the workspace may change anything; reinstall is a re-plan.">
         <defs>
           <marker id="h8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="h8b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-bad"/></marker>
         </defs>
         <rect x="20" y="100" width="170" height="70" rx="10" class="b-state"/>
-        <text x="105" y="130" text-anchor="middle">Review</text>
-        <text x="105" y="150" text-anchor="middle" class="small">a person approves</text>
+        <text x="105" y="130" text-anchor="middle">Proposed plan</text>
+        <text x="105" y="150" text-anchor="middle" class="small">an admin installs or edits</text>
 
         <rect x="300" y="84" width="250" height="102" rx="12" class="b-plan"/>
         <text x="425" y="112" text-anchor="middle" class="plantxt">Active plan</text>
@@ -729,7 +768,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <text x="566" y="126" class="small">uninstall</text>
 
         <path d="M425,84 C425,24 105,24 105,98" class="arrow" marker-end="url(#h8)"/>
-        <text x="265" y="30" text-anchor="middle" class="small">2 · re-plan: change setup, upgrade adds keys</text>
+        <text x="265" y="30" text-anchor="middle" class="small">2 · re-plan: change or approve a destination</text>
         <path d="M810,170 C810,292 105,292 105,172" class="arrow" marker-end="url(#h8)"/>
         <text x="458" y="292" text-anchor="middle" class="small">reinstall is a re-plan: surviving destinations proposed again</text>
 
@@ -741,12 +780,25 @@ svg .bar-alt { fill: var(--ws-line); }
     </div>
 
     <div class="spec">
-      <dt>1 · Holds</dt><dd>While installed, the schema engine refuses any change after which the install's checks would fail: deleting a bound field, removing a bound option, dropping uniqueness on a match field, adding a required field it can't fill.</dd>
-      <dt>2 · Re-plan</dt><dd>The only way to change the plan. It stops old runs, applies the new plan's schema, re-runs setup and re-verifies connections, and keeps pending change work.</dd>
+      <dt>1 · Holds</dt><dd>While installed, the schema engine refuses any change after which the install's checks would fail: deleting a bound field, removing a bound option, dropping uniqueness on a match field. To delete a bound field, first unmap it in the extension's setup.</dd>
+      <dt>2 · Re-plan</dt><dd>The only way to change the plan. It stops old runs, applies the new plan's schema, re-runs setup, and keeps pending change work. Approving a waiting field runs setup too, so the extension can fill records it already handled.</dd>
       <dt>3 · History stays</dt><dd>A re-plan never moves imported data (below).</dd>
       <dt>4 · Uninstall</dt><dd>Releases everything. A reinstall proposes surviving destinations again and creates replacements for deleted owned parts.</dd>
     </div>
-    <p class="note">Upgrades: when the approved destinations still fit the new release, the upgrade review keeps them, so the admin doesn't choose them again (#209). Each installation also says whether an upgrade is available, and whether it will run on its own (<code>automatic</code>) or needs an admin (<code>needs_approval</code>) (#237).</p>
+    <h3>Upgrades apply on their own</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>The new release adds</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><th>An object it owns, or a field on an object it created</th><td>Created</td></tr>
+          <tr><th>A field or binding on any other object</th><td>Waits for an admin; the new version runs without it</td></tr>
+          <tr><th>Model or agent access</th><td>The upgrade is held until an admin reviews it (<code>ai_review_required</code>)</td></tr>
+          <tr><th>A required setting with no value</th><td>Held until an admin supplies it (<code>input_required</code>)</td></tr>
+          <tr><th>A change the schema engine refuses</th><td>Held until the conflict is fixed (<code>upgrade_conflict</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">A held installation keeps running its current release. A destination an admin dismissed or moved stays that way.</p>
 
     <div class="figure">
       <h3>Rule 3: re-planning Tamloot's meetings from <code>meeting</code> to <code>call</code></h3>
@@ -792,9 +844,9 @@ svg .bar-alt { fill: var(--ws-line); }
     </div>
   </section>
 
-  <!-- 9 -->
+  <!-- 10 -->
   <section id="runtime">
-    <span class="eyebrow">9 · Layer: at run time</span>
+    <span class="eyebrow">10 · Layer: at run time</span>
     <h2>Reads by name, managed writes by key, standalone writes by ID</h2>
     <div class="figure">
       <div class="scroll">
@@ -843,73 +895,31 @@ svg .bar-alt { fill: var(--ws-line); }
           <tr><th>Source tasks</th><td>Identity stays per source account in <code>source_tasks</code>; no ID field on your object. One lock per installation; the same task ID from another account fails closed.</td></tr>
           <tr><th>People</th><td>Matched, and created where the plan allows, only through the plan's emails field. Unmatched participants stay unresolved: no workspace-wide fallback.</td></tr>
           <tr><th>Gmail</th><td>Same emails field for prefetch, contact additions and import. A duplicate message in another event type is acknowledged, not changed.</td></tr>
+          <tr><th>Waiting or dismissed destinations</th><td>That value is skipped and the rest is written. Retainer keeps no copy of a dropped value.</td></tr>
           <tr><th>Change triggers</th><td>Resolve fields through the plan. A filtered trigger with nothing resolved is off, never a wildcard.</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <!-- 10 -->
-  <section id="delivery">
-    <span class="eyebrow">10 · How it shipped</span>
-    <h2>Two PRs, both live. The first stood alone.</h2>
-    <div class="two">
-      <div class="panel" style="border-top:3px solid var(--accent)">
-        <span class="chip pr1">#154 · linked records</span>
-        <ul class="ticks dot">
-          <li><span>The linked read, on the old schema</span></li>
-          <li><span><code>linkedRecords</code> in <code>get_context</code>, replacing <code>openTasks</code></span></li>
-          <li><span>The Linked tab on every entity record</span></li>
-          <li><span>No migration needed</span></li>
-        </ul>
-      </div>
-      <div class="panel" style="border-top:3px solid var(--plan)">
-        <span class="chip pr2">#157 · no built-ins and bindings</span>
-        <ul class="ticks dot">
-          <li><span>No seed, <code>starter</code>, one-time templates, protection cleared</span></li>
-          <li><span>Shared constants and <code>baseObject</code> removed with their last users</span></li>
-          <li><span>Bindings, the plan, the bindings endpoint, install review, re-plans</span></li>
-          <li><span>Five extensions moved over; the Booking contract dropped, as Booking isn't built yet. Existing installations bound by migration</span></li>
-          <li><span>Rebuilt bundles and the hosted release steps</span></li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
   <!-- 11 -->
-  <section id="history">
-    <span class="eyebrow">11 · How it was reviewed</span>
-    <h2>Five rounds, two reviewers, one lead</h2>
-    <p class="prose">Claude Code and Codex reviewed independently each round. The lead ruled on every issue and revised the spec. Rounds 4 and 5 were limited to the plan's lifecycle.</p>
-    <div class="figure">
-      <svg viewBox="0 0 640 230" role="img" aria-label="Issues raised per round: round 1, 20; round 2, 16; round 3, 8; round 4, 8; round 5, 6." style="max-width:720px">
-        <line x1="60" y1="190" x2="620" y2="190" class="axis"/>
-        <line x1="60" y1="150" x2="620" y2="150" class="grid"/><text x="52" y="154" text-anchor="end" class="small">5</text>
-        <line x1="60" y1="110" x2="620" y2="110" class="grid"/><text x="52" y="114" text-anchor="end" class="small">10</text>
-        <line x1="60" y1="70" x2="620" y2="70" class="grid"/><text x="52" y="74" text-anchor="end" class="small">15</text>
-        <line x1="60" y1="30" x2="620" y2="30" class="grid"/><text x="52" y="34" text-anchor="end" class="small">20</text>
-        <text x="52" y="194" text-anchor="end" class="small">0</text>
-        <rect x="90" y="30" width="70" height="160" class="bar"/><text x="125" y="24" text-anchor="middle" class="small">20</text><text x="125" y="208" text-anchor="middle" class="small">Round 1</text>
-        <rect x="200" y="62" width="70" height="128" class="bar"/><text x="235" y="56" text-anchor="middle" class="small">16</text><text x="235" y="208" text-anchor="middle" class="small">Round 2</text>
-        <rect x="310" y="126" width="70" height="64" class="bar"/><text x="345" y="120" text-anchor="middle" class="small">8</text><text x="345" y="208" text-anchor="middle" class="small">Round 3</text>
-        <rect x="420" y="126" width="70" height="64" class="bar-alt"/><text x="455" y="120" text-anchor="middle" class="small">8</text><text x="455" y="208" text-anchor="middle" class="small">Round 4</text>
-        <rect x="530" y="142" width="70" height="48" class="bar-alt"/><text x="565" y="136" text-anchor="middle" class="small">6</text><text x="565" y="208" text-anchor="middle" class="small">Round 5</text>
-        <text x="60" y="226" class="tiny">Issues raised, including disputed rulings. Violet: lifecycle-only rounds.</text>
-      </svg>
-    </div>
+  <section id="delivery">
+    <span class="eyebrow">11 · How it changed</span>
+    <h2>Four steps, all live</h2>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Round</th><th>What changed</th></tr></thead>
+        <thead><tr><th>Step</th><th>What it changed</th></tr></thead>
         <tbody>
-          <tr><th>1</th><td>Owned parts, bindings for reads, one PR that builds, templates only on empty workspaces, closed marks both ways</td></tr>
-          <tr><th>2</th><td>Templates become one-time copies; pinned versus editable bindings; bounded open items; per-installation task lock</td></tr>
-          <tr><th>3</th><td>Pinned bindings follow the contribution rule; editable changes re-run setup</td></tr>
-          <tr><th>4</th><td>The pinned/editable split goes: one plan, guarded by the install's own checks, changed only by a re-plan; history stays</td></tr>
-          <tr><th>5</th><td>Reviewers accept the plan. Six one-line fixes: <code>createPeople</code> in the plan, released fields, task detachment, pending work, stable field IDs</td></tr>
-          <tr><th>After</th><td>The <code>closed</code> mark is dropped. Open items become linked records, and the agent judges what's open</td></tr>
+          <tr><th>#154 · linked records</th><td>One read of everything linked to a record replaced open tasks</td></tr>
+          <tr><th>#157 · no built-ins</th><td>The four objects became the <code>starter</code> template, and extensions moved to bindings and plans</td></tr>
+          <tr><th>#330 · native bindings</th><td>The first schema must name its contact object and conversation event type</td></tr>
+          <tr><th>#373 · simpler access</th><td>One-click install, waiting destinations, and upgrades that apply on their own</td></tr>
         </tbody>
       </table>
     </div>
     <p class="note">Out of scope by decision: an "open" filter or due-date ordering in core, writing one binding to several objects, and moving a source's imported history to another object.</p>
   </section>
+  <footer class="caption">Source: <code>ARCHITECTURE.md</code> sections 1 to 3 and the three specs above, checked against the code. Updated 2026-12-17.</footer>
 </main>
+</body>
+</html>

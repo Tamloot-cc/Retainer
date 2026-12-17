@@ -28,6 +28,22 @@ Share the review link for builds, jobs, and individual record actions. The perso
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.
 
+## Automations
+
+Jobs and voice agents share one list. These tools work across both. Use the
+Jobs tools below when you need a plan's code.
+
+| Step | Tools |
+| --- | --- |
+| Find what exists | `list_automations`, `get_automation` |
+| See what can be built here | `get_automation_capabilities` |
+| Prepare a draft, with its voice setup when it needs one | `prepare_automation` |
+| Check progress and try it | `get_automation_status`, `preview_automation` |
+| Ask to pause, resume, stop, archive or delete one | `request_automation_change` |
+| Inspect live work | `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions` |
+
+A person confirms every change in Retainer. An agent can't publish.
+
 ## Jobs authoring
 
 On a Jobs-enabled workspace, connect over OAuth as a member with write access
@@ -58,6 +74,6 @@ matching record without a live one), a `record_change` with a `filter`, or a
 record must be (`sendGapHours`). `get_guide("jobs")` teaches the pattern.
 
 Share the returned browser review link. Say the plan is ready once validation
-passes. The signed-in owner starts a one-off in Retainer. A browser admin
-approves a shared version and separately activates any proposed triggers.
-Named members consent to account use through the same review.
+passes. The signed-in owner starts a one-off in Retainer. An editor or admin
+publishes a shared version and the start rules its review shows. A member
+whose account it uses allows access through the same review.

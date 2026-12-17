@@ -4,7 +4,7 @@
 for new Retainer web chats and MCP. The earlier chat flow below applies to
 chats pinned before that rollout where it describes draft handoffs.
 
-Status: **decided**, 2026-11-28 (proposed 2026-11-27). Written after
+Status: **built**, 2026-11-28 (#218). Proposed 2026-11-27. Written after
 Dashboards shipped (#212), so it builds on the chat pieces that work made to share: chat blocks, the
 draft card, guides read on demand and a check before answering
 ([dashboards.md](dashboards.md) §5, §8.1). The pattern it shares with

@@ -1,6 +1,8 @@
 # Web visual design refresh
 
-Status: implemented and verified locally on `feat/web-visual-refresh`. Not published or deployed.
+Status: **built** and live. The December refresh (#310) set today's colors, and
+[DESIGN.md](../../DESIGN.md) holds the current design rules. This spec records the
+first refresh.
 
 ## Purpose
 

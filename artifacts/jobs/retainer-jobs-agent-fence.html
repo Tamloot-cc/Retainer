@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jobs: a fenced agent</title>
-<meta name="claude:search" content="A visual design proposal for Retainer Jobs in which an agent does the work behind a data fence. Diagrams and tables cover the v1 scope, one run, how family links are stored, the fence rules, size limits, and known gaps.">
+<meta name="claude:search" content="A visual explainer of the family fence in Retainer Jobs, built in #434. A fenced job lets an agent do the work itself, while the server keeps it to one family of records. Diagrams and tables cover one run, how family links are stored, what the fence refuses, the larger plan limits, and the known gaps.">
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap">
 <style>
@@ -39,7 +40,7 @@
   --bad-bg:#3d1c1c; --logo:#5cff39; color-scheme: dark;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.5;padding:32px 16px 72px}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.5;padding:32px max(16px,env(safe-area-inset-right,0px)) 72px max(16px,env(safe-area-inset-left,0px))}
 main{max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
 h1{font-size:1.9rem;letter-spacing:-.02em;margin:0;line-height:1.2;display:flex;gap:12px;align-items:center}
 h1::before{content:"";width:18px;height:18px;background:var(--logo);flex:none;border-radius:3px}
@@ -99,10 +100,7 @@ th{font-weight:600;color:var(--muted);font-size:.75rem;text-transform:uppercase;
 .flow i{font-style:normal;color:var(--edge)}
 pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;font:.77rem/1.55 "IBM Plex Mono",ui-monospace,monospace;overflow-x:auto}
 pre mark{background:var(--bad-bg);color:var(--bad)}
-.meter{height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);position:relative;overflow:hidden}
-.meter span{position:absolute;inset:0 auto 0 0;background:var(--bad-bg);border-right:2px solid var(--bad)}
-.meter em{position:absolute;top:0;bottom:0;left:78.8%;border-left:2px dashed var(--fg)}
-.scale{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted);flex-wrap:wrap;gap:4px}
+footer{font-size:.8rem;color:var(--muted)}
 @media (max-width:640px){
   .step{grid-template-columns:1fr}
   .arr{display:none}
@@ -120,9 +118,9 @@ pre mark{background:var(--bad-bg);color:var(--bad)}
 <main>
 
 <header>
-  <span class="lvl">Accepted · not built · docs/specs/jobs-agent-fence.md</span>
+  <span class="lvl">Built in #434 · docs/specs/jobs-agent-fence.md</span>
   <h1>A fenced agent does the work</h1>
-  <p class="sub">The agent acts, sees the result and decides what is next. The server keeps it inside one family.</p>
+  <p class="sub">The agent acts, sees the result and decides what is next. The server keeps it inside one family of records. A plan without a fence works as before.</p>
   <div class="legend"><span class="chip who">person</span><span class="chip code">plan code</span><span class="chip model">model</span><span class="chip fx">outside effect</span><span class="chip eng">Retainer engine</span></div>
 </header>
 
@@ -130,16 +128,16 @@ pre mark{background:var(--bad-bg);color:var(--bad)}
   <span class="lvl">Level 1 · scope</span>
   <h2>Small change to the engine</h2>
   <div class="cols">
-    <div class="card"><h3>v1 · engine</h3><div class="chips"><span class="chip eng">fence: reads, writes, recipients, calendar</span><span class="chip eng">much larger limits</span><span class="chip eng">clear error</span></div></div>
-    <div class="card"><h3>v1 · plan edit only</h3><div class="chips"><span class="chip code">agent sends, books and writes</span><span class="chip code">code pre-fetches</span></div></div>
-    <div class="card"><h3>Later</h3><div class="chips"><span class="chip eng">sending hours in tools</span><span class="chip eng">no slots</span><span class="chip eng">running code</span></div></div>
+    <div class="card"><h3>Built · the engine</h3><div class="chips"><span class="chip eng">fence: reads, writes, recipients, calendar</span><span class="chip eng">much larger limits</span><span class="chip eng">errors that say why</span></div></div>
+    <div class="card"><h3>Up to each plan</h3><div class="chips"><span class="chip code">agent sends, books and writes</span><span class="chip code">code pre-fetches</span></div></div>
+    <div class="card"><h3>Not built</h3><div class="chips"><span class="chip eng">sending hours in the tools</span><span class="chip eng">actions without slots</span><span class="chip eng">the agent running code</span></div></div>
   </div>
-  <p class="sub">Unchanged: a plan is code, it calls <code>retainer.agent()</code>, writes and sends use slots.</p>
+  <p class="sub">A plan is still code, and the code calls <code>retainer.agent()</code>. A <b>slot</b> is one action the plan lets the agent take in that run.</p>
 </section>
 
 <section>
   <span class="lvl">Level 2 · one run</span>
-  <h2>Before: the model answers. After: the agent acts.</h2>
+  <h2>The code prepares, then the agent acts</h2>
   <figure>
   <svg viewBox="0 0 880 250" role="img" aria-label="A wake runs the plan code, which exits early or pre-fetches, then calls the agent. The agent loops over tools through the fence and ends the run with wait, ask or finish.">
     <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
@@ -147,20 +145,20 @@ pre mark{background:var(--bad-bg);color:var(--bad)}
     <rect class="b-code" x="180" y="50" width="170" height="100"/><text class="t" x="265" y="80" text-anchor="middle">Plan code</text><text class="s" x="265" y="104" text-anchor="middle">cheap exits</text><text class="s" x="265" y="122" text-anchor="middle">pre-fetch history, slots</text>
     <rect class="b-model" x="400" y="60" width="150" height="80"/><text class="t" x="475" y="95" text-anchor="middle">Agent</text><text class="s" x="475" y="117" text-anchor="middle">playbook + data</text>
     <rect x="610" y="20" width="14" height="170" style="fill:var(--code-fg);stroke:none"/><text class="s" x="617" y="210" text-anchor="middle">fence</text>
-    <rect class="b-fx" x="680" y="30" width="190" height="150"/><text class="t" x="775" y="58" text-anchor="middle">Tools</text><text class="s" x="775" y="86" text-anchor="middle">read records</text><text class="s" x="775" y="106" text-anchor="middle">write records, facts, tasks</text><text class="s" x="775" y="126" text-anchor="middle">email · WhatsApp</text><text class="s" x="775" y="146" text-anchor="middle">calendar book / move</text>
+    <rect class="b-fx" x="680" y="30" width="190" height="150"/><text class="t" x="775" y="58" text-anchor="middle">Tools</text><text class="s" x="775" y="86" text-anchor="middle">read records</text><text class="s" x="775" y="106" text-anchor="middle">write records, facts, tasks</text><text class="s" x="775" y="126" text-anchor="middle">email · WhatsApp template</text><text class="s" x="775" y="146" text-anchor="middle">calendar book / move</text>
     <path class="a" marker-end="url(#h)" d="M140 100H178"/><path class="a" marker-end="url(#h)" d="M350 100H398"/>
     <path class="a" marker-end="url(#h)" d="M550 85H678"/><path class="a" marker-end="url(#h)" d="M678 120H552"/><text class="s" x="580" y="77" text-anchor="middle">call</text><text class="s" x="580" y="138" text-anchor="middle">result</text>
     <rect class="b-eng" x="400" y="190" width="150" height="50"/><text class="t" x="475" y="212" text-anchor="middle">End</text><text class="s" x="475" y="229" text-anchor="middle">wait · ask · finish</text>
     <path class="a" marker-end="url(#h)" d="M475 140V188"/>
     <path class="a" marker-end="url(#h)" d="M400 215H75V142"/><text class="s" x="230" y="207" text-anchor="middle">job sleeps</text>
   </svg>
-  <figcaption>A slot is used once per run, so a retried run can't send twice.</figcaption>
+  <figcaption>A slot is used once per run, so a retried run can't send twice. A fenced job must be about a record.</figcaption>
   </figure>
 </section>
 
 <section>
   <span class="lvl">Level 3 · family in the database</span>
-  <h2>One link, read from both sides</h2>
+  <h2>An example: one link, read from both sides</h2>
   <figure>
   <svg viewBox="0 0 880 260" role="img" aria-label="A child person record points to a parent person record through the parent field, stored as one row in record_links. Tasks and appointments point at a person.">
     <rect class="b-who" x="130" y="30" width="200" height="70"/><text class="t" x="230" y="58" text-anchor="middle">person: child</text><text class="s" x="230" y="80" text-anchor="middle">parent → one person</text>
@@ -181,54 +179,58 @@ pre mark{background:var(--bad-bg);color:var(--bad)}
     <tr><td>The edge</td><td><code>record_links</code>: <code>source_record_id</code> = child, <code>target_record_id</code> = parent</td></tr>
     <tr><td>How it is written</td><td>a field assertion; the edge is derived from it</td></tr>
     <tr><td>Parent deleted</td><td>edge kept, reads skip it (<code>set_null</code>)</td></tr>
-    <tr><td>Who defines it</td><td>Clinic Demo itself; the clinic template has no such field</td></tr>
+    <tr><td>Who defines it</td><td>the workspace, in its own schema; no template ships these fields</td></tr>
   </table></div>
 </section>
 
 <section>
   <span class="lvl">Level 4 · the fence</span>
-  <h2>The plan names the family</h2>
+  <h2>The plan names the family, and the review shows it</h2>
   <pre>grantCeiling: { fence: { family: ['parent', 'children'] } }</pre>
   <div class="ring">
     <b>INSIDE</b>
-    <div class="chips"><span class="chip who">patient</span><span class="chip who">parent</span><span class="chip who">children</span><span class="chip eng">their tasks</span><span class="chip eng">their appointments</span><span class="chip eng">their conversations</span></div>
+    <div class="chips"><span class="chip who">the job's record</span><span class="chip who">parent</span><span class="chip who">children</span><span class="chip eng">their tasks</span><span class="chip eng">their appointments</span><span class="chip eng">their conversations</span></div>
   </div>
   <div class="out">Outside: <span class="chip eng">siblings</span><span class="chip eng">other families</span><span class="chip eng">group mail with another family</span></div>
   <div class="wrap"><table>
     <tr><th>What</th><th>Rule</th><th>Enforced by</th></tr>
     <tr><td>Reads</td><td>family only, also in search, counts, timelines</td><td><span class="chip eng">database</span></td></tr>
     <tr><td>Writes</td><td>family only; new records linked to it</td><td><span class="chip eng">database</span></td></tr>
-    <tr><td>Never</td><td>change contacts, family links, record owners</td><td><span class="chip eng">server</span></td></tr>
+    <tr><td>Never</td><td>add a family member, change an email, a phone, a family link, or whom a record belongs to</td><td><span class="chip eng">server</span></td></tr>
     <tr><td>Recipients</td><td>email, reply, WhatsApp, guests: family addresses only</td><td><span class="chip eng">action broker</span></td></tr>
-    <tr><td>Calendar</td><td>free/busy only; move only own bookings</td><td><span class="chip eng">action broker</span></td></tr>
+    <tr><td>Calendar</td><td>busy and free times only; move only the family's own bookings</td><td><span class="chip eng">action broker</span></td></tr>
+    <tr><td>Phone calls</td><td>refused: calls have no fence rule yet</td><td><span class="chip eng">server</span></td></tr>
     <tr><td>Other tools</td><td>no fence rule, no access</td><td><span class="chip eng">server</span></td></tr>
   </table></div>
-  <p class="sub">The family is one hop from the focus. A refusal names the rule, so the agent can adapt.</p>
+  <p class="sub">The family is one hop from the job's record, worked out again at every read and action. A refusal names the rule, so the agent can adapt. “Database” means a row-level security policy, so a query that forgot the fence still returns nothing from outside.</p>
 </section>
 
 <section>
   <span class="lvl">Level 5 · limits</span>
-  <h2>Raise all six, not just one</h2>
+  <h2>Six limits grew together</h2>
   <div class="wrap"><table>
-    <tr><th>Limit</th><th>Today</th><th>v1</th></tr>
-    <tr><td>Playbook</td><td><span class="chip bad">8,000 chars</span></td><td><b>200,000 chars</b></td></tr>
+    <tr><th>Limit</th><th>Before</th><th>Now</th></tr>
+    <tr><td>Playbook: the agent's instructions</td><td>8,000 chars</td><td><b>200,000 chars</b></td></tr>
     <tr><td>Plan source</td><td>64 KiB</td><td>512 KiB</td></tr>
     <tr><td>Compiled plan</td><td>128 KiB</td><td>640 KiB</td></tr>
     <tr><td>Saving a plan</td><td>256 KiB</td><td>2 MiB</td></tr>
     <tr><td>One call to the server</td><td>70 KB, 1 MiB pipe</td><td>2 MiB</td></tr>
     <tr><td>Context to the agent</td><td>64 KiB</td><td>512 KiB</td></tr>
   </table></div>
-  <div class="flow"><span class="chip bad">job_code_error</span><i>→</i><span class="chip eng">"the playbook is too long"</span></div>
+  <div class="flow"><span class="sub">A run that failed used to say only</span><span class="chip bad">job_code_error</span><i>→</i><span class="sub">now it keeps the reason</span><span class="chip eng">"job runtime request exceeds 2 MiB"</span></div>
 </section>
 
 <section>
-  <span class="lvl">Level 6 · done when</span>
-  <h2>Checks, and what stays open</h2>
-  <div class="two">
-    <div class="card"><h3>Must pass</h3><div class="chips"><span class="chip fx">can't see another patient</span><span class="chip fx">can't write outside</span><span class="chip fx">can't send outside</span><span class="chip fx">no calendar titles</span><span class="chip fx">200,000 Hebrew chars run</span><span class="chip fx">live test end to end</span></div></div>
-    <div class="card"><h3>Known gaps</h3><div class="chips"><span class="chip who">sending hours are guidance</span><span class="chip who">it can say something wrong</span><span class="chip who">only one parent per child</span><span class="chip who">parent mail about a sibling is readable</span><span class="chip who">parent's new thread doesn't wake the job</span></div></div>
+  <span class="lvl">Level 6 · status</span>
+  <h2>What is checked, and what stays open</h2>
+  <div class="cols">
+    <div class="card"><h3>Covered by tests</h3><div class="chips"><span class="chip fx">can't see another family</span><span class="chip fx">can't write outside</span><span class="chip fx">can't send outside</span><span class="chip fx">no calendar titles</span><span class="chip fx">a 200,000-character Hebrew playbook runs</span></div></div>
+    <div class="card"><h3>Still to do</h3><div class="chips"><span class="chip code">the first follow-up plan rewritten this way</span><span class="chip code">its live test, summary to confirmed visit</span></div></div>
+    <div class="card"><h3>Known gaps</h3><div class="chips"><span class="chip who">sending hours are guidance</span><span class="chip who">it can say something wrong</span><span class="chip who">a relation that holds one parent leaves the second outside</span><span class="chip who">a parent's mail about a sibling is readable</span><span class="chip who">a parent's new thread doesn't wake the child's job</span></div></div>
   </div>
 </section>
+
+<footer>Source: <code>docs/specs/jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-17. The rest of Jobs: <code>artifacts/jobs/retainer-jobs.html</code>.</footer>
 
 </main>
 </body>

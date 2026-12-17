@@ -1,6 +1,6 @@
 # Files
 
-Store bytes outside Postgres. A `files` field holds up to 20 ready, immutable IDs in order, without duplicates. Assertions and history keep the IDs. Files cannot serve as labels or unique values and are excluded from search and filters. Conversations have a built-in `transcript` files field with a permanent universal ID. Personal memory has no attachments.
+Store bytes outside Postgres. A `files` field holds up to 20 ready, immutable IDs in order, without duplicates. Assertions and history keep the IDs. Files cannot serve as labels or unique values and are excluded from search and filters. The conversation type in the starter templates has a `transcript` files field. Personal memory has no attachments.
 
 ## API and SDK
 

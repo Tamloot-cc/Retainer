@@ -1,7 +1,7 @@
 # Building in the chat: dashboards, views, routines and voice agents
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
@@ -184,7 +184,6 @@ the person has `write`. The automation entry also needs Jobs or calling:
 | Dashboards                 | **New dashboard** button         | `/chat?new=dashboard`          |
 | Dashboards, empty          | its **Open chat** link           | `/chat?new=dashboard`          |
 | An object page, views menu | **New view with the agent** item | `/chat?new=view&object=<name>` |
-| Routines                   | **New routine** button           | `/chat?new=routine`            |
 | Automations                | **New automation** button        | `/chat?new=automation`         |
 
 `<name>` is the object's `nameSingular`, as the view bar's API calls use;

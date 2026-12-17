@@ -1,7 +1,9 @@
 # Voice agents: spec
 
-Status: **browser previews, inbound phone lines, WhatsApp messages and
-calls, public web links and the Conversations list**. Called customer agents
+Status: **built**: browser previews, inbound phone lines, WhatsApp messages
+and calls, public web links and the Conversations list. Jobs can also place
+calls ([voice-agents-outbound.md](voice-agents-outbound.md)), and people manage
+voices under [Automations](automations.md). Called customer agents
 until 2026-12-13. A voice agent is one definition that answers on several
 channels: phone, browser and WhatsApp calls, and WhatsApp messages.
 
@@ -11,7 +13,7 @@ calls in Hebrew and booked on a real Google calendar. A second profile of
 the Node spike also answered WhatsApp messages on the same number, with the
 same knowledge and tools. §17 lists what each one proved.
 
-If accepted, these documents change:
+It changed these documents:
 
 - `ARCHITECTURE.md`:
   - 1.3, memory: the voice agent tables and the event a conversation
@@ -55,7 +57,8 @@ example, “Answer questions about our services” needs business knowledge.
 callback time” also needs the customer's records and a scoped write. The
 builder uses the workspace's schema and a fixed catalogue of actions to
 draft that behavior, as it does for a routine. The workspace tries the
-draft in a browser, by voice or by typing. An admin publishes it on a line.
+draft in a browser, by voice or by typing. An editor or admin publishes it, and
+an operator puts it on a line.
 Customers call the number or write to it on WhatsApp. Each conversation
 becomes an event (§10).
 
@@ -77,7 +80,7 @@ Three layers:
 
 | Layer      | Where                                                       | Does                                                                    |
 | ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Definition | The server, next to `routines`                              | What the agent says and may do, on every channel. An admin publishes it |
+| Definition | The server, next to `routines`                              | What the agent says and may do, on every channel. An editor or admin publishes it |
 | Channels   | Voice: `packages/voice`. Text: a driver in `packages/agent` | Hold the call or answer the message, and talk to the model              |
 | Result     | Existing core: events, recordings, records                  | The conversation as an event, with its text and, for calls, its audio   |
 
@@ -247,9 +250,10 @@ For each channel:
 
 ### 4.2 Versions and publishing
 
-The rules are the routine's (routines.md (retired) §5.3):
+[automation-publishing.md](automation-publishing.md) has the current rules for
+who publishes and whose accounts need consent.
 
-- Only a workspace admin publishes. Agents cannot publish through any tool.
+- An editor or admin publishes. Agents cannot publish through any tool.
 - Each publish creates a version. A conversation is pinned to the version
   that was active when it started.
 - **The publish screen says what a stranger gets.** "Anyone who calls or
@@ -258,10 +262,10 @@ The rules are the routine's (routines.md (retired) §5.3):
   summaries, the same-number conversation history, and the actions' reads,
   available times, returned outputs and writes.
 - An extension tool's contract is pinned: its extension, its effect and
-  whose account it uses. If one changes, the agent pauses until an admin
+  whose account it uses. If one changes, the agent pauses until a person
   publishes again. The same holds when a field or type the version names is
   deleted.
-- A publish stays valid when the publisher later loses admin. The agent
+- A publish stays valid when the publisher later loses their role. The agent
   writes as an agent, so nobody's access is borrowed.
 - **Pause** stops new conversations. A caller hears a short message, a
   message gets no answer, and the conversation is logged as missed (§10).
@@ -280,7 +284,7 @@ A voice agent is the fourth kind built in the chat
 | Draft      | A `retainer-voice-agent` fence: the settings of §4.1 as JSON                    |
 | Check      | `check_voice_agent`: records, links, bindings, effects, account owner, sizes    |
 | Preview    | **Start test call** and **Chat with it** (§4.4)                                |
-| Keep       | Save a proposal for review or, as an admin, publish directly from the draft    |
+| Keep       | Save a proposal for review, or publish directly from the draft                  |
 | Kept as    | A saved proposal leaves the current version in place. Publishing activates the reviewed version |
 | Edit later | **Edit with agent** opens a new draft while the current version stays live       |
 

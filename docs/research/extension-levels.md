@@ -65,7 +65,7 @@ a release.
 services (`packages/server/src/templates/`). Schema changes through the schema
 engine. Routines, such as "when a deal moves to Proposal, create a task" or
 "the day before an appointment, send a WhatsApp reminder"
-([routines.md](../specs/routines.md) §9.1).
+(routines.md (retired; see [Jobs](../specs/jobs.md)) §9.1).
 
 **Possible next.** Starter packs per industry that bundle a template, views
 and Routines. SLA follow-up rules. A "Send quote" button, which is a Routine
@@ -79,7 +79,7 @@ metadata and every schema change goes through the engine.
 Event–condition–action: close. Workflow orchestration: partial. Each run is
 one short step, with no state kept across steps, no waiting on another
 event, no compensation on failure, and at-least-once delivery
-([routines.md](../specs/routines.md) §9.3). It is a rules engine, not a
+(routines.md §9.3). It is a rules engine, not a
 durable workflow engine such as Temporal.
 
 ## 2. Hosted extensions
@@ -94,7 +94,7 @@ enrichment and last contact (`packages/runner/src/`).
 
 **Possible next.** A WhatsApp send tool. Slack and PostHog. Phone and missed
 calls, which closes the `no_source` gap in
-[routines.md](../specs/routines.md) §9.2. A Cal.com connector, as a cheap test
+routines.md §9.2. A Cal.com connector, as a cheap test
 of demand for bookings before building Booking. Google Calendar free and busy
 times. An accounting connector.
 

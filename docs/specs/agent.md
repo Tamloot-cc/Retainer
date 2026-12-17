@@ -1,14 +1,14 @@
 # The workspace agent: spec
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
 chats pinned before that rollout where it describes draft handoffs.
 
-Status: **proposed**, 2026-11-25. Nothing here is built. Revised the same
-day: the chat comes first, background tasks suspend and resume instead of
+Status: **built** and live, 2026-11-26 (#192, #193, #194). Written
+2026-11-25 and revised the same day: the chat comes first, background tasks suspend and resume instead of
 waiting inside their run, and Mastra's built-ins are used wherever they fit
 (§3). Revised again the same day after a review by two independent
 reviewers: their agreed fixes are in the sections they affect, and the
@@ -38,7 +38,7 @@ routines.md (retired). Mastra facts are from `@mastra/core` 1.86.0,
 read from their bundled docs, type definitions and source on 2026-11-25.
 AI SDK facts are from `@ai-sdk/anthropic` 4.0.109, read on 2026-11-26.
 
-If accepted this spec amends:
+It amended:
 
 - `extensions-model-calls.md` §3.4 (`ai_usage` rows of kind `agent` name
   the session, and the extension model token loses its unused `agent`
@@ -995,10 +995,9 @@ can still report its usage, which counts, and the answer is `stop`
 - The chat creation request can include `client: "web"` or `client: "cli"`.
   Agent tasks record `task` as their client. On the first turn of a web chat,
   the server adds one line naming `get_guide("dashboards")` and `get_guide("views")`,
-  and `get_guide("routines")` when the chat pinned the routine tools,
-  before drafting one. The guide is retrieved on demand. See the
+  and the Jobs guide when the chat pinned the Jobs tools, before drafting one. The guide is retrieved on demand. See the
   [dashboards spec](dashboards.md#5-the-agent) and
-  routines-in-chat.md (retired) §3.2.
+  [automation authoring](automation-authoring.md).
 
 The web chat and the saved task trace group consecutive completed calls to
 the same tool with the same outcome. Expand a group to see its calls in order.
@@ -1153,9 +1152,9 @@ of the agent's.
 | ---------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------- | ---------------------- |
 | `retainer.read`  | `search`, `query_records`, `aggregate_records`, `check_dashboard`, `list_views`, `check_view`, `get_record`, `get_context`, `get_timeline`, `describe_schema`, `get_event_content`, `get_guide` | Agent runtime, through the API     | Yes         | If listed              |
 | `retainer.write` | `upsert_record`, `upsert_records`, `log_event`, `remember`                                                                       | Same                               | Yes         | If listed              |
-| `retainer.routines` | `get_routine_capabilities`, `validate_routine`, `get_routine_job`, `preview_routine`, `get_routine_preview`, `list_routines`, `get_routine`, `list_enrollments`, `get_enrollment`. Web chats also pin `prepare_routine_run` and `prepare_enrollment` (routines-in-chat.md (retired) §3). | Same | Where routines are enabled | No |
+| Builds and automations | `prepare_build`, `list_dashboards`, `get_voice_agent`, `list_automations`, `prepare_automation` and the rest of `CHAT_BUILD_TOOLS`, `AUTOMATION_TOOLS` and `JOB_AUTHORING_TOOLS`. Each drafts; a person keeps or publishes | Same | Web and CLI chats; Jobs tools where Jobs run | No |
 | `web.search`     | Anthropic's `web_search_20250305`, as an AI SDK provider tool                                                  | At Anthropic                       | Yes         | If listed              |
-| `tools.<name>`   | Extension tools declared `read` (`extensions-tools.md`)                                                        | Through Retainer, as their own job | `read` only | `read` only, if listed |
+| `tools.<name>`   | Extension tools declared `read` (`extensions-tools.md`). A member with write access also gets the send tools of their own connected Gmail and Google Calendar | Through Retainer, as their own job | Yes | `read` only, if listed |
 
 - **Retainer's tools match the MCP tools** in name and behaviour, so the
   guides apply as for any agent. Each is a `createTool` that calls the
@@ -1170,7 +1169,7 @@ of the agent's.
   Anthropic, which can only open URLs already in the conversation; not
   Mastra's `webFetchTool`, which fetches from the process that runs the
   agent.
-- **Not in this spec:** extension `write` and `send` tools (D9, §6.4),
+- **Not in this spec:** other extension `write` and `send` tools (D9, §6.4),
   Anthropic-side MCP servers (`mcp_servers`), code execution, files, and a
   person's own connected accounts such as Gmail (the member agent:
   Mastra's `MCPClient` behind the person's consent).

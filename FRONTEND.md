@@ -1,20 +1,16 @@
 # Retainer web app
 
-Status: implemented, including record creation, deletion, merges and suggested
-merges and global
-search, plus saved views with table, board and calendar layouts (5.3b), and
-the Records and Activity split: event type lists, the activity feed,
-comments and developer view
-([conversations and activity spec](docs/specs/conversations-and-activity.md),
-[comments spec](docs/specs/comments.md)).
+Status: implemented. This document describes the web app as it is today; the
+specs it links record how each part was decided. [DESIGN.md](DESIGN.md) holds
+the visual rules.
 Read `ARCHITECTURE.md` first; this document uses its section numbers.
 
 Retainer is used by agents through REST and MCP. The web app is for the
 people those agents work for. It does the jobs only a person can do and lets
 them see what the agents remembered and why. It is not a CRM front end:
 its only dashboards are ones the agent drafts and a person pins (5.11).
-Email comes in through extensions (Gmail), not the web app. People can chat with the workspace agent (5.10), whose avatar is the
-Retainer mark ([assistant avatar spec](docs/specs/assistant-avatar.md)).
+Email comes in through extensions (Gmail), not the web app. People can chat
+with the workspace agent (5.10), whose avatar is the Retainer mark ([assistant avatar spec](docs/specs/assistant-avatar.md)).
 
 ---
 
@@ -83,7 +79,9 @@ packages/web/
     auth/               key-mode sign-in screen
     fields/             one folder per field type (6), shared code in common.tsx
     provenance/         actor badges, sourced values, pending markers
-    routes/             the screens (5), grouped: records/, views/, events/, schema/, review/, extensions/
+    routes/             the screens (5), grouped: records/, views/, events/, calendars/, review/,
+                        automations/, jobs/, voice-agents/, agent/ (chat), builds/, dashboards/,
+                        recordings/, schema/, extensions/, briefing/
     ui/                 the only source of UI (8): shell, data grid, sheet, popovers
 ```
 
@@ -175,7 +173,9 @@ person otherwise.
   with the person's role as scopes, so `canMutate` and the table above apply
   unchanged.
 - **Settings** (`/app/w/<slug>/settings`) and **Your account** (`/app/account`)
-  follow the accounts spec 5.1. Screens show only what the person can do; the
+  follow the accounts spec 5.1. Settings has tabs: Workspace, Memory,
+  Connections, Recording, Schema (5.7), Extensions (5.9) and Organization.
+  Schema and Extensions keep their own addresses and show in key mode too. Screens show only what the person can do; the
   server checks every action again. Organization owners and admins delete the
   workspace from Settings, Workspace, by typing its name. That tab also lists
   workspace members. Settings, Connections shows the workspace agent's WhatsApp
@@ -221,21 +221,19 @@ as the server words them.
 The dedicated destination for decisions that need a person. Source: `GET /v1/review`
 and `GET /v1/schema/changes?status=proposed`.
 
-Six category cards, each with a short explanation and a total count from
-the server, independent of the loaded page. They form a two-column grid on
-phones and a three-column grid on large screens; no category hides offscreen.
-The active category also explains what the person can do, with a concrete
-example for structure changes. These stay separate because accepting a value,
-approving a type/field change, comparing duplicates and checking a conversation
-are different decisions with different permissions. A combined feed would
-hide these distinctions.
+A queue filter at the top lists the categories that have items, with a total
+for each from the server. It opens on **All**, which shows up to five items of
+each category with **View all** for the rest; choosing one category pages
+through it. Each category starts with a line on what the person can do. They
+stay separate because accepting a value, approving a type or field change,
+comparing duplicates and checking a conversation are different decisions with
+different permissions.
 
 Every item is one card with the same parts: a header (an icon or the
 selection checkbox, a title, who or what it came from and when, as relative
 time with the full date on hover, and a status badge), a body (what would
 change and why), and, for people who can act, a footer holding the actions,
 with the primary one last.
-
 
 The inbox uses the same readable scrolling layout as Home. Current and
 proposed values have explicit labels, placed side by side on larger screens
@@ -244,14 +242,12 @@ participant handles wrap. Keyboard hints appear only on desktop and only
 where they apply. The page stays at its introduction on load; explicit
 keyboard movement scrolls the focused item into view.
 
-On a visit without an explicit category or linked assertion, the inbox waits
-for both sets of counts and selects the first nonempty category in display
-order. With no items it opens Proposed updates. It pins that choice in the
-URL, so resolving the last item does not move the person to another category.
-Explicit category and assertion links take precedence. Suggested-merge reason
-badges (including **shared domain**) retain their yellow pending tone.
+Home and the inbox share a **Home views** switch: **Needs review**, with its
+count, and **Activity** (5.3c). Explicit category and assertion links open that
+category. Suggested-merge reason badges (including **shared domain**) use the
+pending tone.
 
-The sidebar badge totals every category. Each category has its own cursor
+The badge on Home in the sidebar totals every category. Each category has its own cursor
 and Next page and First page controls (9.1); no category may
 silently truncate outstanding items. Counts and pages reflect live data and
 are refreshed after decisions. A record links to a review item using its
@@ -326,6 +322,10 @@ Categories (existing `tab` URL values remain compatible):
 
 5. **Participant issues** (`unresolvedParticipants`). Participants whose matching record was deleted. Handles from logged events that match only
    a deleted record (1.2). Read-only in v1, with links to the event.
+
+6. **Questions** (`jobQuestions`, when Jobs are available). What a job asked a
+   person. The answer goes to the job's next run. The direct link is
+   `/app/review/questions/:id`.
 
 ### 5.3 Object list — `/app/o/:object`
 
@@ -411,10 +411,11 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 ### 5.3a Shell
 
 - The sidebar starts with the workspace switcher and **Search** (⌘K).
-  The main links are **Home**, **Chat**, **Calendar**, **Dashboards**, and
-  **Review inbox** with its pending count. Chat and Dashboards appear when
-  the workspace agent is available.
-- **Record** follows Review inbox for members who can write, once an admin
+  The main links are **Home**, **Chat**, **Calendar**, **Dashboards** and
+  **Automations**. Chat and Dashboards appear when the workspace agent is
+  available. Home carries the count of items waiting for review and opens the
+  inbox when there are any, otherwise the activity feed.
+- **Record** follows Automations for members who can write, once an admin
   turns Recording on ([recording spec](docs/specs/recording.md) §12). It
   opens a panel beside the sidebar, not a screen: record the microphone or
   **Upload audio**, naming the workspace that receives it, offering the
@@ -433,26 +434,20 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   Done, Failed), with the actions the server offers for each. A dot on the
   button marks one recording now, or one of the member's being processed or
   failed.
-- **Records** (entity types) and **Events** (event types) are separate
-  menus that start collapsed. Each type in either can be pinned to
-  **Favorites**; the pin shows on hover or focus, always on touch and once
-  pinned. Pins start empty and are remembered in this browser per workspace
-  and actor. Object colors appear in Records, Activity and Favorites.
-  Sections are set apart by space, not lines.
-  Installed apps with sidebar links appear under **Apps**.
-- **Workspace** starts collapsed and expands to show Jobs (when available),
-  Extensions, Schema, and Agent briefing (in Agent view). The account menu
-  contains **Your account** and **Workspace settings** in accounts mode.
-  The **View** and **Theme** preferences use stepped controls. Cycle View with
-  Command + period and Theme with Command + apostrophe. Use Control in place of
-  Command outside macOS. Keyboard shortcuts, Documentation, and Sign out
-  follow the controls.
+- **Records** (entity types) and **Events** (event types) are separate groups,
+  always open. Sections are set apart by space, not lines. Installed apps with
+  sidebar links appear under **Apps**.
+- **Agent briefing** (in Agent view) and **Settings** sit at the end. The
+  account menu holds **Your account** in accounts mode, the **View** and
+  **Theme** stepped controls, keyboard shortcuts, Documentation and Sign out.
+  Cycle View with Command + period and Theme with Command + apostrophe. Use
+  Control in place of Command outside macOS.
 - The sidebar collapses to an icon rail with its toggle or ⌘\, remembered
-  in `localStorage`. Records, Activity and Workspace open in anchored panels
+  in `localStorage`. Records and Events open in anchored panels
   in the rail. Below `md`, the top bar opens the sidebar as a drawer.
 - Every screen has a slim top bar with a breadcrumb and the screen's
   actions. The crumb before the title links to the page it names (a
-  record's list, Extensions, Home); a crumb with no page of its
+  record's list, Settings, Home); a crumb with no page of its
   own stays plain text. Record lists fill the width; other screens use a
   readable centred column.
 
@@ -527,10 +522,11 @@ set for one object, shown as a table, a board or a calendar. Source:
   have no manual order: a column follows the view's sort.
 - Clicking a card or calendar record opens the side sheet as in the table.
 
-### 5.3c Home — `/app/`
+### 5.3c Activity — `/app/`
 
-The default workspace landing page. Home is the first page link below Search
-in the sidebar. `/app/activity` redirects here with its filters intact.
+The Activity view of Home. The sidebar opens it when nothing waits for review
+(5.2), and the **Home views** switch reaches it at any time
+(`?home=activity`). `/app/activity` redirects here with its filters intact.
 Old home links carrying an assertion or a review tab redirect to `/app/review`.
 
 Source: `POST /v1/feed/query` (`Retainer.workspaceFeed` in the SDK). A read
@@ -573,8 +569,6 @@ entity field writes; it never turns record changes into stored events.
   replaced and private facts, facts whose cited events were all deleted,
   and workspace memory never appear.
 - Clicking the title opens its record in the side sheet (`?record=`).
-  A review banner links to the dedicated inbox and counts pending values,
-  suggested merges, unresolved participants and schema proposals.
 - A background check offers **Show new updates** without moving the feed
   while someone reads. Private memory, hidden/deprecated types, deleted
   records, retracted assertions and superseded managed evidence are excluded.
@@ -590,6 +584,11 @@ An ID that was merged loads the surviving record and says so. The header's
 breadcrumb (and the side sheet's) starts with a quiet class label before
 the object's name: "Record · Company" or "Event · Conversation". On the
 page, the label links to the object's list.
+
+On an entity's page the timeline fills the main column with the fields beside
+it; on narrow screens **Details** switches between the two. Under the name, the
+header shows the values of the object's `summaryFields`, and the next meeting
+when one is scheduled.
 
 Three areas:
 
@@ -611,15 +610,19 @@ Three areas:
   inverse (one-to-many) field renders as a short list of linked records with
   a link to the filtered object list.
 - **Tabs** (`MemoryTabs`), the same on the record page, the event page and
-  the side sheet. An entity has Comments, Facts, Activity, History and Linked.
-  An event has Comments, Claims and History. It also shows Facts when
-  `remember` has stored a fact on it. A record opens on Comments when it has
-  any and an entity otherwise opens on Facts; an event opens on Comments.
-  That is chosen once per visit, so deleting the last comment moves nobody.
-  Comments, Facts, Claims and Linked show a count from
-  `GET /v1/records/:id?include=counts` when above zero. An info button at the
-  end of the row explains the current tab in a tooltip and stays in view
-  while the row scrolls.
+  the side sheet. An entity has Timeline, Comments, Facts and Linked, and
+  opens on Timeline. An event has Comments, Claims and History, and opens on
+  Comments; it also shows Facts when `remember` has stored a fact on it. A
+  calendar entry has Comments and History. An info button at the end of the
+  row explains the current tab in a tooltip and stays in view while the row
+  scrolls.
+  - _Timeline_ (`?tab=events`, entities): everything that happened to the
+    record in one list, newest first: communications, appointments, job
+    results, record changes and team comments. It can be searched and filtered
+    by type and, for communications and jobs, by source. Neighbouring record
+    changes or comments within five minutes fold into one row unless a filter
+    is on. `?tab=calendar` opens the record's meetings, upcoming before past,
+    and `?tab=history` its record changes alone.
   - _Comments_: `GET /v1/records/:id/comments`. Oldest first, as a
     conversation reads, with "Load earlier comments" above and the box below.
     Author, time, "edited", text with its line breaks. Enter adds a line and
@@ -632,16 +635,11 @@ Three areas:
   - _Facts_: `GET /v1/records/:id/facts`. Content, `validFrom`, writer, and
     each source with its quote; a fact with no sources says "No source
     event". Retract (`DELETE /v1/facts/:id`) asks for confirmation.
-  - _Activity_ (`?tab=events`): `GET /v1/records/:id/events`, newest first (9.1). Type badge,
-    title, date, how the event is attached (participant, about, through one
-    of its fields, or rolled up from a record pointing at this one, linked),
-    summary, and participants, matched ones linked.
   - _History_: `GET /v1/records/:id/timeline?types=field_change`, grouped by
-    day, newest first, on entities and events alike. Each value asserted for
+    day, newest first. Each value asserted for
     a field reads "<Field> set to <value>" with who set it and the cited
     event, and one that is not the current value says so, never as a change
-    from an earlier value. Events and facts have their own tabs, so they are
-    not repeated here. Filtered by field, kept in the URL (`fields`); a stale
+    from an earlier value. Filtered by field, kept in the URL (`fields`); a stale
     cursor offers to start again. An address with the old `?tab=timeline`
     opens History.
   - _Linked_ (`?tab=linked`): `GET /v1/records/:id/linked`, grouped by
@@ -723,7 +721,7 @@ to events from before that rule still show and can be removed.
 
 ### 5.7 Schema — `/app/schema`
 
-Read-only in v1. Agents change the schema; people approve (5.2). Three tabs
+A tab of Settings. Read-only in v1. Agents change the schema; people approve (5.2). Three tabs
 (`?tab=`), with a "N proposed" link to the review inbox in the top bar when
 changes are waiting:
 
@@ -795,7 +793,7 @@ back to Standard; ⌘. steps through the levels and ⌘K lists them
   copy button, and the write path: `upsert_record`,
   `POST /v1/objects/:object/upsert` and `PATCH /v1/records/:id` for
   entities, `log_event` and `POST /v1/events` for events.
-- Event rows show their raw identity: on a record's Activity tab, `via` and
+- Event rows show their raw identity: on a record's timeline, `via` and
   `externalId`; in the activity feed, the type's API name, `channel` and
   `externalId`. The Comments tab names its route, and each comment its ID and
   author actor.
@@ -812,7 +810,7 @@ At Agent, everything above plus what Retainer tells agents:
   sheet (`?tab=context`): the `get_context` pack with its size, what was
   left out, a 2,000 / 8,000 / 16,000 budget picker and a raw JSON toggle.
 - **What agents are told** (`/app/briefing`) opens from **Agent briefing**
-  after Schema in the Workspace section. The address works at any View level.
+  above Settings in the sidebar. The address works at any View level.
   The page shows connection instructions, workspace and personal memory as read
   at the start, schema descriptions, objects and fields with no description,
   tools, and guides. Read only.
@@ -821,49 +819,42 @@ At Agent, everything above plus what Retainer tells agents:
 
 Every screen is a page; only the uninstall confirmation is a dialog.
 
-- **List** (`/extensions`): **Installed** cards (name, a status badge, an
-  "Update available" badge when the catalog has a newer release) open the
+- **List** (`/extensions`): **Installed** cards (name, a status badge, and
+  badges for an update that is held or just applied and for destinations that
+  wait) open the
   extension's page. **Available** cards hold the extensions not installed,
   each with **Set up** for admins. An Available card for an extension that
   imports from a source says that what it imports is visible to everyone in
   the workspace.
-- **Extension** (`/extensions/:id`): the status and version, notices for an
-  update, a missing runtime or the last error, and an actions menu
-  (Reconnect, Enable, Disable, Uninstall) beside **Upgrade to …**. Tabs
+- **Extension** (`/extensions/:id`): the status and version, destinations that
+  wait for a decision, notices for a missing runtime or the last error, and an
+  actions menu (Reconnect, Enable, Disable, Uninstall). Upgrades apply on their
+  own. One that can't (it adds AI access, needs an input, or conflicts with the
+  schema) says why, with **Upgrade to …** where an admin can resolve it. Tabs
   (`?tab=`): Overview (access, sync progress, where it runs), Connections
   (for extensions each person connects, which open on this tab; a person's
   connect form is inline), Destinations, Settings (saved without a review;
   credentials and account settings go through Reconnect), Runs, and App
   credentials for standalone apps.
-- **Setup** (`/extensions/new/:registration`) and its changes
-  (`/extensions/:id/upgrade`, `/reconnect`, `/bindings`): numbered steps,
-  Connect (settings and secrets), Choose destinations, then Review and approve,
-  showing only the steps a release needs. Continuing from the last input step
-  stages secrets and asks the server for the preview; nothing is written until
-  Approve. Going back to a step drops the preview. Approving opens the
-  extension's page. The review's Access card lists the access and the
-  admin's choices (create people, what happens to source deletions) as rows,
-  with the preview's `notices` (such as model use) as plain notes under them;
-  only the preview's `warnings` are shown as warnings.
+- **Setup** (`/extensions/new/:registration`) is one page: what the extension
+  does, a line that it can access the whole workspace, its settings and
+  secrets, its destinations, a notice when it uses AI, and one button. The
+  installed extension's page opens next. `/upgrade`, `/reconnect` and
+  `/bindings` under `/extensions/:id` use the same page for one change
+  ([simpler access spec](docs/specs/extensions-simple-access.md)).
 
-For releases with `configure`, setup uses Connect → Approve access → Preparing
-suggestions → Choose destinations → Review and turn on. The access review grants only
-reads and declared secrets; final turn-on applies schema, mapping and writes.
-Preparing suggestions supports Skip suggestions and Continue later. A configuring
-card says “Waiting for your review” and its detail page offers Continue setup.
-Suggested rows show a badge and reason. Reviewed upgrades check for a saved
-valid target approval; otherwise they show Approve access even if access is
-unchanged. A valid approval resumes the run or completed suggestions, while
-expired staged credentials return to access review. The old release stays
-active throughout; Destinations offers Get suggestions.
+**Waiting destinations.** A new field on an object the extension doesn't own
+waits for an admin. The card says what it wants to add and where, and the admin
+approves it, maps it to an existing field or dismisses it. The extension runs
+without it meanwhile. Suggestions from `configure` fill the choice in.
 
 **Destinations** (`routes/extensions/bindings.tsx`, `ui/mapping.tsx`) say
 where an extension saves data, in plain words: one card per kind of record it
 imports, an arrow to the list it goes to (an existing list, a new list, or
 Don't import), and, folded under a one-line summary, its fields and any values
 they map, such as each status. A suggestion shows its reason only while the
-choice still matches it. The review step and the Destinations tab show the
-same cards as text, with labels rather than API names.
+choice still matches it. The Destinations tab shows the same cards as text,
+with labels rather than API names.
 
 ### 5.10 Chat — `/app/chat`
 
@@ -933,14 +924,68 @@ available on demand. Chats pinned before prepared builds still render
 their original dashboard and view fences.
 See [Building with agents](docs/specs/feature-builds.md).
 
+### 5.13 Calendar — `/app/calendar`
+
+Calendar in the sidebar opens the current week in the browser's time zone.
+On narrow screens it opens Agenda, a chronological list of that week.
+Day, Week, Month, and Agenda share a selected date. Members can add teammates'
+calendars and display times in any time zone used by the selected calendars.
+The status row shows when each calendar last synced and flags incomplete
+availability. Private time appears as Busy. Opening a shared meeting uses
+the record sheet with participant responses, meeting links, comments and
+history.
+
+Day and Week open near the start of the workday. Clicking a time slot or using
+Ask agent to schedule fills in a time range. Continuing to Chat opens an
+editable draft. The person decides when to send it.
+
+A record lists its own meetings from its timeline (5.4).
+
+How meetings are drawn is in the
+[calendar display spec](docs/specs/calendar-display.md).
+
+### 5.14 Automations — `/app/automations`
+
+One list of everything that works on its own: [Jobs](docs/specs/jobs.md) and
+[voice agents](docs/specs/voice-agents.md). Source: `GET /v1/automations`.
+Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
+
+- **List.** Tabs for Active, Needs attention and Completed, a menu for Paused,
+  Archived and Off, and search, all in the URL. Each row says what starts the
+  automation and what needs a person. Unfinished setups offer **Continue
+  setup**. The screen follows the browser's language in Hebrew, right to left.
+- **New automation** starts a chat (5.10). The agent prepares a draft; it can
+  never publish one.
+- **Review and publish.** One review shows what changed, who acts, the accounts
+  and channels, the recipients, the start rules and the effect on live work. An
+  editor or admin publishes it. A member whose own account it uses allows that
+  access first
+  ([publishing spec](docs/specs/automation-publishing.md)). Drafts open at
+  `/app/jobs/drafts/:id`.
+- **Plan** (`/app/jobs/plans/:id`): its triggers, jobs, versions and controls
+  (pause, resume, restore a version, archive).
+- **Job** (`/app/jobs/:id`): its state, what it did, what it waits for, and any
+  question for a person.
+- **Voice agent** (`/app/voice-agents/:id`): the published version, phone
+  numbers, web links, conversations and the automations that use it. The build
+  review lets an editor try a call as an unknown or a matching visible
+  customer, or type a message; the typed preview shows its actions and marks
+  simulated results. An operator assigns numbers.
+
+**What the agent did** shows one conversation as a timeline: what the agent
+knew at the start, what was said, each hand-off to its backend model, each
+action with its input and result, and waits of three seconds or more before a
+reply. A hand-off that ran no action stands out. It is closed until opened, and
+sits on the conversation's event (5.6). A conversation with no event has it in
+the Conversations list.
+
 ### Not in v1
 
-Creating or editing objects and fields in the UI, manual card order on
-boards, week and day calendars, bulk record actions other than
-delete and merge, and context packs (`GET /v1/records/:id/context`, which
-serves agents). Workspace, member and key management is in the web app in
-accounts mode (ARCHITECTURE 7.3); in key mode it stays with the operator CLI
-(7.1).
+Creating or editing objects and fields in the UI, manual card order on boards,
+and bulk record actions other than delete and merge (chat can prepare a bulk job
+start). Workspace,
+member and key management is in the web app in accounts mode (ARCHITECTURE 7.3);
+in key mode it stays with the operator CLI (7.1).
 
 ---
 
@@ -1093,9 +1138,12 @@ this:
 
 ---
 
-## 9. Server and SDK work this needs
+## 9. Server and SDK routes the app relies on
 
-### 9.1 New or changed routes (AGPL server)
+### 9.1 Routes added for the app (AGPL server)
+
+The first releases added these. [ARCHITECTURE.md](ARCHITECTURE.md) 6.1 lists
+every route.
 
 | Route                                                     | Purpose                                                                                                                         | Needed by |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -1164,8 +1212,8 @@ Merge suggestions in `GET /v1/review` carry `records`: the object and label
 of each live record in the pair, resolved through `references()`, so the
 inbox needs no read per record.
 
-The one shipped route the app does not use is `GET /v1/records/:id/context`,
-which serves agents.
+`GET /v1/records/:id/context` serves agents; the app reads it only for Agent
+view's **Agent context** tab (5.8).
 
 ### 9.2 SDK (MIT)
 
@@ -1226,41 +1274,3 @@ End-to-end tests run in CI after layers 1–4.
    short-lived tokens. Is the simple version enough for v1?
 3. **Schema editing in the UI.** v1 only approves what agents propose. Should
    people be able to propose changes from the schema page?
-
-## Calendars
-
-Calendar in the sidebar opens the current week in the browser's time zone.
-On narrow screens it opens Agenda, a chronological list of that week.
-Day, Week, Month, and Agenda share a selected date. Members can add teammates'
-calendars and display times in any time zone used by the selected calendars.
-The status row shows when each calendar last synced and flags incomplete
-availability. Private time appears as Busy. Opening a shared meeting uses
-the record sheet with participant responses, meeting links, comments and
-history.
-
-Day and Week open near the start of the workday. Clicking a time slot or using
-Ask agent to schedule fills in a time range. Continuing to Chat opens an
-editable draft. The person decides when to send it.
-
-Entity records have a Calendar tab with upcoming meetings before past meetings.
-The record header shows the next meeting when one is scheduled.
-
-## Voice agents
-
-The Workspace sidebar opens **Voice agents** at `/app/voice-agents`.
-The list shows proposals, published agents and paused agents, and points
-out unavailable preview runtimes. **New voice agent** starts a chat.
-The shared build review lets an editor select an unknown number or enter
-a matching visible customer's number, then try a test call or type a
-message. The typed preview shows its actions and marks simulated results.
-An admin reviews the disclosed fields, actions and account owners before
-publishing a proposal. **Edit with the agent** starts a new proposal.
-Under **Phone numbers**, the published agent shows each number the operator
-assigned. Select a number to dial it. The Conversations list follows.
-
-**What the agent did** shows one conversation as a timeline: what the agent
-knew at the start, what was said, each hand-off to its backend model, each
-action with its input and result, and waits of three seconds or more before a
-reply. A hand-off that ran no action stands out. It is closed until opened, and
-sits on the conversation's event (5.6). A conversation with no event has it in
-the Conversations list.

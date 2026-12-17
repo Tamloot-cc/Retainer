@@ -1,6 +1,6 @@
 # WhatsApp templates from Jobs: spec
 
-Status: **proposed** 2026-12-14. High level: what it does and what it must
+Status: **built** 2026-12-14 (#416). High level: what it does and what it must
 hold, not how it is built.
 
 A voice agent's number answers WhatsApp messages, but only within 24 hours of

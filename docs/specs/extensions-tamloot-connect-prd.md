@@ -1,6 +1,6 @@
 # PRD: Connect with Tamloot
 
-Status: draft, 2026-11-15. Product requirements only; the design and
+Status: **shipped** 2026-11-16 (#105, #106). Product requirements only; the design and
 implementation are in
 [extensions-tamloot-connect.md](extensions-tamloot-connect.md). Tamloot's
 side (the approval and a page to see and revoke approved apps) is in

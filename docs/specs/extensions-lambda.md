@@ -1,9 +1,10 @@
 # Hosted extensions on AWS Lambda
 
-Status: product implementation, 2026-11-12. Hosted acceptance pending. Amends
+Status: **built** and live: hosted extensions have run this way since
+2026-11-13. Amends
 [extensions.md](extensions.md) §9.1 and §13. The matching infrastructure change
 is specified in the private `retainer-cloud` repo at
-`docs/extensions-lambda.md` (it reworks retainer-cloud PR #11, not yet merged).
+`docs/extensions-lambda.md`.
 
 ## 1. Decision
 
@@ -205,8 +206,6 @@ launcher form stays for Compose.
   description as is. §13: release changes no longer require a stopped rollout;
   migrations still do.
 - `ARCHITECTURE.md`: the two execution drivers and how one is chosen.
-- [extensions-implementation.md](extensions-implementation.md): record this
-  change and what it supersedes.
 
 ## 4. Security model on Lambda
 

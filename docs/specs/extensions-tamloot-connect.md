@@ -1,8 +1,9 @@
 # Connect with Tamloot: implementation spec
 
-Status: proposal, 2026-11-15, revised the same day after a review of both
+Status: **built** and live since 2026-11-16 (#105, #106). Written
+2026-11-15 and revised the same day after a review of both
 products' specs (session lifecycle, cleanup, the `401` contract, the
-callback). Not implemented. Spike corrections, same day, from real GoTrue
+callback). Spike corrections, same day, from real GoTrue
 answers and a client harness (branch `spike/oauth-client-lifecycle`): §5.4,
 §5.7, §5.8, §9 and §11 checks 1, 4 and 8.
 Implements [extensions-tamloot-connect-prd.md](extensions-tamloot-connect-prd.md)

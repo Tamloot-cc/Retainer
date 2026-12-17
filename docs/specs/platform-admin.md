@@ -1,6 +1,7 @@
 # Platform admin
 
-**Proposed · December 4, 2026**
+**Status:** built, December 5, 2026 (#299). Jobs have since replaced the
+routines and enrollments in the examples; the same rules apply to Jobs.
 
 ## 1. The experience
 

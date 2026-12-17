@@ -1,8 +1,8 @@
 # Removing `forget`
 
-**Proposed 29 November 2026.** PR 1 (#247) shipped on 29 November 2026.
-PR 2 adds migrations 0171 (data and privileges) and 0172 (schema) and
-removes every reader marked "until PR 2" below.
+**Done, 29 November 2026** (#247, #249). Migrations 0171 (data and
+privileges) and 0172 (schema) removed it, with every reader marked "until
+PR 2" below.
 
 Remove `forget`, the hard delete for privacy
 requests, together with everything that exists only to support it. Nothing
@@ -307,7 +307,7 @@ The upgrade is tested against a database populated on the schema before it.
   `docs/guides/upgrades-and-backups.md`, which tells operators to keep the
   suppression key.
 - **Specs:** remove or reword every statement that `forget` does something.
-  Most are in `extensions.md`, `agent.md`, `extensions-implementation.md`,
+  Most are in `extensions.md`, `agent.md`,
   `user-and-workspace-memory.md`, `schema-events-and-history.md`,
   `routines.md`, `extensions-tamloot-implementation.md`, `modules.md`,
   `comments.md`, `accounts-and-access.md` and `routine-enrollments.md`.

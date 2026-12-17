@@ -58,15 +58,16 @@ See `ARCHITECTURE.md` section 11 for the test layers and CI.
   `object_types` or `fields` directly.
 - Retainer's core (writes, conflict resolution, search, consolidation) stays
   deterministic and calls no model or embedding provider. Agents decide what
-  to write; the server validates, stores and retrieves. Extensions, jobs and the transcription and notes from recordings may
-  call one, through the model proxy (`docs/specs/extensions-model-calls.md`,
+  to write; the server validates, stores and retrieves. Extensions, jobs, and
+  the transcription and notes of recordings may call one, through the model
+  proxy (`docs/specs/extensions-model-calls.md`,
   `docs/specs/jobs.md`, `docs/specs/recording.md` §6,
   `docs/specs/recording-notes.md` §6).
 - No embeddings or semantic search: search is Postgres full-text only.
 - Server folders import only from their own layer and those below it
   (`ARCHITECTURE.md` section 8); `pnpm lint` checks this.
 - `packages/server`, `docker/` and `docs/` are AGPL-3.0; every other package
-  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`) and
+  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`, `voice`) and
   `plugins/retainer` are MIT. Don't import server code into the MIT packages.
 - TypeScript 7: `types: ["node"]` is set in `tsconfig.base.json` because TS no
   longer includes `@types/*` by default.

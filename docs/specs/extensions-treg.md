@@ -1,8 +1,7 @@
 # treg extension: spec
 
 Status: **built and live on hosted**, 2026-12-11 (Retainer #370,
-`retainer-cloud` #85). The treg balance top-up and the live test are still
-open (§14). Spike tests against treg's live API on
+`retainer-cloud` #85). The live test passed the same day; §14 has the results. Spike tests against treg's live API on
 2026-12-11 are in §11.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the

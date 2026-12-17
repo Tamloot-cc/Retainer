@@ -21,7 +21,7 @@ the pipeline board, the document archive and the public API.
 
 ### What Routines cover now
 
-As of 2026-11-21, [Routines](../specs/routines.md) are on Retainer's main
+As of 2026-11-21, Routines (retired; see [Jobs](../specs/jobs.md)) are on Retainer's main
 branch and available in deployments configured with the routine runner. A
 clinic describes what it wants in plain language. The builder checks the
 workspace's schema and available tools, reports gaps, and proposes a trigger,

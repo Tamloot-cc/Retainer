@@ -1,16 +1,17 @@
 # Retainer extensions
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
-Status: implementation in progress. Control/lifecycle UI, isolated execution,
-files, managed sources, durable change dispatch, verified webhook ingress and
-reviewed connection/grant management, typed source
-progress, the Granola adapter and standalone key/OAuth credentials are implemented
-locally. Private hosted provisioning, immutable publication and prepared rollout
-are implemented locally too; hosted/AMI acceptance and launch remain. Granola is
-verified against provider fixtures, not a live account. Date: 2026-11-11.
-See [implementation progress](extensions-implementation.md) for completed and outstanding work.
+Status: **built** and live on hosted since 2026-11-13. Written 2026-11-11. The
+first-party extensions are Granola, Gmail, Google Calendar, Tamloot, WhatsApp
+Business, Exa enrichment, treg and Resend Inbox. Where later specs changed this
+design, they win: [simpler access and upgrades](extensions-simple-access.md),
+[configure suggestions](extensions-configure.md),
+[model calls](extensions-model-calls.md), [tools](extensions-tools.md),
+[the Lambda runtime](extensions-lambda.md) and
+[no built-in objects](no-built-in-objects.md). Last Contact (§9.5) was removed
+on 2026-11-30.
 `forget` and its erasure of extension state were removed on 2026-11-29
 ([remove-forget.md](remove-forget.md)); the review findings in section 1 keep
 them as history.
@@ -490,7 +491,8 @@ use assertions and existing precedence. Never accept Actor, workspace, generatio
 or causation overrides from payloads.
 
 Lifecycle functions can read their own non-secret installation settings, secret-presence flags and redacted run metadata. They cannot read CRM records before activation or during cleanup, except for
-`configure`, after explicit read-access approval (extensions-configure.md).
+`configure`, which runs read-only on the active installation
+([extensions-simple-access.md](extensions-simple-access.md) §5).
 
 A run has no `Caller.person` and cannot read personal memory. V1 permissions are
 workspace-wide within the existing scopes; install UI must say so. A binding or

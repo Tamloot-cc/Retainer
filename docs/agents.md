@@ -53,7 +53,7 @@ The Stop hook uses Claude Haiku through your Claude Code sign-in to check each t
 When a session starts, the plugin reads the workspace memory and the
 person's private memory (`get_context` with `workspace` and `me`) and adds
 them to Claude's system prompt, so Claude knows them without a tool call. A
-`● retainer` indicator in the prompt footer shows the connection: green when
+`● retainer` indicator in the prompt footer shows the connection: pink when
 connected, yellow when the person needs to sign in, red when it failed.
 Clicking it, or `/retainer`, opens a pane with the connection, the
 workspace, the memory loaded and the after-turn check's recent decisions.
@@ -97,8 +97,7 @@ claude mcp add retainer \
   -- npx -y @retainer/mcp
 ```
 
-From a checkout instead of npm (the only option until the first release is
-published), build it (`pnpm build`) and use
+From a checkout instead of npm, build it (`pnpm build`) and use
 `node /path/to/Retainer/packages/mcp/dist/index.js` as the command.
 
 The bridge writes diagnostics to stderr only. If the server rejects the key or
@@ -125,7 +124,8 @@ missing one returns `forbidden` with the scope it needs.
 | Change feed     | Record changes in commit order, for agents that keep a copy in sync                                              | `read`                                     |
 | Extensions      | Installed extensions, their connections and runs; preview a mapping for an admin                                 | `read`, `schema:write` to preview          |
 | Builds          | Read saved views, dashboards and voice agents; check and prepare a draft for a person to review                  | `read`                                     |
-| Record actions  | Preview a merge, delete or bulk delete for a person to confirm in the browser                                    | `read`                                     |
+| Automations     | Find, prepare and preview Jobs and voice agents; inspect jobs and their runs; request a change for a person to confirm | `read`, `write` to prepare |
+| Record actions  | Preview a merge or bulk delete, or ask for a deletion, for a person to confirm in the browser                    | `read`                                     |
 
 `describe_schema` returns `valueFormats`: how to write a value of each field
 type the workspace uses, for example `full_name` as `{ first, last }` and

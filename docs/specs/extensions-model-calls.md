@@ -1,9 +1,7 @@
 # Model calls in extensions
 
-Status: accepted, 2026-11-14, and revised the same day after a review against
-the code (§12). PR 1 (the platform, §9) shipped in #92, and the hosted
-`model` function is live (§9, step 3). PR 2 (the enrichment release) is
-built; §6.7 records what it chose where this spec was silent.
+Status: **built** and live, November 2026 (#92, #93); accepted 2026-11-14 and
+revised the same day after a review against the code (§12). §6.7 records what it chose where this spec was silent.
 First written 2026-11-13. Builds on the extension platform in
 [extensions.md](extensions.md) and the output mapping and enrichment bundle in
 [extensions-company-enrichment-implementation.md](extensions-company-enrichment-implementation.md)

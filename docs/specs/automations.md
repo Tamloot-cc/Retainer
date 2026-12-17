@@ -1,11 +1,12 @@
 # Automations
 
-**Status** · Workspace, reuse, Schedule once, combined call setup and inbound follow-up are implemented. The original proposal was based on Retainer
+**Status** · Built: workspace and reuse (#415), Schedule once (#417), combined call
+setup and inbound follow-up (#418), and the list redesign (#426). The original proposal was based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
 That rollout preserved existing jobs, plans and published voices.
 
 [Authoring and managing Automations](automation-authoring.md) defines
-the next v1 cutover, including permission to discard test automations,
+the v1 cutover that followed, including permission to discard test automations,
 cross-client continuation, continuous edits and scoped removal. Its
 [two-PR plan](automation-authoring.md#9-execution-in-two-prs) follows the
 three completed PRs recorded here.
@@ -288,7 +289,7 @@ send tool, ask for an available alternative.
 1. **Voice draft.** Use `prepare_automation` with the full Voice definition
    and the Job goal, start description and direction in `jobSetup`. The
    request is private to the workspace member and persists across clients.
-2. **Published.** Review and propose the Voice. An admin publishes it, then
+2. **Published.** Review the Voice. An editor or admin publishes it, then
    an operator attaches the line when needed. Look up the same request,
    refresh capabilities, and continue its Job step using its current revision.
 3. **Job ready.** Review and Start once, or collect consent, approve the
