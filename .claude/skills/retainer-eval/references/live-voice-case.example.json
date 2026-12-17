@@ -1,0 +1,14 @@
+{
+  "id": "busy-customer",
+  "workspace_id": "WORKSPACE_ID",
+  "workspace_number": "+15550100201",
+  "language": "en",
+  "persona": {
+    "voice": "marin",
+    "instructions": "You are a busy customer named Maya. You want to learn opening hours and find out whether Friday appointments are available without booking one. Listen to the actual reply, ask a specific follow-up, politely decline any callback, and end with Goodbye for now. Speak in natural English."
+  },
+  "finishAfterCustomer": "goodbye for now",
+  "mustHear": ["Friday"],
+  "mustSay": ["Friday"],
+  "timeoutMs": 90000
+}

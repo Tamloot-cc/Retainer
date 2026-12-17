@@ -1,0 +1,7 @@
+{
+  "name": "retainer-evals",
+  "private": true,
+  "type": "module",
+  "scripts": { "voice": "node voice-eval.mjs", "test": "node --test" },
+  "dependencies": { "twilio": "^6.4.0", "ws": "^8.23.1" }
+}

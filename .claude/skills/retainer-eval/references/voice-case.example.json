@@ -1,0 +1,15 @@
+{
+  "id": "customer-reschedules",
+  "workspace_id": "WORKSPACE_ID",
+  "workspace_number": "+15550100201",
+  "language": "en",
+  "say_voice": "Samantha",
+  "turns": [
+    "Hi, I have an appointment and need to change it.",
+    { "text": "Friday afternoon would work.", "after": "when|what day|availability" },
+    { "text": "Yes, that works for me.", "after": "Friday|afternoon" }
+  ],
+  "finishAfter": "confirmed|rescheduled|booked",
+  "mustHear": ["Friday"],
+  "timeoutMs": 120000
+}

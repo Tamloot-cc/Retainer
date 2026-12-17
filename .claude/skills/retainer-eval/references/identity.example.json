@@ -1,0 +1,27 @@
+{
+  "phone": "+15550100200",
+  "email": "eval@example.test",
+  "whatsapp": {
+    "adapter": "whatsapp-mcp",
+    "phone": "+15550100200",
+    "verified_at": null,
+    "capabilities": [],
+    "account_ref": "dedicated evaluator WhatsApp account"
+  },
+  "voice": {
+    "adapter": "twilio",
+    "phone": "+15550100200",
+    "verified_at": null,
+    "capabilities": [],
+    "idle_webhook_url": "https://example.test/voice",
+    "idle_webhook_method": "POST",
+    "account_ref": "dedicated evaluator Twilio account"
+  },
+  "mail": {
+    "adapter": "mailbox-mcp",
+    "address": "eval@example.test",
+    "verified_at": null,
+    "capabilities": [],
+    "account_ref": "dedicated evaluator mailbox"
+  }
+}
