@@ -148,7 +148,7 @@ feature was built and keep that voice. For current behavior, read
 | [Booking features](research/booking-features.md) | Inventory and assessment behind the Booking spec |
 | [Rapid Image features](research/rapid-image-features.md) | What an Israeli clinic CRM offers |
 | [Animated mark playground](research/assistant-avatar-playground.html) | The page used to design the mark's moods; open it in a browser |
-| [Duplicate classifier experiments](experiments/duplicate-record-classifier/README.md) | Ten-round evidence archive behind the classifier spec |
+| [Duplicate classifier experiments](experiments/duplicate-record-classifier/README.md) | Findings of ten rounds behind the classifier spec |
 
 ## Concepts in one minute
 

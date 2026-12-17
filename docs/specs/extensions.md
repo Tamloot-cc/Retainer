@@ -17,7 +17,7 @@ on 2026-11-30.
 them as history.
 
 This spec replaces the exported **Retainer Extensions** proposal supplied as
-`Retainer Extensions (1).html` (the [original artifact](https://claude.ai/artifact/LYCoHUAtziuj1dQM7ZYbFy)).
+`Retainer Extensions (1).html`.
 The exported document was read in full. Decisions below preserve its product
 scope while correcting its security, consistency and lifecycle assumptions.
 

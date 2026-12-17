@@ -6,13 +6,8 @@ to 91 suggestions (89 genuine, two false). Both errors cited a third party's ali
 The preset zero-error gate failed. A subsequent product review reopened the pilot
 decision because a person reviews every suggestion and approves every merge.
 
-Artifacts: [final calibration and decision](../experiments/duplicate-record-classifier/round10/REPORT.md),
-[experiment index](../experiments/duplicate-record-classifier/README.md),
-[Round 4](../experiments/duplicate-record-classifier/round4/REPORT.md),
-[Round 3](../experiments/duplicate-record-classifier/round3/REPORT.md),
-[Round 2](../experiments/duplicate-record-classifier/round2/REPORT.md),
-[Round 1](../experiments/duplicate-record-classifier/round1-report.md),
-[visual walkthrough](../experiments/duplicate-record-classifier/decisions-explained.html).
+The [experiment summary](../experiments/duplicate-record-classifier/README.md) has
+the findings of all ten rounds, and how to restore the full reports.
 
 | Synthetic experiment | Duplicate pairs allowed | End-to-end duplicate coverage | False suggestions |
 | --- | --- | --- | --- |
