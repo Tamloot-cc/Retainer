@@ -121,6 +121,8 @@ export function controlChanged(saved: SavedControl, current: Preview) {
   return (
     saved.configuration !== current.configuration ||
     growingCategories.some((key) => saved.impact[key] === 0 && current.impact[key] > 0) ||
+    // Stop all applies to whatever is live, so it never covers more than the person confirmed.
+    (saved.scope.action === 'stop' && current.impact.live > saved.impact.live) ||
     (!saved.impact.unread && current.impact.unread)
   );
 }

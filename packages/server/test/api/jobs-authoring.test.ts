@@ -2920,6 +2920,27 @@ it('asks before stopping every live job of a plan, and stops one job directly', 
   expect(stop.needsDecision).toBeDefined();
   expect(stop.applied).toBeUndefined();
   expect(stop.change?.impact.live).toBe(2);
+  // A job that starts after the review was made is not stopped without being shown.
+  const late = await json<{ record: { id: string } }>(
+    f.browser('/v1/objects/task/records', { values: { title: 'Late task' } }),
+    201,
+  );
+  const current = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${draft.planId}`));
+  const started = await json<AutomationStatus>(
+    f.browser('/v1/automations/prepare', {
+      intent: 'start',
+      target: { kind: 'plan', id: draft.planId },
+      expectedRevision: current.revision,
+      idempotencyKey: 'start late',
+      candidate: { expectedVersionId: draft.versionId, recordIds: [late.record.id], input: {} },
+    }),
+    202,
+  );
+  expect(await json(approveChange(f, stop), 409)).toMatchObject({
+    error: { code: 'automation_impact_changed' },
+  });
+  expect(await live()).toHaveLength(3);
+  await json(f.browser(`/v1/automations/requests/${started.requestId}/undo`, {}));
   const [first] = await live();
   if (!first) throw new Error('Nothing was started');
   expect(await live()).toHaveLength(2);
