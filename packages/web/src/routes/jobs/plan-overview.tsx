@@ -315,7 +315,12 @@ export function PlanOverview({
               Close chat
             </Button>
           </div>
-          <div className="min-h-0 flex-1 overflow-hidden [--page-height:calc(100dvh-52px)]">
+          {(recent?.note ?? active.note) && (
+            <p className="max-h-24 overflow-auto px-3 py-2 text-sm text-muted-foreground">
+              {recent?.note ?? active.note}
+            </p>
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden [--page-height:100%]">
             <ChatThread id={chatId} panelTitle={active.name} />
           </div>
         </aside>
