@@ -77,11 +77,15 @@ export function chatContext(input: {
             : '- Retainer renders the decision card inline when new power is needed.',
         ]
       : []),
-    ...(input.jobBatchReview && input.client === 'web'
+    ...(input.automations
       ? [
-          '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. The plan’s review page has a Dry run button for the person to preview the pinned version.',
+          '- To run an existing Jobs record action, find the plan with list_job_record_actions and use prepare_automation with intent start, the approved version and exact record IDs. Report the applied result.',
         ]
-      : []),
+      : input.jobBatchReview && input.client === 'web'
+        ? [
+            '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. The plan’s review page has a Dry run button for the person to preview the pinned version.',
+          ]
+        : []),
     ...(input.client === 'web'
       ? [
           input.builds

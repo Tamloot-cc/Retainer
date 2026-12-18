@@ -68,5 +68,8 @@ describe('the chat context', () => {
     expect(chatContext(base)).toContain('prepare_job');
     expect(chatContext(base)).not.toContain('prepare_job_bulk_start');
     expect(chatContext({ ...base, jobBatchReview: true })).toContain('prepare_job_bulk_start');
+    const automationContext = chatContext({ ...base, jobBatchReview: true, automations: true });
+    expect(automationContext).toContain('prepare_automation with intent start');
+    expect(automationContext).not.toContain('prepare_job_bulk_start');
   });
 });
