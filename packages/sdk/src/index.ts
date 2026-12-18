@@ -240,8 +240,7 @@ export type UpsertRecordsItem = Omit<UpsertInput, 'values'> & {
 export type { MoveEventsInput, MoveEventsResult };
 export type LogEventInput = EventInput & { bindings?: BindingWriteStamp };
 export type RecordActionInput =
-  | { kind: 'delete'; recordId: string }
-  | { kind: 'merge'; recordId: string; mergedId: string };
+  { kind: 'delete'; recordId: string } | { kind: 'merge'; recordId: string; mergedId: string };
 type ReviewedRecord = { id: string; label: string | null; updatedAt: string };
 export type RecordActionPreview = {
   record: ReviewedRecord;
@@ -377,13 +376,7 @@ export type CustomerPreviewReply = {
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
 };
 export type FeatureBuildAction =
-  | 'pin'
-  | 'save_view'
-  | 'update'
-  | 'save_as_new'
-  | 'propose'
-  | 'publish'
-  | 'request_access';
+  'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose' | 'publish' | 'request_access';
 export type FeatureBuildReceipt = {
   draftId: string;
   action: FeatureBuildAction;
@@ -436,8 +429,7 @@ export type PrepareBuildResult =
       };
     };
 export type VoicePublication =
-  | { state: 'awaiting_publication' | 'changed' }
-  | { state: 'published'; versionId: string };
+  { state: 'awaiting_publication' | 'changed' } | { state: 'published'; versionId: string };
 export type BuildStatus =
   | { status: 'pending' | 'expired' }
   | { status: 'kept'; receipt: FeatureBuildReceipt; voicePublication?: VoicePublication };
