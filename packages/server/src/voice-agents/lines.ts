@@ -61,14 +61,7 @@ const REPLY_SECONDS = 180;
 const CLOSE_SECONDS = 120;
 
 export type MessageStatus =
-  | 'queued'
-  | 'processing'
-  | 'reply_ready'
-  | 'sending'
-  | 'sent'
-  | 'failed'
-  | 'uncertain'
-  | 'expired';
+  'queued' | 'processing' | 'reply_ready' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'expired';
 
 type MessageRow = {
   id: string;

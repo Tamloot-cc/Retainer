@@ -464,8 +464,7 @@ export type Page<T> = { items: T[]; nextCursor: string | null };
  * alias agents use, never the profile's ID (personal memory spec 4.4).
  */
 export type FactPlace =
-  | { record: string; profile?: never }
-  | { profile: ProfileAlias; record?: never };
+  { record: string; profile?: never } | { profile: ProfileAlias; record?: never };
 export type PresentedFact = FactPlace & {
   status?: 'current' | 'retracted' | 'superseded' | 'ended';
   id: string;
