@@ -643,7 +643,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem', { name: 'Archive', exact: true })).toBeVisible();
   await expect(
-    page.getByRole('menuitem', { name: 'Stop all 4 patients', exact: true }),
+    page.getByRole('menuitem', { name: 'Stop all 4 patients…', exact: true }),
   ).toBeVisible();
   await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
   const confirmDiscard = page.getByRole('dialog', { name: 'Discard held work' });

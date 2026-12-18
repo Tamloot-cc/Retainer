@@ -9,6 +9,8 @@ import { Link } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Notice, Radio } from '../../ui/index.js';
+import { useJobWords } from '../jobs/model.js';
+import { startText } from '../jobs/plain.js';
 import { automationLanguage } from './copy.js';
 
 export const changeLabels: Record<AutomationControlAction, [string, string]> = {
@@ -30,10 +32,15 @@ export function AutomationChangeCard({
   review: AutomationChangeReview;
 }) {
   const lang = automationLanguage() === 'he' ? 1 : 0;
+  const label =
+    review.action === 'stop' && review.component.kind === 'plan'
+      ? (['Stop all jobs', 'עצירת כל המשימות'] as const)[lang]
+      : changeLabels[review.action][lang];
   const { session } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
   const outcomeRef = useRef<HTMLDivElement>(null);
+  const { objects } = useJobWords(!!review.impact.rules?.length);
   const [live, setLive] = useState<'finish' | 'stop'>();
   const submitted = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   const mutation = useMutation({
@@ -65,6 +72,8 @@ export function AutomationChangeCard({
               (held === 'run' || held === 'discard') && { held: held as 'run' | 'discard' }),
             ...(form?.has('resumeLive') && { resumeLive: true as const }),
             ...(form?.has('irreversible') && { irreversible: true as const }),
+            ...(decision === 'approve' &&
+              impact.rules && { rules: form?.getAll('rules').map(String) ?? [] }),
           };
     const fingerprint = JSON.stringify(input);
     if (submitted.current?.fingerprint !== fingerprint)
@@ -101,7 +110,7 @@ export function AutomationChangeCard({
     <section aria-labelledby={heading} className="space-y-4 rounded-xl border border-border p-4">
       <div>
         <h2 id={heading} className="text-base font-semibold">
-          {changeLabels[action][lang]}
+          {label}
         </h2>
         <p className="text-sm text-muted-foreground">
           <bdi>{setup.title}</bdi>
@@ -303,6 +312,42 @@ export function AutomationChangeCard({
               </div>
             </fieldset>
           )}
+          {impact.rules && (
+            <fieldset disabled={mutation.isPending} className="space-y-2">
+              <legend className="text-sm font-medium">
+                {['Start rules to turn on', 'כללי התחלה להפעלה'][lang]}
+              </legend>
+              <p className="text-sm text-muted-foreground">
+                {impact.rules.length
+                  ? [
+                      'We don’t know which rules were on when this was archived. Any you leave unchecked stay off.',
+                      'לא ידוע אילו כללים היו פעילים בעת ההעברה לארכיון. כללים שלא יסומנו יישארו כבויים.',
+                    ][lang]
+                  : [
+                      'Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand.',
+                      'אי אפשר להפעיל מחדש את הכללים הקודמים. לאחר השחזור יש להוסיף כלל התחלה או להתחיל ידנית.',
+                    ][lang]}
+              </p>
+              {impact.rules.map((rule) => {
+                const { title, text } = startText(
+                  rule.source,
+                  objects,
+                  rule.mode,
+                  rule.keyMode ?? undefined,
+                );
+                return (
+                  <Checkbox
+                    key={rule.id}
+                    variant="card"
+                    name="rules"
+                    value={rule.id}
+                    label={title}
+                    description={text}
+                  />
+                );
+              })}
+            </fieldset>
+          )}
           {action === 'delete' && (
             <Checkbox
               variant="card"
@@ -332,7 +377,7 @@ export function AutomationChangeCard({
               }
               disabled={mutation.isPending}
             >
-              {mutation.isPending ? ['Saving…', 'שומר…'][lang] : changeLabels[action][lang]}
+              {mutation.isPending ? ['Saving…', 'שומר…'][lang] : label}
             </Button>
           </div>
         </form>

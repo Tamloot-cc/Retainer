@@ -6,6 +6,7 @@ import {
   type JobPlanDetail,
   type JobPreviewReport,
   type JobTriggerPreview,
+  type JobTriggerSource,
   jobAuthoringInput,
   jobBulkPrepareInput,
   jobEditRouting,
@@ -325,6 +326,8 @@ export const automationChangeDecision = z.discriminatedUnion('decision', [
     held: heldDisposition.optional(),
     resumeLive: z.literal(true).optional(),
     irreversible: z.literal(true).optional(),
+    /** The start rules to turn back on, from the impact's `rules`. */
+    rules: z.array(z.uuid()).max(50).optional(),
     idempotencyKey: requestKey,
   }),
   z.strictObject({
@@ -350,6 +353,17 @@ export const automationChangeImpact = z.strictObject({
   liveChoice: z.boolean(),
   heldChoice: z.boolean(),
   finishResumesLive: z.boolean(),
+  /** A restore that cannot tell which start rules were on offers these, newest first. */
+  rules: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        mode: z.enum(['start', 'wake']),
+        source: z.custom<JobTriggerSource>(),
+        keyMode: z.enum(['occurrence', 'record']).nullable(),
+      }),
+    )
+    .optional(),
   inventory: z.record(z.string(), z.int().nonnegative()).optional(),
   blockers: z.array(z.strictObject({ code: z.string(), message: z.string() })),
 });
@@ -363,6 +377,7 @@ export const automationChangeReceipt = z.strictObject({
   held: heldDisposition.optional(),
   resumeLive: z.literal(true).optional(),
   irreversible: z.literal(true).optional(),
+  rules: z.array(z.uuid()).optional(),
   impact: automationChangeImpact,
   stopped: z.int().nonnegative(),
   state: z.string(),

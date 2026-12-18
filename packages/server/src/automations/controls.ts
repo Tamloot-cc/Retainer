@@ -14,6 +14,7 @@ import { type JobView, liveJobStates } from '../job-runtime/types.js';
 import {
   discardPausedAutomationWork,
   jobControlWork,
+  restorableRules,
   retireAutomationPlan,
 } from '../jobs/automation-controls.js';
 import { routingWork } from '../jobs/edit-routing.js';
@@ -86,7 +87,9 @@ export function requireControlChoices(
     !!decision.live !== preview.liveChoice ||
     !!decision.held !== preview.heldChoice ||
     !!decision.resumeLive !== (decision.live === 'finish' && preview.finishResumesLive) ||
-    !!decision.irreversible !== (action === 'delete')
+    !!decision.irreversible !== (action === 'delete') ||
+    !!decision.rules !== !!preview.rules ||
+    decision.rules?.some((id) => !preview.rules?.some((rule) => rule.id === id))
   ) {
     throw new AppError(
       422,
@@ -105,7 +108,7 @@ export function controlChanged(saved: SavedControl, current: Preview) {
   );
 }
 
-/** Inspect and apply under the existing exclusive Jobs configuration lock. */
+/** Inspect under the Jobs configuration lock; `apply` needs it exclusive. */
 export async function inspectControl(
   tx: Tx,
   workspace: string,
@@ -242,6 +245,19 @@ export async function inspectControl(
     out.liveChoice = out.live > 0;
     out.finishResumesLive = out.liveChoice && plan.status === 'paused';
   }
+  let archived: { rules: string[] | null; status: string | null } | undefined;
+  if (action === 'restore_archive' && plan.active_version_id) {
+    [archived] = await tx<
+      { rules: string[] | null; status: string | null }[]
+    >`select undo->'rules' as rules,undo->>'beforeStatus' as status from automation_requests
+      where workspace_id=${workspace} and control_plan_id=${planId}
+        and control->'scope'->>'action' in ('archive','remove_follow_up')
+        and control->'receipt'->>'decision'='approve' order by updated_at desc limit 1`;
+    if (!archived?.rules) {
+      const rules = await restorableRules(tx, workspace, planId, plan.active_version_id);
+      if (rules) out.rules = rules;
+    }
+  }
   let purge: Awaited<ReturnType<typeof inspectJobPlanPurge>> | undefined;
   if (action === 'delete') {
     if (single && plan.kind !== 'one_off') {
@@ -276,6 +292,7 @@ export async function inspectControl(
       reception?.pause_reason,
       purge?.digest,
       out.blockers,
+      out.rules,
     ]),
     apply: async (decision) => {
       let stopped = 0;
@@ -314,19 +331,17 @@ export async function inspectControl(
         );
         state = action === 'archive' ? 'archived' : 'removed';
       } else if (action === 'restore_archive' && plan.active_version_id) {
-        const [archive] = await tx<
-          { rules: string[]; status: string | null }[]
-        >`select undo->'rules' as rules,undo->>'beforeStatus' as status from automation_requests where workspace_id=${workspace} and control_plan_id=${planId} and control->'scope'->>'action'='archive' and control->'receipt'->>'decision'='approve' order by updated_at desc limit 1`;
         if (!identity.caller) throw forbidden('A workspace member must restore this automation.');
+        const status = archived?.status === 'paused' ? 'paused' : 'active';
         await resources.jobs.restoreArchivedAutomation(
           tx,
           identity.caller,
           planId,
           plan.active_version_id,
-          archive?.rules ?? [],
-          archive?.status === 'paused' ? 'paused' : 'active',
+          archived?.rules ?? decision.rules ?? [],
+          status,
         );
-        state = archive?.status === 'paused' ? 'paused' : 'active';
+        state = status;
       } else if (purge) {
         await scrubDeletedPlan(tx, workspace, planId);
         await purge.remove();

@@ -652,7 +652,8 @@ function setupOwner(caller: Caller) {
   return caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
 }
 
-function setupSources(tx: Tx, caller: Caller, workspace = false) {
+/** The caller's setups that still wait for a step or a decision. */
+export function setupSources(tx: Tx, caller: Caller, workspace = false) {
   const owner = setupOwner(caller);
   return tx`from automation_requests a
     left join feature_build_drafts voice on voice.workspace_id=a.workspace_id and voice.id=a.voice_draft_id

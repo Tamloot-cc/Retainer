@@ -47,7 +47,7 @@ export function usePlanControls({
   const [message, setMessage] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
-    mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive' | 'stop') =>
+    mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive') =>
       requestPlanChange(plan.id, action),
     onSuccess: ({ requestId }) => {
       setReviewId(requestId);
@@ -119,8 +119,10 @@ export function usePlanControls({
               label: stopLabel,
               description: `All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
               decide: async () => {
-                const result = await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '');
-                setMessage(`${countFocus(focus, result.affectedJobs)} stopped`);
+                const stopped = accounts
+                  ? await stopAll(plan.id)
+                  : (await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '')).affectedJobs;
+                setMessage(`${countFocus(focus, stopped)} stopped`);
                 await Promise.all([
                   client.invalidateQueries({ queryKey }),
                   // Stopping a job closes its open questions.
@@ -185,12 +187,8 @@ export function usePlanControls({
             <MenuSeparator />
           ) : null}
           {canStop ? (
-            <MenuAction
-              destructive
-              onSelect={() => (accounts ? review.mutate('stop') : setSelection('stop'))}
-            >
-              {stopLabel}
-              {accounts ? '' : '…'}
+            <MenuAction destructive onSelect={() => setSelection('stop')}>
+              {stopLabel}…
             </MenuAction>
           ) : null}
           {paused ? (
@@ -233,6 +231,20 @@ export function usePlanControls({
     </>
   );
   return { controls, feedback };
+}
+
+/** The dialog is the person's decision, so this requests the change and approves it. */
+async function stopAll(planId: string) {
+  const { requestId, revision, change } = await requestPlanChange(planId, 'stop');
+  if (!change) throw new Error('The stop request returned no change to confirm.');
+  if (change.receipt) return change.receipt.stopped;
+  const receipt = await api.decideAutomationChange(requestId, {
+    decision: 'approve',
+    expectedRevision: revision,
+    impact: change.digest,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  return receipt.stopped;
 }
 
 function heldResult(result: JobHeldResult): string {

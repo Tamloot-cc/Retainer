@@ -6,7 +6,7 @@ import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx, unlessRefused } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
@@ -604,6 +604,18 @@ export class VoiceAgents {
       await tx`update voice_agents set active_version_id=${versionId},name=${version.definition.name} where id=${id}`;
     }
     await tx`update voice_agents set pause_reason=${status === 'active' ? null : status},updated_at=clock_timestamp() where id=${id}`;
+    await this.recheckFollowUps(tx, caller.workspaceId, id);
+  }
+
+  /** Blocks each call follow-up that no longer fits the version now answering. */
+  private async recheckFollowUps(tx: Tx, workspaceId: string, id: string) {
+    const followUps = await tx<InboundTrigger[]>`select id,source_spec from job_triggers
+        where workspace_id=${workspaceId} and status='enabled' and source_kind='inbound_call'
+          and source_spec->>'agentId'=${id}`;
+    for (const trigger of followUps) {
+      const reason = await inboundLineProblem(tx, workspaceId, trigger.source_spec);
+      if (reason) await blockInboundTrigger(tx, workspaceId, trigger.id, reason);
+    }
   }
 
   private async commitPublication(
@@ -702,13 +714,7 @@ export class VoiceAgents {
         name = ${proposal.definition.name}, pause_reason = case when pause_reason is not null then 'admin' end,
         updated_at = now() where id = ${id}`;
     await tx`update voice_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
-    const followUps = await tx<InboundTrigger[]>`select id,source_spec from job_triggers
-        where workspace_id=${caller.workspaceId} and status='enabled' and source_kind='inbound_call'
-          and source_spec->>'agentId'=${id}`;
-    for (const trigger of followUps) {
-      const reason = await inboundLineProblem(tx, caller.workspaceId, trigger.source_spec);
-      if (reason) await blockInboundTrigger(tx, caller.workspaceId, trigger.id, reason);
-    }
+    await this.recheckFollowUps(tx, caller.workspaceId, id);
     return { versionId: version.id };
   }
 
@@ -1067,9 +1073,6 @@ export class VoiceAgents {
         >`select owner_id,note from automation_requests
           where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and journey and cancelled_at is null`;
         if (journey) {
-          const publisher = await liveJobMember(tx, caller.workspaceId, journey.owner_id);
-          if (!publisher || publisher.role === 'viewer')
-            throw forbidden('The publisher no longer has write access.');
           const updated = {
             ...proposal,
             account_decisions: { ...proposal.account_decisions, [member]: decision },
@@ -1082,9 +1085,15 @@ export class VoiceAgents {
             updated,
           );
           if (!remaining.missing.length && !remaining.declined.length) {
-            await this.commitPublication(tx, caller, id, proposalId, {
-              ownerDecision: true,
-              note: journey.note,
+            // The owner's decision stands even when the draft cannot go live now.
+            await unlessRefused(tx, async (sp) => {
+              const publisher = await liveJobMember(sp, caller.workspaceId, journey.owner_id);
+              if (!publisher || publisher.role === 'viewer')
+                throw forbidden('The publisher no longer has write access.');
+              await this.commitPublication(sp, caller, id, proposalId, {
+                ownerDecision: true,
+                note: journey.note,
+              });
             });
           }
         }

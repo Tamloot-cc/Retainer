@@ -4,6 +4,7 @@ import { checkJobPlan } from '@retainer/runner/job';
 import {
   type AutomationChangeDecision,
   type AutomationChangeInput,
+  automationPrepareInput,
   type CustomerFinish,
   JOB_CALL_OPERATION,
   JOB_SDK_VERSION,
@@ -2666,6 +2667,37 @@ it('purges an eligible private plan through the web runtime and erases only mode
   expect(
     await db.owner`select id from records where workspace_id=${workspace} and id=${person}`,
   ).toEqual([{ id: person }]);
+});
+
+it('rechecks call follow-up when undoing a Voice edit brings back a version that cannot answer', async () => {
+  const world = await clinicWorkspace();
+  const follow = await receptionistFollowUp(world);
+  const trigger = required(await follow.enable());
+  // What the runtime does when the live version no longer fits the schema.
+  await db.owner`update voice_agents set pause_reason='schema_changed' where id=${world.agentId}`;
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id: world.agentId } as const;
+  const { revision } = await automation.detail(world.owner, 'rest', { target });
+  const edit = await automation.prepare(
+    world.owner,
+    'rest',
+    automationPrepareInput.parse({
+      intent: 'edit',
+      target,
+      component: { kind: 'voice_agent' },
+      expectedRevision: revision,
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'voice_agent',
+        definition: { ...world.definition, instructions: 'Book the visit and confirm it.' },
+      },
+    }),
+  );
+  expect(edit).toMatchObject({ applied: true, undo: { requestId: edit.requestId } });
+  const rule = () => db.owner`select status,blocked_code from job_triggers where id=${trigger.id}`;
+  expect(await rule()).toEqual([{ status: 'enabled', blocked_code: null }]);
+  await automation.undo(world.owner, 'rest', edit.requestId);
+  expect(await rule()).toEqual([{ status: 'blocked', blocked_code: 'voice_changed' }]);
 });
 
 it('archives an unpublished Voice without offering an undo that cannot restore a version', async () => {
