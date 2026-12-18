@@ -48,6 +48,7 @@ export function retrievalRoutes(app: Hono<AppEnv>, sql: Sql) {
     const id = recordParam(c);
     const query: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(c.req.query())) {
+      if (value === undefined) continue;
       query[key] = LIST_PARAMS.has(key)
         ? value
             .split(',')

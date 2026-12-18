@@ -1,5 +1,5 @@
+import { streamHandle } from '@hono/aws-lambda';
 import { Hono } from 'hono';
-import { streamHandle } from 'hono/aws-lambda';
 import { importSPKI } from 'jose';
 import { z } from 'zod';
 import { emptyToUndefined as empty, publicOriginSchema } from '../config.js';

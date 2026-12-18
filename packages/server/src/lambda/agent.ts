@@ -1,3 +1,4 @@
+import { streamHandle } from '@hono/aws-lambda';
 import {
   anthropicCustomerModel,
   createAgentApp,
@@ -10,7 +11,6 @@ import {
   WrongCustomerChannel,
 } from '@retainer/agent/runtime';
 import { CustomerRuntimeApi } from '@retainer/shared';
-import { streamHandle } from 'hono/aws-lambda';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
 
 /**

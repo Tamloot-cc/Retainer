@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import type { LambdaContext, LambdaEvent } from 'hono/aws-lambda';
+import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 import { forbidden } from '../errors.js';
 import { errorBody } from '../http/response.js';
 

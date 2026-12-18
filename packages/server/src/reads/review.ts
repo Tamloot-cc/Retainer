@@ -18,7 +18,7 @@ export async function reviewPage(
   _workspaceId: string,
   schema: CompiledSchema,
   limit: number,
-  cursors: Record<string, string>,
+  cursors: Record<string, string | undefined>,
 ): Promise<ReviewQueue> {
   const pendingWhere = tx`a.status = 'pending_review' and r.deleted_at is null and a.field_id in (select id from fields where status = 'active')`;
   const unresolvedWhere = tx`p.unmatched_reason = 'deleted_record' and p.record_id is null and ev.deleted_at is null and ev.object_type_id = any(${schema.eventTypeIds}::uuid[])`;

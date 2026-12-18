@@ -1,4 +1,4 @@
-import type { LambdaContext, LambdaEvent } from 'hono/aws-lambda';
+import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 
 /** An API Gateway HTTP API (payload 2.0) event, as the $default route sends it. */
 export function httpEvent(

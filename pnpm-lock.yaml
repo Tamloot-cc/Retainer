@@ -188,7 +188,7 @@ importers:
         version: 4.0.121(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.23)
+        version: 2.1.13(hono@5.0.3)
       '@mastra/ai-sdk':
         specifier: 1.12.3
         version: 1.12.3(@mastra/core@1.89.0(@opentelemetry/api@1.10.0)(ai@7.1.6(zod@4.6.7))(zod@4.6.7))(zod@4.6.7)
@@ -205,8 +205,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^5.0.3
+        version: 5.0.3
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -321,9 +321,12 @@ importers:
       '@chat-adapter/whatsapp':
         specifier: 4.49.0
         version: 4.49.0(@opentelemetry/api@1.10.0)(ai@7.1.6(zod@4.6.7))(zod@4.6.7)
+      '@hono/aws-lambda':
+        specifier: ^1.0.3
+        version: 1.0.3(hono@5.0.3)
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.23)
+        version: 2.1.13(hono@5.0.3)
       '@modelcontextprotocol/server':
         specifier: ^2.5.0
         version: 2.5.0
@@ -355,8 +358,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^5.0.3
+        version: 5.0.3
       jose:
         specifier: 6.3.1
         version: 6.3.1
@@ -1474,6 +1477,12 @@ packages:
 
   '@hexagon/base64@1.1.28':
     resolution: {integrity: sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw==}
+
+  '@hono/aws-lambda@1.0.3':
+    resolution: {integrity: sha512-EIj0KgAhUXtd2tIIWDyql9nEwFer+DzliaSW9lKA+zlkKnxR6NmzgGZgbctiDhH5yrzEWRBayFu7beR6BYM35A==}
+    engines: {node: '>=16.9.0'}
+    peerDependencies:
+      hono: '>=4.13.9 || ^5.0.0-0'
 
   '@hono/node-server@2.1.13':
     resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
@@ -3396,6 +3405,10 @@ packages:
   hono@4.13.23:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
+
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+    engines: {node: '>=22.12.0'}
 
   html-encoding-sniffer@7.0.0:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
@@ -5368,9 +5381,13 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hono/node-server@2.1.13(hono@4.13.23)':
+  '@hono/aws-lambda@1.0.3(hono@5.0.3)':
     dependencies:
-      hono: 4.13.23
+      hono: 5.0.3
+
+  '@hono/node-server@2.1.13(hono@5.0.3)':
+    dependencies:
+      hono: 5.0.3
 
   '@hono/standard-validator@0.4.1(@standard-schema/spec@1.1.0)(hono@4.13.23)':
     dependencies:
@@ -7137,6 +7154,8 @@ snapshots:
       - zod-to-json-schema
 
   hono@4.13.23: {}
+
+  hono@5.0.3: {}
 
   html-encoding-sniffer@7.0.0(@noble/hashes@2.4.0):
     dependencies:

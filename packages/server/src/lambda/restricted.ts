@@ -3,7 +3,7 @@ import {
   DynamoDBClient,
   UpdateItemCommand,
 } from '@aws-sdk/client-dynamodb';
-import type { LambdaContext, LambdaEvent } from 'hono/aws-lambda';
+import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 import { loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql, createControlSql } from '../db/client.js';
 import { maintenanceResponse } from '../http/maintenance.js';

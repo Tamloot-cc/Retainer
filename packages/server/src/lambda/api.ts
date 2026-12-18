@@ -1,4 +1,4 @@
-import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
+import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { whatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import type { AppDeps } from '../api/app.js';

@@ -62,7 +62,10 @@ vendor.use('/api/v1/*', async (c, next) =>
   c.req.header('authorization') === 'Token local-key' ? next() : c.body(null, 401),
 );
 vendor.post('/api/v1/sdk_upload/', async (c) => {
-  const input = await c.req.json();
+  const input = await c.req.json<{
+    metadata: { retainer_recording_id: string };
+    recording_config: unknown;
+  }>();
   expect(input.recording_config).toMatchObject({
     video_mixed_mp4: null,
     audio_mixed_mp3: {},

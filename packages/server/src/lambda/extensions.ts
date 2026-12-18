@@ -1,4 +1,4 @@
-import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
+import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import { loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql } from '../db/client.js';
 import { createExtensionControlApp } from '../extension-control/app.js';
