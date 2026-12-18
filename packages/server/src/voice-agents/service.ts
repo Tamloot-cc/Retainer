@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Actor, CustomerModel, VoiceAgentDefinition } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -397,7 +398,9 @@ export class VoiceAgents {
               automationRequestId: (
                 await tx<
                   { id: string }[]
-                >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and journey and cancelled_at is null limit 1`
+                >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
+                  and a.voice_receipt->>'revision'=${proposal.id} and a.cancelled_at is null
+                  and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))} limit 1`
               )[0]?.id,
               definition: proposal.definition,
               proposed_by: proposal.proposed_by,

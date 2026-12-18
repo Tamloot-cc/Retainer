@@ -60,6 +60,7 @@ import {
 import { lockWhatsAppLink } from '../agent-runtime/whatsapp.js';
 import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffAccessLost, staffIdentity, staffOwner } from '../db/platform-admin.js';
@@ -871,7 +872,9 @@ export class AgentSessions {
       );
     const [setup] = await tx<
       { id: string; title: string }[]
-    >`select id,title from automation_requests where workspace_id=${session.workspace_id} and chat_id=${session.id} and journey and cancelled_at is null order by created_at desc limit 1`;
+    >`select a.id,a.title from automation_requests a where a.workspace_id=${session.workspace_id}
+      and a.chat_id=${session.id} and a.owner_id=${session.person_id} and a.cancelled_at is null
+      and ${automationDecisionAudience(tx, session.person_id, false)} order by a.created_at desc limit 1`;
     if (setup)
       automationContext.push(
         `Automation request ${setup.id} for ${setup.title}. Read get_automation_status before continuing.`,

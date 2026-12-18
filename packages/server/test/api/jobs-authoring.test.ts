@@ -2514,6 +2514,10 @@ it('allows an admin to decide an Editor’s shared draft without exposing the Ed
   expect(
     await json<AutomationStatus>(f.browser(statusPath, undefined, f.named.cookie)),
   ).toMatchObject({ chatId: chat.id, needsDecision: { path: prepared.statusPath } });
+  const attention = await json<AutomationPage>(f.browser('/v1/automations?filter=attention'));
+  expect(attention.items.find(({ ref }) => ref.id === draft.planId)?.review).toMatchObject({
+    requestId: prepared.requestId,
+  });
   const admin = await json<AutomationStatus>(f.browser(statusPath));
   expect(admin.needsDecision?.path).toBe(prepared.statusPath);
   expect(admin.chatId).toBeUndefined();
@@ -2525,6 +2529,63 @@ it('allows an admin to decide an Editor’s shared draft without exposing the Ed
   expect(await db.owner`select active_version_id from job_plans where id=${draft.planId}`).toEqual([
     { active_version_id: draft.versionId },
   ]);
+});
+
+it('exposes an Editor’s kept Voice proposal to an admin through the shared decision audience', async () => {
+  const f = await fixture();
+  const [event] = await db.owner<{ id: string }[]>`select universal_id as id from object_types
+      where workspace_id=${f.workspace.id} and name_singular='conversation'`;
+  if (!event) throw new Error('Missing fixture event');
+  const prepared = await json<AutomationStatus>(
+    f.browser(
+      '/v1/automations/prepare',
+      {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'voice_agent',
+          definition: {
+            name: 'Reception decision',
+            language: 'English',
+            instructions: 'Answer incoming calls.',
+            event: event.id,
+            voice: { greeting: 'Hello.' },
+          },
+        },
+      },
+      f.named.cookie,
+    ),
+    202,
+  );
+  const draft = prepared.steps[0]?.draftId;
+  if (!draft) throw new Error('Missing Voice draft');
+  const status = `/v1/automations/requests/${prepared.requestId}/status`;
+  // The feature draft is private until it becomes a workspace Voice proposal.
+  await json(f.browser(status), 404);
+  const chat = await json<{ id: string }>(
+    f.browser(`/v1/agent/automation-request-chats/${prepared.requestId}`, {}, f.named.cookie),
+  );
+  expect(await json<AutomationStatus>(f.browser(status, undefined, f.named.cookie))).toMatchObject({
+    chatId: chat.id,
+  });
+  const kept = await json<{ savedId: string; revision: string }>(
+    f.browser(`/v1/builds/${draft}/keep`, { action: 'propose' }, f.named.cookie),
+  );
+  const voice = await json<{ proposals: { id: string; automationRequestId?: string }[] }>(
+    f.browser(`/v1/voice-agents/${kept.savedId}`),
+  );
+  expect(voice.proposals).toMatchObject([
+    { id: kept.revision, automationRequestId: prepared.requestId },
+  ]);
+  const attention = await json<AutomationPage>(f.browser('/v1/automations?filter=attention'));
+  expect(attention.items.find(({ ref }) => ref.id === kept.savedId)?.review).toMatchObject({
+    requestId: prepared.requestId,
+  });
+  const admin = await json<AutomationStatus>(f.browser(status));
+  expect(admin.needsDecision?.path).toBe(prepared.statusPath);
+  expect(admin.chatId).toBeUndefined();
+  await json(f.browser(`/v1/voice-agents/${kept.savedId}/publish`, { proposalId: kept.revision }));
+  expect(await json<AutomationStatus>(f.browser(status))).toMatchObject({ applied: true });
 });
 
 it('serializes parallel prepare calls in the same automation chat without a deadlock', async () => {

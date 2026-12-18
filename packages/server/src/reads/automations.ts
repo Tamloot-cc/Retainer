@@ -7,6 +7,7 @@ import type {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -130,7 +131,8 @@ export async function listAutomations(
           coalesce(${!!view} and ${reviewingJobAccess} and d.member_id is distinct from ${member(caller)},false) as review_access,
           case when d.id is not null and d.start_request_id is null then
             jsonb_build_object('kind','job','draftId',d.id) || coalesce(
-              (select jsonb_build_object('requestId',a.id) from automation_requests a where a.workspace_id=d.workspace_id and a.job_draft_id=d.id and a.journey and a.cancelled_at is null order by a.created_at desc limit 1),'{}'::jsonb) ||
+              (select jsonb_build_object('requestId',a.id) from automation_requests a where a.workspace_id=d.workspace_id and a.job_draft_id=d.id and a.cancelled_at is null
+                and ${automationDecisionAudience(tx, setupOwner(caller), admin(caller))} order by a.created_at desc limit 1),'{}'::jsonb) ||
             case when ${!!view} and ${reviewingJobAccess} and d.member_id is distinct from ${member(caller)}
               then '{"action":"access"}'::jsonb else '{}'::jsonb end
           end as review
@@ -525,7 +527,8 @@ export async function listAutomations(
             and ${setupMatches(tx, tx`r.kind`, tx`r.id`)}
             order by a.updated_at desc,a.id desc limit 1)`
           } as setup_request_id,
-          (select jsonb_build_object('kind','voice','id',v.id,'proposalId',proposal.id) || coalesce((select jsonb_build_object('requestId',a.id) from automation_requests a where a.workspace_id=v.workspace_id and a.voice_receipt->>'revision'=proposal.id::text and a.journey and a.cancelled_at is null limit 1),'{}'::jsonb)
+          (select jsonb_build_object('kind','voice','id',v.id,'proposalId',proposal.id) || coalesce((select jsonb_build_object('requestId',a.id) from automation_requests a where a.workspace_id=v.workspace_id and a.voice_receipt->>'revision'=proposal.id::text and a.cancelled_at is null
+            and ${automationDecisionAudience(tx, setupOwner(caller), admin(caller))} limit 1),'{}'::jsonb)
             from voice_agent_proposals proposal join voice_agents v
               on v.workspace_id=proposal.workspace_id and v.id=proposal.agent_id
             where v.workspace_id=${caller.workspaceId} and ${canReviewVoice}

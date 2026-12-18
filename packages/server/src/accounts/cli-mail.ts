@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { CliIdentity } from '../db/cli.js';
 import { enqueueMail } from '../db/mail.js';
 import type { Tx } from '../db/tx.js';
@@ -128,7 +129,9 @@ export async function screenExpiry(
     case 'automation decide': {
       const [request] = await scoped(
         () =>
-          tx`select id from automation_requests where id=${screen.target} and owner_id=${personId} and journey and cancelled_at is null`,
+          tx`select a.id from automation_requests a where a.id=${screen.target}
+            and a.owner_id=${personId} and a.cancelled_at is null
+            and ${automationDecisionAudience(tx, personId, false)}`,
       );
       if (!request) throw notFound('automation decision');
       return undefined;

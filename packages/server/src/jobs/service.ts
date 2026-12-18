@@ -41,6 +41,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -1035,8 +1036,10 @@ export class Jobs {
       const publicationRules = await jobPublicationRules(tx, workspaceId, plan.id, draft);
       const scope =
         named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
-      const [journey] =
-        await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${draft.id} and journey and cancelled_at is null`;
+      const [journey] = await tx<{ id: string; can_decide: boolean }[]>`select a.id,
+        ${automationDecisionAudience(tx, identity.userId, identity.admin)} as can_decide
+        from automation_requests a where a.workspace_id=${workspaceId}
+        and a.job_draft_id=${draft.id} and a.journey and a.cancelled_at is null`;
       const reusable =
         !(journey && named?.userId !== draft.member_id) &&
         !!(scope && (await reusableJobConsent(tx, workspaceId, version, scope)));
@@ -1075,7 +1078,7 @@ export class Jobs {
         changes,
         ...(publisherBlocker && { publisherBlocker }),
         reusableConsent: reusable,
-        ...(journey && { automationRequestId: journey.id as string }),
+        ...(journey?.can_decide && { automationRequestId: journey.id }),
         ...(journey &&
           previous && {
             newPower: [

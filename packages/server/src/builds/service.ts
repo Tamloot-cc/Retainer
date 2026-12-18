@@ -20,6 +20,7 @@ import {
   updateDashboardInTransaction,
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { currentCliRole } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
@@ -599,7 +600,9 @@ export class FeatureBuilds {
         draft.feature === 'voice_agent'
           ? await tx<
               { id: string }[]
-            >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`
+            >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
+              and a.voice_draft_id=${id} and a.cancelled_at is null
+              and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))}`
           : [];
       const base = {
         ...(journey && { automationRequestId: journey.id }),
