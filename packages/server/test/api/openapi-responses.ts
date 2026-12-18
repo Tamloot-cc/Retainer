@@ -853,6 +853,8 @@ const responses = {
       canApprove: z.boolean(),
       canActivate: z.boolean(),
       canPreview: z.boolean(),
+      canDecline: z.boolean(),
+      canUndo: z.boolean(),
       liveJobs: z.int().optional(),
       changes: z.array(text).optional(),
       publisherBlocker: text.optional(),

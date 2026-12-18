@@ -101,8 +101,7 @@ export type LinkedInSnapshotRequest = {
 export type LinkedInSkipReason = 'truncated' | 'unresolved_overlap' | 'transcript_limit';
 
 export type LinkedInContactResult =
-  | { matched: false }
-  | { matched: true; revisionId: string | null };
+  { matched: false } | { matched: true; revisionId: string | null };
 
 export type LinkedInSnapshotResult =
   | { matched: false }

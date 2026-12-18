@@ -1,34 +1,12 @@
 import type { AutomationDetail, AutomationRef } from '@retainer/shared';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
-import { notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { jobAuthoringDefinition, ownedOneOff } from '../jobs/drafts.js';
-import { currentRouting, routingWork } from '../jobs/edit-routing.js';
+import { routingWork } from '../jobs/edit-routing.js';
 import { liveJobCount } from '../jobs/sources.js';
 import { setupMatches } from '../reads/automations.js';
-
-export async function planTarget(tx: Tx, workspaceId: string, id: string) {
-  const [plan] = await tx<
-    {
-      id: string;
-      kind: string;
-      active_version_id: string | null;
-      status: string;
-      owner_user_id: string | null;
-      stamp: string;
-    }[]
-  >`select id,kind,active_version_id,status,owner_user_id,updated_at::text as stamp from job_plans
-    where workspace_id=${workspaceId} and id=${id}`;
-  if (!plan) throw notFound('automation plan');
-  const routing = await currentRouting(tx, workspaceId, id);
-  return {
-    ...plan,
-    revision: requestHash([plan.active_version_id, plan.stamp, routing.digest]),
-    routing,
-  };
-}
 
 /** The active version as an author writes it. It carries the whole source, so load it only to show it. */
 export async function planDefinition(tx: Tx, workspaceId: string, id: string) {

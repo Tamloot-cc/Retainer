@@ -1,6 +1,8 @@
+import { RetainerApiError } from '@retainer/sdk';
 import type { JobDetail, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { router } from '../extensions/test-router.js';
@@ -63,7 +65,7 @@ it('refreshes a live job and its history through the final background settlement
             changed: true,
             failureCode: null,
             woke: [{ kind: 'start', source: 'manual_start' }],
-            settledState: 'waiting',
+            settledState: 'done',
             ending: { kind: 'finish', outcome: 'Dana confirmed' },
             finalReason: null,
           },
@@ -110,18 +112,14 @@ it('refreshes a live job and its history through the final background settlement
   expect(await screen.findByText('Running')).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Appointment confirmation' })).toBeTruthy();
   expect(screen.getByText('Asks Dana to confirm and stops when she does.')).toBeTruthy();
-  expect(screen.getByText('Confirm the appointment', { selector: 'dd' })).toBeTruthy();
-  expect(screen.getByText('Send Gmail messages from clinic@example.test')).toBeTruthy();
-  expect(screen.getByText('Read Patients')).toBeTruthy();
   expect(await screen.findByText('No runs yet. The first run starts soon.')).toBeTruthy();
 
   settled = true;
-  expect(
-    await screen.findByText('Dana confirmed', { selector: 'dd' }, { timeout: 7000 }),
-  ).toBeTruthy();
+  expect(await screen.findByText('Finished: Dana confirmed', {}, { timeout: 7000 })).toBeTruthy();
   expect(await screen.findByText('Finished in the worker')).toBeTruthy();
   expect(screen.getByText('Started by a person')).toBeTruthy();
-  expect(screen.getByText('Send an email')).toBeTruthy();
+  expect(screen.getByText('Sent an email')).toBeTruthy();
+  expect(screen.getByText('Used 1 of 4 runs and 0 of 1 messages.')).toBeTruthy();
   expect(screen.queryByText('gmail_send_email')).toBeNull();
 }, 10_000);
 
@@ -244,15 +242,22 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   });
   renderJob();
   expect(await screen.findByRole('heading', { name: 'Dana Levi' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Pre-treatment follow-up' }).getAttribute('href')).toBe(
-    '/jobs/plans/plan-1',
-  );
+  for (const link of screen.getAllByRole('link', { name: 'Pre-treatment follow-up' }))
+    expect(link.getAttribute('href')).toMatch(/^\/jobs\/plans\/plan-1/);
   expect(await screen.findByText('A reply arrived')).toBeTruthy();
   expect(screen.getByText('Started because the record matched')).toBeTruthy();
   expect(screen.getByText('Book a calendar entry')).toBeTruthy();
   expect(screen.getByText('Not sent: too soon after the last message')).toBeTruthy();
   expect(screen.queryByText('send_gap')).toBeNull();
-  expect(screen.getAllByText(/Hygienist still open/)).toHaveLength(2);
+  // The next look is said once, at the top, with why.
+  expect(screen.getAllByText(/Hygienist still open/)).toHaveLength(1);
+  expect(
+    within(screen.getByRole('list', { name: 'Runs' }))
+      .getAllByRole('heading')
+      .map(({ textContent }) => textContent),
+  ).toEqual(['Looks again', 'A reply arrived', 'Started because the record matched']);
+  expect(screen.getByText('Booked a calendar entry')).toBeTruthy();
+  expect(screen.getByText(/^Didn’t send an email/)).toBeTruthy();
   expect(screen.getByText(/No answer to the first reminder/)).toBeTruthy();
   const runs = screen.getByRole('list', { name: 'What run 1 did' });
   expect(runs.textContent).toContain('Not done');
@@ -271,7 +276,7 @@ it('answers a question on the job without navigating to the inbox', async () => 
   };
   const answer = vi
     .spyOn(api, 'answerAgentQuestion')
-    .mockResolvedValue({ id: 'q', status: 'answered' });
+    .mockResolvedValue({ id: 'q', status: 'answered', answerId: 'receipt' });
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
   vi.spyOn(api, 'job').mockImplementation(async () => ({
     ...question.job,
@@ -299,10 +304,89 @@ it('answers a question on the job without navigating to the inbox', async () => 
   vi.spyOn(api, 'jobRuns').mockResolvedValue({ items: [], nextCursor: null });
   vi.spyOn(api, 'jobActions').mockResolvedValue({ items: [], nextCursor: null });
   renderJob();
-  fireEvent.change(await screen.findByRole('combobox', { name: 'Choose an option' }), {
-    target: { value: 'Friday' },
+  expect(await screen.findByText('The agent asks you')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Friday' }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith('q', { text: '', option: 'Friday' }));
+  const given = await screen.findByText(/^You answered:/);
+  expect(given.textContent).toBe('You answered: Friday. The agent continues now.');
+  expect(given.getAttribute('role')).toBe('status');
+  expect(screen.queryByText('Which day?')).toBeNull();
+  // Taking it back asks the question again.
+  const undo = vi.spyOn(api, 'withdrawAgentAnswer').mockImplementation(async () => {
+    answer.mockClear();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText('Which day?')).toBeTruthy();
+  expect(undo).toHaveBeenCalledWith('q', 'receipt');
+  // Own words open a box in place.
+  fireEvent.click(screen.getByRole('button', { name: 'Answer in your own words' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {
+    target: { value: 'Sunday' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
-  await waitFor(() => expect(answer).toHaveBeenCalledWith('q', { text: '', option: 'Friday' }));
-  await waitFor(() => expect(screen.queryByText('Which day?')).toBeNull());
+  await waitFor(() => expect(answer).toHaveBeenCalledWith('q', { text: 'Sunday' }));
+  // Once the agent has read it, there is nothing left to take back.
+  undo.mockRejectedValue(new RetainerApiError(409, 'job_delivery_read', 'already read'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText(/The agent already continued with it/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});
+
+it('sends a note from the header, says when it is read, takes it back, and confirms a stop', async () => {
+  router.params = { jobId: 'job-4' };
+  const now = new Date().toISOString();
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
+  const live: JobDetail = {
+    id: 'job-4',
+    planId: 'plan',
+    automationPlanId: 'plan',
+    versionId: 'v1',
+    name: 'Follow up',
+    description: null,
+    goal: 'Confirm',
+    completionCriteria: 'Confirmed',
+    access: [],
+    state: 'waiting',
+    focus: { id: 'dana', label: 'Dana Levi' },
+    startedBy: { type: 'user', id: 'ada' },
+    startedAt: now,
+    outcome: null,
+    stateReason: null,
+    endedAt: null,
+    expiresAt: now,
+    timer: null,
+    question: null,
+    notes: {},
+    limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
+    runsStarted: 1,
+    calls: false,
+    sendCount: 0,
+    canControl: true,
+  };
+  vi.spyOn(api, 'job').mockResolvedValue(live);
+  vi.spyOn(api, 'jobRuns').mockResolvedValue({ items: [], nextCursor: null });
+  vi.spyOn(api, 'jobActions').mockResolvedValue({ items: [], nextCursor: null });
+  const send = vi.spyOn(api, 'deliverToJob').mockResolvedValue({ receiptId: 'receipt' });
+  const back = vi.spyOn(api, 'withdrawJobNote').mockResolvedValue(undefined);
+  const stop = vi.spyOn(api, 'stopJob').mockResolvedValue({ ...live, state: 'stopped' });
+  renderJob();
+  fireEvent.click(await screen.findByRole('button', { name: 'Send a note' }));
+  expect(screen.getByText('The agent reads it right away.')).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tell the agent something new' }), {
+    target: { value: 'She moved' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+  expect(await screen.findByText('Note sent. The agent reads it right away.')).toBeTruthy();
+  expect(send).toHaveBeenCalledWith('job-4', 'She moved', expect.any(String));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText('Note taken back. The agent won’t read it.')).toBeTruthy();
+  expect(back).toHaveBeenCalledWith('job-4', 'receipt');
+
+  await userEvent.click(screen.getByRole('button', { name: 'More job actions' }));
+  expect(await screen.findByRole('menuitem', { name: 'Open Dana Levi' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Stop this job…' }));
+  expect(stop).not.toHaveBeenCalled();
+  const dialog = within(await screen.findByRole('dialog', { name: 'Stop this job?' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Stop this job' }));
+  await waitFor(() => expect(stop).toHaveBeenCalledWith('job-4'));
 });

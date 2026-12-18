@@ -32,6 +32,7 @@ import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
 import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting } from '../jobs/edit-routing.js';
+import { planTarget, planUndo } from '../jobs/plan-target.js';
 import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
@@ -45,14 +46,7 @@ import {
   staleControl,
 } from './controls.js';
 import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
-import {
-  controlHistory,
-  ownedJob,
-  planDefinition,
-  planTarget,
-  planWork,
-  setupForResource,
-} from './targets.js';
+import { controlHistory, ownedJob, planDefinition, planWork, setupForResource } from './targets.js';
 
 type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
 
@@ -65,18 +59,9 @@ const stale = (target: AutomationRef) =>
   );
 const invalid = (message: string) => new AppError(422, 'invalid_automation', message);
 
-type PlanTarget = Awaited<ReturnType<typeof planTarget>>;
 type VoiceImpact = Awaited<ReturnType<typeof voiceAutomationImpact>>;
 
 /** What undo restores, and the revision that must still be current when it runs. */
-const planUndo = (before: PlanTarget, after: PlanTarget) => ({
-  planId: before.id,
-  beforeVersion: before.active_version_id,
-  afterVersion: after.active_version_id,
-  beforeStatus: before.status,
-  expectedRevision: after.revision,
-  rules: before.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
-});
 const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpact) => ({
   voiceId,
   beforeVersion: before.active_version_id,
@@ -1008,9 +993,11 @@ export class Automations {
         await this.automaticPreview(tx, caller, surface, row, draft);
       return;
     }
-    const after = await planTarget(tx, workspace, draft.plan_id);
-    if (before.active_version_id) row.undo = planUndo(before, after);
-    await tx`update automation_requests set undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, updated_at=clock_timestamp() where id=${row.id}`;
+    // Publishing recorded what undo restores.
+    const [published] = await tx<
+      Pick<RequestRow, 'undo'>[]
+    >`select undo from automation_requests where workspace_id=${workspace} and id=${row.id}`;
+    row.undo = published?.undo;
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
       detail: row.note ?? row.title,

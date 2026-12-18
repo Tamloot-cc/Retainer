@@ -1,13 +1,18 @@
-import type { JobBulkReview } from '@retainer/shared';
+import type { JobBulkReview, PreparedJobBatch } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Notice } from '../../ui/index.js';
+import { Badge, Button, Loading, Notice, Page } from '../../ui/index.js';
+import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
-import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
+import { BatchRecords, JobBatchStarted, startJobsLabel, useBatchWords } from './batch-approval.js';
+import { Decide, DecisionCard, DoneStrip, linkClass, StatusLine, Strip } from './decision.js';
+import { InputFacts } from './draft-review.js';
+import { Fact, Group } from './how.js';
 import { jobsKey } from './model.js';
+import { whenText } from './plain.js';
 
-export function JobBulkReviewCard({ planId, reviewId }: { planId: string; reviewId: string }) {
+function useBulkReview(planId: string, reviewId: string) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -27,6 +32,10 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
         : skipToken,
     retry: false,
   });
+  const plan = useQuery({
+    queryKey: [...key, 'plan', planId],
+    queryFn: ({ signal }) => api.jobPlan(planId, signal),
+  });
   const confirm = useMutation({
     mutationFn: (proof: string) => api.confirmJobBulkReview(planId, reviewId, proof),
     onSuccess: (receipt) => {
@@ -36,43 +45,222 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
       void client.invalidateQueries({ queryKey: key });
     },
   });
-  if (review.error)
-    return (
-      <QueryError
-        error={review.error}
-        title="Couldn’t load the bulk job preview"
-        retry={() => void review.refetch()}
-        retrying={review.isFetching}
-      />
-    );
-  if (!review.data) return <Notice>Loading the job review…</Notice>;
-  if (review.data.receipt)
-    return <JobBatchStarted receipt={review.data.receipt} records={approval.data?.records} />;
-  if (review.data.status === 'expired')
-    return <Notice>This job review expired. Prepare a new review to start it.</Notice>;
-  if (!writable) return <Notice>A workspace member with write access can start these jobs.</Notice>;
-  if (approval.error)
-    return (
-      <QueryError
-        error={approval.error}
-        title="Couldn’t load the approval status"
-        retry={() => void approval.refetch()}
-        retrying={approval.isFetching}
-      />
-    );
-  const evidence = approval.data;
-  if (!evidence) return <Notice>Preparing the job review…</Notice>;
-  return (
-    <JobBatchApproval
-      evidence={evidence}
-      pending={confirm.isPending || approval.isFetching || review.isFetching}
-      error={confirm.error}
-      onStart={() => confirm.mutate(evidence.approvalProof)}
-      cancel={
-        <Link to="/jobs/plans/$planId" params={{ planId }} search={{}}>
-          View plan
-        </Link>
-      }
+  const decline = useMutation({
+    mutationFn: () => api.declineJobBulkReview(planId, reviewId),
+    onSuccess: () => client.invalidateQueries({ queryKey: reviewKey, exact: true }),
+  });
+  const version = plan.data?.versions.find(({ id }) => id === approval.data?.versionId);
+  // What each job can do is read from its version, so nothing starts without it.
+  const unread = approval.data && !version;
+  const pending =
+    confirm.isPending || decline.isPending || approval.isFetching || review.isFetching;
+  const declineButton = (
+    <Button touch disabled={pending} onClick={() => decline.mutate()}>
+      Decline
+    </Button>
+  );
+  // What stands in for the decision until there is one to make, or once there is none.
+  const instead = review.error ? (
+    <QueryError
+      error={review.error}
+      title="Couldn’t load these jobs"
+      retry={() => void review.refetch()}
+      retrying={review.isFetching}
     />
+  ) : !review.data ? (
+    <Loading>Loading the jobs…</Loading>
+  ) : review.data.receipt ? (
+    <JobBatchStarted
+      receipt={review.data.receipt}
+      records={approval.data?.records}
+      undoable={confirm.isSuccess}
+    />
+  ) : decline.isSuccess ? (
+    <DoneStrip>Declined. Nothing started.</DoneStrip>
+  ) : review.data.status === 'expired' ? (
+    <DoneStrip>This is no longer open. Ask the agent to prepare it again.</DoneStrip>
+  ) : !writable ? (
+    <Notice>Someone who can edit this workspace can start these jobs.</Notice>
+  ) : approval.error ? (
+    <QueryError
+      error={approval.error}
+      title="Couldn’t prepare these jobs"
+      retry={() => void approval.refetch()}
+      retrying={approval.isFetching}
+    />
+  ) : unread && !plan.isPending ? (
+    <div className="flex flex-col items-start gap-3">
+      <QueryError
+        error={plan.error ?? new Error('Its version is no longer available.')}
+        title="Couldn’t load what these jobs can do"
+        retry={() => void plan.refetch()}
+        retrying={plan.isFetching}
+      />
+      {decline.error ? <Notice error>{decline.error.message}</Notice> : null}
+      {declineButton}
+    </div>
+  ) : !approval.data || unread ? (
+    <Loading>Preparing the jobs…</Loading>
+  ) : null;
+  return {
+    evidence: approval.data,
+    version,
+    plan: plan.data,
+    expiresAt: review.data?.expiresAt,
+    instead,
+    error: confirm.error ?? decline.error,
+    decide: (evidence: PreparedJobBatch) => ({
+      decline: declineButton,
+      start: (
+        <Decide disabled={pending} onClick={() => confirm.mutate(evidence.approvalProof)}>
+          {startJobsLabel(evidence.records.length)}
+        </Decide>
+      ),
+    }),
+  };
+}
+
+type Review = ReturnType<typeof useBulkReview>;
+
+/** Jobs an agent prepared for several records, as a card in its chat. */
+export function JobBulkReviewCard({ planId, reviewId }: { planId: string; reviewId: string }) {
+  const review = useBulkReview(planId, reviewId);
+  if (review.instead || !review.evidence) return review.instead;
+  return (
+    <BulkCard review={review} evidence={review.evidence} planId={planId} reviewId={reviewId} />
+  );
+}
+
+function BulkCard({
+  review,
+  evidence,
+  planId,
+  reviewId,
+}: {
+  review: Review;
+  evidence: PreparedJobBatch;
+  planId: string;
+  reviewId: string;
+}) {
+  const words = useBatchWords(evidence, review.version);
+  const { start, decline } = review.decide(evidence);
+  return (
+    <DecisionCard
+      title={words.question}
+      text={words.does}
+      rows={[
+        {
+          label: words.focus.title,
+          value: evidence.records.map(({ label }) => label ?? 'Untitled record').join(', '),
+        },
+        ...words.summary,
+      ]}
+      actions={
+        <>
+          {start}
+          {decline}
+          <Link
+            className={linkClass}
+            to="/jobs/plans/$planId"
+            params={{ planId }}
+            search={{ bulkReview: reviewId }}
+          >
+            Details
+          </Link>
+        </>
+      }
+    >
+      {review.error ? <Notice error>{review.error.message}</Notice> : null}
+    </DecisionCard>
+  );
+}
+
+/** The same decision as a page: who starts, then what each job can do. */
+export function JobBulkReviewPage({ planId, reviewId }: { planId: string; reviewId: string }) {
+  const review = useBulkReview(planId, reviewId);
+  const { evidence, instead, plan } = review;
+  if (evidence && !instead) return <BulkPage review={review} evidence={evidence} planId={planId} />;
+  return (
+    <Page
+      title="Start jobs"
+      breadcrumbs={
+        <AutomationBreadcrumbs planId={planId} planName={plan?.name} current="Start jobs" />
+      }
+    >
+      {instead}
+    </Page>
+  );
+}
+
+function BulkPage({
+  review,
+  evidence,
+  planId,
+}: {
+  review: Review;
+  evidence: PreparedJobBatch;
+  planId: string;
+}) {
+  const words = useBatchWords(evidence, review.version);
+  const { start, decline } = review.decide(evidence);
+  return (
+    <Page
+      breadcrumbs={
+        <AutomationBreadcrumbs planId={planId} planName={evidence.name} current="Start jobs" />
+      }
+      title={`Start jobs for ${words.who}`}
+      description={
+        <StatusLine>
+          <Badge tone="pending">Waiting for you</Badge>
+          {review.expiresAt ? (
+            <span>Open until {whenText(review.expiresAt, new Date()).replace(/^To/, 'to')}</span>
+          ) : null}
+        </StatusLine>
+      }
+    >
+      <Strip title={words.question} text={words.does}>
+        {decline}
+        {start}
+      </Strip>
+      {review.error ? <Notice error>{review.error.message}</Notice> : null}
+      <section className="flex flex-col gap-3" aria-label={words.focus.title}>
+        <h2 className="text-base font-semibold">{words.focus.title}</h2>
+        <BatchRecords records={evidence.records} label={words.focus.title} />
+      </section>
+      <div className="flex max-w-[860px] flex-col gap-8">
+        {Object.keys(evidence.input ?? {}).length ? (
+          <Group title="Starts with">
+            <InputFacts input={evidence.input} />
+          </Group>
+        ) : null}
+        <Group title="What each job can do">
+          {words.rows
+            .filter(({ group }) => group === 'can')
+            .map(({ key, label, lines }) => (
+              <Fact key={key} label={label}>
+                {lines.map((line) => (
+                  <p key={line} dir="auto" className="whitespace-pre-line wrap-anywhere">
+                    {line}
+                  </p>
+                ))}
+              </Fact>
+            ))}
+        </Group>
+        <p className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
+          <span className="text-muted-foreground">
+            {review.version ? `Version ${review.version.number} of ` : ''}
+            <bdi>{evidence.name}</bdi>
+          </span>
+          <Link
+            className={linkClass}
+            to="/jobs/plans/$planId"
+            params={{ planId }}
+            search={{ tab: 'how' }}
+          >
+            How it works
+          </Link>
+        </p>
+      </div>
+    </Page>
   );
 }

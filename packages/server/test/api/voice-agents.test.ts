@@ -1653,6 +1653,10 @@ it('recovers an expired open conversation once across maintenance passes', async
   const rows = await db.owner<{ outcome: string; event_id: string }[]>`
     select outcome,event_id from customer_conversations where id=${open.id}`;
   expect(rows).toEqual([{ outcome: 'failed', event_id: expect.any(String) }]);
+  // The agent's own page counts its calls, and those of the last 30 days apart.
+  expect((await f.agents.read(f.admin, id)).calls).toEqual({ total: 1, last30Days: 1 });
+  await db.owner`update customer_conversations set created_at=now()-interval '31 days' where id=${open.id}`;
+  expect((await f.agents.read(f.admin, id)).calls).toEqual({ total: 1, last30Days: 0 });
 });
 
 it('stops retrying and pauses the active version when its event type is removed', async () => {

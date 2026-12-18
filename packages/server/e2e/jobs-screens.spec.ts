@@ -266,54 +266,39 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   // The review card: the sweep in words with what it matches now, and the rules.
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
-  const card = page.getByText('Shared job plan').locator('xpath=ancestor::*[.//dt][1]');
-  await expect(page.getByRole('heading', { name: 'Pre-treatment follow-up' })).toBeVisible();
-  await expect(card.getByText(/Family only/)).toBeVisible();
-  await capture(page, '1-review-card');
-  const timing = card.getByText('Sun–Thu at 09:00 · up to 100 jobs');
-  await expect(timing).toBeVisible();
-  await timing.click();
-  const instructions = card.getByText('Instructions and rules');
-  await instructions.click();
+  const decision = page.getByRole('region', { name: 'Turn on Pre-treatment follow-up?' });
+  await expect(decision.getByRole('button', { name: 'Turn on' })).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Decline' })).toBeVisible();
+  const startRules = page.getByRole('region', { name: 'When it starts' });
+  await expect(startRules.getByText('Every Sun–Thu at 9:00', { exact: true })).toBeVisible();
   await expect(
-    page
-      .getByText(
-        'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done: one job for the task’s patient.',
-      )
-      .first(),
+    startRules.getByText(
+      'Starts a job for each patient with a task where Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
+    ),
   ).toBeVisible();
-  await expect(page.getByText('Matches 6 tasks now.').first()).toBeVisible();
-  const examples = card.getByText(/For example: X-ray for Dana/);
+  await expect(
+    startRules.getByText(
+      'When a patient where Status is Consulted has a new conversation, it joins their job or starts one.',
+    ),
+  ).toBeVisible();
+  await expect(startRules.getByText('Matches 6 tasks now.')).toBeVisible();
+  const examples = startRules.getByText(/X-ray for Dana/);
   await expect(examples).toBeHidden();
-  await card.getByText('See examples').first().click();
+  await startRules.getByText('See examples').first().click();
   await expect(examples).toBeVisible();
-  await card.getByText('See examples').first().click();
+  await startRules.getByText('See examples').first().click();
   await expect(
-    page
-      .getByText(
-        'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding.',
-      )
-      .first(),
+    page.getByText(
+      'The patient’s Do not contact is Yes or Status is any of In treatment or Not proceeding.',
+    ),
   ).toBeVisible();
-  await expect(
-    page
-      .getByText(
-        'A new conversation about a patient that matches: Status is Consulted, joins the patient’s live job, or starts one.',
-      )
-      .first(),
-  ).toBeVisible();
-  await expect(page.getByText(/sweep/i)).toHaveCount(0);
-  await expect(card).toBeVisible();
-  await capture(page, '1-review-expanded');
-  await timing.click();
-  await instructions.click();
-
-  await page.getByRole('button', { name: 'Allow access and publish' }).click();
-  await expect(page.getByText('Published', { exact: true })).toBeVisible();
-  await capture(page, '1-approved');
-  await expect(
-    page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
-  ).toHaveCount(2);
+  // A capability list is for the server, never for the reader.
+  await expect(page.getByText(/Family only|Search Tasks|Read Patients|sweep/i)).toHaveCount(0);
+  await capture(page, '1-details');
+  await decision.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText('On since just now.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open automation' })).toBeVisible();
+  await capture(page, '1-details-on');
   const planId = draft.planId;
   const versionId = draft.versionId;
   const [sweepTrigger] = await sql<{ id: string }[]>`select id from job_triggers
@@ -574,14 +559,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page).toHaveURL(/tab=how/);
   const does = page.getByRole('region', { name: 'What it does' });
   await expect(does.getByText(version.goal, { exact: true })).toBeVisible();
+  await expect(does.getByText('Every Sun–Thu at 9:00', { exact: true })).toBeVisible();
   await expect(
     does.getByText(
-      'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done: one job for the task’s patient.',
-    ),
-  ).toBeVisible();
-  await expect(
-    does.getByText(
-      'Stops early if the patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding',
+      'The patient’s Do not contact is Yes or Status is any of In treatment or Not proceeding.',
     ),
   ).toBeVisible();
   await expect(
@@ -592,13 +573,11 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const can = page.getByRole('region', { name: 'What it can do' });
   await expect(
     can.getByText(
-      'Reads patients and tasks. Updates patients, and saves facts. Only the patient and their own records.',
+      'Reads patients and searches tasks. Updates patients and saves facts about them. Only the patient and their own records.',
     ),
   ).toBeVisible();
   await expect(
-    can.getByText(
-      'Per patient: up to 40 runs and 45 days. Each run up to 5 minutes. At least 3 days between messages it starts itself.',
-    ),
+    can.getByText('Per patient: up to 40 runs and 45 days. Each run up to 5 minutes.'),
   ).toBeVisible();
   await expect(page.getByText(/^Version 1, approved today by Ada Front$/)).toBeVisible();
   await capture(page, '3-plan-how');
@@ -614,8 +593,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     page.getByText(/run_failed|stop_rule|send_gap|records\.remember|0 9 \* \* 0-4/),
   ).toHaveCount(0);
   await page.getByRole('link', { name: 'Full plan' }).click();
-  await expect(page.getByRole('button', { name: 'Dry run v1' })).toBeVisible();
-  await expect(page.getByText('Remember facts about Patients').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Dry run' })).toBeVisible();
+  await expect(page.getByText(/Remember facts about|Family only/)).toHaveCount(0);
   await capture(page, '3-version');
 
   // The plan pauses itself after failures: the list and the plan say why.
@@ -715,11 +694,15 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const story = page.getByRole('list', { name: 'Runs' });
   await expect(story.getByText('A reply arrived')).toBeVisible();
   await expect(story.getByText('Started because the record matched')).toBeVisible();
-  await expect(story.getByText('Book a calendar entry')).toBeVisible();
+  await expect(story.getByText('Booked a calendar entry')).toBeVisible();
+  await expect(story.getByRole('heading').first()).toHaveText('Looks again');
+  await expect(page.getByText(/^Used 2 of 40 runs and 2 of 10 messages\./)).toBeVisible();
   await expect(story.getByText(/X-ray on Thursday; hygienist still open/)).toBeVisible();
   await capture(page, '4-job-page');
   await page.goto(`${app}/jobs/${jobs.Eli}`);
-  await expect(page.getByText('Not sent: too soon after the last message')).toBeVisible();
+  await expect(
+    page.getByText('Didn’t send an email: too soon after the last message'),
+  ).toBeVisible();
   await capture(page, '4-job-page-gap');
 
   // Dana's record: her jobs, with the next look and its reason.
@@ -730,6 +713,22 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByRole('button', { name: 'מעקב אחרי ייעוץ' })).toBeVisible();
   await capture(page, '5-record-page');
 
+  // Several jobs an agent asks to start, declined.
+  const bulk = await request<{ path: string }>(`/v1/job-plans/${planId}/jobs/bulk-reviews`, {
+    expectedVersionId: versionId,
+    recordIds: [patients.Maya, patients.Rivka],
+    input: { guidance: 'Keep it short.' },
+  });
+  await page.goto(new URL(bulk.path, accounts.url).href);
+  const several = page.getByRole('region', {
+    name: 'Start Pre-treatment follow-up for 2 patients?',
+  });
+  await expect(several.getByRole('button', { name: 'Start 2 jobs' })).toBeVisible();
+  await expect(page.getByText('Maya Shapiro')).toBeVisible();
+  await capture(page, '7-bulk-review');
+  await several.getByRole('button', { name: 'Decline' }).click();
+  await expect(page.getByText('Declined. Nothing started.')).toBeVisible();
+
   // A revision says how many live jobs move to it.
   const revision = await request<JobDraftReference>('/v1/job-drafts', {
     kind: 'shared',
@@ -738,39 +737,44 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   });
   await accounts.checkJobDrafts(workspaceId);
   await page.goto(new URL(revision.reviewPath, accounts.url).href);
-  await expect(
-    page.getByText('4 live jobs continue on this version at their next run.'),
-  ).toBeVisible();
-  await page.getByText('Instructions and rules').click();
-  await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
-  await capture(page, '1-review-card-revision');
+  const edit = page.getByRole('region', { name: '1 change from version 1' });
+  const changed =
+    'Waits 4 days between messages instead of 3 days. Applies to the 4 patients in progress at their next look.';
+  await expect(edit.getByText(changed)).toBeVisible();
+  await expect(page.getByText('Was: 3 days')).toBeVisible();
+  await capture(page, '1-details-revision');
   await page.goto(`${app}/jobs/plans/${planId}`);
   const changes = page.getByRole('region', { name: 'Changes to approve' });
-  await expect(
-    changes.getByText(
-      'Waits 4 days between messages instead of 3 days. Applies to 4 patients in progress.',
-    ),
-  ).toBeVisible();
+  await expect(changes.getByText(changed)).toBeVisible();
   await expect(changes.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
     'href',
     new RegExp(`/jobs/drafts/${revision.draftId}$`),
   );
   await capture(page, '3-plan-changes');
   await page.goto(`${app}/jobs/plans/${planId}?version=${revision.versionId}`);
-  await expect(page.getByRole('button', { name: /Dry run v2/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
-  await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();
-  await capture(page, '3-revision');
-  await page.getByRole('button', { name: /V2 · Draft/ }).click();
-  await page.getByRole('option', { name: /V1 · Active/ }).click();
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
-  await expect(page.getByRole('region', { name: 'Dry run' })).toHaveCount(0);
+  await expect(edit.getByRole('button', { name: 'Apply changes' })).toBeVisible();
+  await expect(edit.getByRole('button', { name: 'Decline' })).toBeVisible();
+  await expect(page.getByText(/At least 4 days between/)).toBeVisible();
+  await expect(page.getByText('Changed', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Version 1 is live')).toBeVisible();
+  const versions = page.getByRole('region', { name: 'Versions' });
+  await expect(versions.getByText(/^Version 1 · approved today by Ada Front$/)).toBeVisible();
+  await capture(page, '3-version-proposed');
+  await edit.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText('Applied just now.')).toBeVisible();
+  await capture(page, '3-version-applied');
+  await page.getByRole('button', { name: /^Version/ }).click();
+  await page.getByRole('option', { name: 'Version 1 · Past' }).click();
+  await expect(page.getByRole('region', { name: 'Restore this version?' })).toBeVisible();
+
   await page.goto(`${app}/jobs/${jobs.Dana}`);
-  await page.getByText('Send a note to this job', { exact: true }).click();
-  const note = page.getByRole('textbox', { name: 'Tell the job something new' });
+  await page.getByRole('button', { name: 'Send a note' }).click();
+  const note = page.getByRole('textbox', { name: 'Tell the agent something new' });
+  await expect(note).toBeFocused();
   await note.fill('Dana confirmed her appointment for Tuesday.');
   await note.press('Enter');
   await expect(note).toHaveValue('Dana confirmed her appointment for Tuesday.\n');
+  await capture(page, '4-job-note');
   const send = page.getByRole('button', { name: 'Send note' });
   await send.hover();
   const keysHint = page.getByRole('tooltip').filter({ hasText: 'Enter' });
@@ -780,10 +784,11 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   if (shortcutShots)
     await page.screenshot({ path: join(shortcutShots, 'desktop-job-note-tooltip.png') });
   await note.press('ControlOrMeta+Enter');
-  await expect(page.getByText('Note sent', { exact: true })).toBeVisible();
-  await expect(note).toHaveValue('');
+  await expect(page.getByText(/^Note sent\./)).toBeVisible();
+  await expect(note).toHaveCount(0);
 
-  const question = 'Should I call again or wait for Dana to reply?';
+  const question =
+    'Dana hasn’t answered two emails. Should I call again or wait for Dana to reply?';
   const jobId = jobs.Dana;
   const patientId = patients.Dana;
   if (!jobId || !patientId) throw new Error('Missing the seeded job or patient');
@@ -792,11 +797,27 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     values (${workspaceId},${jobId},${patientId},${admin.id},${question},
       ${sql.json(['Call again', 'Wait for a reply'])})`;
   await page.reload();
-  await expect(page.getByText(question)).toBeVisible();
+  const ask = page.getByRole('region', { name: /^Should I call again/ });
+  await expect(
+    ask.getByText('Should I call again or wait for Dana to reply?', { exact: true }),
+  ).toBeVisible();
+  await expect(ask.getByText('Dana hasn’t answered two emails.')).toBeVisible();
   await capture(page, '4-job-question');
-  await page.getByRole('combobox', { name: 'Choose an option' }).selectOption('Wait for a reply');
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
-  await expect(page.getByText(question)).toHaveCount(0);
+  // The same question on Home, answered and taken back without leaving it.
+  await page.goto(`${app}/review`);
+  await expect(page.getByText(/Should I call again or wait/)).toBeVisible();
+  await capture(page, '4-home-question');
+  await page.getByRole('button', { name: 'Call again' }).click();
+  await expect(page.getByText(/You answered:\s*Call again/)).toBeVisible();
+  await capture(page, '4-home-answered');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Call again' })).toBeVisible();
+  await page.goto(`${app}/jobs/${jobs.Dana}`);
+  await ask.getByRole('button', { name: 'Answer in your own words' }).click();
+  await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeFocused();
+  await ask.getByRole('button', { name: 'Wait for a reply' }).click();
+  await expect(page.getByText(/You answered:\s*Wait for a reply/)).toBeVisible();
+  await capture(page, '4-job-answered');
   expect(await sql`select answer from job_questions where job_id=${jobId}`).toEqual([
     { answer: { option: 'Wait for a reply' } },
   ]);
@@ -818,6 +839,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await followUp.click();
   const startJob = modal.getByRole('button', { name: 'Start job' });
   await expect(startJob).toBeVisible();
+  await expect(modal.getByText(/^From Ada Front’s account/)).toBeVisible();
   await capture(page, '6-record-action');
   await page.setViewportSize({ width: 320, height: 760 });
   await page.evaluate("document.documentElement.dir = 'rtl'");
@@ -838,7 +860,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     ),
   ).toBe(true);
   await startJob.click();
-  await expect(modal.getByText('Job started')).toBeVisible();
+  await expect(modal.getByText('Job started.')).toBeVisible();
   expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
     { input: { guidance: 'עדיף בבוקר' } },
   ]);

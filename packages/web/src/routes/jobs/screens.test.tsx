@@ -1,19 +1,24 @@
 import type {
+  JobBulkReview,
+  JobDraftReview,
   JobPlan,
   JobPlanDetail,
   JobPlanStats,
+  JobPlanVersion,
   JobView,
   SchemaDescription,
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
+import { JobBulkReviewPage } from './bulk-review.js';
+import { StoredJobDraftCard } from './draft-review.js';
 import { focusWords } from './plain.js';
 import { JobPlanPage } from './plan.js';
 import { usePlanControls } from './plan-controls.js';
@@ -339,7 +344,17 @@ it('says how a plan works, from its own data', async () => {
   const how = await screen.findByRole('region', { name: 'What it does' });
   expect(within(how).getByText('Get every consulted patient to book')).toBeTruthy();
   expect(within(how).getByText('Every pre-treatment task is done')).toBeTruthy();
-  expect(within(how).getByText(/^Sun–Thu at 09:00, for each record/)).toBeTruthy();
+  expect(within(how).getByText('Every Sun–Thu at 9:00')).toBeTruthy();
+  expect(
+    within(how).getByText(
+      'Starts a job for each record. Up to 100 at a time; never twice for the same record.',
+    ),
+  ).toBeTruthy();
+  expect(
+    within(how).getByText(
+      'At least 3 days between its own messages. Answers to a reply go out at once.',
+    ),
+  ).toBeTruthy();
   expect(within(how).getByRole('button', { name: 'Turn off' })).toBeTruthy();
   fireEvent.click(within(how).getByText('Recent checks'));
   expect(
@@ -353,11 +368,7 @@ it('says how a plan works, from its own data', async () => {
   ).toBeTruthy();
   const can = screen.getByRole('region', { name: 'What it can do' });
   expect(within(can).getByText('Sends no messages')).toBeTruthy();
-  expect(
-    within(can).getByText(
-      'Per record: up to 40 runs and 45 days. At least 3 days between messages it starts itself.',
-    ),
-  ).toBeTruthy();
+  expect(within(can).getByText('Per record: up to 40 runs and 45 days.')).toBeTruthy();
   expect(screen.getByText(/^Version 1, approved /)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Full plan' }).getAttribute('href')).toBe(
     '/jobs/plans/clinic?version=clinic-v1',
@@ -393,7 +404,7 @@ it('names a waiting version’s changes and how many it applies to', async () =>
   const strip = await screen.findByRole('region', { name: 'Changes to approve' });
   expect(
     await within(strip).findByText(
-      'Waits 4 days between messages instead of 3 days. Applies to 4 records in progress.',
+      'Waits 4 days between messages instead of 3 days. Applies to the 4 records in progress at their next look.',
     ),
   ).toBeTruthy();
   expect(within(strip).getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(
@@ -491,10 +502,19 @@ it('opens only the requested version and scopes its dry run to that version', as
     }),
   );
   show(<JobPlanPage />);
-  expect(await screen.findByRole('button', { name: 'Dry run v2' })).toBeTruthy();
+  expect(await screen.findByText('New instructions')).toBeTruthy();
   expect(screen.queryByText(first.goal)).toBeNull();
-  expect(screen.getByText('New instructions')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Dry run v1' })).toBeNull();
+  const versions = within(screen.getByRole('region', { name: 'Versions' }));
+  expect(versions.getByText('Version 2').getAttribute('aria-current')).toBe('true');
+  expect(versions.getByRole('link', { name: 'Version 1' }).getAttribute('href')).toBe(
+    '/jobs/plans/clinic?version=clinic-v1',
+  );
+  expect(versions.getByText('Live')).toBeTruthy();
+  expect(screen.getByText('Version 1 is live')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Dry run' }));
+  expect(
+    screen.getByText('Shows what version 2 would do with sample data. Nothing is sent or changed.'),
+  ).toBeTruthy();
   expect(
     within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
       name: 'Automations',
@@ -502,7 +522,7 @@ it('opens only the requested version and scopes its dry run to that version', as
   ).toBeTruthy();
   expect(
     screen.getAllByText(
-      'At least 3 days between messages it sends on its own. An answer to a reply goes out at once.',
+      'At least 3 days between its own messages. Answers to a reply go out at once.',
     ).length,
   ).toBeGreaterThan(0);
 });
@@ -529,12 +549,226 @@ it.each([
     const consent = vi.spyOn(api, 'consentJobPlanVersion').mockResolvedValue(version);
     const approve = vi.spyOn(api, 'approveJobPlanVersion').mockResolvedValue(version);
     show(<JobPlanPage />);
-    await screen.findByLabelText('Version 2');
+    await screen.findByRole('region', { name: 'What it can do' });
     expect(screen.queryByRole('button', { name: /approve|allow account access/i })).toBeNull();
     expect(approve).not.toHaveBeenCalled();
     expect(consent).not.toHaveBeenCalled();
   },
 );
+
+it('shows a proposed version’s changes, applies them in place and offers the way back', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { version: 'clinic-v2' };
+  const [first] = detail().versions;
+  if (!first) throw new Error('Missing fixture version');
+  const second = {
+    ...first,
+    id: 'clinic-v2',
+    number: 2,
+    approvedAt: null as string | null,
+    createdAt: iso(0),
+    createdBy: { type: 'agent' as const, name: null },
+    rules: { sendGapHours: 96 },
+    reviewDraftId: 'draft-2',
+  };
+  const review = {
+    draftId: 'draft-2',
+    planId: 'clinic',
+    versionId: second.id,
+    validation: { status: 'valid' },
+    reviewPath: '',
+    state: 'pending',
+    kind: 'shared',
+    version: second,
+    baseVersionId: first.id,
+    activeVersionId: first.id,
+    automationRequestId: 'request',
+    stale: false,
+    liveJobs: 4,
+    member: { id: 'ada', name: 'Ada' },
+    accounts: [],
+    start: null,
+    startedJobId: null,
+    triggers: [],
+    proposals: [],
+    canStart: false,
+    canApprove: true,
+    canActivate: false,
+    canPreview: false,
+    canDecline: true,
+    canUndo: false,
+  } as unknown as JobDraftReview;
+  let active = first.id;
+  vi.spyOn(api, 'jobPlan').mockImplementation(async () =>
+    detail({ activeVersionId: active, versions: [first, second] }),
+  );
+  vi.spyOn(api, 'jobDraftReview').mockImplementation(async () => ({ ...review }));
+  vi.spyOn(api, 'publishJobDraft').mockImplementation(async () => {
+    active = second.id;
+    second.approvedAt = iso(0);
+    Object.assign(review, { state: 'approved', activeVersionId: second.id, canUndo: true });
+    return {} as never;
+  });
+  const undo = vi.spyOn(api, 'undoAutomationChange').mockResolvedValue({} as never);
+  show(<JobPlanPage />);
+  const strip = within(await screen.findByRole('region', { name: '1 change from version 1' }));
+  expect(
+    strip.getByText(
+      'Waits 4 days between messages instead of 3 days. Applies to the 4 records in progress at their next look.',
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText('Proposed by the agent today')).toBeTruthy();
+  expect(screen.getByText('Changed')).toBeTruthy();
+  expect(screen.getByText('Was: 3 days')).toBeTruthy();
+  expect(strip.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  fireEvent.click(strip.getByRole('button', { name: 'Apply changes' }));
+  expect(await screen.findByText('Applied just now.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText(/^Undone\. The version before it is live again/)).toBeTruthy();
+  expect(undo).toHaveBeenCalledWith('request');
+});
+
+it('asks to start several jobs by name, and closes the question on Decline', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { bulkReview: 'review' };
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(detail());
+  vi.spyOn(api, 'jobBulkReview').mockResolvedValue({
+    planId: 'clinic',
+    reviewId: 'review',
+    input: { expectedVersionId: 'clinic-v1', recordIds: ['a', 'b'], input: {} },
+    expiresAt: iso(2),
+    status: 'pending',
+    receipt: null,
+  } as unknown as JobBulkReview);
+  vi.spyOn(api, 'prepareJobBulkStart').mockResolvedValue({
+    planId: 'clinic',
+    versionId: 'clinic-v1',
+    approvalProof: 'proof',
+    name: 'Pre-treatment follow-up',
+    description: 'Emails each patient until they book.',
+    goal: 'Book',
+    completionCriteria: 'Booked',
+    member: { id: 'ada', name: 'Ada' },
+    accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
+    permissions: [],
+    access: [],
+    limits: { maxRuns: 40, maxDays: 45, maxSends: 10 },
+    input: {},
+    records: [
+      { requestedId: 'a', id: 'a', label: 'Lior' },
+      { requestedId: 'b', id: 'b', label: 'Shira' },
+    ],
+  });
+  const decline = vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
+  show(<JobPlanPage />);
+  const strip = within(
+    await screen.findByRole('region', { name: 'Start Pre-treatment follow-up for 2 records?' }),
+  );
+  expect(strip.getByText('Emails each patient until they book. From Ada’s account.')).toBeTruthy();
+  expect(strip.getByRole('button', { name: 'Start 2 jobs' })).toBeTruthy();
+  expect(
+    within(screen.getByRole('list', { name: 'Records' }))
+      .getAllByRole('listitem')
+      .map(({ textContent }) => textContent),
+  ).toEqual(['LiorStarts at once', 'ShiraStarts at once']);
+  expect(await screen.findByRole('region', { name: 'What each job can do' })).toBeTruthy();
+  fireEvent.click(strip.getByRole('button', { name: 'Decline' }));
+  expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
+  expect(decline).toHaveBeenCalledWith('clinic', 'review');
+});
+
+it('starts nothing while what the jobs can do is unread, and can still decline', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { bulkReview: 'review' };
+  vi.spyOn(api, 'jobPlan').mockRejectedValue(new Error('Connection lost'));
+  vi.spyOn(api, 'jobBulkReview').mockResolvedValue({
+    planId: 'clinic',
+    reviewId: 'review',
+    input: { expectedVersionId: 'clinic-v1', recordIds: ['a'], input: {} },
+    expiresAt: iso(2),
+    status: 'pending',
+    receipt: null,
+  } as unknown as JobBulkReview);
+  vi.spyOn(api, 'prepareJobBulkStart').mockResolvedValue({
+    versionId: 'clinic-v1',
+    approvalProof: 'proof',
+    records: [{ requestedId: 'a', id: 'a', label: 'Lior' }],
+  } as never);
+  vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
+  show(<JobBulkReviewPage planId="clinic" reviewId="review" />);
+  expect(await screen.findByText('Couldn’t load what these jobs can do')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+  expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
+});
+
+it('shows the new start rule wherever an edit can be applied', async () => {
+  const first = { ...detail().versions[0], source: 'same' } as JobPlanVersion;
+  const second = {
+    ...first,
+    id: 'clinic-v2',
+    number: 2,
+    approvedAt: null,
+    reviewDraftId: 'draft-2',
+  } as JobPlanVersion;
+  const rule = (id: string, cron: string) => ({
+    id,
+    mode: 'start' as const,
+    status: 'enabled' as const,
+    source: { kind: 'schedule' as const, cron },
+  });
+  const triggers = [rule('weekly', '0 9 * * 1')];
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({ activeVersionId: first.id, versions: [first, second], triggers }),
+  );
+  vi.spyOn(api, 'jobDraftReview').mockResolvedValue({
+    draftId: 'draft-2',
+    planId: 'clinic',
+    versionId: second.id,
+    validation: { status: 'valid' },
+    state: 'pending',
+    kind: 'shared',
+    version: second,
+    baseVersionId: first.id,
+    activeVersionId: first.id,
+    stale: false,
+    member: { id: 'ada', name: 'Ada' },
+    accounts: [],
+    start: null,
+    startedJobId: null,
+    triggers,
+    proposals: [
+      {
+        index: 0,
+        input: { mode: 'start', source: { kind: 'schedule', cron: '0 * * * *' } },
+        triggerId: null,
+      },
+    ],
+    routing: {
+      kind: 'replace',
+      pending: 'drain',
+      work: { captured: 0, sweeps: 0, lateCalls: 0, unread: false },
+    },
+    canStart: false,
+    canApprove: true,
+    canActivate: false,
+    canPreview: false,
+    canDecline: true,
+    canUndo: false,
+  } as unknown as JobDraftReview);
+  router.params = { planId: 'clinic' };
+  router.search = { version: second.id };
+  show(<JobPlanPage />);
+  const starts = within(await screen.findByRole('region', { name: 'When it starts' }));
+  expect(starts.getByText(/Every hour/)).toBeTruthy();
+  expect(starts.queryByText(/Mon at 9:00/)).toBeNull();
+  // The code is the same, so nothing claims its steps changed.
+  expect(await screen.findByText('New start rules replace the current ones.')).toBeTruthy();
+  cleanup();
+  show(<StoredJobDraftCard draftId="draft-2" />);
+  const label = await screen.findByText('Starts', { selector: 'dt' });
+  expect(label.nextElementSibling?.textContent).toContain('Every hour');
+});
 
 it('runs an approved schedule with no inputs in one click, retaining its key across a retry', async () => {
   const run = vi

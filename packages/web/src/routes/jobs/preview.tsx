@@ -5,28 +5,17 @@ import {
   type JobPreviewReport,
 } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
-import { FlaskConical } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Label, Notice } from '../../ui/index.js';
 import { objectLabel, useDebounced } from '../state.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './model.js';
+import { jobsKey, useJobWords } from './model.js';
+import { actionText, dryRunText } from './plain.js';
 
-/**
- * A version's dry run. Without `onClose` it starts as a button that opens it;
- * with `onClose` it opens at once and closing hands control back.
- */
-export function JobPreview({
-  version,
-  onClose,
-}: {
-  version: JobPlanVersion;
-  onClose?: () => void;
-}) {
+/** A version's dry run, in a panel of its own. Closing hands control back. */
+export function JobPreview({ version, onClose }: { version: JobPlanVersion; onClose: () => void }) {
   const { session } = useWorkspace();
-  const [open, setOpen] = useState(!!onClose);
-  const close = () => (onClose ? onClose() : setOpen(false));
   const [sample, setSample] = useState<{ id: string; label: string }>();
   const schema = inputSchema.safeParse(version.inputSchema);
   const preview = useMutation({
@@ -44,25 +33,13 @@ export function JobPreview({
   });
 
   if (!schema.success) return null;
-  if (!open)
-    return (
-      <Button
-        touch
-        className="ms-auto"
-        aria-label={`Dry run v${version.number}`}
-        onClick={() => setOpen(true)}
-      >
-        <FlaskConical size={15} aria-hidden />
-        Dry run
-      </Button>
-    );
   const report = result.data;
   const pending = preview.isPending || report?.status === 'queued' || report?.status === 'running';
   return (
     <section aria-label="Dry run" className="w-full space-y-3 rounded-lg border border-border p-4">
-      <h3 className="font-semibold">Dry run · Version {version.number}</h3>
+      <h3 className="font-semibold">Dry run</h3>
       <p className="text-sm text-muted-foreground">
-        Test with sample data. Nothing is sent or changed.
+        Shows what version {version.number} would do with sample data. Nothing is sent or changed.
       </p>
       {report ? (
         <>
@@ -80,8 +57,8 @@ export function JobPreview({
               <Button touch type="button" variant="outline" onClick={() => preview.reset()}>
                 Dry run again
               </Button>
-              <Button touch variant="ghost" onClick={close}>
-                Close preview
+              <Button touch variant="ghost" onClick={onClose}>
+                Close
               </Button>
             </div>
           ) : null}
@@ -98,9 +75,9 @@ export function JobPreview({
             {preview.error ? <Notice error>{preview.error.message}</Notice> : null}
             <div className="flex flex-wrap gap-2">
               <Button touch variant="primary" type="submit" disabled={pending}>
-                {pending ? 'Queuing…' : 'Run preview'}
+                {pending ? 'Starting…' : 'Try it'}
               </Button>
-              <Button type="button" touch variant="ghost" disabled={pending} onClick={close}>
+              <Button type="button" touch variant="ghost" disabled={pending} onClick={onClose}>
                 Cancel
               </Button>
             </div>
@@ -111,49 +88,25 @@ export function JobPreview({
   );
 }
 
-const statusText = {
-  queued: 'Dry run queued',
-  running: 'Dry run in progress…',
-  complete: 'Dry run completed',
-  incomplete: 'Dry run reached a step that needs a live result',
-  failed: 'Dry run failed',
-} satisfies Record<JobPreviewReport['status'], string>;
-
 function PreviewResult({ report }: { report: JobPreviewReport }) {
-  const evidence = report.evidence;
+  const { tools } = useJobWords();
   return (
     <div className="space-y-2">
-      <Notice error={report.status === 'failed'}>{statusText[report.status]}</Notice>
-      {evidence?.operations.length ? (
-        <ul className="space-y-1 text-sm">
-          {evidence.operations.map(({ operation, disposition }, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: A settled report is immutable and can repeat the same operation.
-            <li key={`${index}:${operation}`}>
-              <span className="break-words font-medium">{operation}</span>
-              <span className="ml-2 text-muted-foreground">
-                {disposition === 'sample_read' ? 'Read sample data' : 'Needs a live result'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {evidence?.ending ? (
-        <p className="text-sm">
-          Result{' '}
-          {evidence.ending === 'finish'
-            ? '· Finish the job'
-            : evidence.ending === 'wait'
-              ? '· Wait for the next run'
-              : '· Ask a question'}
-        </p>
-      ) : null}
-      {evidence?.code || report.problems.length ? (
-        <details className="text-sm" open={report.status === 'failed'}>
-          <summary className="w-fit cursor-pointer font-medium">Details</summary>
-          {evidence?.code ? <p>{evidence.code.replaceAll('_', ' ')}</p> : null}
-          {report.problems.map((problem) => (
-            <p key={problem}>{problem}</p>
-          ))}
+      <Notice error={report.status === 'failed'}>{dryRunText(report, tools)}</Notice>
+      {report.evidence?.operations.length ? (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
+            What it tried
+          </summary>
+          <ul className="mt-1 list-disc ps-5 text-muted-foreground">
+            {report.evidence.operations.map(({ operation, disposition }, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: A settled report is immutable and can repeat the same operation.
+              <li key={`${index}:${operation}`} className="wrap-anywhere">
+                {actionText({ operation, effectClass: 'read' }, tools)}{' '}
+                {disposition === 'sample_read' ? '(read sample data)' : '(stopped before doing it)'}
+              </li>
+            ))}
+          </ul>
         </details>
       ) : null}
     </div>

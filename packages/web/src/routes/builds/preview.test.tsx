@@ -17,6 +17,7 @@ it('checks the exact saved proposal before reporting an agent as published', asy
   const cached: VoiceAgentDetail = {
     agent: { id: 'agent', name: 'Bookings', active_version_id: 'v1', pause_reason: null },
     phoneNumbers: [],
+    calls: { total: 0, last30Days: 0 },
     whatsappNumbers: [],
     webLinks: [],
     webLinksAvailable: true,
