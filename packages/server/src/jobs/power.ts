@@ -1,4 +1,8 @@
-import type { JobRecordFilter, JobTriggerSource } from '@retainer/shared';
+import {
+  JOB_SWEEP_DEFAULT_STARTS,
+  type JobRecordFilter,
+  type JobTriggerSource,
+} from '@retainer/shared';
 import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
@@ -103,7 +107,11 @@ export function withinTriggerPower(before: JobTriggerSource, after: JobTriggerSo
     if (!before.records || !after.records) return !before.records && !after.records;
     const { filter: bf, maxStarts: bl, ...bs } = before.records;
     const { filter: af, maxStarts: al, ...as } = after.records;
-    return equal(bs, as) && withinFilter(bf, af) && (al ?? 100) <= (bl ?? 100);
+    return (
+      equal(bs, as) &&
+      withinFilter(bf, af) &&
+      (al ?? JOB_SWEEP_DEFAULT_STARTS) <= (bl ?? JOB_SWEEP_DEFAULT_STARTS)
+    );
   }
   if (before.kind === 'record_change' && after.kind === 'record_change') {
     const { filter: bf, ...bs } = before;

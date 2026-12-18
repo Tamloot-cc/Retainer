@@ -7,9 +7,10 @@ import { Button, Dialog, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
 import { StoredJobDraftCard } from '../jobs/draft-review.js';
-import { jobsKey, useJobWords } from '../jobs/model.js';
+import { jobsKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
 import { focusWords, perJobLimitsText, sendNoun, triggerText } from '../jobs/plain.js';
 import { AutomationChangeCard } from './change.js';
+import { ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
   const { requestId } = useParams({ from: '/automations/decide/$requestId' });
@@ -32,23 +33,14 @@ export function AutomationSetup({
   redirectDecision?: boolean;
 }) {
   const { session } = useWorkspace();
-  const client = useQueryClient();
   const navigate = useNavigate();
-  const reopen = useMutation({
-    mutationFn: () => api.automationRequestChat(requestId),
-    onSuccess: (chat) => navigate({ to: '/chat/$id', params: { id: chat.id } }),
-  });
   const query = useQuery({
     queryKey: [session.workspace.id, 'automations', 'decision', requestId],
     queryFn: ({ signal }) => api.getAutomationStatus(requestId, signal),
     refetchInterval: ({ state }) => (state.data && !state.data.complete ? 1500 : false),
     retry: false,
   });
-  const refresh = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
+  const refresh = useRefreshJobs();
   useEffect(() => {
     if (redirectDecision && query.data?.needsDecision)
       void navigate({ to: '/automations/decide/$requestId', params: { requestId } });
@@ -138,11 +130,8 @@ export function AutomationSetup({
         </a>
       )}
       {!result.complete && !inline && (
-        <Button touch disabled={reopen.isPending} onClick={() => reopen.mutate()}>
-          Continue setup
-        </Button>
+        <ContinueAutomation requestId={requestId}>Continue setup</ContinueAutomation>
       )}
-      {reopen.error && <Notice error>{reopen.error.message}</Notice>}
     </section>
   );
 }
@@ -175,9 +164,7 @@ function Decision({
   draft: JobDraftReview;
   inline: boolean;
 }) {
-  const { session } = useWorkspace();
   const { objects } = useJobWords();
-  const client = useQueryClient();
   const navigate = useNavigate();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const grant = draft.version.consent;
@@ -191,11 +178,7 @@ function Decision({
       : draft.baseVersionId
         ? 'Apply changes'
         : 'Turn on';
-  const refresh = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
+  const refresh = useRefreshJobs();
   const decide = useMutation({
     mutationFn: async () => {
       if (ownerDecision && grant)

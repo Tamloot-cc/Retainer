@@ -90,6 +90,14 @@ const callFollowUp = z.object({
   review: jobReview.optional(),
 });
 
+const recentChange = z.strictObject({
+  requestId: z.uuid(),
+  note: z.string().nullable(),
+  actor: z.custom<Actor>(),
+  at: z.string(),
+  canUndo: z.boolean(),
+});
+
 export const automationSetupSummary = z.strictObject({
   requestId: z.uuid(),
   revision: z.uuid(),
@@ -172,15 +180,7 @@ const automationItem = z.object({
   followUps: z.array(callFollowUp).optional(),
   counts: z.object({ active: z.int().nonnegative(), attention: z.int().nonnegative() }).optional(),
   setupRequestId: z.uuid().optional(),
-  recentChange: z
-    .strictObject({
-      requestId: z.uuid(),
-      note: z.string().nullable(),
-      actor: z.custom<Actor>(),
-      at: z.string(),
-      canUndo: z.boolean(),
-    })
-    .optional(),
+  recentChange: recentChange.optional(),
   review: automationReview.optional(),
   reviews: z.array(automationReview).optional(),
   setupRequests: z.array(workspaceSetup).optional(),
@@ -220,6 +220,7 @@ export const automationComponent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('follow_up'), lineId: z.uuid(), triggerId: z.uuid() }),
 ]);
 const requestKey = z.string().trim().min(1).max(200);
+const changeNote = z.string().trim().min(1).max(1000).optional();
 const targetRevision = z.string().regex(/^[a-f0-9]{64}$/);
 const requestStamp = { requestId: z.uuid(), expectedRevision: z.uuid() };
 export const automationPrepareInput = z.discriminatedUnion('intent', [
@@ -233,7 +234,7 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
       }),
     ]),
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.literal('continue'),
@@ -243,7 +244,7 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
     lineId: z.uuid().optional(),
     replaceClosed: z.literal(true).optional(),
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.literal('edit'),
@@ -253,7 +254,7 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
     candidate: z.discriminatedUnion('kind', [sharedPlan.omit({ triggers: true }), voice]),
     routing: jobEditRouting.optional(),
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.enum(['reuse', 'repeat']),
@@ -261,7 +262,7 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
     expectedRevision: targetRevision,
     candidate: z.discriminatedUnion('kind', [sharedPlan, oneOff]),
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.literal('start'),
@@ -269,7 +270,7 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
     expectedRevision: targetRevision,
     candidate: jobBulkPrepareInput,
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.literal('restore'),
@@ -277,13 +278,13 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
     expectedRevision: targetRevision,
     versionId: z.uuid(),
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
   z.strictObject({
     intent: z.literal('cancel'),
     ...requestStamp,
     idempotencyKey: requestKey,
-    note: z.string().trim().min(1).max(1000).optional(),
+    note: changeNote,
   }),
 ]);
 export type AutomationPrepareInput = z.input<typeof automationPrepareInput>;
@@ -309,7 +310,7 @@ export const automationChangeInput = z.strictObject({
   component: automationControlComponent,
   expectedRevision: targetRevision,
   action: automationControlAction,
-  note: z.string().trim().min(1).max(1000).optional(),
+  note: changeNote,
   idempotencyKey: requestKey,
 });
 export type AutomationChangeInput = z.infer<typeof automationChangeInput>;
@@ -510,7 +511,6 @@ export const automationStatus = automationSetupSummary.extend({
   waitingFor: z.strictObject({ userId: z.uuid(), name: z.string() }).optional(),
   summary: z.string().optional(),
   note: z.string().optional(),
-  chatId: z.uuid().optional(),
 });
 export type AutomationStatus = z.infer<typeof automationStatus>;
 
@@ -603,15 +603,7 @@ export const automationDetail = z.strictObject({
     })
     .optional(),
   setupRequestId: z.uuid().optional(),
-  recentChange: z
-    .strictObject({
-      requestId: z.uuid(),
-      note: z.string().nullable(),
-      actor: z.custom<Actor>(),
-      at: z.string(),
-      canUndo: z.boolean(),
-    })
-    .optional(),
+  recentChange: recentChange.optional(),
 });
 export type AutomationDetail = z.infer<typeof automationDetail>;
 

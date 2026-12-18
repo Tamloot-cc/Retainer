@@ -21,7 +21,7 @@ import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { byCursor, QueryError } from '../state.js';
-import { jobsKey, notAllowed, useJobWords } from './model.js';
+import { jobsKey, notAllowed, useJobWords, useRefreshJobs } from './model.js';
 import {
   blockedText,
   calendarText,
@@ -362,7 +362,6 @@ function PlanPeople({
 }) {
   const { session } = useWorkspace();
   const navigate = useNavigate();
-  const client = useQueryClient();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
   const planActive = plan.status === 'active';
   const control =
@@ -388,11 +387,7 @@ function PlanPeople({
       }),
     ...byCursor,
   });
-  const refresh = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
+  const refresh = useRefreshJobs();
   const retryAll = useMutation({
     mutationFn: () => api.retryJobPlanJobs(plan.id, control ?? ''),
     onSuccess: async (result) => {

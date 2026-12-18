@@ -10,7 +10,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting } from '../job-runtime/delivery.js';
 import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
-import type { JobView } from '../job-runtime/types.js';
+import { type JobView, liveJobStates } from '../job-runtime/types.js';
 import {
   discardPausedAutomationWork,
   jobControlWork,
@@ -286,7 +286,7 @@ export async function inspectControl(
       } else if (action === 'stop') {
         const live = await tx<
           JobView[]
-        >`select * from jobs where workspace_id=${workspace} and plan_id=${planId} and state in ('running','waiting','needs_you','stuck') order by id for update`;
+        >`select * from jobs where workspace_id=${workspace} and plan_id=${planId} and state=any(${[...liveJobStates]}::text[]) order by id for update`;
         for (const item of live) await closeJob(tx, item, 'stopped', 'person_stopped');
         stopped = live.length;
       } else if (action === 'pause' || action === 'resume') {

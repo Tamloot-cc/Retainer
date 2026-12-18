@@ -12,6 +12,7 @@ import {
   RetainerApiError,
 } from '@retainer/sdk';
 import {
+  type AutomationStatus,
   automationChangeInput,
   automationFilter,
   automationPrepareInput,
@@ -662,6 +663,15 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     url: string,
     extra: Omit<RemoteScreen, 'screen' | 'target'> = {},
   ) => (options.remote ? remoteUrl(api, options, { screen, target, ...extra }) : url);
+  /** The status, or with --remote, the status with an emailed link to its decision. */
+  const automationResult = async (result: AutomationStatus) => {
+    if (!result.needsDecision || !options.remote) return wrap(result);
+    const url = await remoteUrl(api, options, {
+      screen: 'automation decide',
+      target: result.requestId,
+    });
+    return wrap({ ...result, needsDecision: { ...result.needsDecision, url } });
+  };
   /** The preview itself, or with --remote, the preview and the emailed link to review it. */
   const previewOrLink = async (preview: object, screen: RemoteScreen) => {
     if (!options.remote) return done(preview);
@@ -898,19 +908,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'automation undo':
       return wrap(await api.undoAutomationChange(first()));
     case 'automation status': {
-      const result = await api.getAutomationStatus(first());
-      if (result.needsDecision && options.remote)
-        return wrap({
-          ...result,
-          needsDecision: {
-            ...result.needsDecision,
-            url: await remoteUrl(api, options, {
-              screen: 'automation decide',
-              target: result.requestId,
-            }),
-          },
-        });
-      return wrap(result);
+      return automationResult(await api.getAutomationStatus(first()));
     }
     case 'automation change':
     case 'automation prepare':
@@ -928,22 +926,11 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         if (options.remote || unattended) {
           const deadline = Date.now() + 60_000;
           while (result.steps.some((step) => step.state === 'checking') && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await delay(1000);
             result = await api.getAutomationStatus(result.requestId);
           }
         }
-        if (result.needsDecision && options.remote)
-          return wrap({
-            ...result,
-            needsDecision: {
-              ...result.needsDecision,
-              url: await remoteUrl(api, options, {
-                screen: 'automation decide',
-                target: result.requestId,
-              }),
-            },
-          });
-        return wrap(result);
+        return automationResult(result);
       }
       return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
     }

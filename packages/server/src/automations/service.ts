@@ -64,6 +64,26 @@ const stale = (target: AutomationRef) =>
   );
 const invalid = (message: string) => new AppError(422, 'invalid_automation', message);
 
+type PlanTarget = Awaited<ReturnType<typeof planTarget>>;
+type VoiceImpact = Awaited<ReturnType<typeof voiceAutomationImpact>>;
+
+/** What undo restores, and the revision that must still be current when it runs. */
+const planUndo = (before: PlanTarget, after: PlanTarget) => ({
+  planId: before.id,
+  beforeVersion: before.active_version_id,
+  afterVersion: after.active_version_id,
+  beforeStatus: before.status,
+  expectedRevision: after.revision,
+  rules: before.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
+});
+const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpact) => ({
+  voiceId,
+  beforeVersion: before.active_version_id,
+  afterVersion: after.active_version_id,
+  beforeStatus: before.pause_reason ?? 'active',
+  expectedRevision: after.revision,
+});
+
 async function voiceEditTarget(
   tx: Tx,
   workspace: string,
@@ -546,24 +566,11 @@ export class Automations {
           };
           if (plan && action !== 'stop') {
             const after = await planTarget(tx, workspace, plan.id);
-            row.undo = {
-              planId: plan.id,
-              beforeVersion: plan.active_version_id,
-              afterVersion: after.active_version_id,
-              beforeStatus: plan.status,
-              expectedRevision: after.revision,
-              rules: plan.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
-            };
+            row.undo = planUndo(plan, after);
           }
           if (voice && action !== 'stop') {
             const after = await voiceAutomationImpact(tx, workspace, target.id);
-            row.undo = {
-              voiceId: target.id,
-              beforeVersion: voice.active_version_id,
-              afterVersion: after.active_version_id,
-              beforeStatus: voice.pause_reason ?? 'active',
-              expectedRevision: after.revision,
-            };
+            row.undo = voiceUndo(target.id, voice, after);
           }
           row.control = control;
           await tx`update automation_requests set control=${tx.json(jsonValue(control))}, undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, note=${input.note ?? null} where id=${row.id}`;
@@ -722,16 +729,7 @@ export class Automations {
         result = await current.apply(input);
         if (before) {
           const after = await planTarget(tx, workspace, before.id);
-          row.undo = {
-            planId: before.id,
-            beforeVersion: before.active_version_id,
-            afterVersion: after.active_version_id,
-            beforeStatus: before.status,
-            expectedRevision: after.revision,
-            rules: before.routing.triggers
-              .filter((rule) => rule.status === 'enabled')
-              .map((rule) => rule.id),
-          };
+          row.undo = planUndo(before, after);
         }
       }
       const [clock] = await tx<{ at: Date }[]>`select clock_timestamp() as at`;
@@ -986,15 +984,7 @@ export class Automations {
       return;
     }
     const after = await planTarget(tx, workspace, draft.plan_id);
-    if (before.active_version_id)
-      row.undo = {
-        planId: before.id,
-        beforeVersion: before.active_version_id,
-        afterVersion: after.active_version_id,
-        beforeStatus: before.status,
-        expectedRevision: after.revision,
-        rules: before.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
-      };
+    if (before.active_version_id) row.undo = planUndo(before, after);
     await tx`update automation_requests set undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, updated_at=clock_timestamp() where id=${row.id}`;
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
@@ -1280,13 +1270,7 @@ export class Automations {
         };
         if (beforeVoice?.active_version_id && target) {
           const after = await voiceAutomationImpact(tx, workspace, target.id);
-          request.undo = {
-            voiceId: target.id,
-            beforeVersion: beforeVoice.active_version_id,
-            afterVersion: after.active_version_id,
-            beforeStatus: beforeVoice.pause_reason ?? 'active',
-            expectedRevision: after.revision,
-          };
+          request.undo = voiceUndo(target.id, beforeVoice, after);
         }
         await tx`update feature_build_drafts set receipt=${tx.json(jsonValue(request.voice_receipt))} where workspace_id=${workspace} and id=${request.voice_draft_id}`;
       }

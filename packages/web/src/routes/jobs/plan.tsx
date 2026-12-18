@@ -49,29 +49,27 @@ export function JobPlanPage() {
   });
   const [restoreRequest, setRestoreRequest] = useState<string>();
   const restore = useMutation({
-    mutationFn: async ({ version }: { version: string; base: string }) => {
+    mutationFn: async (versionId: string) => {
       const target = { kind: 'plan', id: planId } as const;
       const detail = await api.getAutomation(target);
       return api.prepareAutomation({
         intent: 'restore',
         target,
         expectedRevision: detail.revision,
-        versionId: version,
+        versionId,
         idempotencyKey: crypto.randomUUID(),
         note: 'Restored a previous version',
       });
     },
     onSuccess: (result) => setRestoreRequest(result.requestId),
   });
-  const base =
+  const canAskAgent =
     plan?.kind === 'shared' &&
     plan.canEdit &&
     plan.status !== 'archived' &&
     !bulkReview &&
     !selectedVersion &&
-    session.agentAvailable
-      ? true
-      : null;
+    session.agentAvailable;
   const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
   const active = versions.find((v) => v.id === plan?.activeVersionId);
   const version = selectedVersion
@@ -116,7 +114,7 @@ export function JobPlanPage() {
       title={title}
       {...(!bulkReview && description ? { description } : {})}
       actions={
-        base ? <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} /> : null
+        canAskAgent ? <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} /> : null
       }
     >
       <Stack>
@@ -194,7 +192,7 @@ export function JobPlanPage() {
                       <Button
                         touch
                         disabled={restore.isPending}
-                        onClick={() => restore.mutate({ version: version.id, base: active.id })}
+                        onClick={() => restore.mutate(version.id)}
                       >
                         Restore version
                       </Button>
@@ -229,9 +227,7 @@ export function JobPlanPage() {
                     </AutomationLink>
                   </div>
                 )}
-                {!overview || !active ? (
-                  <VersionReview key={version.id} plan={plan} version={version} />
-                ) : null}
+                {!overview || !active ? <VersionReview key={version.id} version={version} /> : null}
               </section>
             ) : selectedVersion ? (
               <Notice error>This plan version is unavailable.</Notice>
@@ -273,7 +269,7 @@ function versionStatus(version: JobPlanVersion, plan: JobPlanDetail) {
   return 'Draft';
 }
 
-function VersionReview({ version }: { plan: JobPlanDetail; version: JobPlanVersion }) {
+function VersionReview({ version }: { version: JobPlanVersion }) {
   const { objects } = useJobWords();
   const valid = version.validation.status === 'valid';
   const grant = version.consent;

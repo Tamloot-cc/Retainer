@@ -3,7 +3,7 @@ import {
   type JobDraftReview,
   type JobTriggerSource,
 } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
@@ -12,7 +12,7 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { automationCopy } from '../automations/copy.js';
 import { QueryError } from '../state.js';
 import { canGrantConsent, JobApproval, preparedDetails } from './approval.js';
-import { jobsKey, useJobWords } from './model.js';
+import { jobsKey, useJobWords, useRefreshJobs } from './model.js';
 import { count, rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
 import { jobTimingCopy } from './start-window.js';
@@ -91,17 +91,6 @@ function reviewStatus(draft: JobDraftReview) {
       ? 'Ready for a workspace editor to review'
       : 'Waiting for the job owner';
   return undefined;
-}
-
-/** A decision changes the draft's Jobs data and the Automations that show it. */
-function useRefreshJobs() {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
 }
 
 type PendingWork = 'drain' | 'discard';

@@ -369,7 +369,6 @@ export type PreparedJobStart = {
   focusRecordId: string | null;
   principalUserId: string;
   name: string;
-  note?: string | null;
   description: string | null;
   goal: string;
   completionCriteria: string;

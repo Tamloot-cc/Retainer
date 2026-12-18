@@ -483,20 +483,22 @@ export async function requestStatus(
   const decisionPath = `${base}/automations/decide/${row.id}`;
   const [definition] = draft
     ? await tx<
-        { description: string | null; goal: string; limits: JobVersion['limits'] }[]
-      >`select description,goal,limits from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
+        {
+          description: string | null;
+          goal: string;
+          limits: JobVersion['limits'];
+          pending_owner: string | null;
+        }[]
+      >`select description,goal,limits,
+          case when consent_requested_by is not null and consented_by is null and consent_declined_at is null
+            then grant_ceiling->'triggerMember'->>'userId' end as pending_owner
+        from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
     : [];
   const summary = definition
     ? `${definition.description ?? definition.goal} · Up to ${definition.limits.maxSends} sends and ${definition.limits.maxRuns} runs per job.`
     : (row.note ?? row.title);
-  const [pendingOwner] =
-    publication && draft
-      ? await tx<{ user_id: string }[]>`
-    select grant_ceiling->'triggerMember'->>'userId' as user_id from job_plan_versions
-    where workspace_id=${workspaceId} and id=${draft.version_id}
-      and consent_requested_by is not null and consented_by is null and consent_declined_at is null`
-      : [];
-  const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner.user_id));
+  const pendingOwner = publication ? definition?.pending_owner : undefined;
+  const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner));
   const published = receipts.some(
     (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
   );
@@ -513,7 +515,7 @@ export async function requestStatus(
     ...(voiceWaiting
       ? { waitingFor: voiceWaiting }
       : waiting
-        ? { waitingFor: { userId: pendingOwner.user_id, name: waiting.user_name } }
+        ? { waitingFor: { userId: pendingOwner, name: waiting.user_name } }
         : publication ||
             steps.some(
               (step) =>

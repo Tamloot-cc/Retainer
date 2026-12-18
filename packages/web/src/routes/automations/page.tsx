@@ -241,11 +241,14 @@ function PhoneLabel() {
   );
 }
 
-/**
- * What needs a person, one group per automation, one action per line. The
- * first few groups show; the rest wait behind "Show N more".
- */
-function ContinueAutomation({ requestId, children }: { requestId: string; children: ReactNode }) {
+/** Reopens the chat an automation request came from. */
+export function ContinueAutomation({
+  requestId,
+  children,
+}: {
+  requestId: string;
+  children: ReactNode;
+}) {
   const navigate = useNavigate();
   const open = useMutation({
     mutationFn: () => api.automationRequestChat(requestId),
@@ -261,6 +264,10 @@ function ContinueAutomation({ requestId, children }: { requestId: string; childr
   );
 }
 
+/**
+ * What needs a person, one group per automation, one action per line. The
+ * first few groups show; the rest wait behind "Show N more".
+ */
 function AttentionSection({
   query,
   data,

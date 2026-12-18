@@ -1809,6 +1809,17 @@ export class Jobs {
     );
   }
 
+  /** A version may go live again only while its approval, consent, Voice and account still hold. */
+  private async requireRestorable(tx: Tx, workspace: string, planId: string, versionId: string) {
+    const version = await this.version(tx, workspace, planId, versionId);
+    if (!version.approved_at || version.withdrawn_at || version.consent_withdrawn_at)
+      throw staleVersion();
+    this.requireValidated(version);
+    await requireReviewedVoice(tx, workspace, version);
+    if (version.grant_ceiling.triggerMember && !(await triggerAvailable(tx, workspace, version)))
+      throw conflict('job_account_changed', 'The approved account is unavailable.');
+  }
+
   async undoAutomationVersion(
     tx: Tx,
     caller: Caller,
@@ -1821,16 +1832,7 @@ export class Jobs {
       throw staleVersion();
     const live = await this.version(tx, caller.workspaceId, planId, expectedVersion);
     if (live.consent_withdrawn_at) throw staleVersion();
-    const version = await this.version(tx, caller.workspaceId, planId, versionId);
-    if (!version.approved_at || version.withdrawn_at || version.consent_withdrawn_at)
-      throw staleVersion();
-    this.requireValidated(version);
-    await requireReviewedVoice(tx, caller.workspaceId, version);
-    if (
-      version.grant_ceiling.triggerMember &&
-      !(await triggerAvailable(tx, caller.workspaceId, version))
-    )
-      throw conflict('job_account_changed', 'The approved account is unavailable.');
+    await this.requireRestorable(tx, caller.workspaceId, planId, versionId);
     await this.selectVersion(tx, caller.workspaceId, planId, versionId);
   }
 
@@ -1843,13 +1845,7 @@ export class Jobs {
     status: 'active' | 'paused',
   ) {
     const workspace = caller.workspaceId;
-    const version = await this.version(tx, workspace, planId, versionId);
-    if (!version.approved_at || version.withdrawn_at || version.consent_withdrawn_at)
-      throw staleVersion();
-    this.requireValidated(version);
-    await requireReviewedVoice(tx, workspace, version);
-    if (version.grant_ceiling.triggerMember && !(await triggerAvailable(tx, workspace, version)))
-      throw conflict('job_account_changed', 'The approved account is unavailable.');
+    await this.requireRestorable(tx, workspace, planId, versionId);
     await tx`update job_plans set status=${status},stop_on_retirement=false,updated_at=clock_timestamp() where workspace_id=${workspace} and id=${planId}`;
     await this.restoreAutomationRules(tx, caller, planId, versionId, ruleIds);
   }
@@ -2833,28 +2829,19 @@ export class Jobs {
     });
   }
 
-  /** Portable callers already hold the configuration lock. The browser rechecks all accounts at Start. */
-  async stageBulkReviewInTransaction(
+  private async stageBulkReviewInTransaction(
     tx: Tx,
     caller: Caller,
     planId: string,
     input: JobBulkPrepareInput,
     userId: string,
-    portable = false,
   ) {
     const { workspaceId } = caller;
     input = bulkInput(input);
-    const review = await this.prepareRecordBatch(
-      tx,
-      caller,
-      planId,
-      input,
-      {
-        userId,
-        credential: 'proposal-only',
-      },
-      !portable,
-    );
+    const review = await this.prepareRecordBatch(tx, caller, planId, input, {
+      userId,
+      credential: 'proposal-only',
+    });
     if (review.voiceUnavailable) throw changedJobVoice();
     await lockPlanRouting(tx, workspaceId, planId);
     const [pending] = await tx<{ count: number }[]>`select count(*)::int as count

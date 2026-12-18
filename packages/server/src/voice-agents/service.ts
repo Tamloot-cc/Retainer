@@ -483,17 +483,7 @@ export class VoiceAgents {
     note?: string | null,
   ) {
     requireDecision(caller);
-    return this.commitPublication(
-      tx,
-      caller,
-      id,
-      proposalId,
-      allowAccess,
-      reviewImpact,
-      undefined,
-      false,
-      note,
-    );
+    return this.commitPublication(tx, caller, id, proposalId, { allowAccess, reviewImpact, note });
   }
 
   /** The portable authoring service has already admitted the member and locked configuration. */
@@ -557,17 +547,12 @@ export class VoiceAgents {
     }
     const saved = await this.propose(tx, caller, definition, target);
     const exact = await this.accessFor(tx, caller.workspaceId, definition, saved.id);
-    const { versionId } = await this.commitPublication(
-      tx,
-      caller,
-      saved.id,
-      saved.updatedAt,
-      exact.scope,
-      target?.expectedImpact,
-      memberId,
-      false,
+    const { versionId } = await this.commitPublication(tx, caller, saved.id, saved.updatedAt, {
+      allowAccess: exact.scope,
+      reviewImpact: target?.expectedImpact,
+      authoringMember: memberId,
       note,
-    );
+    });
     return { ...saved, versionId };
   }
 
@@ -616,11 +601,19 @@ export class VoiceAgents {
     caller: Caller,
     id: string,
     proposalId: string,
-    allowAccess?: string,
-    reviewImpact?: string,
-    authoringMember?: string,
-    ownerDecision = false,
-    note?: string | null,
+    {
+      allowAccess,
+      reviewImpact,
+      authoringMember,
+      ownerDecision = false,
+      note,
+    }: {
+      allowAccess?: string;
+      reviewImpact?: string;
+      authoringMember?: string;
+      ownerDecision?: boolean;
+      note?: string | null;
+    },
   ) {
     const { agent, proposal } = await this.publicationCandidate(
       tx,
@@ -993,6 +986,7 @@ export class VoiceAgents {
     await tx`update voice_agent_proposals
       set account_decisions=account_decisions || jsonb_build_object(${memberId}::text,${tx.json(decision)}::jsonb)
       where id=${proposal}`;
+    return decision;
   }
 
   async requestAccessInTransaction(tx: Tx, caller: Caller, id: string, proposalId: string) {
@@ -1041,7 +1035,7 @@ export class VoiceAgents {
         !review.missing.some((owner) => owner.id === member)
       )
         throw forbidden('Only the requested account owner can decide on the exact Voice review.');
-      await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
+      const decision = await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
       if (allow) {
         const [journey] = await tx<
           { owner_id: string; note: string | null }[]
@@ -1053,17 +1047,7 @@ export class VoiceAgents {
             throw forbidden('The publisher no longer has write access.');
           const updated = {
             ...proposal,
-            account_decisions: {
-              ...proposal.account_decisions,
-              [member]: {
-                actor: caller.actor,
-                scope: review.scope,
-                use: review.use,
-                maxSeconds: review.maxSeconds,
-                allowed: true,
-                at: new Date().toISOString(),
-              },
-            },
+            account_decisions: { ...proposal.account_decisions, [member]: decision },
           };
           const remaining = await this.accessFor(
             tx,
@@ -1073,17 +1057,10 @@ export class VoiceAgents {
             updated,
           );
           if (!remaining.missing.length && !remaining.declined.length) {
-            await this.commitPublication(
-              tx,
-              caller,
-              id,
-              proposalId,
-              undefined,
-              undefined,
-              undefined,
-              true,
-              journey.note,
-            );
+            await this.commitPublication(tx, caller, id, proposalId, {
+              ownerDecision: true,
+              note: journey.note,
+            });
           }
         }
       }
