@@ -157,7 +157,7 @@ test.describe('Calls and follow-up', () => {
       reply('The voice is ready to review.'),
     );
     await page.goto(`${app}/automations`);
-    await page.getByRole('link', { name: 'New automation', exact: true }).click();
+    await page.getByRole('link', { name: 'New automation', exact: true }).first().click();
     await send(page, 'Set up reception and check bookings after answered calls.');
     await expect(page.getByRole('button', { name: 'Turn on', exact: true })).toBeVisible();
     const originalChat = page.url();
@@ -328,6 +328,25 @@ test.describe('Calls and follow-up', () => {
       await page.screenshot({
         path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, 'voice-pause-undo.png'),
       });
+    await page.getByRole('button', { name: 'How it works' }).click();
+    const after = page.getByRole('region', { name: 'After each call' });
+    // The number and the after-call work are each said once.
+    await expect(after.getByRole('link', { name: 'Check the booking' })).toHaveCount(1);
+    await expect(after.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(after.getByRole('button', { name: 'Remove' })).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS) {
+      for (const [width, label] of [
+        [1280, 'desktop'],
+        [390, 'phone'],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, `voice-how-${label}.png`),
+          fullPage: true,
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
       /After the call:\s*Check the booking/,
@@ -818,7 +837,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
   );
   await page.goto(`${accounts.url}/app/w/browser-jobs/automations`);
-  await page.getByRole('link', { name: 'New automation', exact: true }).click();
+  await page.getByRole('link', { name: 'New automation', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
   if (process.env.JOBS_SCREENSHOTS_DIR) {

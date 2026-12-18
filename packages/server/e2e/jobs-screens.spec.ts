@@ -713,6 +713,22 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByRole('button', { name: 'מעקב אחרי ייעוץ' })).toBeVisible();
   await capture(page, '5-record-page');
 
+  // Several jobs an agent asks to start, declined.
+  const bulk = await request<{ path: string }>(`/v1/job-plans/${planId}/jobs/bulk-reviews`, {
+    expectedVersionId: versionId,
+    recordIds: [patients.Maya, patients.Rivka],
+    input: { guidance: 'Keep it short.' },
+  });
+  await page.goto(new URL(bulk.path, accounts.url).href);
+  const several = page.getByRole('region', {
+    name: 'Start Pre-treatment follow-up for 2 patients?',
+  });
+  await expect(several.getByRole('button', { name: 'Start 2 jobs' })).toBeVisible();
+  await expect(page.getByText('Maya Shapiro')).toBeVisible();
+  await capture(page, '7-bulk-review');
+  await several.getByRole('button', { name: 'Decline' }).click();
+  await expect(page.getByText('Declined. Nothing started.')).toBeVisible();
+
   // A revision says how many live jobs move to it.
   const revision = await request<JobDraftReference>('/v1/job-drafts', {
     kind: 'shared',

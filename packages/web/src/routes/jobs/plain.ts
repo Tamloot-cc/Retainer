@@ -637,7 +637,7 @@ export function turnOnText({
           ? 'It starts on a new event'
           : `It starts when a record ${first.source.operation === 'create' ? 'is created' : 'changes'}`;
   const acts = actsWords(grant);
-  return `${begins}${acts ? ` and ${acts} ${focus.many}` : ''}${member ? ` from ${member}’s account` : ''}.`;
+  return `${begins}${acts ? ` and ${acts} ${focus.many}` : ''}${member ? (acts ? ` from ${member}’s account` : ` and acts for ${member}`) : ''}.`;
 }
 
 /** "Up to 10 emails over 45 days." */
@@ -952,7 +952,7 @@ export function recordsText(
   if (facts.length && !sameFacts) sentences.push(`Saves facts about ${listWords(facts)}.`);
   const fence = fenceWords(grant, focus);
   if (fence) sentences.push(`Only ${fence}.`);
-  return sentences.join(' ') || 'No records.';
+  return sentences.join(' ') || 'Uses no records.';
 }
 
 /** A plan's limits for each job: "Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes." */
@@ -1040,7 +1040,7 @@ export function versionRows(
   const pace = paceText(version.rules, send);
   const asks = inputQuestions(version.inputSchema);
   const calendar = calendarText(grant, version.consent?.member);
-  const who = version.consent?.member ?? member ?? 'The member who starts the job';
+  const who = version.consent?.member ?? member ?? 'Whoever starts the job';
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools

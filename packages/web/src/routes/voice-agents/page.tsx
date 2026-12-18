@@ -128,7 +128,11 @@ export function VoiceAgentPage() {
       : current;
   const messages = whatsappNumbers.length > 0;
   const answering = failure ? [] : changes.controls.filter(isAnswering);
-  const toggle = answering[0];
+  const paused = !!agent.pause_reason;
+  // Right after a change the controls can still be the ones from before it, so
+  // only the control that fits what the page shows may run.
+  const toggle = answering.find(({ action }) => action === (paused ? 'resume' : 'pause'));
+  const canToggle = answering.length > 0;
   // A key session has no change requests, so it pauses the agent directly.
   const direct =
     !changes.enabled &&
@@ -136,7 +140,6 @@ export function VoiceAgentPage() {
     admin &&
     !!active &&
     (!agent.pause_reason || agent.pause_reason === 'admin');
-  const paused = !!agent.pause_reason;
   const menu = failure
     ? []
     : changes.controls.filter(
@@ -177,14 +180,14 @@ export function VoiceAgentPage() {
             </StatusLine>
           }
           titleActions={
-            toggle || direct || menu.length ? (
+            canToggle || direct || menu.length ? (
               <fieldset className="flex items-center justify-end gap-1">
                 <legend className="sr-only">Phone agent actions</legend>
-                {toggle || direct ? (
+                {canToggle || direct ? (
                   <Button
                     touch
                     className="min-w-[10rem]"
-                    disabled={pause.isPending || changes.pending}
+                    disabled={pause.isPending || changes.pending || (!direct && !toggle)}
                     onClick={() => (toggle ? changes.run(toggle) : pause.mutate(!paused))}
                   >
                     {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
@@ -233,8 +236,12 @@ export function VoiceAgentPage() {
               title="Not answering"
               text={reasonText[agent.pause_reason ?? ''] ?? 'Check how it works before you resume.'}
             >
-              {toggle ? (
-                <Button touch disabled={changes.pending} onClick={() => changes.run(toggle)}>
+              {canToggle ? (
+                <Button
+                  touch
+                  disabled={changes.pending || !toggle}
+                  onClick={() => toggle && changes.run(toggle)}
+                >
                   Undo
                 </Button>
               ) : direct ? (

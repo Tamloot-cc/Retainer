@@ -15,7 +15,7 @@ const english = {
   pauseAnswering: 'Pause answering',
   resumeAnswering: 'Resume answering',
   afterCallTitle: 'After an answered call',
-  afterAnsweredCall: 'On the reviewed line, for one identified contact.',
+  afterAnsweredCall: 'On this line, when the caller matches one record.',
   followUpLine: 'Call follow-up line',
   actingFor: 'Acts for',
   remove: 'Remove',

@@ -387,9 +387,11 @@ function DraftDecisionCard({
                   ]
                 : []),
               ...(acts ? [{ label: 'Uses', value: acts }] : []),
-              { label: 'Can do', value: recordsText(grant, objects, focus) },
+              ...(grant.records.length
+                ? [{ label: 'Can do', value: recordsText(grant, objects, focus) }]
+                : []),
               {
-                label: oneOff ? 'Limits' : `Each ${focus.one}`,
+                label: oneOff ? 'Limits' : line ? 'Each call' : `Each ${focus.one}`,
                 value: shortLimitsText(version.limits, sendNoun(grant)),
               },
               ...(tried ? [{ label: 'Tried', value: tried }] : []),
@@ -402,7 +404,7 @@ function DraftDecisionCard({
           {decision.done || (newTab && draft.consentRequest !== 'requested')
             ? null
             : decision.secondary}
-          {canDry && !dryRun ? (
+          {canDry && !dryRun && !tried ? (
             <Button touch onClick={() => setDryRun(true)}>
               Dry run
             </Button>

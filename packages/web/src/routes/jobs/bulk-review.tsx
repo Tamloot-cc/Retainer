@@ -202,7 +202,9 @@ function BulkPage({
         <StatusLine>
           <Badge tone="pending">Waiting for you</Badge>
           {review.expiresAt ? (
-            <span>Open until {whenText(review.expiresAt, new Date())}</span>
+            <span>
+              Open until {whenText(review.expiresAt, new Date()).replace(/^Today/, 'today')}
+            </span>
           ) : null}
         </StatusLine>
       }
