@@ -783,10 +783,14 @@ export function liveJobText(
   job: Pick<JobView, 'state' | 'stateReason' | 'timer' | 'startStatus'>,
   planActive: boolean,
 ) {
-  if (job.state === 'stuck')
+  if (job.state === 'stuck') {
+    // A stored cause (such as lost access) says what to fix; otherwise two runs failed.
+    const cause = job.stateReason ? reasonWords[job.stateReason] : undefined;
+    if (cause) return cause;
     return planActive
       ? 'Two runs failed in a row. Retry once the cause is fixed.'
       : 'Two runs failed in a row.';
+  }
   if (job.state === 'needs_you') return 'Waits for your answer to its question';
   if (job.startStatus === 'scheduled') return 'Starts at its scheduled time';
   if (job.startStatus === 'queued') return 'Waits for its turn to start';

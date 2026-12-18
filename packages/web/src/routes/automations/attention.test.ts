@@ -20,6 +20,27 @@ const job = (id: string, label: string, attention: AutomationItem['attention']) 
 });
 
 describe('attentionLines', () => {
+  it('names a reason no sampled job shows, and counts nothing it can’t see', () => {
+    // The five newest are stuck; an older sixth job waits for an answer.
+    const five = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id, id, ['stuck']));
+    const lines = attentionLines(
+      item({
+        attention: ['question', 'stuck'],
+        exceptions: five,
+        counts: { active: 9, attention: 6 },
+      }),
+    );
+    expect(lines).toEqual([
+      expect.objectContaining({ kind: 'jobs', reason: 'stuck', total: null }),
+      { kind: 'jobs', reason: 'question', jobs: [], total: null },
+    ]);
+    // Without counts, five rows may be only the newest five.
+    const [cut] = attentionLines(item({ attention: ['stuck'], exceptions: five }));
+    expect(cut).toMatchObject({ kind: 'jobs', reason: 'stuck', total: null });
+    const [whole] = attentionLines(item({ attention: ['stuck'], exceptions: five.slice(0, 4) }));
+    expect(whole).toMatchObject({ kind: 'jobs', reason: 'stuck', total: 4 });
+  });
+
   it('puts the review first, then the plan’s own problem, then its jobs by reason', () => {
     const lines = attentionLines(
       item({

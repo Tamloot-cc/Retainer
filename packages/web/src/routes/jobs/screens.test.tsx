@@ -161,6 +161,49 @@ it('groups what needs attention by automation, one action per line', async () =>
   expect(list).toHaveBeenCalledWith(expect.objectContaining({ view: 'active' }));
 });
 
+it('says how many a bulk retry put back, keeps Retry for the rest, and answers questions where they are', async () => {
+  const two = ['noa', 'eli'].map((id) => ({
+    ref: { kind: 'job' as const, id },
+    recordLabel: `Patient ${id}`,
+    attention: ['stuck' as const],
+  }));
+  const asked = {
+    ref: { kind: 'question' as const, id: 'q1' },
+    recordLabel: 'Patient dan',
+    attention: ['external_action' as const],
+  };
+  const stuckPlan = {
+    ref: { kind: 'plan' as const, id: 'clinic' },
+    name: 'Pre-treatment follow-up',
+    description: null,
+    recordLabel: null,
+    state: 'active' as const,
+    start: { kind: 'schedule' as const },
+    attention: ['stuck' as const, 'external_action' as const],
+    exceptions: [...two, asked],
+    counts: { active: 5, attention: 3 },
+  };
+  vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+    items: view === 'attention' ? [stuckPlan] : [],
+    nextCursor: null,
+    unavailable: [],
+  }));
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(detail());
+  const bulk = vi
+    .spyOn(api, 'retryJobPlanJobs')
+    .mockResolvedValue({ planId: 'clinic', affectedJobs: 1 });
+  show(<AutomationsPage />);
+  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  // An uncertain send behind a question opens that job's plan, not the question.
+  expect(within(group).getByRole('link', { name: 'Check message' }).getAttribute('href')).toBe(
+    '/jobs/plans/clinic',
+  );
+  fireEvent.click(within(group).getByRole('button', { name: 'Retry all 2' }));
+  await waitFor(() => expect(bulk).toHaveBeenCalledWith('clinic', 'clinic-v1'));
+  expect((await within(group).findByRole('status')).textContent).toBe('1 is back in line.');
+  expect(within(group).getByRole('button', { name: 'Retry all 2' })).toBeTruthy();
+});
+
 const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
   ...plan('clinic', { name: 'Pre-treatment follow-up' }),
   canEdit: true,
@@ -248,8 +291,8 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(screen.getByText('Nothing runs')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
   expect(
-    (await screen.findByRole('tab', { name: 'Records 5' })).getAttribute('aria-selected'),
-  ).toBe('true');
+    (await screen.findByRole('button', { name: /^Records\s*5$/ })).getAttribute('aria-current'),
+  ).toBe('page');
   const people = await screen.findByRole('list', { name: 'Records in progress' });
   const [first] = within(people).getAllByRole('listitem');
   expect(first?.textContent).toContain('Patient noa');
@@ -356,6 +399,27 @@ it('names a waiting version’s changes and how many it applies to', async () =>
   const people = await screen.findByRole('list', { name: 'Records in progress' });
   expect(people.textContent).toContain('No answer to the first reminder');
   expect(people.textContent).toMatch(/Continues (today|tomorrow)/);
+});
+
+it('offers no review of a version a newer one replaced while it is still checked', async () => {
+  router.params = { planId: 'clinic' };
+  const first = detail().versions[0];
+  if (!first) throw new Error('Missing fixture version');
+  const waiting = { ...first, approvedAt: null, rules: { sendGapHours: 96 } };
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({
+      versions: [
+        first,
+        { ...waiting, id: 'clinic-v2', number: 2, reviewDraftId: 'draft-2' },
+        { ...waiting, id: 'clinic-v3', number: 3, validation: { status: 'pending' } },
+      ],
+    }),
+  );
+  vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
+  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
+  show(<JobPlanPage />);
+  await screen.findByRole('list', { name: 'Records in progress' });
+  expect(screen.queryByRole('region', { name: 'Changes to approve' })).toBeNull();
 });
 
 it('lists a record’s jobs with live ones first, each with its plan and next look', async () => {

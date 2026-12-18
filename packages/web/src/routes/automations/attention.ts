@@ -55,15 +55,23 @@ export function attentionLines(item: AutomationItem): AttentionLine[] {
       ? [{ ref: item.ref, recordLabel: item.recordLabel, attention: item.attention }]
       : [];
   const exceptions = [...own, ...item.exceptions];
-  // The list carries the newest five jobs that need attention; the count says how many in all.
-  const complete = !item.counts || item.counts.attention <= item.exceptions.length;
+  // The list carries the newest five jobs that need attention, and the reasons of all of them.
+  const sampled = item.exceptions.length;
+  const complete = item.counts ? item.counts.attention <= sampled : sampled < 5;
+  const unionReasons = jobReasons.filter((reason) => item.attention.includes(reason));
   const onlyReason = (reason: JobReason) =>
+    unionReasons.every((other) => other === reason) &&
     item.exceptions.every(({ attention }) => attention.length === 1 && attention[0] === reason);
   for (const reason of jobReasons) {
     const jobs = exceptions
       .filter(({ attention }) => attention.includes(reason))
       .map(({ ref, recordLabel }) => ({ ref, label: recordLabel }));
-    if (!jobs.length) continue;
+    // Jobs of the plan need this too, but none is among the newest few: say so without names.
+    if (!jobs.length) {
+      if (item.ref.kind === 'plan' && item.attention.includes(reason))
+        lines.push({ kind: 'jobs', reason, jobs: [], total: null });
+      continue;
+    }
     const total = complete
       ? jobs.length
       : onlyReason(reason) && item.counts

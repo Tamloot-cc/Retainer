@@ -496,6 +496,10 @@ describe('the one-automation page in words', () => {
       'Two runs failed in a row. Retry once the cause is fixed.',
     );
     expect(liveJobText(stuck, false)).toBe('Two runs failed in a row.');
+    // A job stuck because it lost access says so, not that runs failed.
+    expect(liveJobText({ ...stuck, stateReason: 'job_authority_lost' }, true)).toBe(
+      'It lost access to an account or record it needs.',
+    );
     expect(continuesText(stuck, true, now)).toBeNull();
     expect(
       endedJobText(

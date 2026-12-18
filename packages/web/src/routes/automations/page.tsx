@@ -26,7 +26,7 @@ const FIRST_GROUPS = 4;
 const actionClass =
   'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
 const nameLink =
-  'rounded-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
+  'inline-flex items-center rounded-sm font-medium text-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
 const columns = 'md:grid md:grid-cols-[minmax(0,1fr)_96px_88px_136px] md:gap-x-4';
 
 export function AutomationsPage() {
@@ -273,10 +273,13 @@ function AttentionSection({
     .map((item) => ({ item, lines: attentionLines(item) }))
     .filter(({ lines }) => lines.length > 0);
   const count = groups.length + setups.length;
+  // Setups count toward the first few too, so many setups can't push the rest out of reach.
+  const shownSetups = expanded ? setups : setups.slice(0, FIRST_GROUPS);
   const shownGroups = expanded
     ? groups
-    : groups.slice(0, Math.max(0, FIRST_GROUPS - setups.length));
-  const hidden = count - (setups.length + shownGroups.length);
+    : groups.slice(0, Math.max(0, FIRST_GROUPS - shownSetups.length));
+  const hidden = count - (shownSetups.length + shownGroups.length);
+  const more = hidden > 0 || (!!query.hasNextPage && !expanded);
   return (
     <section aria-labelledby="needs-attention" className="flex flex-col gap-3">
       <h2 id="needs-attention" className="flex items-center gap-2 text-base font-semibold">
@@ -305,7 +308,7 @@ function AttentionSection({
           aria-label={copy.needsAttention}
           className="divide-y divide-border rounded-xl border border-border"
         >
-          {setups.map((setup) => (
+          {shownSetups.map((setup) => (
             <li key={setup.requestId} className="px-3 py-3 md:px-4">
               <h3 className="flex min-h-7 items-center">
                 <bdi className="wrap-anywhere font-medium">{setup.title}</bdi>
@@ -346,7 +349,7 @@ function AttentionSection({
           ))}
         </ul>
       ) : null}
-      {hidden > 0 || expanded ? (
+      {more || expanded ? (
         <div>
           <button
             type="button"
@@ -354,7 +357,7 @@ function AttentionSection({
             onClick={() => setExpanded(!expanded)}
             className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
           >
-            {expanded ? copy.showFewer : copy.showMore(hidden)}
+            {expanded ? copy.showFewer : hidden > 0 ? copy.showMore(hidden) : copy.more}
           </button>
         </div>
       ) : null}
@@ -411,13 +414,13 @@ function JobNames({
 }) {
   const copy = automationCopy();
   const [first] = jobs;
-  if (!first) return null;
+  if (!first) return <>{copy.someJobs}</>;
   const others = total === null ? null : total - 1;
   return (
     <AutomationLink
       target={first.ref}
       origin={origin}
-      className="font-medium text-foreground underline underline-offset-4"
+      className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
     >
       <bdi>{first.label ?? copy.aJob}</bdi>
       {others ? ` ${copy.others(others)}` : others === null ? ` ${copy.andMore}` : null}
@@ -442,15 +445,17 @@ function AttentionLineRow({
       client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'jobs'] }),
     ]);
+  // How many went back in line: the bulk retry skips jobs that can't run again.
   const retry = useMutation({
-    mutationFn: async (jobs: AttentionJob[]) => {
-      if (jobs.length === 1 && jobs[0] && line.kind === 'jobs' && line.total === 1) {
-        await api.retryJob(jobs[0].ref.id);
-        return;
+    mutationFn: async (jobs: AttentionJob[]): Promise<number> => {
+      const [only] = jobs;
+      if (only?.ref.kind === 'job' && line.kind === 'jobs' && line.total === 1) {
+        await api.retryJob(only.ref.id);
+        return 1;
       }
       const plan = await api.jobPlan(item.ref.id);
       if (!plan.activeVersionId) throw new Error(copy.reasons.stuck);
-      await api.retryJobPlanJobs(item.ref.id, plan.activeVersionId);
+      return (await api.retryJobPlanJobs(item.ref.id, plan.activeVersionId)).affectedJobs;
     },
     onSuccess: refresh,
   });
@@ -518,46 +523,43 @@ function AttentionLineRow({
       );
     case 'jobs': {
       const many = line.total !== 1;
+      // One job opens itself; several open the plan, where all of them are listed. A question
+      // reference is only right for answering it.
+      const [first] = line.jobs;
+      const open = (forQuestion = false) =>
+        !many && first && (forQuestion || first.ref.kind !== 'question') ? first.ref : item.ref;
       const names = <JobNames jobs={line.jobs} total={line.total} origin={origin} />;
       if (line.reason === 'stuck') {
         // A paused plan holds its jobs: retrying waits for the plan to be fixed.
         const canRetry =
           canMutate(session, many ? 'admin' : undefined) &&
-          (item.ref.kind === 'plan' || item.ref.kind === 'job') &&
+          (item.ref.kind === 'plan' || (item.ref.kind === 'job' && !many)) &&
           !item.attention.includes('failure_pause') &&
           item.state !== 'paused';
         const target = many || item.ref.kind === 'job' ? line.jobs : line.jobs.slice(0, 1);
         return (
           <AttentionRow
             title={
-              retry.isSuccess ? (
-                <>
-                  {names} · {copy.retried}
-                </>
-              ) : (
-                <>
-                  {names} {copy.isStuck(many)}
-                </>
-              )
+              <>
+                {names} {copy.isStuck(many)}
+              </>
             }
             text={
               retry.error ? (
                 <span className="text-destructive">{retry.error.message}</span>
-              ) : retry.isSuccess ? undefined : (
+              ) : retry.isSuccess ? (
+                <span role="status">{copy.retried(retry.data)}</span>
+              ) : (
                 copy.stuckText(many)
               )
             }
             action={
-              canRetry && !retry.isSuccess ? (
+              canRetry ? (
                 <Button touch disabled={retry.isPending} onClick={() => retry.mutate(target)}>
                   {retry.isPending ? copy.retrying : many ? copy.retryAll(line.total) : copy.retry}
                 </Button>
               ) : (
-                <AutomationLink
-                  target={line.jobs[0]?.ref ?? item.ref}
-                  origin={origin}
-                  className={actionClass}
-                >
+                <AutomationLink target={open()} origin={origin} className={actionClass}>
                   {copy.open}
                 </AutomationLink>
               )
@@ -575,11 +577,7 @@ function AttentionLineRow({
             }
             text={copy.sentText(many)}
             action={
-              <AutomationLink
-                target={line.jobs[0]?.ref ?? item.ref}
-                origin={origin}
-                className={actionClass}
-              >
+              <AutomationLink target={open()} origin={origin} className={actionClass}>
                 {copy.checkMessage(line.total ?? 0)}
               </AutomationLink>
             }
@@ -595,11 +593,7 @@ function AttentionLineRow({
             }
             text={copy.questionText}
             action={
-              <AutomationLink
-                target={line.jobs[0]?.ref ?? item.ref}
-                origin={origin}
-                className={actionClass}
-              >
+              <AutomationLink target={open(true)} origin={origin} className={actionClass}>
                 {copy.answer}
               </AutomationLink>
             }
@@ -614,11 +608,7 @@ function AttentionLineRow({
           }
           text={copy.missedText}
           action={
-            <AutomationLink
-              target={line.jobs[0]?.ref ?? item.ref}
-              origin={origin}
-              className={actionClass}
-            >
+            <AutomationLink target={open()} origin={origin} className={actionClass}>
               {copy.review}
             </AutomationLink>
           }
@@ -729,8 +719,22 @@ function AutomationRow({
       : copy.starts[start.kind];
   const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
   const quiet = ['active', 'running', 'waiting', 'scheduled', 'queued', 'ready'].includes(state);
+  // A job counts itself while it's live; a plan or voice gives its own counts.
   const inProgress =
-    item.counts?.active ?? ((item.activity?.running ?? 0) + (item.activity?.waiting ?? 0) || 0);
+    ref.kind === 'job' || ref.kind === 'question'
+      ? ['running', 'waiting', 'queued', 'needs_you', 'stuck'].includes(state)
+        ? 1
+        : 0
+      : (item.counts?.active ??
+        ((item.activity?.running ?? 0) + (item.activity?.waiting ?? 0) || 0));
+  // A finished or missed start is history, not what comes next.
+  const next =
+    start.at &&
+    !start.missed &&
+    !['done', 'stopped', 'expired', 'archived', 'off'].includes(state) &&
+    new Date(start.at).getTime() > Date.now()
+      ? start.at
+      : undefined;
   const lastRan = item.lastRunAt ?? item.lastConversationAt;
   const originalZone = start.timeZone && start.timeZone !== timeZone ? start.timeZone : undefined;
   return (
@@ -784,12 +788,8 @@ function AutomationRow({
           {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
         </Cell>
         <Cell label={copy.columns.next}>
-          {start.at ? (
-            <AutomationTime
-              at={start.at}
-              zone={originalZone ?? timeZone}
-              showZone={!!originalZone}
-            />
+          {next ? (
+            <AutomationTime at={next} zone={originalZone ?? timeZone} showZone={!!originalZone} />
           ) : null}
         </Cell>
       </div>
@@ -962,6 +962,24 @@ function setupAction(setup: AutomationWorkspaceSetup, reviews: AutomationReview[
   return copy.setupSteps[setup.step];
 }
 
+/** Month and day, the year only when it isn't this one, and the time unless `dateOnly`. */
+export function automationTimeFormat(
+  at: string,
+  zone: string,
+  dateOnly?: boolean,
+  now = new Date(),
+): Intl.DateTimeFormatOptions {
+  const year = (d: Date) =>
+    new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: zone }).format(d);
+  return {
+    month: 'short',
+    day: 'numeric',
+    ...(year(new Date(at)) === year(now) ? {} : { year: 'numeric' }),
+    ...(dateOnly ? {} : { hour: 'numeric', minute: '2-digit' }),
+    timeZone: zone,
+  };
+}
+
 function AutomationTime({
   at,
   zone,
@@ -973,11 +991,10 @@ function AutomationTime({
   showZone?: boolean;
   dateOnly?: boolean;
 }) {
-  const formatted = new Intl.DateTimeFormat(automationLanguage(), {
-    dateStyle: 'medium',
-    ...(dateOnly ? {} : { timeStyle: 'short' }),
-    timeZone: zone,
-  }).format(new Date(at));
+  const formatted = new Intl.DateTimeFormat(
+    automationLanguage(),
+    automationTimeFormat(at, zone, dateOnly),
+  ).format(new Date(at));
   return (
     <bdi>
       <time dateTime={at}>{formatted}</time>

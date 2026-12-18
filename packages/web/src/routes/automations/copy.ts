@@ -146,7 +146,13 @@ const english = {
   retry: 'Retry',
   retrying: 'Retrying…',
   retryAll: (n: number | null): string => (n ? `Retry all ${n}` : 'Retry all'),
-  retried: 'Back in line. Retried just now.',
+  retried: (n: number): string =>
+    n === 0
+      ? 'None could be retried. Open them to see why.'
+      : n === 1
+        ? '1 is back in line.'
+        : `${n} are back in line.`,
+  someJobs: 'Some of its jobs',
   wasSent: (many: boolean): string => (many ? 'Were the messages to' : 'Was the message to'),
   sentQuestion: 'sent?',
   sentText: (many: boolean): string =>
@@ -319,7 +325,13 @@ const hebrew: typeof english = {
   retry: 'ניסיון חוזר',
   retrying: 'מנסה שוב…',
   retryAll: (n) => (n ? `ניסיון חוזר לכל ${n}` : 'ניסיון חוזר לכולם'),
-  retried: 'חזר לתור. נוסה שוב עכשיו.',
+  retried: (n) =>
+    n === 0
+      ? 'לא ניתן היה לנסות שוב. פתחו כדי לראות למה.'
+      : n === 1
+        ? 'אחד חזר לתור.'
+        : `${n} חזרו לתור.`,
+  someJobs: 'חלק מהמשימות שלה',
   wasSent: (many) => (many ? 'האם ההודעות אל' : 'האם ההודעה אל'),
   sentQuestion: 'נשלחו?',
   sentText: (many) =>

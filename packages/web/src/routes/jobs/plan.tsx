@@ -74,6 +74,16 @@ export function JobPlanPage() {
         active={active}
         tab={tab === 'how' ? 'how' : 'people'}
         show={show === 'ended' ? 'ended' : 'live'}
+        readError={
+          query.error ? (
+            <QueryError
+              error={query.error}
+              title="Couldn’t load this plan"
+              retry={() => void query.refetch()}
+              retrying={query.isFetching}
+            />
+          ) : null
+        }
       />
     );
   const title = bulkReview ? 'Review jobs' : (version?.name ?? plan?.name ?? 'Job plan');

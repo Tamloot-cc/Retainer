@@ -490,9 +490,14 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     .filter({ has: page.getByRole('link', { name: 'Check the handoff', exact: true }) });
   await expect(row).toContainText('Scheduled');
   // The next start shows in the zone it was set in, named when it differs from the viewer's.
+  const year = (at: Date) =>
+    new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: startAt.timeZone }).format(at);
   const clock = new Intl.DateTimeFormat('en', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(year(new Date(startAt.at)) === year(new Date()) ? {} : { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
     timeZone: startAt.timeZone,
   }).format(new Date(startAt.at));
   await expect(row).toContainText(`${clock} ${startAt.timeZone}`);

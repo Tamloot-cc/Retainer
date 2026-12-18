@@ -540,10 +540,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByRole('heading', { name: 'Pre-treatment follow-up', level: 1 }),
   ).toBeVisible();
-  const tabs = page.getByRole('tablist', { name: 'Show' });
-  await expect(tabs.getByRole('tab', { name: 'Patients 4' })).toHaveAttribute(
-    'aria-selected',
-    'true',
+  const tabs = page.getByRole('navigation', { name: 'Show' });
+  await expect(tabs.getByRole('button', { name: /^Patients\s*4$/ })).toHaveAttribute(
+    'aria-current',
+    'page',
   );
   await expect(page.getByText('4 patients in progress', { exact: true })).toBeVisible();
   const people = page.getByRole('list', { name: 'Patients in progress' });
@@ -570,7 +570,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await capture(page, '3-plan-ended');
   await page.getByRole('button', { name: 'In progress 4' }).click();
 
-  await tabs.getByRole('tab', { name: 'How it works' }).click();
+  await tabs.getByRole('button', { name: 'How it works' }).click();
   await expect(page).toHaveURL(/tab=how/);
   const does = page.getByRole('region', { name: 'What it does' });
   await expect(does.getByText(version.goal, { exact: true })).toBeVisible();

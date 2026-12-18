@@ -12,7 +12,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
-import { Badge, Button, Notice, Page } from '../../ui/index.js';
+import { Badge, Button, Notice, Page, Tabs } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
@@ -61,11 +61,14 @@ export function PlanOverview({
   active,
   tab,
   show,
+  readError,
 }: {
   plan: JobPlanDetail;
   active: JobPlanVersion;
   tab: PlanTab;
   show: 'live' | 'ended';
+  /** A failed refresh, said over the last plan read so it isn't taken as current. */
+  readError?: ReactNode;
 }) {
   const { session } = useWorkspace();
   const navigate = useNavigate();
@@ -85,13 +88,11 @@ export function PlanOverview({
   const now = new Date();
   const versions = [...plan.versions].sort((a, b) => b.number - a.number);
   const previous = versions.find((v) => v.number < active.number && v.approvedAt && !v.withdrawnAt);
-  const draft = versions.find(
-    (v) =>
-      v.number > active.number &&
-      !v.withdrawnAt &&
-      !v.approvedAt &&
-      v.validation.status === 'valid',
-  );
+  // Only the newest waiting version can be published: an older one was refined since, and one
+  // still being checked or found invalid has nothing to approve yet.
+  const newest = versions.find((v) => v.number > active.number && !v.withdrawnAt && !v.approvedAt);
+  const draft =
+    plan.status !== 'archived' && newest?.validation.status === 'valid' ? newest : undefined;
   const toVersion = (id: string) =>
     void navigate({
       to: '/jobs/plans/$planId',
@@ -153,6 +154,7 @@ export function PlanOverview({
         ) : null
       }
     >
+      {readError}
       {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
       {feedback}
       {plan.operatorPauses?.map((pause) => (
@@ -251,20 +253,19 @@ export function PlanOverview({
       ) : null}
       {shared ? (
         <div className="flex flex-col gap-4">
-          <div role="tablist" aria-label="Show" className="flex gap-6 border-b border-border">
-            <PlanTabButton selected={tab === 'people'} onSelect={() => setTab('people')}>
-              {focus.title}
-              {stats.data ? (
-                <>
-                  {' '}
-                  <span className="ms-1 tabular-nums text-muted-foreground">{live}</span>
-                </>
-              ) : null}
-            </PlanTabButton>
-            <PlanTabButton selected={tab === 'how'} onSelect={() => setTab('how')}>
-              How it works
-            </PlanTabButton>
-          </div>
+          <Tabs
+            label="Show"
+            value={tab}
+            onChange={(next) => setTab(next === 'how' ? 'how' : 'people')}
+            items={[
+              {
+                value: 'people',
+                label: focus.title,
+                ...(stats.data ? { count: live } : {}),
+              },
+              { value: 'how', label: 'How it works' },
+            ]}
+          />
           {tab === 'people' ? (
             <PlanPeople plan={plan} stats={stats.data} focus={focus} show={show} />
           ) : (
@@ -310,28 +311,6 @@ function Strip({ title, text, children }: { title: string; text: string; childre
       </div>
       {children ? <div className="flex shrink-0 flex-col gap-2 sm:flex-row">{children}</div> : null}
     </section>
-  );
-}
-
-function PlanTabButton({
-  selected,
-  onSelect,
-  children,
-}: {
-  selected: boolean;
-  onSelect: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={selected}
-      onClick={onSelect}
-      className={`-mb-px inline-flex min-h-10 items-center border-b-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 ${selected ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -427,7 +406,7 @@ function PlanPeople({
               type="button"
               aria-pressed={show === value}
               onClick={() => setShow(value)}
-              className={`min-h-8 flex-1 rounded-md border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-10 sm:flex-none ${show === value ? 'border-border bg-background text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              className={`min-h-8 flex-1 rounded-md border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 sm:flex-none ${show === value ? 'border-border bg-background text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
               {label}
               {n !== undefined ? (
@@ -505,7 +484,7 @@ function JobName({ job }: { job: JobView }) {
     <Link
       to="/jobs/$jobId"
       params={{ jobId: job.id }}
-      className="font-medium hover:underline focus-visible:underline"
+      className="inline-flex items-center font-medium hover:underline focus-visible:underline pointer-coarse:min-h-11"
     >
       <bdi>{job.focus?.label ?? job.name}</bdi>
     </Link>
