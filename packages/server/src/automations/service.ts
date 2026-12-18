@@ -568,7 +568,7 @@ export class Automations {
             const after = await planTarget(tx, workspace, plan.id);
             row.undo = planUndo(plan, after);
           }
-          if (voice && action !== 'stop') {
+          if (voice?.active_version_id && action !== 'stop') {
             const after = await voiceAutomationImpact(tx, workspace, target.id);
             row.undo = voiceUndo(target.id, voice, after);
           }

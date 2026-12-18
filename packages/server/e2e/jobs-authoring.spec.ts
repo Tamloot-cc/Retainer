@@ -310,6 +310,18 @@ test.describe('Calls and follow-up', () => {
     expect(await accounts.owner`select id,status from job_triggers`).toEqual([
       { id: binding.triggerId, status: 'enabled' },
     ]);
+    await page.goto(`${app}/voice-agents/${agent.id}`);
+    await page.getByRole('button', { name: 'Pause answering', exact: true }).click();
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    const pausedChange = page.getByRole('region', { name: 'Automation change applied' });
+    await pausedChange.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(pausedChange.getByText('Undone', { exact: true })).toBeVisible();
+    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause answering', exact: true })).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, 'voice-pause-undo.png'),
+      });
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
       /After the call:\s*Check the booking/,

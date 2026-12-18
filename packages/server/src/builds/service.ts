@@ -161,10 +161,13 @@ export async function prepareAccess(
     const keyActor = accounts ? undefined : (await requireKeyRead(tx, caller)).actor;
     if (caller.staff) await admitStaff(tx, caller);
     else if (accounts) await lockPerson(tx, caller);
+    // Claim, cancel and delete lock the session FOR UPDATE. KEY SHARE fences them
+    // while permitting parallel tools to update non-key chat associations after
+    // taking the configuration lock, without upgrading a shared row lock.
     const [chat] = await tx<{ owner: string; person_id: string | null; access_kind: string }[]>`
       select owner, person_id, access_kind from agent_sessions where id = ${binding.sessionId}
       and kind = 'chat' and (client = 'web' or (${accounts} and client in ('cli', 'whatsapp')))
-      and status = 'open' for share`;
+      and status = 'open' for key share`;
     await admitCaller(tx, caller);
     if (!chat) throw forbidden('Build tools need an open interactive chat');
     if (caller.staff) {

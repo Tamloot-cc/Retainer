@@ -2487,6 +2487,34 @@ it('reenables a previously live start rule without a decision and asks before ex
   }
 });
 
+it('serializes parallel prepare calls in the same automation chat without a deadlock', async () => {
+  const f = await fixture();
+  const tool = await chat(f);
+  const request = {
+    intent: 'create',
+    candidate: { kind: 'shared', version },
+    idempotencyKey: randomUUID(),
+  };
+  const held = await holdLock(
+    db,
+    (tx) => tx`select pg_advisory_xact_lock(21435,hashtext(${f.workspace.id}))`,
+  );
+  const first = tool<AutomationStatus>('prepare_automation', { request });
+  const second = tool<AutomationStatus>('prepare_automation', { request });
+  const both = Promise.allSettled([first, second]);
+  try {
+    await lockWaiters(db, 2);
+  } finally {
+    await held.release();
+  }
+  const results = await both;
+  expect(results[0]).toMatchObject({ status: 'fulfilled' });
+  expect(results[1]).toEqual(results[0]);
+  expect(
+    await db.owner`select id from job_drafts where workspace_id=${f.workspace.id}`,
+  ).toHaveLength(1);
+});
+
 it('reuses one automation chat concurrently and reattaches only after deletion', async () => {
   const f = await fixture();
   const prepared = await json<AutomationStatus>(

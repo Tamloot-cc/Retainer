@@ -55,7 +55,11 @@ export function AutomationSetup({
   }, [redirectDecision, query.data?.needsDecision, navigate, requestId]);
   const undo = useMutation({
     mutationFn: () => api.undoAutomationChange(requestId),
-    onSuccess: refresh,
+    onSuccess: () =>
+      Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] }),
+      ]),
   });
   if (query.error) return <Notice error>{query.error.message}</Notice>;
   if (!query.data) return <Loading>Checking automation…</Loading>;

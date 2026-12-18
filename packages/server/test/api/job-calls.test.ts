@@ -2636,6 +2636,25 @@ it('purges an eligible private plan through the web runtime and erases only mode
   ).toEqual([{ id: person }]);
 });
 
+it('archives an unpublished Voice without offering an undo that cannot restore a version', async () => {
+  const world = await clinicWorkspace();
+  const id = randomUUID();
+  await db.owner`insert into voice_agents(id,workspace_id,name) values(${id},${world.workspaceId},'Unpublished reception')`;
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id } as const;
+  const detail = await automation.detail(world.owner, 'rest', { target });
+  const archived = await automation.requestChange(world.owner, 'rest', {
+    ...required(detail.controls?.find(({ action }) => action === 'archive')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(archived.applied).toBe(true);
+  expect(archived.undo).toBeUndefined();
+  expect(await db.owner`select pause_reason from voice_agents where id=${id}`).toEqual([
+    { pause_reason: 'archived' },
+  ]);
+});
+
 it('deletes an unused Voice and its drafts while keeping its detached number', async () => {
   const world = await clinicWorkspace();
   await unassignCustomerNumber(db.owner, clinic);
