@@ -29,22 +29,22 @@ it('accepts the character ceilings and rejects blank or longer inputs', () => {
   }
 });
 
-it('counts delegation instructions and treats special token spellings as text', () => {
+it('counts delegation instructions and treats special token spellings as text', async () => {
   const session = compile('<|endoftext|>');
-  expect(fitsOutboundPrompt(session)).toBe(true);
+  expect(await fitsOutboundPrompt(session)).toBe(true);
   session.tools.push({
     name: 'lookup',
     description: ' hello'.repeat(1000),
     effect: 'read',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   });
-  expect(fitsOutboundPrompt(session)).toBe(false);
+  expect(await fitsOutboundPrompt(session)).toBe(false);
 });
 
-it('keeps whole brief entries in priority order within the remaining budget', () => {
+it('keeps whole brief entries in priority order within the remaining budget', async () => {
   const handle = { record: 'r1' };
   const brief = JSON.stringify([handle, { note: '🦄'.repeat(2000) }, { note: 'recent' }]);
-  const fitted = fitOutboundBrief(compile, brief);
+  const fitted = await fitOutboundBrief(compile, brief);
   expect(JSON.parse(fitted)).toEqual([handle, { note: 'recent' }]);
-  expect(fitOutboundBrief(compile, fitted)).toBe(fitted);
+  expect(await fitOutboundBrief(compile, fitted)).toBe(fitted);
 });

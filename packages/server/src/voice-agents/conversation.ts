@@ -476,7 +476,8 @@ export class CustomerConversations {
                 person: called?.label ?? null,
               },
         );
-      if (row.direction === 'outbound') prepared.brief = fitOutboundBrief(compile, prepared.brief);
+      if (row.direction === 'outbound')
+        prepared.brief = await fitOutboundBrief(compile, prepared.brief);
       const session = compile(prepared.brief);
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))

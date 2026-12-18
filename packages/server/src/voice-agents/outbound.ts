@@ -286,7 +286,7 @@ export class OutboundCalls {
       'UTC',
       { goal: input.goal, opening: input.opening, person: record.label },
     );
-    if (!fitsOutboundPrompt(prompt)) return 'call_prompt_too_long';
+    if (!(await fitsOutboundPrompt(prompt))) return 'call_prompt_too_long';
     const [job] = await tx<{ focus: string | null }[]>`
       select focus_record_id as focus from jobs where id=${lease.jobId}`;
     const focus = job?.focus ?? null;
