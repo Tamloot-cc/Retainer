@@ -5,6 +5,8 @@
 [Simpler automation publishing](automation-publishing.md) (#425) then changed
 Editor permissions, account consent and the publication flow described here.
 Where the two differ, that spec wins.
+[A lighter automation journey](automation-journey.md) (proposed
+2026-12-18) relaxes both again and wins over each.
 
 Start with [PR 1 — Build, resume and edit across clients](#pr-1--build-resume-and-edit-across-clients).
 [PR 2 — Manage, retire and release](#pr-2--manage-retire-and-release)

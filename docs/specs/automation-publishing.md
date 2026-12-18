@@ -5,6 +5,10 @@
 Voice agents and their linked follow-ups. Private one-off jobs keep their
 existing owner and Start controls.
 
+[A lighter automation journey](automation-journey.md) (proposed
+2026-12-18) lets agents apply changes that add no new power and keeps a
+person's click only for new power. Where the two differ, that spec wins.
+
 ## The decision
 
 If a trusted Editor can manually perform an action, they should generally

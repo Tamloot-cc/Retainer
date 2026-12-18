@@ -1,0 +1,198 @@
+# A lighter automation journey
+
+**Status** · Proposed, 2026-12-18. Changes
+[Simpler automation publishing](automation-publishing.md) and
+[Authoring and managing Automations](automation-authoring.md). Where they
+differ, this spec wins. The journey map it starts from is on the
+[building journey board](https://claude.ai/artifact/WwyF6fTjkbsfczkANYzJ5v).
+
+## The decision
+
+We started too strict. Building an automation takes about seven steps and
+several full-page reviews, and approval lives in three places. Most of
+that protects against an agent doing something the person didn't ask for.
+
+Move safety from **approve before** to **limits, undo and watching after**:
+
+- An agent acting for a person can make any change that gives the
+  automation **no new power**. It takes effect at once and can be undone.
+- A change that gives it **new power** needs one click from that person,
+  on one card that reads like the automation's **How it works** tab.
+- These rules depend on what the change does, never on the client.
+  Web Chat, Claude Code or Codex over MCP, the CLI and the SDK behave the same.
+
+## The journey
+
+**New automation → chat with the agent → Turn on → the live plan page**
+
+1. **Start.** "New automation" on the Automations list, in ⌘K, or a button
+   on the empty list. Each opens a new chat for the new automation.
+2. **Build in chat.** The agent asks only what changes the outcome,
+   prepares the plan, and runs a dry run on its own (see Dry run below).
+3. **Turn on.** The chat ends in a decision card with one button. Start
+   rules shown on the card turn on with it. There is no separate trigger step.
+4. **Live.** The plan page opens. Its chat panel is the same conversation,
+   so later edits continue where the build left off.
+
+Ariel asks for a reminder the day before each visit. The agent drafts it,
+tries it on three patients and shows the card: "Emails each patient
+24 hours before their visit · Uses the clinic inbox · Tried on 3 patients:
+would send 3 emails · At most 40 emails a day". Ariel clicks **Turn on**.
+A week later she types "send it 48 hours before instead" in the plan
+page's chat. The agent applies it and replies "Applied · Undo".
+
+## One chat per automation
+
+- Each automation keeps one chat thread. A new automation's chat is
+  attached to the plan when the agent first prepares it.
+- **Continue setup**, **Edit with agent** and **Fix with agent** reopen that
+  thread with the plan in context. They never start a new chat or send a
+  machine prompt.
+- On the plan page the thread opens as a side panel. The person never
+  leaves the page to change it. The panel's header names the automation.
+- The draft review's breadcrumb is **Automations › the plan's title**,
+  for new automations and edits alike.
+- If the thread was deleted, editing starts a new one and attaches it.
+
+**External agents.** Their conversation stays in their own tool. When
+`prepare_automation` or `request_automation_change` is called, it takes an
+optional `note`: a sentence on why the change was made. Retainer saves it
+with the version. The plan's history and the in-app chat show it, for
+example "Claude Code: moved the reminder to 48 hours, at Ariel's request".
+
+## No new power: the agent acts
+
+The server compares a change with the **live version's scope**, as it
+already compares consent scope ([When to ask for consent
+again](automation-publishing.md#when-to-ask-for-consent-again)). A change
+with no new power is applied at once:
+
+- Wording, instructions, the goal, bug fixes and when it runs, within
+  the same tools, audience and purpose.
+- Lower limits or a narrower audience.
+- Pause and resume. Stop one job or all jobs. Turn a start rule off, or
+  turn one back on that was on in an earlier live version.
+- Archive. An archived automation can be restored with its last version.
+- Start jobs for records, one or many, within the plan's limits.
+- Restore an earlier version whose scope is no wider than the live one's.
+
+The result says **Applied**, names what changed and gives the undo: a
+click in the web app, or one call for an agent. Undo restores the version
+before the change. It can't unsend messages or reverse effects already made.
+
+## New power: one click from the person
+
+A change needs the person's click when it:
+
+- turns on a **new** automation;
+- adds a tool, an action kind or a channel;
+- uses a different account or acting member;
+- reaches a broader audience, or turns on a start rule that contacts
+  people automatically that no earlier live version had;
+- raises a limit;
+- restores a version wider than the live one.
+
+The agent prepares the change and the person decides on a **decision
+card**. It shows:
+
+- what the automation does, in the plain format of **How it works**;
+- for an edit, only what changed, with the new power marked;
+- who it will contact and when, beside the button, and the dry run result;
+- a **Details** link to the full review: code, versions and every field.
+
+| Situation | Button |
+| --- | --- |
+| New automation | **Turn on** |
+| Edit with new power | **Apply changes** |
+| Uses the publisher's own account | The same button. The card says "Uses your Gmail account" and the click records consent. |
+| Uses another person's account | **Ask Shiri for access**. Shiri gets **Allow** / **Decline** in Needs attention. Once she allows, the change goes live with no further click. |
+
+In Web Chat the card is inline. Every other client gets a link to the same
+card on its own page, `/automations/decide/$requestId`, with nothing else
+on it. With `--remote` the CLI emails that link. Inside a CLI unattended
+window (`retainer elevate --dangerously-skip-permissions`) the agent's own
+decision counts as the click, and the person gets the email the CLI
+already sends for each action.
+
+## Dry run
+
+Validation always runs on its own. Before showing a decision card, the
+agent runs a dry run on a few eligible records and the card shows the
+result ("Tried on 3 patients: would send 3 emails, 1 calendar invite").
+If nothing is eligible, the card says so. A failed dry run is shown on the
+card. It doesn't block the button. Changes with no new power skip the
+dry run unless the agent wants one. **Dry run** stays in the ⋯ menu and
+in Details. It is no longer a step.
+
+## Same rules in every client
+
+| | Web Chat | MCP (Claude Code, Codex) | CLI and SDK |
+| --- | --- | --- | --- |
+| No new power | Applied, with "Applied · Undo" in the thread | Applied. The result has `applied: true` and the undo call. | The same, plus the CLI's email in an unattended window |
+| New power | Inline decision card | `needsDecision` with the card's link and its plain summary | The same link. `--remote` emails it. An unattended window decides it. |
+| Another person's account | Access request | Access request | Access request |
+| Undo | A click | One call | One command |
+
+`prepare_automation` and `request_automation_change` return one of
+`applied`, `needsDecision` or `waitingFor` (a named person) with the plain
+summary. Agents relay it in a sentence instead of sending the person to a
+page. The plan page shows recent direct changes at the top: "Changed by
+Claude Code for Ariel, 2 min ago · Undo".
+
+## What stays strict
+
+- **Another person's account.** Only its owner allows it.
+- **Limits and auto-pause.** Sending and spending limits, and the pause
+  after five failed runs, are what make the rest safe. A limit can be
+  lowered freely and raised only with a click.
+- **Irreversible actions.** Delete permanently (Admins) and discarding
+  held work need a confirm dialog on the plan page. Nothing else does.
+- **Roles.** Agents act with their person's role. A Viewer's agent can't
+  change anything. Admin-only actions stay Admin-only.
+- **The record.** Every direct change and decision is recorded with its
+  actor, client and note, and shows in the plan's history.
+
+## What goes away
+
+- The **Version page** as an approval screen. `?version=` shows a past
+  version read-only, with **Restore**.
+- The older plan card in chat ("Review plan", then "Enable triggers").
+- The **Setup page** (`/automations?setup=`) and the setup card's step table.
+  An unfinished automation shows on the list as "Draft · Continue",
+  which reopens its chat.
+- The chat cards' extra **Review plan** and **Open review** buttons.
+  A card has one button and a Details link.
+- The change review for Pause, Archive and Turn off when the workspace
+  uses accounts.
+- The draft review as a step. It stays only as the Details page.
+- The rule "An agent can prepare a draft. A person must deliberately
+  publish it", and "No agent can confirm its own pending review", for
+  changes with no new power.
+
+We have no users, so there is no migration: open drafts and setup requests
+from before the change are discarded.
+
+## Acceptance checks
+
+- A person builds a new automation in Web Chat and turns it on in one
+  click, without opening another page. The plan page's chat panel shows
+  the same conversation.
+- In the plan page's chat, "send it 48 hours before instead" applies at
+  once. Undo restores the earlier version. Neither needs a review.
+- Claude Code over MCP lowers a limit, pauses and resumes a plan, and
+  starts 18 jobs within the plan's limits, each with `applied: true`. The
+  same agent adding a WhatsApp send gets `needsDecision` and a link to a
+  page with one button.
+- Turning on a start rule that an earlier live version had is direct.
+  One that reaches a new audience needs a click.
+- Five small edits that together widen the audience need a click on the
+  one that crosses the line. The comparison is with the live scope, not
+  the previous edit.
+- Using another person's account always waits for them, from every client.
+  When they allow, the change goes live without the publisher.
+- A CLI unattended window decides a new-power change, and the person gets
+  the email.
+- A Viewer's agent gets a refusal for every change, from every client.
+- "Continue setup", "Edit with agent" and "Fix with agent" reopen the
+  automation's own chat. No new chat is created while it exists.
+- ⌘K and the empty Automations list both start a new automation.
