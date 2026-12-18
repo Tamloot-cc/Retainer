@@ -364,7 +364,9 @@ export class VoiceAgents {
   read(caller: Caller, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const agent = await loadAgent(tx, id);
-      const versions = await tx<VersionRow[]>`select id,definition,contracts,published_by,created_at
+      const versions = await tx<
+        VersionRow[]
+      >`select id,definition,contracts,published_by,created_at,note
         from voice_agent_versions where agent_id = ${id} order by created_at desc,id desc`;
       const proposals = await tx<
         ProposalRow[]
@@ -392,6 +394,11 @@ export class VoiceAgents {
             .filter((proposal) => this.canReadProposal(caller, proposal))
             .map(async (proposal) => ({
               id: proposal.id,
+              automationRequestId: (
+                await tx<
+                  { id: string }[]
+                >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and cancelled_at is null limit 1`
+              )[0]?.id,
               definition: proposal.definition,
               proposed_by: proposal.proposed_by,
               base_version_id: proposal.base_version_id,
@@ -473,9 +480,20 @@ export class VoiceAgents {
     proposalId: string,
     allowAccess?: string,
     reviewImpact?: string,
+    note?: string | null,
   ) {
     requireDecision(caller);
-    return this.commitPublication(tx, caller, id, proposalId, allowAccess, reviewImpact);
+    return this.commitPublication(
+      tx,
+      caller,
+      id,
+      proposalId,
+      allowAccess,
+      reviewImpact,
+      undefined,
+      false,
+      note,
+    );
   }
 
   /** The portable authoring service has already admitted the member and locked configuration. */
@@ -486,6 +504,7 @@ export class VoiceAgents {
     definition: VoiceAgentDefinition,
     target: VoiceEditTarget | undefined,
     unattended = false,
+    note?: string,
   ) {
     if (!target?.expectedVersionId && !unattended) return;
     const previous = target?.expectedVersionId
@@ -545,6 +564,8 @@ export class VoiceAgents {
       exact.scope,
       target?.expectedImpact,
       memberId,
+      false,
+      note,
     );
     return { ...saved, versionId };
   }
@@ -588,6 +609,7 @@ export class VoiceAgents {
     reviewImpact?: string,
     authoringMember?: string,
     ownerDecision = false,
+    note?: string | null,
   ) {
     const { agent, proposal } = await this.publicationCandidate(
       tx,
@@ -658,9 +680,9 @@ export class VoiceAgents {
       owner.inboundLines = review.impact?.lines.map(({ id }) => id) ?? [];
     }
     const [version] = await tx<{ id: string }[]>`
-        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
+        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by,note)
         values (${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
-         ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)}) returning id`;
+         ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)},${note ?? null}) returning id`;
     if (!version) throw new Error('Voice agent version insertion returned no id');
     await tx`update voice_agents set active_version_id = ${version.id},
         name = ${proposal.definition.name}, pause_reason = case when pause_reason is not null then 'admin' end,
@@ -1038,7 +1060,7 @@ export class VoiceAgents {
             updated,
           );
           if (!remaining.missing.length && !remaining.declined.length) {
-            const result = await this.commitPublication(
+            await this.commitPublication(
               tx,
               caller,
               id,
@@ -1047,9 +1069,8 @@ export class VoiceAgents {
               undefined,
               undefined,
               true,
+              journey.note,
             );
-            if (journey.note)
-              await tx`update voice_agent_versions set note=${journey.note} where workspace_id=${caller.workspaceId} and id=${result.versionId}`;
           }
         }
       }

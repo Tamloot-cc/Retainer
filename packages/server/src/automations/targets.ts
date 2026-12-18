@@ -79,8 +79,8 @@ export async function controlHistory(
   const rows = await tx<
     (Item & { stamp: string })[]
   >`select id,control->'scope'->>'action' as action,
-    control->'scope'->'component' as component,control->'receipt' as receipt,updated_at::text as stamp
-    from automation_requests where workspace_id=${workspace} and owner_id=${owner} and control ? 'receipt'
+    control->'scope'->'component' as component,control->'receipt' as receipt,note,(owner_id=${owner}) as "canReadRequest",updated_at::text as stamp
+    from automation_requests where workspace_id=${workspace} and (owner_id=${owner} or (${target.kind}='plan' and exists(select 1 from job_plans where workspace_id=${workspace} and id=${target.id} and kind='shared'))) and control ? 'receipt'
       and target=${tx.json(target)} and ${after(tx, tx`updated_at`, tx`id`, cursor, true)}
     order by updated_at desc,id desc limit ${limit + 1}`;
   const result = page(rows, limit);

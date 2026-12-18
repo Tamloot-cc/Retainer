@@ -103,13 +103,11 @@ export function ToolResultCards({
   latest,
   chatId,
   answering,
-  onContinueSetup,
 }: {
   cards: ToolCard[];
   chatId: string;
   latest: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
-  onContinueSetup?: (draftId: string) => void;
 }) {
   return cards.map((card) => (
     <Suspense key={card.draftId} fallback={<Notice>Loading preview…</Notice>}>
@@ -122,7 +120,7 @@ export function ToolResultCards({
           historical={latest[card.feature] !== card.draftId}
         />
       ) : answering ? null : card.type === 'automation' ? (
-        <AutomationSetup requestId={card.draftId} inline onContinue={onContinueSetup} />
+        <AutomationSetup requestId={card.draftId} inline />
       ) : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />
       ) : card.type === 'job-draft' ? (

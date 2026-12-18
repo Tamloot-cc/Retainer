@@ -26,6 +26,7 @@ import type { SavedControl } from './controls.js';
 export type RequestRow = {
   id: string;
   owner_id: string;
+  origin?: Actor;
   title: string;
   intent: string;
   revision: string;
@@ -115,6 +116,7 @@ export async function requestStatus(
   let target = row.target;
   let next = 'Setup complete.';
   let complete = true;
+  let voiceWaiting: { userId: string; name: string } | undefined;
   const requireStep = (message: string) => {
     if (complete) next = message;
     complete = false;
@@ -124,6 +126,7 @@ export async function requestStatus(
     role: AutomationStatus['decisions'][number]['role'],
     path: string,
   ) => {
+    if (kind !== 'start') path = `${base}/automations/decide/${row.id}`;
     decisions.push({
       kind,
       role,
@@ -184,7 +187,18 @@ export async function requestStatus(
       );
     } else if (kept && ref) {
       state = 'waiting_for_publication';
-      requireStep('Review and publish the Voice draft or decide the outstanding access request.');
+      const [pending] = await tx<
+        { owner_id: string }[]
+      >`select action->>'accountOwner' as owner_id from voice_agent_proposals p cross join lateral jsonb_array_elements(p.definition->'actions') action where p.workspace_id=${workspaceId} and p.id=${kept.revision} and p.access_requested_by is not null and action ? 'accountOwner' and not (p.account_decisions ? (action->>'accountOwner')) limit 1`;
+      if (pending) {
+        const owner = await liveJobMember(tx, workspaceId, pending.owner_id);
+        if (owner) voiceWaiting = { userId: pending.owner_id, name: owner.user_name };
+      }
+      requireStep(
+        voiceWaiting
+          ? `Waiting for ${voiceWaiting.name} to decide.`
+          : 'Review and publish the Voice draft or decide the outstanding access request.',
+      );
       decide('publish_voice', 'editor', `${base}/voice-agents/${ref.id}?proposal=${kept.revision}`);
     } else if (voice.expired) {
       state = 'expired';
@@ -450,7 +464,7 @@ export async function requestStatus(
     )
       preview.state = 'available';
   }
-  if (preview?.previewId && draft)
+  if (preview?.previewId && draft) {
     preview.report = await readJobPreview(
       tx,
       workspaceId,
@@ -459,6 +473,9 @@ export async function requestStatus(
       draft.version_id,
       preview.previewId,
     );
+    if (preview.report.status !== 'queued' && preview.report.status !== 'running')
+      preview.state = 'available';
+  }
   const publication =
     draft && steps.some(({ state }) => state === 'needs_approval' || state === 'needs_consent');
   const decisionPath = `${base}/automations/decide/${row.id}`;
@@ -478,6 +495,9 @@ export async function requestStatus(
       and consent_requested_by is not null and consented_by is null and consent_declined_at is null`
       : [];
   const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner.user_id));
+  const published = receipts.some(
+    (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
+  );
   return {
     requestId: row.id,
     revision: row.revision,
@@ -485,32 +505,37 @@ export async function requestStatus(
     summary,
     ...(row.note && { note: row.note }),
     ...(row.chat_id && { chatId: row.chat_id }),
-    ...(complete &&
-      receipts.some(
-        (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
-      ) && { applied: true as const }),
+    ...((complete || !row.job_setup) && published && { applied: true as const }),
+    ...(row.undone_at && { undone: true as const, applied: true as const }),
     ...(row.undo && !row.undone_at && { applied: true as const, undo: { requestId: row.id } }),
-    ...(waiting
-      ? { waitingFor: { userId: pendingOwner.user_id, name: waiting.user_name } }
-      : publication ||
-          steps.some(
-            (step) =>
-              step.state === 'waiting_for_review' || step.state === 'waiting_for_publication',
-          )
-        ? {
-            needsDecision: {
-              path: decisionPath,
-              ...(publicOrigin && { url: new URL(decisionPath, publicOrigin).href }),
-              summary,
-            },
-          }
-        : {}),
+    ...(voiceWaiting
+      ? { waitingFor: voiceWaiting }
+      : waiting
+        ? { waitingFor: { userId: pendingOwner.user_id, name: waiting.user_name } }
+        : publication ||
+            steps.some(
+              (step) =>
+                step.state === 'waiting_for_review' || step.state === 'waiting_for_publication',
+            )
+          ? {
+              needsDecision: {
+                path: decisionPath,
+                ...(publicOrigin && { url: new URL(decisionPath, publicOrigin).href }),
+                summary,
+              },
+            }
+          : {}),
     title: row.title,
     ownerId: row.owner_id,
     target,
     intent: row.intent,
     jobSetup: row.job_setup,
-    complete: complete || !!row.cancelled_at,
+    complete:
+      complete ||
+      !!row.cancelled_at ||
+      !!row.undo ||
+      !!row.undone_at ||
+      (!row.job_setup && published),
     next: row.cancelled_at ? 'Setup cancelled. Live work remains available.' : next,
     steps,
     decisions,

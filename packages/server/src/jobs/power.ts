@@ -8,39 +8,82 @@ const subset = (after: readonly unknown[], before: readonly unknown[]) =>
 
 /** Compare executable authority, not the text or implementation of a plan. Unknown
  * filter or account changes require a decision. Compare against the live version. */
-export function addsJobPower(live: JobVersion, candidate: JobVersion): boolean {
+export function jobPowerChanges(live: JobVersion, candidate: JobVersion): string[] {
   const before = live.grant_ceiling;
   const after = candidate.grant_ceiling;
+  const changes: string[] = [];
+  if (!subset(after.records, before.records))
+    changes.push('Access to additional record types or actions');
+  if (!subset(after.tools, before.tools)) changes.push('New tools or tool actions');
+  if (after.model && !before.model) changes.push('Can use AI models');
+  if (after.calendar && !before.calendar) changes.push('Can read calendars');
+  if (after.calls && !equal(after.calls, before.calls)) changes.push('New phone or Voice access');
   if (
-    !subset(after.records, before.records) ||
-    !subset(after.tools, before.tools) ||
-    (after.model && !before.model) ||
-    (after.calendar && !before.calendar) ||
-    (after.calls && !equal(after.calls, before.calls)) ||
-    (after.messages &&
-      (!before.messages ||
-        after.messages.numberId !== before.messages.numberId ||
-        !subset(after.messages.templates, before.messages.templates))) ||
-    !equal(after.triggerMember, before.triggerMember) ||
-    (before.fence && !equal(after.fence, before.fence)) ||
-    (candidate.record_action &&
-      candidate.record_action.objectTypeId !== live.record_action?.objectTypeId) ||
-    !subset(Object.values(candidate.intent_steps), Object.values(live.intent_steps)) ||
-    !equal(candidate.input_schema, live.input_schema) ||
-    (live.rules?.stopWhen && !equal(live.rules.stopWhen, candidate.rules?.stopWhen)) ||
-    (candidate.rules?.sendGapHours ?? 0) < (live.rules?.sendGapHours ?? 0)
+    after.messages &&
+    (!before.messages ||
+      after.messages.numberId !== before.messages.numberId ||
+      !subset(after.messages.templates, before.messages.templates))
   )
-    return true;
-  return (['maxRuns', 'maxDays', 'maxSends', 'runSeconds'] as const).some(
-    (key) => candidate.limits[key] > live.limits[key],
-  );
+    changes.push('New WhatsApp sender or templates');
+  const accountIdentity = (
+    binding: NonNullable<JobVersion['grant_ceiling']['triggerMember']>['accounts'][number],
+  ) => {
+    const { releaseDigest: _release, ...identity } = binding;
+    return identity;
+  };
+  if (
+    after.triggerMember?.userId !== before.triggerMember?.userId ||
+    !subset(
+      (after.triggerMember?.accounts ?? []).map(accountIdentity),
+      (before.triggerMember?.accounts ?? []).map(accountIdentity),
+    )
+  )
+    changes.push('Different acting member or accounts');
+  if (before.fence && !equal(after.fence, before.fence))
+    changes.push('Changes to the recipient family restriction');
+  if (
+    candidate.record_action &&
+    candidate.record_action.objectTypeId !== live.record_action?.objectTypeId
+  )
+    changes.push('New record action audience');
+  if (!subset(Object.values(candidate.intent_steps), Object.values(live.intent_steps)))
+    changes.push('Additional action kinds');
+  if (!equal(candidate.input_schema, live.input_schema)) changes.push('Changed input permissions');
+  if (live.rules?.stopWhen && !equal(live.rules.stopWhen, candidate.rules?.stopWhen))
+    changes.push('Changes to the stop rule');
+  if ((candidate.rules?.sendGapHours ?? 0) < (live.rules?.sendGapHours ?? 0))
+    changes.push('Can send messages more frequently');
+  for (const [key, label] of [
+    ['maxRuns', 'runs'],
+    ['maxDays', 'days'],
+    ['maxSends', 'sends'],
+    ['runSeconds', 'seconds per run'],
+  ] as const) {
+    if (candidate.limits[key] > live.limits[key])
+      changes.push(
+        `Raises the limit from ${live.limits[key]} to ${candidate.limits[key]} ${label}`,
+      );
+  }
+  return changes;
+}
+export function addsJobPower(live: JobVersion, candidate: JobVersion): boolean {
+  return jobPowerChanges(live, candidate).length > 0;
 }
 
 /** A conjunction can add restrictions without introducing a new audience. */
+function conjuncts(filter: JobRecordFilter): unknown[] {
+  return Object.entries(filter).flatMap(([key, value]) =>
+    key === 'and' && Array.isArray(value)
+      ? value.flatMap((term) =>
+          term && typeof term === 'object' && !Array.isArray(term)
+            ? conjuncts(term)
+            : [{ [key]: value }],
+        )
+      : [{ [key]: value }],
+  );
+}
 function withinFilter(before: JobRecordFilter | undefined, after: JobRecordFilter | undefined) {
-  if (!before || Object.keys(before).length === 0) return true;
-  if (equal(before, after)) return true;
-  return !!after && Array.isArray(after.and) && after.and.some((term) => equal(term, before));
+  return subset(conjuncts(before ?? {}), conjuncts(after ?? {}));
 }
 
 /** Recognize equal-frequency clock moves for simple schedules, and conservative filter narrowing. */

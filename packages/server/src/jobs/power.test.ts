@@ -61,6 +61,12 @@ describe('automation power', () => {
       },
     };
     expect(withinTriggerPower(source, narrowed)).toBe(true);
+    expect(
+      withinTriggerPower(source, {
+        ...source,
+        records: { ...source.records, filter: { status: 'active', clinic: 'A' } },
+      }),
+    ).toBe(true);
     expect(withinTriggerPower(narrowed, source)).toBe(false);
     expect(withinTriggerPower(source, { ...source, cron: '0 9 * * *' })).toBe(false);
   });

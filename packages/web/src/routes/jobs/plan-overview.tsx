@@ -808,7 +808,10 @@ function PlanHow({
           </Link>
         </span>
       </p>
-      <AutomationManagement target={{ kind: 'plan', id: plan.id }} actions={['delete']} />
+      <AutomationManagement
+        target={{ kind: 'plan', id: plan.id }}
+        actions={['delete', 'restore_archive']}
+      />
     </div>
   );
 }

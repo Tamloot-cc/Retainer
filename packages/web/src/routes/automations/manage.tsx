@@ -142,15 +142,21 @@ export function AutomationManagement({
             {['Change history', 'היסטוריית שינויים'][lang]}
           </summary>
           <ul className="space-y-2">
-            {history?.items.map(({ id, action, receipt }) => (
+            {history?.items.map(({ id, action, receipt, note, canReadRequest }) => (
               <li key={id} className="flex flex-wrap items-center gap-2">
-                <Link
-                  to="/automations/decide/$requestId"
-                  params={{ requestId: id }}
-                  className="inline-flex min-h-11 items-center underline"
-                >
-                  {changeLabels[action][lang]}
-                </Link>
+                {canReadRequest !== false ? (
+                  <Link
+                    to="/automations/decide/$requestId"
+                    params={{ requestId: id }}
+                    className="inline-flex min-h-11 items-center underline"
+                  >
+                    {changeLabels[action][lang]}
+                  </Link>
+                ) : (
+                  <span>{changeLabels[action][lang]}</span>
+                )}
+                {note && <span>{note}</span>}
+                {receipt.actor.name && <span>{receipt.actor.name}</span>}
                 <EntryTime at={receipt.at} />
                 {receipt.decision === 'decline' && ['Declined', 'נדחה'][lang]}
               </li>

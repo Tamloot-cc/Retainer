@@ -2888,6 +2888,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": ["intent", "candidate", "idempotencyKey"],
@@ -3875,6 +3880,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": [
@@ -4889,6 +4899,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": [
@@ -5001,6 +5016,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": ["intent", "target", "expectedRevision", "candidate", "idempotencyKey"],
@@ -5066,9 +5086,60 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": ["intent", "target", "expectedRevision", "candidate", "idempotencyKey"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string",
+              "const": "restore"
+            },
+            "target": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "plan"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["kind", "id"],
+              "additionalProperties": false
+            },
+            "expectedRevision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "versionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "required": ["intent", "target", "expectedRevision", "versionId", "idempotencyKey"],
           "additionalProperties": false
         },
         {
@@ -5092,6 +5163,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
             }
           },
           "required": ["intent", "requestId", "expectedRevision", "idempotencyKey"],
@@ -5176,7 +5252,21 @@
         },
         "action": {
           "type": "string",
-          "enum": ["pause", "resume", "stop", "disable", "remove_follow_up", "archive", "delete"]
+          "enum": [
+            "pause",
+            "resume",
+            "stop",
+            "disable",
+            "remove_follow_up",
+            "archive",
+            "restore_archive",
+            "delete"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
         },
         "idempotencyKey": {
           "type": "string",
@@ -7500,6 +7590,11 @@
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
                         "action": {
                           "type": "string",
                           "const": "access"
@@ -7542,6 +7637,28 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
+              "recentChange": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "actor": {},
+                  "at": {
+                    "type": "string"
+                  },
+                  "canUndo": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["requestId", "note", "actor", "at", "canUndo"],
+                "additionalProperties": false
+              },
               "review": {
                 "oneOf": [
                   {
@@ -7552,6 +7669,11 @@
                         "const": "job"
                       },
                       "draftId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "requestId": {
                         "type": "string",
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -7579,6 +7701,11 @@
                         "type": "string",
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "requestId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       }
                     },
                     "required": ["kind", "id", "proposalId"]
@@ -7597,6 +7724,11 @@
                           "const": "job"
                         },
                         "draftId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "requestId": {
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -7621,6 +7753,11 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "proposalId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "requestId": {
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -7677,6 +7814,11 @@
                     },
                     "statusPath": {
                       "type": "string"
+                    },
+                    "chatId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "step": {
                       "type": "string",
@@ -7811,6 +7953,11 @@
               },
               "statusPath": {
                 "type": "string"
+              },
+              "chatId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               }
             },
             "required": ["requestId", "revision", "title", "target", "next", "statusPath"],
@@ -7863,6 +8010,11 @@
               },
               "statusPath": {
                 "type": "string"
+              },
+              "chatId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "step": {
                 "type": "string",
@@ -8115,6 +8267,7 @@
                   "disable",
                   "remove_follow_up",
                   "archive",
+                  "restore_archive",
                   "delete"
                 ]
               },
@@ -8201,6 +8354,7 @@
                       "disable",
                       "remove_follow_up",
                       "archive",
+                      "restore_archive",
                       "delete"
                     ]
                   },
@@ -8258,6 +8412,12 @@
                   },
                   "receipt": {
                     "$ref": "#/components/schemas/AutomationChangeReceipt"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "canReadRequest": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["id", "action", "component", "receipt"],
@@ -9271,6 +9431,28 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "recentChange": {
+          "type": "object",
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "note": {
+              "type": ["string", "null"]
+            },
+            "actor": {},
+            "at": {
+              "type": "string"
+            },
+            "canUndo": {
+              "type": "boolean"
+            }
+          },
+          "required": ["requestId", "note", "actor", "at", "canUndo"],
+          "additionalProperties": false
         }
       },
       "required": ["ref", "title", "revision", "actions"],
@@ -9320,6 +9502,11 @@
         },
         "statusPath": {
           "type": "string"
+        },
+        "chatId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "ownerId": {
           "type": "string",
@@ -9553,6 +9740,7 @@
                 "disable",
                 "remove_follow_up",
                 "archive",
+                "restore_archive",
                 "delete"
               ]
             },
@@ -9755,6 +9943,64 @@
           },
           "required": ["action", "component", "role", "impact", "digest", "state"],
           "additionalProperties": false
+        },
+        "applied": {
+          "type": "boolean",
+          "const": true
+        },
+        "undone": {
+          "type": "boolean",
+          "const": true
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["requestId"],
+          "additionalProperties": false
+        },
+        "needsDecision": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": ["path", "summary"],
+          "additionalProperties": false
+        },
+        "waitingFor": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["userId", "name"],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
         }
       },
       "required": [
@@ -9773,6 +10019,20 @@
         "receipts",
         "preview"
       ],
+      "additionalProperties": false
+    },
+    "AutomationUndoResult": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "const": true
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": ["applied", "summary"],
       "additionalProperties": false
     },
     "AutomationPreviewResult": {
@@ -9796,6 +10056,18 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "previewIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "reports": {
+          "type": "array",
+          "items": {}
         },
         "report": {},
         "match": {}
@@ -11146,6 +11418,9 @@
             "approvedBy": {
               "type": ["string", "null"]
             },
+            "note": {
+              "type": ["string", "null"]
+            },
             "withdrawnAt": {
               "anyOf": [
                 {
@@ -11579,6 +11854,17 @@
         },
         "reusableConsent": {
           "type": "boolean"
+        },
+        "automationRequestId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "newPower": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "consentRequest": {
           "anyOf": [

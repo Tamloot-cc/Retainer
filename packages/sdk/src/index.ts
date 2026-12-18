@@ -9,6 +9,7 @@ import type {
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  AutomationUndoResult,
 } from '@retainer/shared';
 
 export type {
@@ -24,6 +25,7 @@ export type {
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  AutomationUndoResult,
   JobPlanVersionInput,
   JobTriggerInput,
 } from '@retainer/shared';
@@ -313,11 +315,13 @@ export type VoiceAgentDetail = {
   versions: Array<{
     id: string;
     created_at?: string;
+    note?: string | null;
     definition: import('@retainer/shared').VoiceAgentDefinition;
   }>;
   proposals: Array<{
     id: string;
     base_version_id?: string | null;
+    automationRequestId?: string;
     definition: import('@retainer/shared').VoiceAgentDefinition;
     review?: VoicePublicationReview;
     check: {
@@ -443,6 +447,7 @@ export type FeatureBuildReview = {
   draftId: string;
   title: string;
   expiresAt: string;
+  automationRequestId?: string;
   status: 'pending' | 'kept' | 'expired';
   receipt?: FeatureBuildReceipt;
   voicePublication?: VoicePublication;
@@ -859,7 +864,7 @@ export class RetainerClient {
   }
 
   undoAutomationChange(id: string, signal?: AbortSignal) {
-    return this.post<{ applied: true; summary: string }>(
+    return this.post<AutomationUndoResult>(
       `/v1/automations/requests/${encodeURIComponent(id)}/undo`,
       {},
       signal,
@@ -2493,6 +2498,20 @@ export class RetainerClient {
   automationChat(planId: string, signal?: AbortSignal) {
     return this.post<AgentChat>(
       `/v1/agent/automation-chats/${encodeURIComponent(planId)}`,
+      {},
+      signal,
+    );
+  }
+  automationRequestChat(requestId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/automation-request-chats/${encodeURIComponent(requestId)}`,
+      {},
+      signal,
+    );
+  }
+  voiceAutomationChat(id: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/voice-automation-chats/${encodeURIComponent(id)}`,
       {},
       signal,
     );

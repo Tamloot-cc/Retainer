@@ -4571,6 +4571,7 @@ export const voiceAgents = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
     name: text('name').notNull(),
     activeVersionId: uuid('active_version_id'),
     pauseReason: text('pause_reason'),

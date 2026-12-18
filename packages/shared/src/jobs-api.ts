@@ -449,6 +449,8 @@ export type JobDraftReview = JobDraftStatus & {
   publisherBlocker?: string;
   separateDecisions?: boolean;
   reusableConsent?: boolean;
+  automationRequestId?: string;
+  newPower?: string[];
   consentRequest?: 'requested' | 'declined' | null;
   routing?: {
     kind: JobEditRouting['kind'];

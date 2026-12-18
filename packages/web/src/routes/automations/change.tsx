@@ -18,6 +18,7 @@ export const changeLabels: Record<AutomationControlAction, [string, string]> = {
   disable: ['Disable rule', 'כיבוי כלל'],
   remove_follow_up: ['Remove follow-up', 'הסרת מעקב'],
   archive: ['Archive', 'העברה לארכיון'],
+  restore_archive: ['Restore', 'שחזור'],
   delete: ['Delete permanently', 'מחיקה לצמיתות'],
 };
 

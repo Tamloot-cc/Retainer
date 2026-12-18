@@ -1,9 +1,4 @@
-import type {
-  AutomationItem,
-  AutomationRef,
-  AutomationReview,
-  AutomationWorkspaceSetup,
-} from '@retainer/shared';
+import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { Phone, Search } from 'lucide-react';
@@ -195,19 +190,8 @@ export function AutomationsPage() {
                 {setups.map((setup) => (
                   <li key={setup.requestId} className={`px-3 py-3 md:px-4 ${columns}`}>
                     <div className="min-w-0">
-                      {setup.chatId ? (
-                        <Link className={nameLink} to="/chat/$id" params={{ id: setup.chatId }}>
-                          <bdi className="wrap-anywhere">{setup.title}</bdi>
-                        </Link>
-                      ) : (
-                        <Link
-                          className={nameLink}
-                          to="/automations/decide/$requestId"
-                          params={{ requestId: setup.requestId }}
-                        >
-                          <bdi className="wrap-anywhere">{setup.title}</bdi>
-                        </Link>
-                      )}
+                      <p className="font-medium wrap-anywhere">{setup.title}</p>
+                      <ContinueAutomation requestId={setup.requestId}>Continue</ContinueAutomation>
                       <p className="text-muted-foreground">Draft · Continue</p>
                     </div>
                   </li>
@@ -261,6 +245,22 @@ function PhoneLabel() {
  * What needs a person, one group per automation, one action per line. The
  * first few groups show; the rest wait behind "Show N more".
  */
+function ContinueAutomation({ requestId, children }: { requestId: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  const open = useMutation({
+    mutationFn: () => api.automationRequestChat(requestId),
+    onSuccess: (chat) => navigate({ to: '/chat/$id', params: { id: chat.id } }),
+  });
+  return (
+    <>
+      <Button touch disabled={open.isPending} onClick={() => open.mutate()}>
+        {children}
+      </Button>
+      {open.error && <Notice error>{open.error.message}</Notice>}
+    </>
+  );
+}
+
 function AttentionSection({
   query,
   data,
@@ -325,13 +325,9 @@ function AttentionSection({
                 title={copy.setupSteps[setup.step]}
                 text={copy.continueSetupText}
                 action={
-                  <Link
-                    className={actionClass}
-                    to="/automations/decide/$requestId"
-                    params={{ requestId: setup.requestId }}
-                  >
+                  <ContinueAutomation requestId={setup.requestId}>
                     {copy.continueSetup}
-                  </Link>
+                  </ContinueAutomation>
                 }
               />
             </li>
@@ -506,13 +502,9 @@ function AttentionLineRow({
           title={copy.setupSteps[line.setup.step]}
           text={copy.continueSetupText}
           action={
-            <Link
-              className={actionClass}
-              to="/automations/decide/$requestId"
-              params={{ requestId: line.setup.requestId }}
-            >
-              {copy.setupSteps[line.setup.step]}
-            </Link>
+            <ContinueAutomation requestId={line.setup.requestId}>
+              {copy.continueSetup}
+            </ContinueAutomation>
           }
         />
       );
@@ -920,18 +912,18 @@ function AutomationReviewLink({
     automationsSearch: origin,
     automationItem: `automation-${target.kind}-${target.id}`,
   };
+  if (review.requestId)
+    return (
+      <Link
+        className={actionClass}
+        to="/automations/decide/$requestId"
+        params={{ requestId: review.requestId }}
+        state={state}
+      >
+        {label}
+      </Link>
+    );
   if (review.kind === 'job') {
-    if (review.requestId)
-      return (
-        <Link
-          className={actionClass}
-          to="/automations/decide/$requestId"
-          params={{ requestId: review.requestId }}
-          state={state}
-        >
-          {label}
-        </Link>
-      );
     return (
       <Link
         className={actionClass}

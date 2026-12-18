@@ -10,6 +10,7 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
+import { AutomationSetup } from '../automations/setup.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
@@ -46,6 +47,7 @@ export function JobPlanPage() {
     mutationFn: () => api.automationChat(planId),
     onSuccess: (chat) => setChatId(chat.id),
   });
+  const [restoreRequest, setRestoreRequest] = useState<string>();
   const restore = useMutation({
     mutationFn: async ({ version }: { version: string; base: string }) => {
       const target = { kind: 'plan', id: planId } as const;
@@ -59,11 +61,7 @@ export function JobPlanPage() {
         note: 'Restored a previous version',
       });
     },
-    onSuccess: (result) =>
-      void navigate({
-        to: '/automations/decide/$requestId',
-        params: { requestId: result.requestId },
-      }),
+    onSuccess: (result) => setRestoreRequest(result.requestId),
   });
   const base =
     plan?.kind === 'shared' &&
@@ -130,6 +128,7 @@ export function JobPlanPage() {
             <ChatThread id={chatId} panelTitle={title} />
           </aside>
         )}
+        {restoreRequest && <AutomationSetup requestId={restoreRequest} redirectDecision />}
         {restore.error && <Notice error>{restore.error.message}</Notice>}
         {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
         {plan?.operatorPauses?.map((pause) => (
@@ -295,6 +294,7 @@ function VersionReview({ version }: { plan: JobPlanDetail; version: JobPlanVersi
           </ul>
         </Notice>
       )}
+      {version.note && <p className="text-sm text-muted-foreground">{version.note}</p>}
       <JobApproval
         embedded
         details={{

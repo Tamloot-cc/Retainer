@@ -68,11 +68,12 @@ const version = {
 const testOrigin = 'https://retainer.example';
 const catalog = new ExtensionCatalog().runtime;
 
-async function fixture(extensionCatalog?: ExtensionCatalog) {
+async function fixture(extensionCatalog?: ExtensionCatalog, mail = false) {
   const sql = db.connect({ role: RUNTIME_ROLE, max: 8 });
   const jobs = new Jobs(sql, { catalog, publicOrigin: testOrigin });
   const service = createJobsApi(sql, jobs, { catalog, model: false, agent: false });
   const app = startAccountsApp(db, {
+    mail,
     ...(extensionCatalog && { extensionCatalog }),
     fetchClientMetadata,
     jobs: service,
@@ -166,15 +167,25 @@ async function cliAccess(f: Fixture) {
     workspace: f.workspace.id,
     fetch: (input, init) => Promise.resolve(f.app.api.request(input.toString(), init)),
   });
-  const elevate = async () => {
+  const elevate = async (unattended = false) => {
     const { id } = await json<{ id: string }>(
       f.app.accounts.request(`${ORIGIN}/account/cli/approvals`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ workspaceId: f.workspace.id }),
+        body: JSON.stringify({
+          workspaceId: f.workspace.id,
+          ...(unattended && { unattended: true, reason: 'Test automation publication' }),
+        }),
       }),
       201,
     );
+    if (unattended) {
+      await db.owner.begin(async (tx) => {
+        await tx`update cli_approvals set status='approved',decided_at=now(),decided_by=${f.admin.userId},expires_at=now()+interval '2 hours' where id=${id}`;
+        await tx`insert into cli_windows(approval_id,recipient,origin) select ${id},email,${ORIGIN} from users where id=${f.admin.userId}`;
+      });
+      return id;
+    }
     await json(
       f.app.account(`/account/cli/approvals/${id}/decide`, {
         method: 'POST',
@@ -1470,30 +1481,13 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
       },
     } satisfies AutomationPrepareInput;
     const newVoice = await cli.client.prepareAutomation(edit);
-    const draftId = newVoice.steps[0]?.draftId;
-    if (!draftId) throw new Error('Missing Voice edit draft');
-    await db.owner`update feature_build_drafts set expires_at=now()-interval '31 days' where id=${draftId}`;
-    await db.owner`select retainer_prune_feature_build_drafts()`;
-    expect((await cli.client.getAutomationStatus(newVoice.requestId)).steps[0]?.state).toBe(
-      'expired',
-    );
-    const replacement = await cli.client.prepareAutomation({
-      intent: 'continue',
-      requestId: newVoice.requestId,
-      expectedRevision: newVoice.revision,
-      step: 'voice_agent',
-      replaceClosed: true,
-      idempotencyKey: randomUUID(),
-      candidate: edit.candidate,
+    expect(newVoice).toMatchObject({
+      applied: true,
+      undo: { requestId: newVoice.requestId },
+      steps: [{ state: 'active' }],
     });
-    const proposed = await json<{ savedId: string; revision: string }>(
-      f.browser(`/v1/builds/${replacement.steps[0]?.draftId}/keep`, { action: 'propose' }),
-    );
-    expect(proposed.savedId).toBe(kept.savedId);
-    await json(
-      f.browser(`/v1/voice-agents/${proposed.savedId}/publish`, {
-        proposalId: proposed.revision,
-      }),
+    expect((await cli.client.getAutomationStatus(newVoice.requestId)).steps[0]?.state).toBe(
+      'active',
     );
     expect(await cli.client.getAutomationStatus(requestId)).toMatchObject({
       complete: true,
@@ -1974,9 +1968,15 @@ it('applies only no-new-power edits against the current live version and restore
       });
       expect(next.isError, JSON.stringify(next.body)).toBe(false);
       const step = await validateStep(next.body);
-      const outcome = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
-        requestId: next.body.requestId,
-      });
+      const [outcome, retry] = await Promise.all(
+        [0, 1].map(() =>
+          callTool<AutomationStatus>(agent.client, 'get_automation_status', {
+            requestId: next.body.requestId,
+          }),
+        ),
+      );
+      expect(retry?.body).toEqual(outcome?.body);
+      if (!outcome) throw new Error('Missing automation result');
       expect(outcome.isError, JSON.stringify(outcome.body)).toBe(false);
       return { step, outcome: outcome.body };
     };
@@ -2005,4 +2005,276 @@ it('applies only no-new-power edits against the current live version and restore
   } finally {
     await agent.client.close();
   }
+});
+
+it('starts eighteen approved record actions, pauses and resumes through MCP, and refuses a downgraded Viewer', async () => {
+  const f = await fixture();
+  const agent = await oauth(f, f.named.cookie);
+  try {
+    const [object] = await db.owner<
+      { id: string }[]
+    >`select id from object_types where workspace_id=${f.workspace.id} and name_singular='task'`;
+    if (!object) throw new Error('Missing Task');
+    const draft = await prepare(
+      f,
+      shared({
+        version: { ...version, recordAction: { objectTypeId: object.id, label: 'Check task' } },
+      }),
+    );
+    await validate(f, draft);
+    await json(f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {}));
+    const target = { kind: 'plan', id: draft.planId } as const;
+    const change = async (action: 'pause' | 'resume') => {
+      const detail = await json<AutomationDetail>(
+        f.browser(`/v1/automations/plan/${draft.planId}`, undefined, f.named.cookie),
+      );
+      return callTool<AutomationStatus>(agent.client, 'request_automation_change', {
+        target,
+        component: { kind: 'plan' },
+        action,
+        expectedRevision: detail.revision,
+        idempotencyKey: randomUUID(),
+      });
+    };
+    expect((await change('pause')).body).toMatchObject({ applied: true });
+    expect((await change('resume')).body).toMatchObject({ applied: true });
+    const recordIds = await Promise.all(
+      Array.from(
+        { length: 18 },
+        async (_, i) =>
+          (
+            await json<{ record: { id: string } }>(
+              f.browser('/v1/objects/task/records', { values: { title: `Reminder ${i}` } }),
+              201,
+            )
+          ).record.id,
+      ),
+    );
+    const detail = await json<AutomationDetail>(
+      f.browser(`/v1/automations/plan/${draft.planId}`, undefined, f.named.cookie),
+    );
+    const start = {
+      intent: 'start',
+      target,
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+      candidate: { expectedVersionId: draft.versionId, recordIds, input: {} },
+    };
+    const result = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+      request: start,
+    });
+    expect(result.isError, JSON.stringify(result.body)).toBe(false);
+    expect(result.body).toMatchObject({
+      applied: true,
+      undo: { requestId: result.body.requestId },
+    });
+    expect(await db.owner`select id from jobs where plan_id=${draft.planId}`).toHaveLength(18);
+    await setWorkspaceMember(db.owner, {
+      workspace: f.workspace.id,
+      email: f.named.profile.email,
+      role: 'viewer',
+    });
+    await expect(
+      callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+        request: { ...start, idempotencyKey: randomUUID() },
+      }),
+    ).rejects.toThrow('Tool prepare_automation not found');
+    expect(await db.owner`select id from jobs where plan_id=${draft.planId}`).toHaveLength(18);
+  } finally {
+    await agent.client.close();
+  }
+});
+
+it('publishes a requested automation as soon as the other account owner allows it', async () => {
+  const f = await fixture();
+  const agent = await oauth(f);
+  try {
+    const result = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'shared',
+          version: {
+            ...version,
+            grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+          },
+        },
+        note: 'Use the named member',
+      },
+    });
+    expect(result.isError, JSON.stringify(result.body)).toBe(false);
+    const [step] = result.body.steps;
+    if (!step?.ref || !step.revisionId || !step.draftId) throw new Error('Missing plan draft');
+    const draft = {
+      draftId: step.draftId,
+      planId: step.ref.id,
+      versionId: step.revisionId,
+      reviewPath: '',
+      validation: { status: 'pending' as const },
+    };
+    await validate(f, draft);
+    await json(f.browser(`/v1/job-drafts/${draft.draftId}/access`, { action: 'request' }));
+    const waiting = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
+      requestId: result.body.requestId,
+    });
+    expect(waiting.body.waitingFor).toMatchObject({ userId: f.named.userId, name: 'Named Member' });
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: null }]);
+    const consent = await review(f, draft, f.named.cookie);
+    await json(
+      f.browser(
+        `/v1/job-plans/${draft.planId}/versions/${draft.versionId}/consent`,
+        { bindingDigest: consent.version.consent?.bindingDigest },
+        f.named.cookie,
+      ),
+    );
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: draft.versionId }]);
+  } finally {
+    await agent.client.close();
+  }
+});
+
+it('publishes a new automation in a CLI unattended window and records its notice', async () => {
+  const f = await fixture(undefined, true);
+  const cli = await cliAccess(f);
+  const approval = await cli.elevate(true);
+  const result = await cli.client.prepareAutomation({
+    intent: 'create',
+    idempotencyKey: randomUUID(),
+    candidate: { kind: 'shared', version },
+    note: 'Turn on the handoff job',
+  });
+  const step = result.steps[0];
+  if (!step?.draftId || !step.ref || !step.revisionId) throw new Error('Missing plan draft');
+  await validate(f, {
+    draftId: step.draftId,
+    planId: step.ref.id,
+    versionId: step.revisionId,
+    reviewPath: '',
+    validation: { status: 'pending' },
+  });
+  expect(await cli.client.getAutomationStatus(result.requestId)).toMatchObject({ applied: true });
+  expect(
+    await db.owner`select kind from cli_notices where window_id=${approval} order by created_at`,
+  ).toContainEqual({ kind: 'Automation applied' });
+});
+
+it('reenables a previously live start rule without a decision and asks before expanding its frequency', async () => {
+  const f = await fixture();
+  const agent = await oauth(f);
+  try {
+    const planVersion = {
+      ...version,
+      grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.admin.userId } },
+    };
+    const rule = { mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } } as const;
+    const initial = await prepare(f, shared({ version: planVersion, triggers: [rule] }));
+    await validate(f, initial);
+    const reviewed = await review(f, initial);
+    await json(
+      f.browser(`/v1/job-drafts/${initial.draftId}/publish`, {
+        allowAccess: reviewed.version.consent?.bindingDigest,
+      }),
+    );
+    const target = { kind: 'plan', id: initial.planId } as const;
+    const read = () => json<AutomationDetail>(f.browser(`/v1/automations/plan/${initial.planId}`));
+    const detail = await read();
+    const off = detail.controls?.find((control) => control.action === 'disable');
+    if (!off) throw new Error('Missing rule control');
+    expect(
+      (
+        await callTool<AutomationStatus>(agent.client, 'request_automation_change', {
+          ...off,
+          target,
+          idempotencyKey: randomUUID(),
+        })
+      ).body.applied,
+    ).toBe(true);
+    const edit = async (cron: string) => {
+      const current = await read();
+      const result = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+        request: {
+          intent: 'edit',
+          target,
+          component: { kind: 'plan' },
+          expectedRevision: current.revision,
+          idempotencyKey: randomUUID(),
+          candidate: { kind: 'shared', version: planVersion },
+          routing: {
+            kind: 'replace',
+            triggers: [{ ...rule, source: { ...rule.source, cron } }],
+            pending: 'drain',
+          },
+        },
+      });
+      expect(result.isError, JSON.stringify(result.body)).toBe(false);
+      const step = result.body.steps[0];
+      if (!step?.draftId || !step.revisionId) throw new Error('Missing draft');
+      await validate(f, {
+        draftId: step.draftId,
+        planId: initial.planId,
+        versionId: step.revisionId,
+        reviewPath: '',
+        validation: { status: 'pending' },
+      });
+      return (
+        await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
+          requestId: result.body.requestId,
+        })
+      ).body;
+    };
+    expect(await edit(rule.source.cron)).toMatchObject({ applied: true });
+    expect(await edit('0 9 * * *')).toMatchObject({
+      needsDecision: { path: expect.stringContaining('/automations/decide/') },
+    });
+    expect((await read()).plan?.routing).toMatchObject([
+      { status: 'enabled', source: rule.source },
+    ]);
+  } finally {
+    await agent.client.close();
+  }
+});
+
+it('reuses one automation chat concurrently and reattaches only after deletion', async () => {
+  const f = await fixture();
+  const prepared = await json<AutomationStatus>(
+    f.browser('/v1/automations/prepare', {
+      intent: 'create',
+      candidate: { kind: 'shared', version },
+      idempotencyKey: randomUUID(),
+    }),
+    202,
+  );
+  const planId = prepared.steps[0]?.ref?.id;
+  if (!planId) throw new Error('Missing draft plan');
+  const open = () => json<{ id: string }>(f.browser(`/v1/agent/automation-chats/${planId}`, {}));
+  const [first, retry] = await Promise.all([open(), open()]);
+  expect(first.id).toBe(retry.id);
+  expect(
+    (
+      await json<{ id: string }>(
+        f.browser(`/v1/agent/automation-request-chats/${prepared.requestId}`, {}),
+      )
+    ).id,
+  ).toBe(first.id);
+  const deleted = await f.app.api.request(`${ORIGIN}/v1/agent/chats/${first.id}`, {
+    method: 'DELETE',
+    headers: {
+      cookie: f.admin.cookie,
+      origin: ORIGIN,
+      'x-retainer-workspace': f.workspace.id,
+      'x-retainer-client': 'web',
+    },
+  });
+  expect(deleted.status).toBe(204);
+  const next = await open();
+  expect(next.id).not.toBe(first.id);
+  expect(await db.owner`select chat_id from job_plans where id=${planId}`).toEqual([
+    { chat_id: next.id },
+  ]);
+  expect((await open()).id).toBe(next.id);
 });

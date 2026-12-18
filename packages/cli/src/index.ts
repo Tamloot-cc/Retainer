@@ -56,7 +56,6 @@ const noArguments = new Set([
   'automation capabilities',
   'automation prepare',
   'automation change',
-  'automation undo',
   'job-plans',
   'job-plan prepare',
   'job capabilities',
@@ -77,7 +76,6 @@ const twoArguments = new Set([
 const fileCommands = new Set([
   'automation prepare',
   'automation change',
-  'automation undo',
   'automation preview',
   'job bulk-prepare',
   'job-plan preview',
@@ -923,10 +921,17 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         throw new Usage('Use the same idempotency key in the file and flag.');
       const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
       if (command === 'automation change' || command === 'automation prepare') {
-        const result =
+        let result =
           command === 'automation change'
             ? await api.requestAutomationChange(automationChangeInput.parse(payload))
             : await api.prepareAutomation(automationPrepareInput.parse(payload));
+        if (options.remote || unattended) {
+          const deadline = Date.now() + 60_000;
+          while (result.steps.some((step) => step.state === 'checking') && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            result = await api.getAutomationStatus(result.requestId);
+          }
+        }
         if (result.needsDecision && options.remote)
           return wrap({
             ...result,

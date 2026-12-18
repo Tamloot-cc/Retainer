@@ -47,7 +47,12 @@ export function registerAutomationTools(
       description:
         'Read the current state and next decision of a saved setup. Any authorized client for the same member can resume it. Use list_automations with filter setups if you do not know the request ID.',
       inputSchema: automationStatusInput,
-      annotations: readOnly,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     ({ requestId }) => run(caller, 'read', () => service.status(caller, surface, requestId)),
   );

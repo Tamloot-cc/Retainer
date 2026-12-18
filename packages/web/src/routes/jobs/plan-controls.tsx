@@ -48,7 +48,7 @@ export function usePlanControls({
   const [message, setMessage] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
-    mutationFn: async (action: 'pause' | 'resume' | 'archive') => {
+    mutationFn: async (action: 'pause' | 'resume' | 'archive' | 'restore_archive' | 'stop') => {
       const target = { kind: 'plan', id: plan.id } as const;
       const detail = await api.getAutomation(target);
       return api.requestAutomationChange({
@@ -89,6 +89,12 @@ export function usePlanControls({
     !!plan.activeVersionId &&
     plan.status !== 'archived' &&
     live > 0;
+  const canRestore =
+    !!accounts &&
+    editable &&
+    plan.status === 'archived' &&
+    !!plan.activeVersionId &&
+    (plan.kind === 'one_off' || canMutate(session, 'admin'));
   const paused = control && plan.status === 'paused';
   const active = control && plan.status === 'active';
   const stopLabel = `Stop all ${countFocus(focus, live)}`;
@@ -163,6 +169,11 @@ export function usePlanControls({
               : 'Resume'}
         </Button>
       ) : null}
+      {canRestore && (
+        <Button touch disabled={review.isPending} onClick={() => review.mutate('restore_archive')}>
+          Restore
+        </Button>
+      )}
       {hasMenu ? (
         <Menu
           label="More plan actions"
@@ -179,8 +190,12 @@ export function usePlanControls({
             <MenuSeparator />
           ) : null}
           {canStop ? (
-            <MenuAction destructive onSelect={() => setSelection('stop')}>
-              {stopLabel}…
+            <MenuAction
+              destructive
+              onSelect={() => (accounts ? review.mutate('stop') : setSelection('stop'))}
+            >
+              {stopLabel}
+              {accounts ? '' : '…'}
             </MenuAction>
           ) : null}
           {paused ? (
@@ -193,7 +208,7 @@ export function usePlanControls({
               destructive
               onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
             >
-              Archive…
+              {accounts ? 'Archive' : 'Archive…'}
             </MenuAction>
           ) : null}
         </Menu>

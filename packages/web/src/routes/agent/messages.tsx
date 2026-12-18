@@ -531,7 +531,6 @@ const AgentMessage = memo(function AgentMessage({
   cards,
   latestCards,
   afterAnswer,
-  onContinueSetup,
 }: {
   message: ChatMessage;
   history: BlockHistory;
@@ -549,7 +548,6 @@ const AgentMessage = memo(function AgentMessage({
   stopping: boolean;
   onRetry?: () => void;
   afterAnswer?: ReactNode;
-  onContinueSetup?: (draftId: string) => void;
 }) {
   const answer = answerText(message);
   return (
@@ -566,13 +564,7 @@ const AgentMessage = memo(function AgentMessage({
         hasMark={Boolean(mood)}
       />
       {chatId && cards?.length ? (
-        <ToolResultCards
-          cards={cards}
-          latest={latestCards}
-          chatId={chatId}
-          answering={answering}
-          onContinueSetup={onContinueSetup}
-        />
+        <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} answering={answering} />
       ) : null}
       {afterAnswer}
       {actions && !answering && (answer || onRetry) ? (
@@ -612,7 +604,6 @@ export function ChatMessages({
   onEdit,
   onRetry,
   afterLastAnswer,
-  onContinueSetup,
 }: {
   messages: ChatMessage[];
   chatId?: string;
@@ -634,7 +625,6 @@ export function ChatMessages({
   /** Sends the last message again; offered under the last answer. */
   onRetry?: () => void;
   afterLastAnswer?: ReactNode;
-  onContinueSetup?: (draftId: string) => void;
 }) {
   const histories = useMemo(() => {
     let history = EMPTY_BLOCK_HISTORY;
@@ -699,7 +689,6 @@ export function ChatMessages({
             stopping={message.id === stoppingMessageId}
             onRetry={last ? onRetry : undefined}
             afterAnswer={last ? afterLastAnswer : undefined}
-            onContinueSetup={onContinueSetup}
           />
         ),
       },

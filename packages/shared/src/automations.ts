@@ -70,6 +70,7 @@ const voiceReview = z.object({
   kind: z.literal('voice'),
   id: z.uuid(),
   proposalId: z.uuid(),
+  requestId: z.uuid().optional(),
 });
 const automationReview = z.discriminatedUnion('kind', [jobReview, voiceReview]);
 export type AutomationReview = z.infer<typeof automationReview>;
@@ -294,6 +295,7 @@ export const automationControlAction = z.enum([
   'disable',
   'remove_follow_up',
   'archive',
+  'restore_archive',
   'delete',
 ]);
 export type AutomationControlAction = z.infer<typeof automationControlAction>;
@@ -394,6 +396,11 @@ export const automationPreviewInput = z.strictObject({
   idempotencyKey: requestKey,
 });
 export type AutomationPreviewInput = z.infer<typeof automationPreviewInput>;
+export const automationUndoResult = z.strictObject({
+  applied: z.literal(true),
+  summary: z.string(),
+});
+export type AutomationUndoResult = z.infer<typeof automationUndoResult>;
 export const automationStatusInput = z.strictObject({ requestId: z.uuid() });
 export const automationDetailInput = z.strictObject({
   target: automationRef,
@@ -495,6 +502,7 @@ export const automationStatus = automationSetupSummary.extend({
   preview: automationPreviewResult.nullable(),
   change: automationChangeReview.optional(),
   applied: z.literal(true).optional(),
+  undone: z.literal(true).optional(),
   undo: z.strictObject({ requestId: z.uuid() }).optional(),
   needsDecision: z
     .strictObject({ path: z.string(), url: z.url().optional(), summary: z.string() })
@@ -556,6 +564,8 @@ export const automationDetail = z.strictObject({
           action: automationControlAction,
           component: automationControlComponent,
           receipt: automationChangeReceipt,
+          note: z.string().nullable().optional(),
+          canReadRequest: z.boolean().optional(),
         }),
       ),
       nextCursor: z.string().nullable(),

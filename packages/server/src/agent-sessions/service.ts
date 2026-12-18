@@ -71,6 +71,7 @@ import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { jobCliIdentity } from '../job-runtime/cli-access.js';
+import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
 import {
@@ -276,7 +277,12 @@ export class AgentSessions {
     });
   }
 
-  async automationChat(caller: Caller, planId: string) {
+  async automationChat(
+    caller: Caller,
+    id: string,
+    kind: 'plan' | 'voice_agent' | 'request' = 'plan',
+  ) {
+    const request = kind === 'request';
     const owned = this.owner(caller);
     if (
       !owned.personId ||
@@ -286,23 +292,49 @@ export class AgentSessions {
     )
       throw forbidden('An editor must open the automation chat.');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const [plan] = await tx<
-        { chat_id: string | null; kind: string; owner_user_id: string | null }[]
-      >`
-        select chat_id,kind,owner_user_id from job_plans where workspace_id=${caller.workspaceId} and id=${planId} for update`;
-      if (!plan || plan.kind !== 'shared') throw notFound('automation');
-      if (plan.chat_id) {
+      await lockPerson(tx, caller);
+      const workspace = caller.workspaceId;
+      const [setup] = request
+        ? await tx<
+            { chat_id: string | null; plan_id: string | null; voice_id: string | null }[]
+          >`select a.chat_id,d.plan_id,a.voice_receipt->>'savedId' as voice_id from automation_requests a
+        left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+        where a.workspace_id=${workspace} and a.owner_id=${owned.personId} and a.id=${id} and a.cancelled_at is null for update of a`
+        : [];
+      if (request && !setup) throw notFound('automation request');
+      const planId = request ? setup?.plan_id : kind === 'plan' ? id : undefined;
+      const voiceId = request ? setup?.voice_id : kind === 'voice_agent' ? id : undefined;
+      const [plan] = planId
+        ? await tx<
+            { chat_id: string | null; kind: string }[]
+          >`select chat_id,kind from job_plans where workspace_id=${workspace} and id=${planId} for update`
+        : [];
+      const [voice] = voiceId
+        ? await tx<
+            { chat_id: string | null }[]
+          >`select chat_id from voice_agents where workspace_id=${workspace} and id=${voiceId} for update`
+        : [];
+      if (!request && !voice && plan?.kind !== 'shared') throw notFound('automation');
+      const chatId = plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id;
+      if (chatId) {
         const [chat] = await tx<
           SessionRow[]
-        >`select * from agent_sessions where id=${plan.chat_id} and status='open'`;
+        >`select * from agent_sessions where id=${chatId} and status='open'`;
         if (chat) {
           if (chat.owner !== owned.owner)
             throw forbidden('This automation’s chat belongs to another member.');
+          await recheckBrowserWrite(tx, caller);
           return { id: chat.id, title: chat.title, createdAt: chat.created_at.toISOString() };
         }
       }
       const row = await this.insertChat(tx, caller, owned, 'web');
-      await tx`update job_plans set chat_id=${row.id} where workspace_id=${caller.workspaceId} and id=${planId}`;
+      if (plan)
+        await tx`update job_plans set chat_id=${row.id} where workspace_id=${workspace} and id=${planId ?? null}`;
+      if (voice)
+        await tx`update voice_agents set chat_id=${row.id} where workspace_id=${workspace} and id=${voiceId ?? null}`;
+      if (request)
+        await tx`update automation_requests set chat_id=${row.id} where workspace_id=${workspace} and id=${id}`;
+      await recheckBrowserWrite(tx, caller);
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
   }
@@ -825,6 +857,20 @@ export class AgentSessions {
       (plan) =>
         `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
     );
+    const voices = await tx<
+      { id: string; name: string; note: string | null }[]
+    >`select a.id,a.name,v.note from voice_agents a left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id where a.workspace_id=${session.workspace_id} and a.chat_id=${session.id}`;
+    for (const voice of voices)
+      automationContext.push(
+        `Automation in this chat: ${voice.name} (voice_agent:${voice.id}). Read get_automation before changing it.${voice.note ? ` Latest version note: ${voice.note}` : ''}`,
+      );
+    const [setup] = await tx<
+      { id: string; title: string }[]
+    >`select id,title from automation_requests where workspace_id=${session.workspace_id} and chat_id=${session.id} and cancelled_at is null order by created_at desc limit 1`;
+    if (setup)
+      automationContext.push(
+        `Automation request ${setup.id} for ${setup.title}. Read get_automation_status before continuing.`,
+      );
     if (!first && session.last_date === date.day) return automationContext;
     if (!first) return [datePart(date), ...automationContext];
     const tools = session.tools as { name: string }[];

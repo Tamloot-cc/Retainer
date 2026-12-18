@@ -244,25 +244,11 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(draft.getByText('Draft to review')).toBeVisible();
   await expect(draft.getByRole('link', { name: 'Review draft' })).toHaveAttribute(
     'href',
-    new RegExp(`/jobs/drafts/${referralSetup.steps[0]?.draftId}$`),
+    new RegExp(`/automations/decide/${referralSetup.requestId}$`),
   );
   await captureState(page, 'list-attention');
-  const reviewStart = page
-    .getByRole('region', { name: version.name, exact: true })
-    .getByRole('link', { name: 'Review Start', exact: true });
-  await needs
-    .getByRole('listitem')
-    .filter({ hasText: 'Review next week’s appointments' })
-    .getByRole('link', { name: 'Continue setup' })
-    .click();
-  await expect(page).toHaveURL(new RegExp(`setup=${setup.requestId}`));
-  await expect(reviewStart).toBeVisible();
-  await expect(reviewStart).toHaveAttribute(
-    'href',
-    new RegExp(`/jobs/drafts/${setup.steps[0]?.draftId}$`),
-  );
   await page.goto(`${accounts.url}${setup.statusPath}`);
-  await expect(reviewStart).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
   await page.goto(`${app}/automations?filter=setups`);
   await expect(page.getByRole('heading', { name: /Needs attention\s*3/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
@@ -389,7 +375,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   }
 });
 
-test('dismisses stale and blocked change requests without changing the automation', async ({
+test('pauses directly, reports blocked controls and undoes the applied change', async ({
   accounts,
   context,
   page,
@@ -436,42 +422,15 @@ test('dismisses stale and blocked change requests without changing the automatio
     });
   }
   const first = await preparePause();
-  const second = await preparePause();
-  expect(first.change?.state).toBe('pending');
-  expect(second.change?.state).toBe('pending');
-  await request(`/automations/requests/${second.requestId}/decision`, {
-    decision: 'approve',
-    expectedRevision: second.revision,
-    impact: second.change?.digest,
-    idempotencyKey: randomUUID(),
-  });
-
-  async function dismiss(setup: AutomationStatus, notice: string) {
-    await page.goto(`${accounts.url}/app/w/control-reviews/automations`);
-    const attention = page.getByRole('heading', { name: /Needs attention\s*1/ });
-    await expect(attention).toBeVisible();
-    await page
-      .getByRole('list', { name: 'Needs attention' })
-      .locator(`a[href*="setup=${setup.requestId}"]`)
-      .first()
-      .click();
-    await expect(page.getByText(notice, { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
-    if (setup.requestId === first.requestId) await captureState(page, 'list-stale-review');
-    await page.getByRole('button', { name: 'Dismiss review', exact: true }).click();
-    const outcome = page.getByRole('status').filter({ hasText: 'Review closed.' });
-    await expect(outcome).toBeFocused();
-    await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
-    await page.reload();
-    await expect(page.getByText('Review closed.', { exact: true })).toBeVisible();
-  }
-
-  await dismiss(first, 'The automation changed. Prepare a fresh review.');
+  expect(first).toMatchObject({ applied: true, change: { state: 'applied' } });
   const blocked = await preparePause();
   expect(blocked.change?.state).toBe('blocked');
-  await dismiss(blocked, 'This plan is no longer in the right state for this action.');
-  const paused = await request<{ items: { ref: { id: string } }[] }>('/automations?view=paused');
-  expect(paused.items).toMatchObject([{ ref: { id: draft.planId } }]);
+  await page.goto(`${accounts.url}${first.statusPath}`);
+  await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Undone', { exact: true })).toBeVisible();
+  const active = await request<{ items: { ref: { id: string } }[] }>('/automations?view=active');
+  expect(active.items).toMatchObject([{ ref: { id: draft.planId } }]);
 });
 
 async function checkHebrew(context: BrowserContext, app: string) {

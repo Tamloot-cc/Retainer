@@ -24,7 +24,7 @@ import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
 import { planDefinition, planTarget } from './targets.js';
 
 type Scope = Pick<AutomationChangeInput, 'action' | 'component' | 'target'>;
-type Identity = { userId: string; role: string };
+type Identity = { userId: string; role: string; caller?: import('../caller.js').Caller };
 type Resources = { jobs: Jobs; voice: VoiceAgents };
 type Preview = {
   title: string;
@@ -127,7 +127,7 @@ export async function inspectControl(
         ? !['pause', 'resume', 'remove_follow_up'].includes(action)
         : single
           ? !['stop', 'archive', 'delete'].includes(action)
-          : !['pause', 'resume', 'archive', 'delete'].includes(action)
+          : !['pause', 'resume', 'stop', 'archive', 'restore_archive', 'delete'].includes(action)
   )
     throw invalidScope();
 
@@ -164,7 +164,8 @@ export async function inspectControl(
     throw notFound('automation plan');
   const role =
     action === 'delete' ||
-    (plan.kind === 'shared' && (action === 'archive' || action === 'remove_follow_up')) ||
+    (plan.kind === 'shared' &&
+      ['archive', 'remove_follow_up', 'restore_archive', 'stop'].includes(action)) ||
     (job && job.authority.principalUserId !== identity.userId)
       ? 'admin'
       : plan.kind === 'shared' && !single
@@ -224,6 +225,8 @@ export async function inspectControl(
     (action === 'resume' && plan.status !== 'paused')
   )
     block(out, 'plan_state', 'This plan is no longer in the right state for this action.');
+  if (action === 'restore_archive' && (plan.status !== 'archived' || !plan.active_version_id))
+    block(out, 'plan_state', 'Only an archived published plan can be restored.');
   if (action === 'archive' && plan.status === 'archived')
     block(out, 'already_archived', 'This plan is already archived.');
   if (action === 'archive' && job && (plan.kind !== 'one_off' || isLiveJob(job.state)))
@@ -280,6 +283,12 @@ export async function inspectControl(
         await closeJob(tx, job, 'stopped', 'person_stopped');
         stopped = 1;
         state = 'stopped';
+      } else if (action === 'stop') {
+        const live = await tx<
+          JobView[]
+        >`select * from jobs where workspace_id=${workspace} and plan_id=${planId} and state in ('running','waiting','needs_you','stuck') order by id for update`;
+        for (const item of live) await closeJob(tx, item, 'stopped', 'person_stopped');
+        stopped = live.length;
       } else if (action === 'pause' || action === 'resume') {
         if (decision.held === 'discard')
           stopped = await discardPausedAutomationWork(tx, resources.jobs, workspace, planId);
@@ -303,6 +312,19 @@ export async function inspectControl(
           decision.live === 'stop',
         );
         state = action === 'archive' ? 'archived' : 'removed';
+      } else if (action === 'restore_archive' && plan.active_version_id) {
+        const [archive] = await tx<
+          { rules: string[] }[]
+        >`select undo->'rules' as rules from automation_requests where workspace_id=${workspace} and control_plan_id=${planId} and control->'scope'->>'action'='archive' and control->'receipt'->>'decision'='approve' order by updated_at desc limit 1`;
+        if (!identity.caller) throw forbidden('A workspace member must restore this automation.');
+        await resources.jobs.restoreArchivedAutomation(
+          tx,
+          identity.caller,
+          planId,
+          plan.active_version_id,
+          archive?.rules ?? [],
+        );
+        state = 'active';
       } else if (purge) {
         await scrubDeletedPlan(tx, workspace, planId);
         await purge.remove();

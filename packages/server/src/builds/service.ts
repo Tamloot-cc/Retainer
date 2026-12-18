@@ -592,7 +592,14 @@ export class FeatureBuilds {
       await lockSchemaShared(tx, caller.workspaceId);
       await admitStaff(tx, caller, false);
       const draft = await visibleDraft(tx, id, scope, caller);
+      const [journey] =
+        draft.feature === 'voice_agent'
+          ? await tx<
+              { id: string }[]
+            >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and cancelled_at is null`
+          : [];
       const base = {
+        ...(journey && { automationRequestId: journey.id }),
         draftId: id,
         title: draft.title,
         feature: draft.feature,
@@ -770,15 +777,20 @@ export class FeatureBuilds {
           draft.definition,
           draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
         );
-        if (action === 'publish')
+        if (action === 'publish') {
+          const [journey] = await tx<
+            { note: string | null }[]
+          >`select note from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
           await this.customerService().publishInTransaction(
             tx,
             caller,
             saved.id,
             saved.updatedAt,
             allowAccess,
+            undefined,
+            journey?.note,
           );
-        else if (action === 'request_access')
+        } else if (action === 'request_access')
           await this.customerService().requestAccessInTransaction(
             tx,
             caller,
@@ -846,12 +858,10 @@ export class FeatureBuilds {
         keptAt: new Date().toISOString(),
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
-      if (draft.feature === 'voice_agent' && action === 'publish')
-        await tx`update voice_agent_versions v set note=a.note from automation_requests a join voice_agent_proposals p
-          on p.workspace_id=a.workspace_id and p.id=${saved.updatedAt} where a.workspace_id=${caller.workspaceId} and a.voice_draft_id=${id} and v.workspace_id=a.workspace_id and v.id=p.published_version_id`;
-      if (draft.feature === 'voice_agent')
-        await tx`update automation_requests set voice_receipt=${tx.json(receipt)}
-          where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
+      if (draft.feature === 'voice_agent') {
+        await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
+        await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id}`;
+      }
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);
     });
   }
