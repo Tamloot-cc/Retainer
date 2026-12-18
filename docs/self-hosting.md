@@ -121,7 +121,7 @@ Add `docker/compose.voice.yml` alongside `docker/compose.yml` and
 | `RETAINER_VOICE_RUNTIME_SECRET`  | A shared secret of at least 32 characters        |
 | `RETAINER_VOICE_PUBLIC_ORIGIN`   | Public HTTPS origin for the voice service       |
 | `RETAINER_VOICE_ALLOWED_ORIGINS` | Comma-separated API/web origins for previews    |
-| `RETAINER_VOICE_MODEL`           | `openai/gpt-live-1.1`                           |
+| `RETAINER_VOICE_MODEL`           | `openai/gpt-live-1.2`                           |
 | `OPENAI_API_KEY`                 | Key used by the voice container                 |
 | `RETAINER_TWILIO_ACCOUNT_SID`     | SID of the Twilio account that holds the number |
 | `RETAINER_TWILIO_AUTH_TOKEN`      | Auth Token for that account                    |

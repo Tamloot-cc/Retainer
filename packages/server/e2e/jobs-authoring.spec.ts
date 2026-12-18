@@ -157,7 +157,7 @@ test.describe('Calls and follow-up', () => {
       reply('The voice is ready to review.'),
     );
     await page.goto(`${app}/automations`);
-    await page.getByRole('link', { name: 'New automation', exact: true }).click();
+    await page.locator('header').getByRole('link', { name: 'New automation', exact: true }).click();
     await send(page, 'Set up reception and check bookings after answered calls.');
     await expect(page.getByRole('button', { name: 'Turn on', exact: true })).toBeVisible();
     const originalChat = page.url();
@@ -807,7 +807,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
   );
   await page.goto(`${accounts.url}/app/w/browser-jobs/automations`);
-  await page.getByRole('link', { name: 'New automation', exact: true }).click();
+  await page.locator('header').getByRole('link', { name: 'New automation', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
   if (process.env.JOBS_SCREENSHOTS_DIR) {

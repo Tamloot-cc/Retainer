@@ -438,7 +438,7 @@ const checks = [
   { name: 'Correct PSTN endpoints', pass: callDetails?.from === (mode === 'dial' ? testNumber : workspaceNumber) && callDetails?.to === (mode === 'dial' ? workspaceNumber : testNumber) },
   { name: 'Workspace audio captured', pass: bytes.length > 8000 },
   ...(adaptive ? [
-    { name: 'GPT-Live 1.1 session finalized', pass: liveEvidence?.model === 'gpt-live-1.1' && liveEvidence.finalized },
+    { name: 'GPT-Live 1.2 session finalized', pass: liveEvidence?.model === 'gpt-live-1.2' && liveEvidence.finalized },
     { name: 'Workspace speech independently transcribed', pass: !!transcript?.trim() },
     { name: 'Customer speech independently transcribed', pass: !!customerTranscript?.trim() },
     { name: 'Both speakers in live transcript', pass: ['workspace', 'customer'].every(speaker => liveEvidence?.transcript.some(fragment => fragment.speaker === speaker && fragment.delta.trim())) },

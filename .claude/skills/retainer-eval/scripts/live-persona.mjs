@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 
 export function connectLivePersona({ scenario, onAudio, onEvent, onFailure }) {
-  const model = 'gpt-live-1.1';
+  const model = 'gpt-live-1.2';
   const evidence = { model, sessionId: null, voice: scenario.persona.voice, transcript: [], usage: null, finalized: false };
   const socket = new WebSocket('wss://api.openai.com/v1/live/sessions', {
     headers: { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
