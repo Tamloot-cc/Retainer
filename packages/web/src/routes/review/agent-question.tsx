@@ -1,158 +1,195 @@
+import { RetainerApiError } from '@retainer/sdk';
 import type { JobQuestion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { MessageSquareText } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
-import { Button, Notice, RecordLink, RelativeTime, Stack } from '../../ui/index.js';
+import { Button, Notice, RecordLink, RelativeTime } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
-import { ReviewCard, ReviewCardBody, ReviewCardHeader, ReviewIcon } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { DoneStrip, linkClass } from '../jobs/decision.js';
+import { questionParts } from '../jobs/plain.js';
 
+type Item = Pick<JobQuestion, 'id' | 'question' | 'options'> &
+  Partial<Pick<JobQuestion, 'record' | 'job' | 'createdAt'>>;
+
+/**
+ * A question an automation asks: its options as buttons, or an answer in your
+ * own words, then what you answered with a way back. The run page shows it as
+ * a highlighted card, Home as a row that names its record and automation.
+ */
 export function AgentQuestionCard({
   item,
   writable,
   onAnswered,
+  onWithdrawn,
   inline = false,
 }: {
-  item: Pick<JobQuestion, 'id' | 'question' | 'options'> &
-    Partial<Pick<JobQuestion, 'record' | 'job' | 'createdAt'>>;
+  item: Item;
   writable: boolean;
   onAnswered: () => void;
+  onWithdrawn?: () => void;
   inline?: boolean;
 }) {
   const id = useId();
-  const [option, setOption] = useState('');
+  const own = useRef<HTMLTextAreaElement>(null);
+  const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
-  const [validation, setValidation] = useState(false);
   const options = [...new Set(item.options)];
+  const { ask, context } = questionParts(item.question);
   const answer = useMutation({
-    mutationFn: () =>
-      api.answerAgentQuestion(item.id, { text: text.trim(), ...(option ? { option } : {}) }),
+    mutationFn: (input: { text: string; option?: string }) =>
+      api.answerAgentQuestion(item.id, input),
     onSuccess: onAnswered,
   });
-  const canAnswer = writable && !answer.isSuccess && !answer.isPending;
+  const undo = useMutation({
+    mutationFn: () => api.withdrawAgentAnswer(item.id),
+    onSuccess: () => {
+      answer.reset();
+      undo.reset();
+      onWithdrawn?.();
+    },
+  });
+  const open = writable && !answer.isSuccess;
+  const boxed = open && (writing || !options.length);
+  const ready = boxed && !answer.isPending && !!text.trim();
   usePageShortcuts(
-    canAnswer
+    ready
       ? {
           label: inline ? 'Job' : 'Needs review',
           entries: [['Answer a question', SUBMIT_SHORTCUT]],
         }
       : undefined,
   );
+  useEffect(() => {
+    if (writing) own.current?.focus();
+  }, [writing]);
+  if (answer.isSuccess) {
+    const given = answer.variables.option ?? answer.variables.text;
+    const tooLate = undo.error instanceof RetainerApiError && undo.error.status === 409;
+    return (
+      <DoneStrip
+        undo={
+          tooLate
+            ? undefined
+            : { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
+        }
+        after={
+          !inline && item.job ? (
+            <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: item.job.id }}>
+              Open job
+            </Link>
+          ) : null
+        }
+      >
+        You answered: <bdi className="font-medium">{given}</bdi>.{' '}
+        {tooLate ? 'The agent already continued with it.' : 'The agent continues now.'}
+      </DoneStrip>
+    );
+  }
   return (
-    <ReviewCard>
-      {!inline && item.job && item.createdAt && (
-        <ReviewCardHeader
-          leading={<ReviewIcon icon={MessageSquareText} />}
-          title={
-            item.record ? (
+    <section
+      aria-labelledby={`${id}-question`}
+      className={`flex min-w-0 flex-col rounded-xl border p-4 text-sm ${inline ? 'gap-2 border-warning/40 bg-muted sm:p-5' : 'gap-2 border-border'}`}
+    >
+      {inline ? (
+        <p className="text-xs font-medium text-muted-foreground">The agent asks you</p>
+      ) : item.job && item.createdAt ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
+          {item.record ? (
+            <span className="text-foreground">
               <RecordLink id={item.record.id}>{item.record.label ?? 'Untitled record'}</RecordLink>
-            ) : (
-              'Question'
-            )
-          }
-          meta={
-            <>
-              <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-                {item.job.name}
-              </Link>
-              <RelativeTime at={item.createdAt} />
-            </>
-          }
-        />
-      )}
-      <ReviewCardBody>
-        {!inline && item.job?.description ? (
-          <p dir="auto" className="text-sm text-muted-foreground">
-            {item.job.description}
-          </p>
-        ) : null}
-        <p id={`${id}-question`} className="whitespace-pre-wrap wrap-anywhere text-sm">
-          {item.question}
+            </span>
+          ) : null}
+          <span className="wrap-anywhere">
+            {item.record ? 'in ' : ''}
+            <Link
+              className="hover:underline focus-visible:underline"
+              to="/jobs/$jobId"
+              params={{ jobId: item.job.id }}
+            >
+              <bdi>{item.job.name}</bdi>
+            </Link>
+            {' · '}
+            <RelativeTime at={item.createdAt} />
+          </span>
+        </div>
+      ) : null}
+      <h2
+        id={`${id}-question`}
+        dir="auto"
+        className={`whitespace-pre-wrap wrap-anywhere ${inline ? 'text-base font-semibold' : 'font-medium'}`}
+      >
+        {ask}
+      </h2>
+      {context ? (
+        <p dir="auto" className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+          {context}
         </p>
-        {writable ? (
-          <form
-            aria-describedby={`${id}-question`}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!canAnswer) return;
-              if (!text.trim() && !option) {
-                setValidation(true);
-                return;
-              }
-              answer.mutate();
-            }}
-          >
-            <Stack gap="small">
-              {options.length > 0 && (
-                <div className="space-y-1">
-                  <label className="block text-sm font-medium" htmlFor={`${id}-option`}>
-                    Choose an option
-                  </label>
-                  <select
-                    id={`${id}-option`}
-                    value={option}
-                    onChange={(event) => {
-                      setValidation(false);
-                      setOption(event.target.value);
-                    }}
-                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select an option</option>
-                    {options.map((entry) => (
-                      <option key={entry}>{entry}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="space-y-1">
-                <label className="block text-sm font-medium" htmlFor={`${id}-answer`}>
-                  Your reply
-                </label>
-                <textarea
-                  id={`${id}-answer`}
-                  onKeyDown={submitOnShortcut}
-                  value={text}
-                  onChange={(event) => {
-                    setValidation(false);
-                    setText(event.target.value);
-                  }}
-                  aria-invalid={validation || undefined}
-                  aria-describedby={validation ? `${id}-error` : undefined}
-                  maxLength={2000}
-                  rows={3}
-                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                />
-              </div>
-              {validation && (
-                <p id={`${id}-error`} role="alert" className="text-sm">
-                  Enter a reply{options.length ? ' or choose an option' : ''}.
-                </p>
-              )}
-              {answer.isError && <Notice error>{answer.error.message}</Notice>}
-              <div>
+      ) : null}
+      {open ? (
+        <>
+          {options.length ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+              {options.map((option) => (
                 <Button
-                  type="submit"
+                  key={option}
                   touch
-                  size="small"
-                  variant="primary"
-                  disabled={!canAnswer}
-                  shortcut={SUBMIT_SHORTCUT}
+                  className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 wrap-anywhere max-sm:flex-1"
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ text: '', option })}
                 >
-                  {answer.isSuccess ? 'Answered' : answer.isPending ? 'Answering…' : 'Answer'}
+                  <bdi>{option}</bdi>
                 </Button>
-              </div>
-            </Stack>
-          </form>
-        ) : options.length > 0 ? (
-          <ul className="list-disc pl-5 text-sm">
-            {options.map((entry) => (
-              <li key={entry}>{entry}</li>
-            ))}
-          </ul>
-        ) : null}
-      </ReviewCardBody>
-    </ReviewCard>
+              ))}
+              <button
+                type="button"
+                aria-expanded={writing}
+                className={`${linkClass} max-sm:w-full max-sm:justify-center`}
+                onClick={() => setWriting(!writing)}
+              >
+                Answer in your own words
+              </button>
+            </div>
+          ) : null}
+          {boxed ? (
+            <form
+              className="flex flex-col items-start gap-2 pt-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (ready) answer.mutate({ text: text.trim() });
+              }}
+            >
+              <textarea
+                ref={own}
+                aria-label="Your answer"
+                aria-describedby={`${id}-question`}
+                dir="auto"
+                onKeyDown={submitOnShortcut}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                maxLength={2000}
+                rows={3}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
+              />
+              <Button
+                type="submit"
+                touch
+                variant="primary"
+                disabled={!ready}
+                shortcut={SUBMIT_SHORTCUT}
+              >
+                Answer
+              </Button>
+            </form>
+          ) : null}
+          {answer.error ? <Notice error>{answer.error.message}</Notice> : null}
+        </>
+      ) : options.length ? (
+        <p className="text-muted-foreground">
+          Someone who can edit this workspace can answer: {options.join(', ')}.
+        </p>
+      ) : null}
+    </section>
   );
 }

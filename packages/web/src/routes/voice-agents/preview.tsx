@@ -7,14 +7,16 @@ import type {
 import type { CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { Instructions, ReviewFields } from '../agent/automation.js';
 import { useDraft } from '../draft.js';
+import { Clamped, Fact, Group } from '../jobs/how.js';
 import { browserCustomerCall } from './audio.js';
+import { plainName } from './conversation-steps.js';
+import { actionSentences, callsText, languageText } from './words.js';
 
 export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
 
@@ -28,6 +30,13 @@ export function missingVoiceOwners(
   };
 }
 
+/** "create: Task · Title" as "Adds Task · Title"; a tool's name loses its underscores. */
+const changeText = (entry: string) =>
+  entry
+    .replace(/^create: /, 'Adds ')
+    .replace(/^update: /, 'Updates ')
+    .replace(/^[a-z0-9]+(_[a-z0-9]+)+$/, plainName);
+
 export function VoiceDefinition({
   definition,
   disclosure,
@@ -37,85 +46,38 @@ export function VoiceDefinition({
   disclosure?: CustomerDisclosure;
   warnings?: FeatureBuildProblem[];
 }) {
-  const { voice, language, instructions, knowledge } = definition;
   const access =
     disclosure &&
     ([
-      ['Matches', disclosure.match],
+      ['Finds people by', disclosure.match],
       ['Can hear', disclosure.hear],
-      ['Can change or call', disclosure.change],
-      ['Accounts', disclosure.accounts],
+      ['Can change', disclosure.change.map(changeText)],
+      ['Uses accounts of', disclosure.accounts],
     ] as const);
-  const settings = [
-    ['Outbound', voice.outboundGreeting],
-    ['Voice', voice.voice],
-    ['Speaking style', voice.style],
-    ['Writing style', definition.text.style],
-  ] as const;
   return (
     <>
-      <ReviewFields>
-        <dt>Instructions</dt>
-        <dd className="whitespace-pre-wrap" dir="auto">
-          <Instructions text={instructions} />
-        </dd>
-        <dt>Language</dt>
-        <dd dir="auto">{language}</dd>
-        <dt>Recording</dt>
-        <dd>{voice.record ? 'On when available' : 'Off'}</dd>
-      </ReviewFields>
-      <details className="text-sm space-y-2">
-        <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
-          Greeting and settings
-        </summary>
-        <ReviewFields>
-          <dt>Greeting</dt>
-          <dd dir="auto">{voice.greeting}</dd>
-          {settings.map(([label, value]) =>
-            value ? (
-              <Fragment key={label}>
-                <dt>{label}</dt>
-                <dd dir="auto">{value}</dd>
-              </Fragment>
+      <VoiceSays definition={definition} />
+      {access && (
+        <Group title="What a caller can reach">
+          {access.map(([label, entries]) =>
+            entries.length ? (
+              <Fact key={label} label={label}>
+                <ul className="flex flex-col gap-1">
+                  {[...new Set(entries)].map((entry) => (
+                    <li key={entry} className="wrap-anywhere">
+                      <bdi>{entry}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              </Fact>
             ) : null,
           )}
-          {knowledge && (
-            <>
-              <dt>Knowledge</dt>
-              <dd dir="auto" className="whitespace-pre-wrap">
-                {knowledge}
-              </dd>
-            </>
-          )}
-          <dt>Call length</dt>
-          <dd>Up to {voice.maxSeconds} seconds</dd>
-        </ReviewFields>
-      </details>
-      {access && (
-        <section className="space-y-2 text-sm">
-          <h3 className="font-medium">What a caller or sender can access</h3>
-          <ReviewFields>
-            {access.map(([label, entries]) =>
-              entries.length ? (
-                <Fragment key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <ul className="space-y-1">
-                      {[...new Set(entries)].map((entry) => (
-                        <li key={entry}>
-                          <bdi>{entry}</bdi>
-                        </li>
-                      ))}
-                    </ul>
-                  </dd>
-                </Fragment>
-              ) : null,
-            )}
-          </ReviewFields>
           {disclosure.calls && (
-            <p>Jobs can place calls through this agent. Anyone who answers has the same access.</p>
+            <Fact label="Calls it places">
+              Automations can call people through this agent. Anyone who answers can reach the same.
+            </Fact>
           )}
-        </section>
+        </Group>
       )}
       {warnings.length > 0 && (
         <details className="text-sm">
@@ -133,6 +95,56 @@ export function VoiceDefinition({
         </details>
       )}
     </>
+  );
+}
+
+/** What an agent says and how, each in a plain row. */
+export function VoiceSays({ definition }: { definition: VoiceAgentDefinition }) {
+  const { voice, language, instructions, knowledge, text, actions } = definition;
+  const optional = [
+    ['When it calls', voice.outboundGreeting && `“${voice.outboundGreeting}”`],
+    ['Voice', voice.voice],
+    ['Speaking style', voice.style],
+    ['Writing style', text.style],
+  ] as const;
+  return (
+    <Group title="What it says">
+      <Fact label="Greeting">
+        <p dir="auto" className="wrap-anywhere">
+          “{voice.greeting}”
+        </p>
+      </Fact>
+      <Fact label="Instructions">
+        <Clamped text={instructions} />
+      </Fact>
+      {knowledge ? (
+        <Fact label="Knows">
+          <Clamped text={knowledge} />
+        </Fact>
+      ) : null}
+      <Fact label="Language">{languageText(language)}</Fact>
+      {optional.map(([label, value]) =>
+        value ? (
+          <Fact key={label} label={label}>
+            <p dir="auto" className="wrap-anywhere">
+              {value}
+            </p>
+          </Fact>
+        ) : null,
+      )}
+      {actions.length ? (
+        <Fact label="Can do">
+          <ul className="flex flex-col gap-1">
+            {actionSentences(actions).map((sentence) => (
+              <li key={sentence} dir="auto" className="wrap-anywhere">
+                {sentence}
+              </li>
+            ))}
+          </ul>
+        </Fact>
+      ) : null}
+      <Fact label="Calls">{callsText(voice)}</Fact>
+    </Group>
   );
 }
 

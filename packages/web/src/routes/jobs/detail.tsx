@@ -1,48 +1,51 @@
-import type { JobActionView, JobDetail, JobRunView } from '@retainer/shared';
+import { RetainerApiError } from '@retainer/sdk';
+import type { JobActionView, JobDetail, JobQuestion, JobRunView } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
-import { CircleAlert, Flag, Play, Sparkles } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { ChevronDown, Ellipsis } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   Badge,
   Button,
   Loading,
+  Menu,
+  MenuAction,
+  MenuSeparator,
   Notice,
   Page,
-  RecordLink,
-  Stack,
-  Timeline,
-  TimelineItem,
 } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
-import { AutomationManagement } from '../automations/manage.js';
-import { AutomationLink } from '../automations/page.js';
+import { changeLabel, useAutomationChanges } from '../automations/manage.js';
 import { WhatsAppDelivery } from '../events/whatsapp-delivery.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
-import { JobAccess } from './approval.js';
+import { DoneStrip, linkClass, StatusLine, Strip } from './decision.js';
+import { JobDialog } from './dialog.js';
+import { PlanCode, VersionGroups } from './how.js';
 import { jobsKey, useJobWords } from './model.js';
 import {
   actionErrorText,
   actionText,
   callText,
+  didText,
+  endedJobText,
+  focusWords,
   lastRunText,
+  planFocus,
   stateReasonText,
+  usageText,
+  versionRows,
+  weekdayText,
+  whenText,
   wokeText,
 } from './plain.js';
 import { JobStartWindow, jobTimingCopy } from './start-window.js';
 import { isLive, JobStateBadge } from './state.js';
-
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-function JobTime({ value }: { value: string }) {
-  return <time dateTime={value}>{date.format(new Date(value))}</time>;
-}
 
 export function JobPage() {
   const { jobId } = useParams({ from: '/jobs/$jobId' });
@@ -84,12 +87,16 @@ export function JobPage() {
 
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
   const { session } = useWorkspace();
-  const [noteOpen, setNoteOpen] = useState(false);
-  const reuse = useStartChat();
-  const reschedule = useStartChat();
-  const canReuse = job.canMakeReusable && session.agentAvailable;
+  const navigate = useNavigate();
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: queryKey.slice(0, -1) });
+  const reuse = useStartChat();
+  const reschedule = useStartChat();
+  const [writing, setWriting] = useState(false);
+  const [sent, setSent] = useState<string>();
+  const [stopping, setStopping] = useState(false);
+  const menu = useRef<HTMLButtonElement>(null);
+  const changes = useAutomationChanges({ kind: 'job', id: job.id }, job.endedAt);
   const control = useMutation({
     mutationFn: (action: 'stop' | 'retry' | 'acknowledge') => {
       if (action === 'acknowledge') return api.acknowledgeMissedJobStart(job.id);
@@ -100,245 +107,309 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       void refresh();
     },
   });
+  // An answered question leaves the job at once; it stays here so the answer can be taken back.
+  const [asked, setAsked] = useState<JobQuestion | null>(job.question);
+  if (job.question && job.question.id !== asked?.id) setAsked(job.question);
+  const [answered, setAnswered] = useState<string>();
+  const question = asked && (job.question || answered === asked.id) ? asked : null;
+
+  const now = new Date();
   const live = isLive(job);
   const timing = jobTimingCopy();
   const missed = job.startStatus === 'missed_start';
+  const notStarted = !!job.startAt && job.runsStarted === 0;
   const canReschedule =
     job.canManageSchedule &&
     job.runsStarted === 0 &&
     (missed || job.stateReason === 'person_stopped') &&
     session.agentAvailable;
   const canAcknowledge = job.canManageSchedule && missed && !job.missedStartAcknowledgedAt;
-  const { tools } = useJobWords();
-  const noun = job.limits.maxSends > 0 ? 'send' : null;
-  const liveControls =
-    job.canControl && live ? (
-      <div className="flex flex-wrap gap-2">
-        {job.state === 'stuck' ? (
-          <Button
-            touch
-            variant="primary"
-            disabled={control.isPending}
-            onClick={() => control.mutate('retry')}
-          >
-            Retry job
-          </Button>
-        ) : null}
-        <Button
-          touch
-          variant="outline"
-          disabled={control.isPending}
-          onClick={() => control.mutate('stop')}
-        >
-          {job.startAt && job.runsStarted === 0 ? timing.cancel : 'Stop this job'}
-        </Button>
-      </div>
-    ) : null;
-  const scheduleControls =
-    canReschedule || canAcknowledge ? (
-      <div className="flex flex-wrap gap-2">
-        {canReschedule && (
-          <Button
-            touch
-            variant="primary"
-            disabled={reschedule.isPending}
-            onClick={() =>
-              reschedule.mutate(
-                `Help me schedule my one-off job ${job.id} again. Read its owner-visible goal with get_automation. Confirm the target and ask for a new time, then prepare a fresh one-off draft for review. Leave the original job alone.`,
-              )
-            }
-          >
-            {timing.newTime}
-          </Button>
-        )}
-        {canAcknowledge && (
-          <Button
-            touch
-            variant="outline"
-            disabled={control.isPending}
-            onClick={() => control.mutate('acknowledge')}
-          >
-            {timing.acknowledge}
-          </Button>
-        )}
-      </div>
-    ) : null;
+  const canReuse = job.canMakeReusable && session.agentAvailable;
+  const canStop = job.canControl && live;
+  const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
+  const title = job.focus ? (job.focus.label ?? 'Untitled record') : job.name;
+  const { automationPlanId, voiceId, focus } = job;
+  const stopLabel = notStarted ? timing.cancel : 'Stop this job';
+  const fact = !live
+    ? missed
+      ? null
+      : endedJobText(job, now).when
+    : job.question
+      ? 'Waiting for your answer'
+      : job.state !== 'stuck' && job.timer
+        ? `Next look ${weekdayText(job.timer.at, now)}`
+        : null;
+  const error = control.error ?? reuse.error ?? reschedule.error;
+  const hasMenu =
+    !!focus || !!automationPlanId || !!voiceId || canStop || canReuse || removals.length > 0;
   return (
     <Page
       breadcrumbs={
         <AutomationBreadcrumbs
-          planId={job.automationPlanId}
+          planId={automationPlanId}
           planName={job.name}
-          current={job.focus?.label ?? 'Job'}
+          current={focus?.label ?? job.name}
         />
       }
-      title={job.focus ? (job.focus.label ?? 'Untitled record') : job.name}
-      {...(job.description ? { description: job.description } : {})}
-      actions={job.startAt ? undefined : liveControls}
-    >
-      <Stack>
-        <AutomationManagement
-          target={{ kind: 'job', id: job.id }}
-          actions={['archive', 'delete']}
-          resourceRevision={job.endedAt}
-        />
-        {(control.error || reuse.error || reschedule.error) && (
-          <Notice error>{(control.error ?? reuse.error ?? reschedule.error)?.message}</Notice>
-        )}
-        <dl className="grid rounded-xl border border-border p-4 gap-x-4 gap-y-2 text-sm grid-cols-[max-content_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0">
-          <dt className="font-medium">Status</dt>
-          <dd className="space-y-1">
-            <JobStateBadge {...job} />
-            {missed ? (
-              <p>{timing.missedExplanation}</p>
-            ) : stateReasonText(job) ? (
-              <p className="break-words">{stateReasonText(job)}</p>
-            ) : null}
-          </dd>
-          {job.startAt && (
-            <>
-              <dt className="font-medium">{timing.timing}</dt>
-              <dd>
-                <JobStartWindow startAt={job.startAt} />
-              </dd>
-            </>
-          )}
-          {live && job.state !== 'stuck' && job.timer ? (
-            <>
-              <dt className="font-medium">Next look</dt>
-              <dd className="break-words">
-                <JobTime value={job.timer.at} /> · {job.timer.reason}
-              </dd>
-            </>
+      title={title}
+      description={
+        <StatusLine>
+          <JobStateBadge {...job} />
+          {automationPlanId ? (
+            <span>
+              in{' '}
+              <Link
+                className={linkClass}
+                to="/jobs/plans/$planId"
+                params={{ planId: automationPlanId }}
+                search={{}}
+              >
+                <bdi>{job.name}</bdi>
+              </Link>
+            </span>
+          ) : focus ? (
+            <span>
+              <bdi>{job.name}</bdi>
+            </span>
           ) : null}
-          {job.voiceId && (
-            <>
-              <dt className="font-medium">Voice</dt>
-              <dd>
-                <AutomationLink
-                  target={{ kind: 'voice_agent', id: job.voiceId }}
-                  className="inline-flex items-center underline pointer-coarse:min-h-11"
+          {fact ? <span>{fact}</span> : null}
+        </StatusLine>
+      }
+      titleActions={
+        <fieldset className="flex items-center justify-end gap-1">
+          <legend className="sr-only">Job actions</legend>
+          {canStop ? (
+            <Button touch aria-expanded={writing} onClick={() => setWriting(!writing)}>
+              Send a note
+            </Button>
+          ) : null}
+          {hasMenu ? (
+            <Menu
+              label="More job actions"
+              align="end"
+              trigger={
+                <Button ref={menu} size="icon" variant="ghost" aria-label="More job actions" touch>
+                  <Ellipsis size={18} aria-hidden />
+                </Button>
+              }
+            >
+              {focus ? (
+                <MenuAction
+                  onSelect={() => void navigate({ to: '/r/$id', params: { id: focus.id } })}
+                >
+                  Open {focus.label ?? 'record'}
+                </MenuAction>
+              ) : null}
+              {automationPlanId ? (
+                <MenuAction
+                  onSelect={() =>
+                    void navigate({
+                      to: '/jobs/plans/$planId',
+                      params: { planId: automationPlanId },
+                      search: { tab: 'how' },
+                    })
+                  }
+                >
+                  How it works
+                </MenuAction>
+              ) : null}
+              {voiceId ? (
+                <MenuAction
+                  onSelect={() =>
+                    void navigate({ to: '/voice-agents/$id', params: { id: voiceId } })
+                  }
                 >
                   Voice settings
-                </AutomationLink>
-              </dd>
-            </>
-          )}
-          {job.outcome ? (
-            <>
-              <dt className="font-medium">Outcome</dt>
-              <dd className="break-words">{job.outcome}</dd>
-            </>
+                </MenuAction>
+              ) : null}
+              {canReuse ? (
+                <MenuAction
+                  disabled={reuse.isPending}
+                  onSelect={() =>
+                    reuse.mutate(
+                      `Help me make my one-off job ${job.id} reusable. Read the automations guide and my job’s reuse context. Show me the generalized title and goal for approval before you prepare a shared draft.`,
+                    )
+                  }
+                >
+                  Make reusable
+                </MenuAction>
+              ) : null}
+              {(canStop || removals.length > 0) &&
+              (focus || automationPlanId || voiceId || canReuse) ? (
+                <MenuSeparator />
+              ) : null}
+              {canStop ? (
+                <MenuAction destructive onSelect={() => setStopping(true)}>
+                  {stopLabel}…
+                </MenuAction>
+              ) : null}
+              {removals.map((option) => (
+                <MenuAction
+                  key={option.action}
+                  destructive={option.action === 'delete'}
+                  disabled={changes.pending}
+                  onSelect={() => changes.run(option)}
+                >
+                  {changeLabel(option)}
+                </MenuAction>
+              ))}
+            </Menu>
           ) : null}
-          {job.focus ? (
-            <>
-              <dt className="font-medium">Record</dt>
-              <dd className="min-w-0">
-                <RecordLink id={job.focus.id}>{job.focus.label ?? 'Untitled record'}</RecordLink>
-              </dd>
-            </>
-          ) : null}
-          <dt className="font-medium">{job.startAt ? timing.requested : 'Started'}</dt>
-          <dd>
-            <JobTime value={job.startedAt} />
-          </dd>
-          <dt className="font-medium">Usage</dt>
-          <dd>
-            {job.runsStarted} of {job.limits.maxRuns} runs
-            {noun
-              ? `, ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? 'messages or calls' : 'messages'}`
-              : ''}
-          </dd>
-        </dl>
-        {job.startAt && (liveControls ?? scheduleControls)}
-        {canReuse && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Create a shared automation from this one-time job.
-            </p>
+        </fieldset>
+      }
+    >
+      {stopping ? (
+        <JobDialog
+          title={`${stopLabel}?`}
+          pending={false}
+          onClose={() => setStopping(false)}
+          returnFocus={menu.current}
+        >
+          <p className="text-sm">
+            The agent stops working on {focus ? <bdi>{title}</bdi> : 'this job'}. Anything it
+            already sent stays sent. You can’t undo this.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button touch autoFocus onClick={() => setStopping(false)}>
+              Cancel
+            </Button>
             <Button
               touch
-              disabled={reuse.isPending}
+              variant="destructive"
+              onClick={() => {
+                setStopping(false);
+                control.mutate('stop');
+              }}
+            >
+              {stopLabel}
+            </Button>
+          </div>
+        </JobDialog>
+      ) : null}
+      {error ? <Notice error>{error.message}</Notice> : null}
+      {changes.feedback}
+      {question ? (
+        <AgentQuestionCard
+          key={question.id}
+          inline
+          item={question}
+          writable={canMutate(session)}
+          onAnswered={() => {
+            setAnswered(question.id);
+            void refresh();
+            void client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] });
+          }}
+          onWithdrawn={() => {
+            setAnswered(undefined);
+            void refresh();
+            void client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] });
+          }}
+        />
+      ) : null}
+      {live && job.state === 'stuck' ? (
+        <Strip title="It stopped trying" text={stateReasonText(job)}>
+          {job.canControl ? (
+            <Button
+              touch
+              variant="primary"
+              disabled={control.isPending}
+              onClick={() => control.mutate('retry')}
+            >
+              Retry
+            </Button>
+          ) : null}
+        </Strip>
+      ) : null}
+      {missed || canReschedule ? (
+        <Strip
+          title={missed ? 'It never started' : 'Cancelled before it started'}
+          text={missed ? timing.missedExplanation : 'Schedule it again to review a new time.'}
+        >
+          {canAcknowledge ? (
+            <Button
+              touch
+              disabled={control.isPending}
+              onClick={() => control.mutate('acknowledge')}
+            >
+              {timing.acknowledge}
+            </Button>
+          ) : null}
+          {canReschedule ? (
+            <Button
+              touch
+              variant="primary"
+              disabled={reschedule.isPending}
               onClick={() =>
-                reuse.mutate(
-                  `Help me make my one-off job ${job.id} reusable. Read the automations guide and my job’s reuse context. Show me the generalized title and goal for approval before you prepare a shared draft.`,
+                reschedule.mutate(
+                  `Help me schedule my one-off job ${job.id} again. Read its owner-visible goal with get_automation. Confirm the target and ask for a new time, then prepare a fresh one-off draft for review. Leave the original job alone.`,
                 )
               }
             >
-              <Sparkles size={15} aria-hidden />
-              {reuse.isPending ? 'Opening chat…' : 'Make reusable'}
+              {timing.newTime}
             </Button>
-          </div>
-        )}
-
-        <details className="text-sm">
-          <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
-            What this job does
-          </summary>
-          <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
-            <dt className="font-medium">Instructions</dt>
-            <dd dir="auto" className="whitespace-pre-wrap break-words">
-              {job.goal}
-            </dd>
-            <dt className="font-medium">Finished when</dt>
-            <dd className="break-words">{job.completionCriteria}</dd>
-            <dt className="font-medium">Access</dt>
-            <dd className="min-w-0 break-words">
-              <JobAccess access={job.access} />
-            </dd>
-          </dl>
-        </details>
-        {job.question && (
-          <AgentQuestionCard
-            key={job.question.id}
-            inline
-            item={job.question}
-            writable={canMutate(session)}
-            onAnswered={() => {
-              void refresh();
-              void client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] });
-            }}
-          />
-        )}
-        {job.canControl && live ? (
-          <details className="text-sm" onToggle={(event) => setNoteOpen(event.currentTarget.open)}>
-            <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
-              Send a note to this job
-            </summary>
-            <JobNote jobId={job.id} expanded={noteOpen} onSent={refresh} />
-          </details>
+          ) : null}
+        </Strip>
+      ) : null}
+      {writing && canStop ? (
+        <JobNote
+          job={job}
+          onSent={(receiptId) => {
+            setSent(receiptId);
+            setWriting(false);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {sent ? <SentNote key={sent} job={job} receiptId={sent} onUndone={refresh} /> : null}
+      {!automationPlanId && job.description ? (
+        <p dir="auto" className="max-w-[860px] text-[15px] leading-6 wrap-anywhere">
+          {job.description}
+        </p>
+      ) : null}
+      <JobStory job={job} queryKey={queryKey} refresh={refresh} now={now} />
+      {!automationPlanId ? <OneOffHow job={job} /> : null}
+      {changes.history}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
+        <p className="text-muted-foreground">{usageText(job, now)}</p>
+        {focus ? (
+          <Link className={linkClass} to="/r/$id" params={{ id: focus.id }}>
+            {focus.label ? (
+              <span>
+                <bdi>{focus.label}</bdi>’s record
+              </span>
+            ) : (
+              'Open record'
+            )}
+          </Link>
         ) : null}
-        <JobStory job={job} queryKey={queryKey} refresh={refresh} tools={tools} />
-      </Stack>
+      </div>
     </Page>
   );
 }
 
-function JobNote({
-  jobId,
-  expanded,
-  onSent,
-}: {
-  jobId: string;
-  expanded: boolean;
-  onSent: () => Promise<void>;
-}) {
+/** When the agent reads a note sent now. */
+const noteTiming = (job: JobDetail) =>
+  job.state === 'stuck'
+    ? 'The agent reads it after a retry.'
+    : job.startAt && job.runsStarted === 0
+      ? 'The agent reads it when the job starts.'
+      : job.state === 'running'
+        ? 'The agent reads it as soon as its current run ends.'
+        : 'The agent reads it right away.';
+
+function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) => void }) {
   const id = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
   const request = useRef<{ text: string; key: string } | null>(null);
   const note = useMutation({
     mutationFn: ({ text, key }: { text: string; key: string }) =>
-      api.deliverToJob(jobId, text, key),
-    onSuccess: () => {
-      request.current = null;
-      setText('');
-      void onSent();
-    },
+      api.deliverToJob(job.id, text, key),
+    onSuccess: ({ receiptId }) => onSent(receiptId),
   });
+  useEffect(() => box.current?.focus(), []);
   usePageShortcuts(
-    !expanded || note.isPending
-      ? undefined
-      : { label: 'Job', entries: [['Send note', SUBMIT_SHORTCUT]] },
+    note.isPending ? undefined : { label: 'Job', entries: [['Send note', SUBMIT_SHORTCUT]] },
   );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -349,13 +420,15 @@ function JobNote({
     note.mutate(request.current);
   };
   return (
-    <form className="grid gap-2" onSubmit={submit}>
+    <form className="flex flex-col gap-2 rounded-xl border border-border p-4" onSubmit={submit}>
       <label className="text-sm font-medium" htmlFor={id}>
-        Tell the job something new
+        Tell the agent something new
       </label>
       <textarea
+        ref={box}
         id={id}
-        className="min-h-20 rounded-md border border-border bg-background p-2 text-sm"
+        dir="auto"
+        className="min-h-20 rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
         maxLength={4000}
         required
         disabled={note.isPending}
@@ -363,100 +436,218 @@ function JobNote({
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={submitOnShortcut}
       />
-      <Button
-        touch
-        variant="primary"
-        type="submit"
-        className="w-fit"
-        shortcut={SUBMIT_SHORTCUT}
-        tooltipSide="right"
-        disabled={note.isPending || !text.trim()}
-      >
-        Send note
-      </Button>
-      {note.error ? (
-        <Notice error>{note.error.message}</Notice>
-      ) : note.isSuccess ? (
-        <Notice>Note sent</Notice>
-      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{noteTiming(job)}</p>
+        <Button
+          touch
+          variant="primary"
+          type="submit"
+          shortcut={SUBMIT_SHORTCUT}
+          disabled={note.isPending || !text.trim()}
+        >
+          Send note
+        </Button>
+      </div>
+      {note.error ? <Notice error>{note.error.message}</Notice> : null}
     </form>
   );
 }
 
-/** Why a run failed, in words. */
-function failureText(run: JobRunView) {
-  if (run.state === 'leased') return 'Running now';
+function SentNote({
+  job,
+  receiptId,
+  onUndone,
+}: {
+  job: JobDetail;
+  receiptId: string;
+  onUndone: () => Promise<void>;
+}) {
+  const [timing] = useState(() => noteTiming(job));
+  const undo = useMutation({
+    mutationFn: () => api.withdrawJobNote(job.id, receiptId),
+    onSuccess: onUndone,
+  });
+  if (undo.isSuccess) return <DoneStrip>Note taken back. The agent won’t read it.</DoneStrip>;
+  const read = undo.error instanceof RetainerApiError && undo.error.status === 409;
+  return (
+    <DoneStrip
+      undo={
+        read ? undefined : { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
+      }
+    >
+      Note sent. {read ? 'The agent already read it.' : timing}
+    </DoneStrip>
+  );
+}
+
+/** A one-off job has no automation page, so how it works is said here. */
+function OneOffHow({ job }: { job: JobDetail }) {
+  const { session } = useWorkspace();
+  const { objects, tools } = useJobWords();
+  const [open, setOpen] = useState(false);
+  const plan = useQuery({
+    queryKey: [...jobsKey(session.workspace.id), 'plan', job.planId],
+    queryFn: ({ signal }) => api.jobPlan(job.planId, signal),
+    enabled: open,
+    retry: false,
+  });
+  const version = plan.data?.versions.find(({ id }) => id === job.versionId);
+  return (
+    <Fold
+      summary="How it works"
+      onToggle={setOpen}
+      className="max-w-[860px] text-sm font-medium text-foreground"
+    >
+      {version ? (
+        <div className="flex flex-col gap-8 pt-4 font-normal">
+          <VersionGroups
+            rows={versionRows(version, {
+              objects,
+              tools,
+              focus: focusWords(objects, planFocus(version, [], objects)),
+              member: job.startedBy.type === 'user' ? (job.startedBy.name ?? undefined) : undefined,
+            })}
+          />
+          <PlanCode source={version.source} />
+        </div>
+      ) : plan.error ? (
+        <p dir="auto" className="whitespace-pre-line pt-2 font-normal text-muted-foreground">
+          {job.goal}
+        </p>
+      ) : (
+        <Loading>Loading how it works…</Loading>
+      )}
+    </Fold>
+  );
+}
+
+/** A quiet "What the agent did ⌄" row that opens in place. */
+export function Fold({
+  summary,
+  open = false,
+  onToggle,
+  className = 'text-sm',
+  children,
+}: {
+  summary: string;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      className={`group ${className}`}
+      open={open || undefined}
+      onToggle={(event) => onToggle?.(event.currentTarget.open)}
+    >
+      <summary className="inline-flex w-fit cursor-pointer list-none items-center gap-1 font-medium text-secondary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        {summary}
+        <ChevronDown size={14} aria-hidden className="group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** Why a run has no ending yet, in words. */
+function unsettledText(run: JobRunView) {
+  if (run.state === 'leased') return 'Working on it now';
   if (run.state === 'retry_due') return 'Failed once. It tries again soon.';
   if (run.state === 'fenced') return 'Cut short when the job was stopped or changed';
-  if (run.state === 'failed') return 'This run failed';
-  return null;
+  return 'This run failed';
 }
 
-/** How a run ended, in words, with the next look and its reason. */
-function RunEnding({ run }: { run: JobRunView }) {
-  const ending = run.ending;
-  const last = lastRunText(run.finalReason);
-  if (!ending || run.state !== 'settled') {
-    const failed = failureText(run);
-    return failed ? <p className="text-muted-foreground">{failed}</p> : null;
-  }
-  if (run.settledState === 'stopped')
-    return (
-      <p className="break-words">
-        <span className="font-medium">Stopped:</span> its record matches the plan’s stop rule.
-      </p>
-    );
+/** How a run ended, as a bullet; nothing when it just waits. */
+function endingText(run: JobRunView): string | null {
+  const { ending } = run;
+  if (!ending || run.state !== 'settled') return unsettledText(run);
+  const last = lastRunText(run.finalReason) ?? '';
+  if (run.settledState === 'stopped') return 'Stopped: its record matches the stop rule';
+  if (ending.kind === 'ask') return `Asked: ${ending.question}${last}`;
   if (ending.kind === 'finish')
-    return run.settledState && run.settledState !== 'done' && run.settledState !== 'expired' ? (
-      <p className="break-words">
-        <span className="font-medium">Meant to finish</span> ({ending.outcome}), but news had
-        arrived, so it runs again.
-      </p>
-    ) : (
-      <p className="break-words">
-        <span className="font-medium">Finished:</span> {ending.outcome}
-        {last}
-      </p>
-    );
-  const next = ending.next ? (
-    <>
-      {' '}
-      Next look <JobTime value={ending.next.at} />: {ending.next.reason}
-    </>
-  ) : ending.kind === 'ask' ? (
-    ' It waits for the answer and checks back later.'
-  ) : (
-    ' It waits for news.'
-  );
-  if (ending.kind === 'ask')
-    return (
-      <p className="break-words">
-        <span className="font-medium">Asked a person:</span> {ending.question}
-        {next}
-        {last}
-      </p>
-    );
+    return run.settledState && run.settledState !== 'done' && run.settledState !== 'expired'
+      ? `Meant to finish (${ending.outcome}), but news had arrived, so it runs again`
+      : `Finished: ${ending.outcome}${last}`;
+  return last.trim() || null;
+}
+
+/** One step of the story: a dot on a line, when, what, and its bullets. */
+function Step({
+  when,
+  title,
+  tone = 'done',
+  children,
+}: {
+  when: string;
+  title: string;
+  tone?: 'done' | 'next' | 'failed';
+  children?: ReactNode;
+}) {
   return (
-    <p className="break-words">
-      <span className="font-medium">Waits.</span>
-      {next}
-      {last}
-    </p>
+    <li className="group/step relative grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 pb-6 text-sm last:pb-0">
+      <span
+        aria-hidden
+        className="absolute inset-y-0 start-[5px] top-3 w-px bg-border group-last/step:hidden"
+      />
+      <span
+        aria-hidden
+        className={`relative mt-1 size-[11px] rounded-full ${tone === 'next' ? 'border border-dashed border-foreground bg-background' : tone === 'failed' ? 'bg-destructive' : 'bg-foreground'}`}
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="text-xs text-muted-foreground">{when}</p>
+        <h3
+          dir="auto"
+          className={`font-medium wrap-anywhere ${tone === 'next' ? 'text-secondary-foreground' : ''}`}
+        >
+          {title}
+        </h3>
+        {children}
+      </div>
+    </li>
   );
 }
 
-/** One record's story: each run with what woke it, what it did, and how it ended. */
+/** What comes next: an answer, a start time, or the next look. */
+function NextStep({ job, now }: { job: JobDetail; now: Date }) {
+  if (!isLive(job) || job.state === 'stuck') return null;
+  if (job.question)
+    return (
+      <Step tone="next" when="Now" title="Waiting for your answer">
+        <p className="text-muted-foreground">The agent continues once you answer.</p>
+      </Step>
+    );
+  if (job.startAt && job.runsStarted === 0)
+    return (
+      <Step tone="next" when={`Starts · ${whenText(job.startAt.at, now)}`} title="First look">
+        <div className="text-muted-foreground">
+          <JobStartWindow startAt={job.startAt} />
+        </div>
+      </Step>
+    );
+  if (job.state === 'running' || !job.timer) return null;
+  return (
+    <Step tone="next" when={`Next look · ${weekdayText(job.timer.at, now)}`} title="Looks again">
+      <p dir="auto" className="text-muted-foreground wrap-anywhere">
+        {job.timer.reason}
+      </p>
+    </Step>
+  );
+}
+
+/** What happened, newest first: what comes next, then each run and what it did. */
 function JobStory({
   job,
   queryKey,
   refresh,
-  tools,
+  now,
 }: {
   job: JobDetail;
   queryKey: readonly string[];
   refresh: () => Promise<void>;
-  tools: readonly { operation: string; label: string }[];
+  now: Date;
 }) {
+  const { tools } = useJobWords();
   const runs = useInfiniteQuery({
     queryKey: [...queryKey, 'runs'],
     queryFn: ({ pageParam, signal }) =>
@@ -473,10 +664,16 @@ function JobStory({
   const byRun = new Map<string, JobActionView[]>();
   for (const action of actions.data?.pages.flatMap(({ items }) => items) ?? [])
     byRun.set(action.runId, [action, ...(byRun.get(action.runId) ?? [])]);
-  const sweep = !!job.focus;
+  const ended = job.endedAt && job.startStatus !== 'missed_start' ? endedJobText(job, now) : null;
+  // The last run's own ending already says how a finished job ended.
+  const latest = runRows[0];
+  const endedByRun =
+    job.state === 'done' &&
+    latest?.ending?.kind === 'finish' &&
+    (!latest.settledState || latest.settledState === 'done');
   return (
-    <section className="space-y-3" aria-label="Story">
-      <h2 className="font-semibold">Story</h2>
+    <section className="flex flex-col gap-4" aria-label="What happened">
+      <h2 className="text-base font-semibold">What happened</h2>
       {runs.error ? (
         <QueryError
           error={runs.error}
@@ -493,96 +690,170 @@ function JobStory({
           retrying={actions.isFetching}
         />
       ) : null}
-      {runs.data && !runRows.length ? (
+      <ol aria-label="Runs" className="flex flex-col">
+        <NextStep job={job} now={now} />
+        {ended && job.endedAt && !endedByRun ? (
+          <Step when={whenText(job.endedAt, now)} title={ended.when.split(' ')[0] ?? ''}>
+            <p dir="auto" className="text-muted-foreground wrap-anywhere">
+              {ended.reason}
+            </p>
+          </Step>
+        ) : null}
+        {runRows.map((run, index) => (
+          <RunStep
+            key={run.id}
+            jobId={job.id}
+            run={run}
+            actions={byRun.get(run.id) ?? []}
+            // The next look is said above for the latest run.
+            next={index > 0 || !job.timer}
+            sweep={!!job.focus}
+            tools={tools}
+            refresh={refresh}
+            now={now}
+          />
+        ))}
+      </ol>
+      {runs.data && !runRows.length && !(job.startAt && isLive(job)) ? (
         <p className="text-sm text-muted-foreground">
-          {job.startAt
-            ? isLive(job)
-              ? jobTimingCopy().noRunsYet
-              : jobTimingCopy().neverRan
-            : 'No runs yet. The first run starts soon.'}
+          {job.startAt ? jobTimingCopy().neverRan : 'No runs yet. The first run starts soon.'}
         </p>
       ) : null}
-      <Timeline label="Runs">
-        {runRows.map((run) => {
-          const done = byRun.get(run.id) ?? [];
-          return (
-            <TimelineItem
-              key={run.id}
-              icon={
-                run.state === 'failed' ? CircleAlert : run.ending?.kind === 'finish' ? Flag : Play
-              }
-              tone={run.state === 'failed' ? 'error' : 'neutral'}
-            >
-              <p>
-                <span className="font-medium">Run {run.number}</span>
-                {' · '}
-                <JobTime value={run.claimedAt} />
-              </p>
-              <p className="text-muted-foreground">{wokeText(run.woke, { sweep })}</p>
-              {done.length ? (
-                <ul aria-label={`What run ${run.number} did`} className="space-y-1">
-                  {done.map((action) => (
-                    <li key={action.id} className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>{actionText(action, tools)}</span>
-                        {/* A call that was placed says how it went, not that placing it is done. */}
-                        {callText(action) ? (
-                          <span className="text-muted-foreground">{callText(action)}</span>
-                        ) : (
-                          <ActionStatus action={action} />
-                        )}
-                        {action.whatsapp && <WhatsAppDelivery delivery={action.whatsapp} />}
-                        {action.whatsapp?.eventId && (
-                          <Link
-                            className="inline-flex min-h-6 items-center underline"
-                            to="/e/$id"
-                            params={{ id: action.whatsapp.eventId }}
-                          >
-                            Open message
-                          </Link>
-                        )}
-                        {action.call?.eventId ? (
-                          <Link
-                            className="underline"
-                            to="/e/$id"
-                            params={{ id: action.call.eventId }}
-                          >
-                            Open call
-                          </Link>
-                        ) : null}
-                      </div>
-                      {action.status === 'failed' && actionErrorText(action.errorCode) ? (
-                        <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>
-                      ) : null}
-                      {action.status === 'unknown' && action.retryRequestHash ? (
-                        <ActionRetry jobId={job.id} action={action} refresh={refresh} />
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {run.logLine ? (
-                <p dir="auto" className="whitespace-pre-wrap break-words text-muted-foreground">
-                  {run.logLine}
-                </p>
-              ) : null}
-              <RunEnding run={run} />
-            </TimelineItem>
-          );
-        })}
-      </Timeline>
       {runs.hasNextPage || actions.hasNextPage ? (
-        <Button
-          disabled={runs.isFetchingNextPage || actions.isFetchingNextPage}
-          onClick={() => {
-            if (runs.hasNextPage) void runs.fetchNextPage();
-            if (actions.hasNextPage) void actions.fetchNextPage();
-          }}
-        >
-          {runs.hasNextPage ? 'Earlier runs' : 'Earlier actions'}
-        </Button>
+        <div>
+          <Button
+            touch
+            disabled={runs.isFetchingNextPage || actions.isFetchingNextPage}
+            onClick={() => {
+              if (runs.hasNextPage) void runs.fetchNextPage();
+              if (actions.hasNextPage) void actions.fetchNextPage();
+            }}
+          >
+            {runs.hasNextPage ? 'Earlier runs' : 'Earlier actions'}
+          </Button>
+        </div>
       ) : null}
     </section>
+  );
+}
+
+function RunStep({
+  jobId,
+  run,
+  actions,
+  next,
+  sweep,
+  tools,
+  refresh,
+  now,
+}: {
+  jobId: string;
+  run: JobRunView;
+  actions: JobActionView[];
+  next: boolean;
+  sweep: boolean;
+  tools: readonly { operation: string; label: string }[];
+  refresh: () => Promise<void>;
+  now: Date;
+}) {
+  const ending = endingText(run);
+  const bullets = [...didText(actions, tools), ...(ending ? [ending] : [])];
+  const wait = next && run.ending && run.ending.kind !== 'finish' ? run.ending.next : null;
+  return (
+    <Step
+      when={whenText(run.claimedAt, now)}
+      title={wokeText(run.woke, { sweep }) || `Run ${run.number}`}
+      tone={run.state === 'failed' ? 'failed' : 'done'}
+    >
+      {run.logLine ? (
+        <p dir="auto" className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+          {run.logLine}
+        </p>
+      ) : null}
+      {bullets.length ? (
+        <ul className="flex list-disc flex-col ps-4.5 text-muted-foreground">
+          {bullets.map((text) => (
+            <li key={text} dir="auto" className="wrap-anywhere">
+              {text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {actions.length || wait ? (
+        <div className="pt-1">
+          <Fold
+            summary="What the agent did"
+            // A send nobody can vouch for needs a decision, so it is never hidden.
+            open={actions.some(
+              ({ status, retryRequestHash }) => status === 'unknown' && !!retryRequestHash,
+            )}
+          >
+            {actions.length ? (
+              <ul aria-label={`What run ${run.number} did`} className="flex flex-col gap-2 pt-2">
+                {actions.map((action) => (
+                  <ToolStep
+                    key={action.id}
+                    jobId={jobId}
+                    action={action}
+                    tools={tools}
+                    refresh={refresh}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {wait ? (
+              <p dir="auto" className="pt-2 text-muted-foreground wrap-anywhere">
+                Then waited until {weekdayText(wait.at, now)}: {wait.reason}
+              </p>
+            ) : null}
+          </Fold>
+        </div>
+      ) : null}
+    </Step>
+  );
+}
+
+function ToolStep({
+  jobId,
+  action,
+  tools,
+  refresh,
+}: {
+  jobId: string;
+  action: JobActionView;
+  tools: readonly { operation: string; label: string }[];
+  refresh: () => Promise<void>;
+}) {
+  const call = callText(action);
+  return (
+    <li className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{actionText(action, tools)}</span>
+        {/* A call that was placed says how it went, not that placing it is done. */}
+        {call ? (
+          <span className="text-muted-foreground">{call}</span>
+        ) : (
+          <ActionStatus action={action} />
+        )}
+        {action.whatsapp && <WhatsAppDelivery delivery={action.whatsapp} />}
+        {action.whatsapp?.eventId && (
+          <Link className={linkClass} to="/e/$id" params={{ id: action.whatsapp.eventId }}>
+            Open message
+          </Link>
+        )}
+        {action.call?.eventId ? (
+          <Link className={linkClass} to="/e/$id" params={{ id: action.call.eventId }}>
+            Open call
+          </Link>
+        ) : null}
+      </div>
+      {action.status === 'failed' && actionErrorText(action.errorCode) ? (
+        <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>
+      ) : null}
+      {action.status === 'unknown' && action.retryRequestHash ? (
+        <ActionRetry jobId={jobId} action={action} refresh={refresh} />
+      ) : null}
+    </li>
   );
 }
 
@@ -619,6 +890,8 @@ function ActionRetry({
   return (
     <>
       <Button
+        touch
+        className="w-fit"
         disabled={retry.isPending || retry.isSuccess}
         onClick={() => dialog.current?.showModal()}
       >

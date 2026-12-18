@@ -2,6 +2,7 @@ import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
   type JobBulkPrepareInput,
+  type JobPlanVersion,
   type JobRecordAction,
   type PreparedJobBatch,
 } from '@retainer/shared';
@@ -13,19 +14,19 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Play, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
 import { ActionGroup, Button, Loading, Notice, Section } from '../../ui/index.js';
-import { Instructions } from '../agent/automation.js';
 import { byCursor } from '../state.js';
-import { JobAccess, otherAccounts } from './approval.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
+import { linkClass } from './decision.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './model.js';
-import { limitsText } from './plain.js';
+import { jobsKey, useVersionWords } from './model.js';
+import { shortLimitsText } from './plain.js';
 import { JobRow } from './state.js';
 
 const maxJobBatchSize = 50;
@@ -166,7 +167,7 @@ export function JobRecordStart({
   const jobs = jobCount === 1 ? 'job' : `${jobCount} jobs`;
   const updated =
     reviewChanged && !pending && !start.isError
-      ? 'Job details changed. Check the updated details above.'
+      ? 'This job changed. Check it again before you start it.'
       : undefined;
 
   return (
@@ -179,7 +180,7 @@ export function JobRecordStart({
       <div className="min-h-0 flex flex-col gap-4 overflow-y-auto p-1 -m-1">
         {start.data && review ? (
           <div className="space-y-3">
-            <JobBatchStarted receipt={start.data} records={review.evidence.records} />
+            <JobBatchStarted undoable receipt={start.data} records={review.evidence.records} />
             <ActionGroup className="justify-end">
               <Button touch type="button" onClick={onClose}>
                 Done
@@ -197,16 +198,7 @@ export function JobRecordStart({
               disabled={pending || start.isError}
               onSubmit={submit}
             >
-              <RecordJobSummary
-                evidence={review.evidence}
-                external={
-                  !!(
-                    version?.grantCeiling.calls ||
-                    version?.grantCeiling.messages ||
-                    version?.grantCeiling.tools.length
-                  )
-                }
-              />
+              <RecordJobSummary evidence={review.evidence} version={version} />
               {prepare.error && <Notice error>{prepare.error.message}</Notice>}
               {updated && <Notice>{updated}</Notice>}
               {start.error && <Notice error>{start.error.message}</Notice>}
@@ -233,6 +225,7 @@ export function JobRecordStart({
         ) : review ? (
           <JobBatchApproval
             evidence={review.evidence}
+            version={version}
             pending={pending}
             error={prepare.error ?? start.error}
             startLabel={approvalChanged ? 'Review again' : undefined}
@@ -304,67 +297,41 @@ function sameScope(previous: PreparedJobBatch, next: PreparedJobBatch) {
   return !!previous.scopeProof && scope(previous) === scope(next);
 }
 
+/** What the job does and whose account it uses, above the button that starts it. */
 function RecordJobSummary({
   evidence,
-  external,
+  version,
 }: {
   evidence: PreparedJobBatch;
-  external: boolean;
+  version: JobPlanVersion | undefined;
 }) {
-  const {
-    member,
-    access,
-    description,
-    goal,
-    limits,
-    completionCriteria,
-    name,
-    instructions,
-    source,
-  } = evidence;
-  const accounts = otherAccounts(
-    evidence.accounts.map((account) => account.label),
-    access,
-  );
+  const { member, accounts, description, goal, limits } = evidence;
+  const words = useVersionWords(version);
   return (
-    <div className="space-y-2 text-sm wrap-anywhere">
-      <div className="space-y-1 text-muted-foreground">
-        <p>
-          Runs as <bdi>{member.name}</bdi>
-          {accounts && (
-            <>
-              {' '}
-              · <bdi>{accounts}</bdi>
-            </>
-          )}
-        </p>
-        {external && <JobAccess access={access} />}
-      </div>
-      <details className="space-y-2">
-        <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
-          Job details
-        </summary>
-        <p dir="auto" className="font-medium">
-          {name}
-        </p>
-        <div dir="auto">
-          <Instructions text={description || goal} />
-        </div>
-        {!external && access.length > 0 && <JobAccess access={access} />}
-        {description && description !== goal && <p dir="auto">{goal}</p>}
-        <p>
-          Finished when <bdi>{completionCriteria}</bdi>
-        </p>
-        <p>{limitsText(limits)}</p>
-        {(source || instructions) && (
-          <details>
-            <summary className="w-fit cursor-pointer pointer-coarse:min-h-11">Plan code</summary>
-            <pre dir="ltr" className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-              {source ?? instructions}
-            </pre>
-          </details>
-        )}
-      </details>
+    <div className="flex flex-col gap-2 text-sm text-muted-foreground wrap-anywhere">
+      <p>
+        From <bdi>{member.name}</bdi>’s account
+        {accounts.length ? (
+          <>
+            {' ('}
+            <bdi>{accounts.map(({ label }) => label).join(', ')}</bdi>)
+          </>
+        ) : null}
+      </p>
+      <p dir="auto">
+        {description || goal} {shortLimitsText(limits, words.send)}{' '}
+        <Link
+          className={linkClass}
+          to="/jobs/plans/$planId"
+          params={{ planId: evidence.planId }}
+          search={{ tab: 'how' }}
+          target="_blank"
+        >
+          How it works
+        </Link>
+      </p>
+      {/* Who hears from it is decided here, so it is never only behind the link. */}
+      {words.abilities.length ? <p>{words.abilities.join(' ')}</p> : null}
     </div>
   );
 }

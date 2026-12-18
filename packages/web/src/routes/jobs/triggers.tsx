@@ -1,13 +1,14 @@
 import type { JobTrigger, JobTriggerSource } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
+import { linkClass } from './decision.js';
 import { jobsKey, useJobWords } from './model.js';
-import { blockedText, countOf, type JobObjects, triggerText } from './plain.js';
+import { blockedText, countOf, type JobObjects, startText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
 export const namesRecords = (source: JobTriggerSource) =>
@@ -33,27 +34,17 @@ export function TriggerMatches({
    */
   predict?: boolean;
 }) {
-  const { session } = useWorkspace();
-  const enabled = namesRecords(source) && canMutate(session);
-  const preview = useQuery({
-    // Under the jobs key: stopping jobs or approving a version changes what would start.
-    queryKey: [...jobsKey(session.workspace.id), 'trigger-preview', planId, source],
-    queryFn: () => api.previewJobTrigger(planId, source),
-    enabled,
-    retry: false,
-  });
-  if (!enabled || preview.isPending) return null;
+  const [open, setOpen] = useState(false);
+  const examples = useId();
+  const preview = useMatches(planId, source);
+  if (preview.fetchStatus === 'idle' && preview.isPending) return null;
+  if (preview.isPending) return <p className="text-sm text-muted-foreground">Counting matches…</p>;
   if (preview.error)
     return (
       <p className="text-sm text-destructive">Couldn’t count matches: {preview.error.message}</p>
     );
   const { matched, wouldStart, sample } = preview.data;
-  const objectId =
-    source.kind === 'schedule'
-      ? source.records?.objectTypeId
-      : source.kind === 'record_event'
-        ? source.focus?.objectTypeId
-        : source.objectTypeId;
+  const objectId = matchedObject(source);
   const names = sample.map(({ label }) => label ?? 'Untitled record');
   // Only a schedule starts jobs from what matches; the others wait for a change or a message.
   const starts =
@@ -63,18 +54,60 @@ export function TriggerMatches({
   return (
     <div className="text-sm text-muted-foreground">
       <p>
-        Matches {countOf(objects, objectId, matched)} now.{starts}
+        Matches {countOf(objects, objectId, matched)} now.{starts}{' '}
+        {names.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={examples}
+            className={linkClass}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? 'Hide examples' : 'See examples'}
+          </button>
+        ) : null}
       </p>
-      {names.length > 0 && (
-        <details>
-          <summary className="cursor-pointer underline underline-offset-2 pointer-coarse:min-h-11">
-            See examples
-          </summary>
-          <p>For example: {names.join(', ')}.</p>
-        </details>
-      )}
+      {open ? (
+        <p id={examples} className="wrap-anywhere">
+          {names.join(', ')}
+        </p>
+      ) : null}
     </div>
   );
+}
+
+const matchedObject = (source: JobTriggerSource) =>
+  source.kind === 'schedule'
+    ? source.records?.objectTypeId
+    : source.kind === 'record_event'
+      ? source.focus?.objectTypeId
+      : source.objectTypeId;
+
+/** What a start rule matches now. One read, shared by everything on the page that counts it. */
+function useMatches(planId: string, source: JobTriggerSource | undefined, wanted = true) {
+  const { session } = useWorkspace();
+  return useQuery({
+    // Under the jobs key: stopping jobs or approving a version changes what would start.
+    queryKey: [...jobsKey(session.workspace.id), 'trigger-preview', planId, source],
+    queryFn:
+      source && wanted && namesRecords(source) && canMutate(session)
+        ? () => api.previewJobTrigger(planId, source)
+        : skipToken,
+    retry: false,
+  });
+}
+
+/** "6 tasks match now.", for the first rule that names records. */
+export function useMatchCount(
+  planId: string,
+  sources: JobTriggerSource[],
+  objects: JobObjects,
+  wanted: boolean,
+) {
+  const source = sources.find(namesRecords);
+  const { data } = useMatches(planId, source, wanted);
+  if (!source || !data) return null;
+  return `${countOf(objects, matchedObject(source), data.matched)} ${data.matched === 1 ? 'matches' : 'match'} now.`;
 }
 
 /** Turns off one of a plan's triggers; in accounts mode it prepares a change to review. */
@@ -140,52 +173,54 @@ export function JobTriggers({
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
       {reviewId && <AutomationSetup requestId={reviewId} />}
       <ul className="divide-y divide-border">
-        {triggers.map((trigger) => (
-          <li key={trigger.id} className="space-y-1 py-2 text-sm">
-            <div className="flex flex-wrap items-start gap-2">
-              <Badge tone={trigger.status === 'blocked' ? 'error' : 'neutral'}>
-                {statusWords[trigger.status]}
-              </Badge>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                {trigger.source.kind === 'inbound_call' && trigger.sourceLabel && (
-                  <p>
-                    <bdi dir="ltr">{trigger.sourceLabel}</bdi>
-                  </p>
-                )}
-                {triggerText(trigger.source, objects, trigger.mode, trigger.keyMode).map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
+        {triggers.map((trigger) => {
+          const { title, text } = startText(trigger.source, objects, trigger.mode, trigger.keyMode);
+          return (
+            <li key={trigger.id} className="space-y-1 py-2 text-sm">
+              <div className="flex flex-wrap items-start gap-2">
+                <Badge tone={trigger.status === 'blocked' ? 'error' : 'neutral'}>
+                  {statusWords[trigger.status]}
+                </Badge>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  {trigger.source.kind === 'inbound_call' && trigger.sourceLabel && (
+                    <p>
+                      <bdi dir="ltr">{trigger.sourceLabel}</bdi>
+                    </p>
+                  )}
+                  <p className="font-medium">{title}</p>
+                  <p className="text-muted-foreground">{text}</p>
+                </div>
+                {trigger.status === 'enabled' && canMutate(session) ? (
+                  <Button
+                    touch
+                    variant="outline"
+                    size="small"
+                    disabled={disable.isPending}
+                    onClick={() => disable.mutate(trigger.id)}
+                  >
+                    {trigger.source.kind === 'inbound_call'
+                      ? automationCopy().disableFollowUp
+                      : 'Turn off'}
+                  </Button>
+                ) : null}
               </div>
-              {trigger.status === 'enabled' && canMutate(session) ? (
-                <Button
-                  touch
-                  variant="outline"
-                  size="small"
-                  disabled={disable.isPending}
-                  onClick={() => disable.mutate(trigger.id)}
-                >
-                  {trigger.source.kind === 'inbound_call'
-                    ? automationCopy().disableFollowUp
-                    : 'Turn off'}
-                </Button>
+              {trigger.lastSkippedReason && (
+                <p className="text-muted-foreground">
+                  Last skipped call ·{' '}
+                  {skippedCallText[trigger.lastSkippedReason] ??
+                    blockedText(trigger.lastSkippedReason)}
+                </p>
+              )}
+              {trigger.status === 'blocked' ? (
+                <Notice error announce={false}>
+                  {blockedText(trigger.blockedCode)}
+                </Notice>
+              ) : trigger.status === 'enabled' ? (
+                <TriggerMatches planId={planId} source={trigger.source} objects={objects} />
               ) : null}
-            </div>
-            {trigger.lastSkippedReason && (
-              <p className="text-muted-foreground">
-                Last skipped call ·{' '}
-                {skippedCallText[trigger.lastSkippedReason] ??
-                  blockedText(trigger.lastSkippedReason)}
-              </p>
-            )}
-            {trigger.status === 'blocked' ? (
-              <Notice error announce={false}>
-                {blockedText(trigger.blockedCode)}
-              </Notice>
-            ) : trigger.status === 'enabled' ? (
-              <TriggerMatches planId={planId} source={trigger.source} objects={objects} />
-            ) : null}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

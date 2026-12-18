@@ -60,7 +60,14 @@ export function ConversationTrace({
   );
 }
 
-function LoadedTrace({ id, transcriptShown }: { id: string; transcriptShown: boolean }) {
+/** The trace itself, loaded at once, for a page with its own way to open it. */
+export function LoadedTrace({
+  id,
+  transcriptShown = false,
+}: {
+  id: string;
+  transcriptShown?: boolean;
+}) {
   const { session } = useWorkspace();
   const query = useQuery({
     queryKey: [session.workspace.id, 'voice-agents', 'conversation', id],

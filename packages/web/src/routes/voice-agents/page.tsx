@@ -1,54 +1,80 @@
-import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
+import type {
+  CustomerConversationItem,
+  CustomerWebLink,
+  VoiceAgentDetail,
+  VoiceAgentItem,
+} from '@retainer/sdk';
+import type { AutomationControlOption } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { Pause, Play } from 'lucide-react';
-import { useState } from 'react';
+import { Ellipsis, Pause, Play } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   Badge,
   Button,
   CopyButton,
-  Dialog,
-  EntryTime,
   Loading,
+  Menu,
+  MenuAction,
   Muted,
   Notice,
   Page,
-  Stack,
+  Tabs,
 } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
-import { DraftCard } from '../agent/draft-card.js';
 import { automationCopy } from '../automations/copy.js';
-import { AutomationManagement } from '../automations/manage.js';
+import { changeLabel, useAutomationChanges } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
+import {
+  buttonLinkClass,
+  Decide,
+  DoneStrip,
+  linkClass,
+  StatusLine,
+  Strip,
+} from '../jobs/decision.js';
+import { Fact, Group } from '../jobs/how.js';
+import { dayText, whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
-import { ConversationTrace } from './conversation-trace.js';
-import { CustomerPreview, missingVoiceOwners, VoiceDefinition, voiceAgentsKey } from './preview.js';
+import { LoadedTrace } from './conversation-trace.js';
+import {
+  CustomerPreview,
+  missingVoiceOwners,
+  VoiceDefinition,
+  VoiceSays,
+  voiceAgentsKey,
+} from './preview.js';
+import { conversationText, recentText } from './words.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
   if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
-  if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
-  return agent.active_version_id ? <Badge tone="success">Active</Badge> : <Badge>Draft</Badge>;
+  if (agent.pause_reason) return <Badge tone="pending">Not answering</Badge>;
+  return agent.active_version_id ? <Badge tone="success">Answering</Badge> : <Badge>Draft</Badge>;
 }
 
 const reasonText: Readonly<Record<string, string>> = {
   admin:
-    'New inbound and outbound calls and messages are paused. Follow-up from accepted calls can continue.',
-  account_owner_unavailable:
-    'The account owner needs to reconnect before publishing a new version.',
-  tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
-  schema_changed: 'The workspace schema changed. Review the proposal and publish a new version.',
+    'New calls and messages wait until you resume. Work after calls it already took continues.',
+  account_owner_unavailable: 'The owner of the account it uses must connect it again.',
+  tool_changed: 'A tool it uses changed. Review the proposed change and turn it on.',
+  schema_changed: 'The workspace’s records changed. Review the proposed change and turn it on.',
 };
 
+type Proposal = VoiceAgentDetail['proposals'][number];
+
+/** A phone agent: whether it answers, its calls, and how it works. */
 export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
-  const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
+  const { proposal: selected, tab } = useSearch({ from: '/voice-agents/$id' });
   const { session, accounts } = useWorkspace();
   const client = useQueryClient();
+  const navigate = useNavigate();
+  const copy = automationCopy();
   const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
@@ -59,50 +85,10 @@ export function VoiceAgentPage() {
       client.invalidateQueries({ queryKey: agentKey }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
     ]);
-  const [confirmPause, setConfirmPause] = useState(false);
-  const publish = useMutation({
-    mutationFn: ({
-      proposal,
-      allowAccess,
-      impact,
-    }: {
-      proposal: string;
-      allowAccess?: string | undefined;
-      impact?: string | undefined;
-    }) => api.publishVoiceAgent(id, proposal, allowAccess, impact),
-    onSuccess: () =>
-      Promise.all([
-        refresh(),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
-      ]),
-  });
-  const access = useMutation({
-    mutationFn: ({
-      proposal,
-      action,
-      digest,
-    }: {
-      proposal: string;
-      action: 'allow' | 'decline' | 'request';
-      digest?: string | undefined;
-    }) => api.decideVoiceAccess(id, proposal, action, digest),
-    onSettled: refresh,
-  });
-  const navigate = useNavigate();
-  const restore = useMutation({
-    mutationFn: ({ version, base }: { version: string; base: string }) =>
-      api.restoreVoiceVersion(id, version, base),
-    onSuccess: async ({ proposalId }) => {
-      await refresh();
-      await navigate({ to: '/voice-agents/$id', params: { id }, search: { proposal: proposalId } });
-    },
-  });
+  const changes = useAutomationChanges({ kind: 'voice_agent', id });
   const pause = useMutation({
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
-    onSuccess: () => {
-      setConfirmPause(false);
-      return refresh();
-    },
+    onSuccess: refresh,
   });
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
   const [chatId, setChatId] = useState(initialChat);
@@ -110,338 +96,221 @@ export function VoiceAgentPage() {
     mutationFn: () => api.voiceAutomationChat(id),
     onSuccess: (chat) => setChatId(chat.id),
   });
+  // What was just published, said until you leave, since its proposal is gone by then.
+  const [published, setPublished] = useState<'first' | 'change'>();
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
     <QueryError
       error={query.error}
-      title={data ? 'Couldn’t refresh these voice settings' : 'Couldn’t load these voice settings'}
-      stale={data ? 'Showing the last loaded voice settings.' : undefined}
+      title={data ? 'Couldn’t refresh this phone agent' : 'Couldn’t load this phone agent'}
+      stale={data ? 'Showing what was last loaded.' : undefined}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
     />
   ) : null;
   if (!data)
     return (
-      <Page title="Voice settings" breadcrumbs={<AutomationBreadcrumbs current="Voice settings" />}>
-        {failure ?? <Loading>Loading voice settings…</Loading>}
+      <Page title="Phone agent" breadcrumbs={<AutomationBreadcrumbs current="Phone agent" />}>
+        {failure ?? <Loading>Loading phone agent…</Loading>}
       </Page>
     );
-  const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = data;
+  const { agent, proposals, versions, phoneNumbers, whatsappNumbers, calls } = data;
   const active = versions.find((version) => version.id === agent.active_version_id);
   const admin = !failure && canMutate(session, 'admin');
+  const archived = agent.pause_reason === 'archived';
   const current = proposals.filter(
     (p) => p.base_version_id === undefined || p.base_version_id === agent.active_version_id,
   );
-  const shown = selected ? current.filter((proposal) => proposal.id === selected) : current;
-  const previous = selected ? [] : proposals.filter((p) => !current.includes(p));
+  const shown = selected
+    ? current.filter((proposal) => proposal.id === selected)
+    : active
+      ? []
+      : current;
+  const messages = whatsappNumbers.length > 0;
+  const answering = failure ? [] : changes.controls.filter(isAnswering);
+  const toggle = answering[0];
+  // A key session has no change requests, so it pauses the agent directly.
+  const direct =
+    !changes.enabled &&
+    !accounts &&
+    admin &&
+    !!active &&
+    (!agent.pause_reason || agent.pause_reason === 'admin');
+  const paused = !!agent.pause_reason;
+  const menu = failure
+    ? []
+    : changes.controls.filter(
+        (option) =>
+          !isAnswering(option) &&
+          option.component.kind !== 'follow_up' &&
+          option.component.kind !== 'rule',
+      );
+  const setTab = (next: string) =>
+    void navigate({
+      to: '/voice-agents/$id',
+      params: { id },
+      search: next === 'how' ? { tab: 'how' } : {},
+      replace: true,
+      resetScroll: false,
+    });
   return (
     <div className="flex min-w-0">
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <Page
           title={agent.name}
           breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
+          description={
+            <StatusLine>
+              <Status agent={agent} />
+              {active && phoneNumbers.length > 0 ? (
+                <span>
+                  Answers{' '}
+                  {phoneNumbers.map((number, index) => (
+                    <span key={number}>
+                      {index ? ', ' : ''}
+                      <bdi dir="ltr">{number}</bdi>
+                    </span>
+                  ))}
+                </span>
+              ) : null}
+              {active ? <span>{recentText(calls.last30Days, messages)}</span> : null}
+            </StatusLine>
+          }
+          titleActions={
+            toggle || direct || menu.length ? (
+              <fieldset className="flex items-center justify-end gap-1">
+                <legend className="sr-only">Phone agent actions</legend>
+                {toggle || direct ? (
+                  <Button
+                    touch
+                    className="min-w-[10rem]"
+                    disabled={pause.isPending || changes.pending}
+                    onClick={() => (toggle ? changes.run(toggle) : pause.mutate(!paused))}
+                  >
+                    {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
+                    {paused ? copy.resumeAnswering : copy.pauseAnswering}
+                  </Button>
+                ) : null}
+                {menu.length ? (
+                  <Menu
+                    label="More phone agent actions"
+                    align="end"
+                    trigger={
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="More phone agent actions"
+                        touch
+                      >
+                        <Ellipsis size={18} aria-hidden />
+                      </Button>
+                    }
+                  >
+                    {menu.map((option) => (
+                      <MenuAction
+                        key={option.action}
+                        destructive={option.action === 'delete'}
+                        disabled={changes.pending}
+                        onSelect={() => changes.run(option)}
+                      >
+                        {changeLabel(option)}
+                      </MenuAction>
+                    ))}
+                  </Menu>
+                ) : null}
+              </fieldset>
+            ) : null
+          }
           actions={
-            !failure &&
-            agent.pause_reason !== 'archived' &&
-            session.agentAvailable &&
-            canMutate(session) ? (
+            !failure && !archived && session.agentAvailable && canMutate(session) ? (
               <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
             ) : null
           }
         >
-          <Stack>
-            <div className="flex items-center justify-between gap-2">
-              <Status agent={agent} />
-              {!accounts &&
-                admin &&
-                active &&
-                (!agent.pause_reason || agent.pause_reason === 'admin') && (
-                  <Button
-                    touch
-                    variant={agent.pause_reason ? 'primary' : 'outline'}
-                    disabled={pause.isPending || publish.isPending}
-                    onClick={() =>
-                      agent.pause_reason ? pause.mutate(false) : setConfirmPause(true)
-                    }
-                  >
-                    {agent.pause_reason ? (
-                      <Play size={15} aria-hidden />
-                    ) : (
-                      <Pause size={15} aria-hidden />
-                    )}
-                    {agent.pause_reason
-                      ? automationCopy().resumeAnswering
-                      : automationCopy().pauseAnswering}
-                  </Button>
-                )}
-            </div>
-            {failure}
-            <Dialog
-              open={confirmPause}
-              closeDisabled={pause.isPending}
-              onOpenChange={setConfirmPause}
-              title={`${automationCopy().pauseAnswering}?`}
-              description="New calls and messages using this voice are paused, including outbound calls. Follow-up from accepted calls continues. Calls already admitted can connect and conversations in progress can finish."
+          {failure}
+          {paused && !archived ? (
+            <Strip
+              title="Not answering"
+              text={reasonText[agent.pause_reason ?? ''] ?? 'Check how it works before you resume.'}
             >
-              {pause.error && <Notice error>{pause.error.message}</Notice>}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button touch onClick={() => setConfirmPause(false)} disabled={pause.isPending}>
-                  Cancel
+              {toggle ? (
+                <Button touch disabled={changes.pending} onClick={() => changes.run(toggle)}>
+                  Undo
                 </Button>
-                <Button
-                  touch
-                  variant="primary"
-                  onClick={() => pause.mutate(true)}
-                  disabled={pause.isPending}
-                >
-                  {pause.isPending ? 'Pausing…' : automationCopy().pauseAnswering}
+              ) : direct ? (
+                <Button touch disabled={pause.isPending} onClick={() => pause.mutate(false)}>
+                  Undo
                 </Button>
-              </div>
-            </Dialog>
-            {!failure && <AutomationManagement key={id} target={{ kind: 'voice_agent', id }} />}
-            {agent.pause_reason && agent.pause_reason !== 'archived' && (
-              <Muted>
-                {reasonText[agent.pause_reason] ?? 'Review the voice settings before resuming.'}
-              </Muted>
-            )}
-            {edit.error && <Notice error>{edit.error.message}</Notice>}
-            {current.length > 0 && active && (
-              <div className="space-y-3">
-                <Muted>
-                  Publishing changes how this voice answers its attached lines and places future
-                  calls.
-                </Muted>
-                {(phoneNumbers.length > 0 || webLinks.length > 0) && (
-                  <Muted>
-                    {phoneNumbers.map((number) => (
-                      <bdi key={number} dir="ltr" className="me-2">
-                        {number}
-                      </bdi>
-                    ))}
-                    <bdi>{webLinks.length}</bdi> web {webLinks.length === 1 ? 'link' : 'links'}
-                  </Muted>
-                )}
-                <VoiceUsage id={id} />
-              </div>
-            )}
-            {selected && !shown.length && !publish.isSuccess && (
-              <Notice>This proposal is already decided or needs a fresh review.</Notice>
-            )}
-            {shown.map((proposal) => {
-              const review = proposal.review;
-              const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
-              const canDecide = !failure && canMutate(session) && !proposal.check.problems.length;
-              const canPublish =
-                canDecide &&
-                (review?.canPublish ?? admin) &&
-                !review?.declinedOwners.length &&
-                !review?.canDecideAccess;
-              const digest = review?.accessDigest ?? undefined;
-              const pending = publish.isPending || access.isPending;
-              const error =
-                (publish.variables?.proposal === proposal.id && publish.error) ||
-                (access.variables?.proposal === proposal.id && access.error);
-              return (
-                <DraftCard
-                  key={proposal.id}
-                  notice={error && <Notice error>{error.message}</Notice>}
-                  actions={
-                    proposal.automationRequestId ? (
-                      <Link
-                        className="underline"
-                        to="/automations/decide/$requestId"
-                        params={{ requestId: proposal.automationRequestId }}
-                      >
-                        Decision
-                      </Link>
-                    ) : (
-                      <>
-                        {canDecide && review?.canDecideAccess && digest && (
-                          <>
-                            <Button
-                              touch
-                              disabled={pending}
-                              onClick={() =>
-                                access.mutate({ proposal: proposal.id, action: 'decline', digest })
-                              }
-                            >
-                              Decline
-                            </Button>
-                            <Button
-                              touch
-                              variant="primary"
-                              disabled={pending}
-                              onClick={() =>
-                                access.mutate({ proposal: proposal.id, action: 'allow', digest })
-                              }
-                            >
-                              Allow access
-                            </Button>
-                          </>
-                        )}
-                        {canPublish && otherOwners.length > 0 && !review?.requested && (
-                          <Button
-                            touch
-                            variant="primary"
-                            disabled={pending}
-                            onClick={() =>
-                              access.mutate({
-                                proposal: proposal.id,
-                                action: 'request',
-                                digest: ownAccess ? digest : undefined,
-                              })
-                            }
-                          >
-                            Request access
-                          </Button>
-                        )}
-                        {canPublish && otherOwners.length === 0 && (
-                          <Button
-                            touch
-                            variant="primary"
-                            disabled={pending}
-                            onClick={() =>
-                              publish.mutate({
-                                proposal: proposal.id,
-                                allowAccess: ownAccess ? digest : undefined,
-                                impact: review?.impactDigest ?? undefined,
-                              })
-                            }
-                          >
-                            {pending
-                              ? 'Publishing…'
-                              : ownAccess
-                                ? 'Allow access and publish'
-                                : active
-                                  ? 'Publish changes'
-                                  : 'Publish'}
-                          </Button>
-                        )}
-                      </>
-                    )
-                  }
-                >
-                  <h2 className="font-semibold wrap-anywhere">
-                    {active ? 'Review changes' : 'Review voice'} ·{' '}
-                    <bdi>{proposal.definition.name}</bdi>
-                  </h2>
-                  {review?.blocker && <Notice error>{review.blocker}</Notice>}
-                  {!!review?.declinedOwners.length && (
-                    <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
-                  )}
-                  {otherOwners.length > 0 && (
-                    <Muted>
-                      {review?.requested ? 'Waiting for access from' : 'Needs access from'}{' '}
-                      {otherOwners.map(({ name }) => name).join(', ')}.
-                    </Muted>
-                  )}
-                  <VoiceDefinition
-                    definition={proposal.definition}
-                    disclosure={proposal.check.disclosure}
-                    warnings={proposal.check.warnings}
-                  />
-                  <BuildProblems problems={proposal.check.problems} />
-                  {canDecide && (
-                    <CustomerPreview
-                      id={id}
-                      proposalId={proposal.id}
-                      definition={proposal.definition}
-                    />
-                  )}
-                </DraftCard>
-              );
-            })}
-            {previous.length > 0 && (
-              <details className="text-sm space-y-3">
-                <summary className="cursor-pointer pointer-coarse:min-h-11">
-                  Outdated proposals ({previous.length})
-                </summary>
-                <Muted small>
-                  These were based on a previous version. Edit the current version to publish
-                  changes.
-                </Muted>
-                {previous.map((p) => (
-                  <DraftCard key={p.id}>
-                    <h3 dir="auto" className="font-semibold wrap-anywhere">
-                      {p.definition.name}
-                    </h3>
-                    <VoiceDefinition definition={p.definition} disclosure={p.check.disclosure} />
-                  </DraftCard>
-                ))}
-              </details>
-            )}
-            {active && (
-              <section className="space-y-3 border-t border-border pt-4">
-                <h2 className="font-semibold">Published version</h2>
-                <VoiceDefinition definition={active.definition} />
-              </section>
-            )}
-            {active && versions.length > 1 && (
-              <details className="space-y-3 text-sm">
-                <summary className="cursor-pointer pointer-coarse:min-h-11">
-                  Version history
-                </summary>
-                {restore.error && <Notice error>{restore.error.message}</Notice>}
-                {versions
-                  .filter((version) => version.id !== active.id)
-                  .map((version) => (
-                    <div
-                      key={version.id}
-                      className="flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <bdi>{version.definition.name}</bdi>
-                      {version.created_at && (
-                        <time dateTime={version.created_at}>
-                          {new Date(version.created_at).toLocaleString()}
-                        </time>
-                      )}
-                      {canMutate(session) && agent.pause_reason !== 'archived' && (
-                        <Button
-                          touch
-                          disabled={restore.isPending}
-                          onClick={() => restore.mutate({ version: version.id, base: active.id })}
-                        >
-                          Restore version
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-              </details>
-            )}
-            {active && (
-              <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
-                <section id="phone-numbers" className="min-w-0 space-y-3">
-                  <h2 className="font-semibold">Phone numbers</h2>
-                  {phoneNumbers.length ? (
-                    <ul className="space-y-1">
-                      {phoneNumbers.map((number) => (
-                        <li key={number} className="flex flex-wrap items-center gap-2">
-                          <a className="text-sm underline" href={`tel:${number}`}>
-                            <bdi>{number}</bdi>
-                          </a>
-                          {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      An operator can assign a phone number to this automation.
-                    </p>
-                  )}
-                </section>
-                <WebLinks
-                  key={id}
+              ) : null}
+            </Strip>
+          ) : null}
+          {changes.applied && !isAnswering(changes.applied) ? changes.feedback : changes.failure}
+          {pause.error && <Notice error>{pause.error.message}</Notice>}
+          {edit.error && <Notice error>{edit.error.message}</Notice>}
+          {published ? (
+            <DoneStrip>
+              {published === 'first' ? 'On since just now.' : 'Applied just now.'}
+            </DoneStrip>
+          ) : null}
+          {selected && !shown.length && !published ? (
+            <DoneStrip>This change is already decided, or is out of date.</DoneStrip>
+          ) : null}
+          {active && !selected
+            ? current.map((proposal) => (
+                <ProposalLink key={proposal.id} id={id} proposal={proposal} />
+              ))
+            : null}
+          {shown.map((proposal) => (
+            <ProposalReview
+              key={proposal.id}
+              id={id}
+              proposal={proposal}
+              edit={!!active}
+              admin={admin}
+              writable={!failure && canMutate(session)}
+              refresh={refresh}
+              onPublished={() => {
+                setPublished(active ? 'change' : 'first');
+                if (selected)
+                  void navigate({
+                    to: '/voice-agents/$id',
+                    params: { id },
+                    search: {},
+                    replace: true,
+                  });
+              }}
+            />
+          ))}
+          {active && !shown.length ? (
+            <div className="flex flex-col gap-4">
+              <Tabs
+                label="Show"
+                value={tab === 'how' ? 'how' : 'calls'}
+                onChange={setTab}
+                items={[
+                  {
+                    value: 'calls',
+                    label: messages ? 'Conversations' : 'Calls',
+                    count: calls.total,
+                  },
+                  { value: 'how', label: 'How it works' },
+                ]}
+              />
+              {tab === 'how' ? (
+                <HowItWorks
                   id={id}
-                  links={webLinks}
+                  data={data}
+                  active={active}
                   admin={admin}
-                  available={data.webLinksAvailable}
-                  onChange={refresh}
+                  restorable={!failure && canMutate(session) && !archived}
+                  changes={changes}
+                  refresh={refresh}
                 />
-              </div>
-            )}
-            {active && current.length === 0 && <VoiceUsage id={id} />}
-            {active && <Conversations id={id} />}
-          </Stack>
+              ) : (
+                <Conversations id={id} />
+              )}
+            </div>
+          ) : null}
         </Page>
       </div>
       {chatId && (
@@ -460,6 +329,315 @@ export function VoiceAgentPage() {
           </div>
         </aside>
       )}
+    </div>
+  );
+}
+
+/** Pause answering or Resume answering, which the page shows as its own button. */
+const isAnswering = ({ component, action }: AutomationControlOption) =>
+  component.kind === 'voice_agent' && (action === 'pause' || action === 'resume');
+
+/** A change waiting for an agent that already answers, one line until it is opened. */
+function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
+  return (
+    <Strip
+      title="Changes to approve"
+      text={
+        proposal.automationRequestId
+          ? 'They change how it answers from the next call.'
+          : 'They change how it answers from the next call. Check and test them first.'
+      }
+    >
+      {proposal.automationRequestId ? (
+        <Link
+          className={buttonLinkClass}
+          to="/automations/decide/$requestId"
+          params={{ requestId: proposal.automationRequestId }}
+        >
+          Review changes
+        </Link>
+      ) : (
+        <Link
+          className={buttonLinkClass}
+          to="/voice-agents/$id"
+          params={{ id }}
+          search={{ proposal: proposal.id }}
+        >
+          Review changes
+        </Link>
+      )}
+    </Strip>
+  );
+}
+
+/** One proposal: its decision, then what it says, what callers can reach, and a test. */
+function ProposalReview({
+  id,
+  proposal,
+  edit,
+  admin,
+  writable,
+  refresh,
+  onPublished,
+}: {
+  id: string;
+  proposal: Proposal;
+  edit: boolean;
+  admin: boolean;
+  writable: boolean;
+  refresh: () => Promise<unknown>;
+  onPublished: () => void;
+}) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const { review, definition, check } = proposal;
+  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
+  const digest = review?.accessDigest ?? undefined;
+  const publish = useMutation({
+    mutationFn: () =>
+      api.publishVoiceAgent(
+        id,
+        proposal.id,
+        ownAccess ? digest : undefined,
+        review?.impactDigest ?? undefined,
+      ),
+    onSuccess: async () => {
+      onPublished();
+      await Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
+      ]);
+    },
+  });
+  const access = useMutation({
+    mutationFn: ({
+      action,
+      digest,
+    }: {
+      action: 'allow' | 'decline' | 'request';
+      digest?: string | undefined;
+    }) => api.decideVoiceAccess(id, proposal.id, action, digest),
+    onSettled: refresh,
+  });
+  const canDecide = writable && !check.problems.length;
+  const own = canDecide && !!review?.canDecideAccess && !!digest;
+  const canPublish =
+    canDecide &&
+    (review?.canPublish ?? admin) &&
+    !review?.declinedOwners.length &&
+    !review?.canDecideAccess;
+  const pending = publish.isPending || access.isPending;
+  const others = otherOwners.map(({ name }) => name).join(', ');
+  const error = publish.error ?? access.error;
+  const title = own
+    ? `Let ${definition.name} use your account?`
+    : edit
+      ? `Apply changes to ${definition.name}?`
+      : `Turn on ${definition.name}?`;
+  const text = own
+    ? 'It acts with your connected account whenever it answers.'
+    : others
+      ? review?.requested
+        ? `Waiting for ${others} to allow it to use their account.`
+        : `It uses an account of ${others}, who must allow it first.`
+      : edit
+        ? 'It answers this way from the next call. Calls in progress finish as they are.'
+        : review?.lines.length
+          ? `It starts answering ${review.lines.join(', ')}.${ownAccess ? ' It uses your connected account.' : ''}`
+          : `It answers once a phone number or web link is added.${ownAccess ? ' It uses your connected account.' : ''}`;
+  let buttons: ReactNode = null;
+  if (proposal.automationRequestId)
+    buttons = (
+      <Link
+        className={buttonLinkClass}
+        to="/automations/decide/$requestId"
+        params={{ requestId: proposal.automationRequestId }}
+      >
+        Review
+      </Link>
+    );
+  else if (own)
+    buttons = (
+      <>
+        <Button
+          touch
+          disabled={pending}
+          onClick={() => access.mutate({ action: 'decline', digest })}
+        >
+          Decline
+        </Button>
+        <Decide disabled={pending} onClick={() => access.mutate({ action: 'allow', digest })}>
+          Allow
+        </Decide>
+      </>
+    );
+  else if (canPublish && others && !review?.requested)
+    buttons = (
+      <Decide
+        disabled={pending}
+        onClick={() => access.mutate({ action: 'request', digest: ownAccess ? digest : undefined })}
+      >
+        Ask {others} for access
+      </Decide>
+    );
+  else if (canPublish && !others)
+    buttons = (
+      <Decide disabled={pending} onClick={() => publish.mutate()}>
+        {edit ? 'Apply changes' : 'Turn on'}
+      </Decide>
+    );
+  return (
+    <section aria-label={definition.name} className="flex flex-col gap-5">
+      <Strip title={title} text={text}>
+        {buttons}
+      </Strip>
+      {error && <Notice error>{error.message}</Notice>}
+      {review?.blocker && <Notice error>{review.blocker}</Notice>}
+      {!!review?.declinedOwners.length && (
+        <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
+      )}
+      <BuildProblems problems={check.problems} />
+      <div className="flex max-w-[860px] flex-col gap-8">
+        <VoiceDefinition
+          definition={definition}
+          disclosure={check.disclosure}
+          warnings={check.warnings}
+        />
+        {canDecide && (
+          <Group title="Try it">
+            <CustomerPreview id={id} proposalId={proposal.id} definition={definition} />
+          </Group>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** What it says, where it answers, what happens after each call, and its versions. */
+function HowItWorks({
+  id,
+  data,
+  active,
+  admin,
+  restorable,
+  changes,
+  refresh,
+}: {
+  id: string;
+  data: VoiceAgentDetail;
+  active: VoiceAgentDetail['versions'][number];
+  admin: boolean;
+  restorable: boolean;
+  changes: ReturnType<typeof useAutomationChanges>;
+  refresh: () => Promise<unknown>;
+}) {
+  const { agent, phoneNumbers, whatsappNumbers, webLinks, versions, proposals } = data;
+  const navigate = useNavigate();
+  const [past, setPast] = useState(false);
+  const list = useId();
+  const now = new Date();
+  const restore = useMutation({
+    mutationFn: (version: string) => api.restoreVoiceVersion(id, version, active.id),
+    onSuccess: async ({ proposalId }) => {
+      await refresh();
+      await navigate({ to: '/voice-agents/$id', params: { id }, search: { proposal: proposalId } });
+    },
+  });
+  const ordered = [...versions].sort(
+    (a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''),
+  );
+  const versionText = (version: VoiceAgentDetail['versions'][number]) =>
+    `Version ${ordered.length - ordered.indexOf(version)}${version.created_at ? `, published ${dayText(version.created_at, now)}` : ''}${version.published_by?.name ? ` by ${version.published_by.name}` : ''}`;
+  const outdated = proposals.filter(
+    (p) => p.base_version_id !== undefined && p.base_version_id !== agent.active_version_id,
+  );
+  return (
+    <div className="flex max-w-[860px] flex-col gap-8">
+      <VoiceSays definition={active.definition} />
+      <Group title="Where it answers">
+        <Fact label="Phone">
+          {phoneNumbers.length ? (
+            <ul className="flex flex-col gap-1">
+              {phoneNumbers.map((number) => (
+                <li key={number} className="flex flex-wrap items-center gap-2">
+                  <a className="hover:underline focus-visible:underline" href={`tel:${number}`}>
+                    <bdi dir="ltr">{number}</bdi>
+                  </a>
+                  {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            'No number yet. An operator assigns one.'
+          )}
+        </Fact>
+        <Fact label="Web link">
+          <WebLinks
+            id={id}
+            links={webLinks}
+            admin={admin}
+            available={data.webLinksAvailable}
+            onChange={refresh}
+          />
+        </Fact>
+      </Group>
+      <AfterCalls id={id} changes={changes} />
+      <div className="flex flex-col gap-3 border-t border-border pt-4 text-sm">
+        <p className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <span className="text-muted-foreground">{versionText(active)}</span>
+          {versions.length > 1 ? (
+            <button
+              type="button"
+              aria-expanded={past}
+              aria-controls={list}
+              className={linkClass}
+              onClick={() => setPast(!past)}
+            >
+              Past versions
+            </button>
+          ) : null}
+        </p>
+        {past ? (
+          <ul id={list} className="flex flex-col gap-2">
+            {ordered
+              .filter((version) => version.id !== active.id)
+              .map((version) => (
+                <li
+                  key={version.id}
+                  className="flex min-h-9 flex-wrap items-center justify-between gap-2"
+                >
+                  <span>{versionText(version)}</span>
+                  {restorable && (
+                    <Button
+                      touch
+                      disabled={restore.isPending}
+                      onClick={() => restore.mutate(version.id)}
+                    >
+                      Restore version
+                    </Button>
+                  )}
+                </li>
+              ))}
+          </ul>
+        ) : null}
+        {restore.error && <Notice error>{restore.error.message}</Notice>}
+        {outdated.length > 0 && (
+          <details>
+            <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
+              Out-of-date changes ({outdated.length})
+            </summary>
+            <p className="pt-2 text-muted-foreground">
+              They were made for an earlier version. Ask the agent to prepare them again.
+            </p>
+            {outdated.map((p) => (
+              <div key={p.id} className="flex flex-col gap-8 pt-4">
+                <VoiceDefinition definition={p.definition} disclosure={p.check.disclosure} />
+              </div>
+            ))}
+          </details>
+        )}
+        {changes.history}
+      </div>
     </div>
   );
 }
@@ -485,62 +663,56 @@ function WebLinks({
     onSuccess: onChange,
   });
   return (
-    <section className="min-w-0 space-y-3">
-      <h2 className="font-semibold">Web links</h2>
-      <p className="text-sm text-muted-foreground">Anyone with the link can call this agent.</p>
-      {links.length > 0 && (
-        <ul className="space-y-2">
-          {links.map((link) => (
-            <li key={link.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <a className="underline [overflow-wrap:anywhere]" href={callUrl(link.slug)}>
-                {callUrl(link.slug)}
-              </a>
-              <CopyButton
-                className="pointer-coarse:size-11"
-                value={callUrl(link.slug)}
-                label="Copy link"
-              />
-              {admin && (
-                <Button
-                  touch
-                  size="small"
-                  variant="outline"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(link.id)}
+    <div className="flex flex-col items-start gap-2">
+      {links.length > 0 ? (
+        <>
+          <p>Anyone with the link can call it.</p>
+          <ul className="flex flex-col gap-2">
+            {links.map((link) => (
+              <li key={link.id} className="flex flex-wrap items-center gap-2">
+                <a
+                  dir="ltr"
+                  className="text-foreground underline wrap-anywhere"
+                  href={callUrl(link.slug)}
                 >
-                  Remove link
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!available ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer pointer-coarse:min-h-11">
-            Web links unavailable
-          </summary>
-          <Muted small>Set up voice and Cloudflare Turnstile to add web links.</Muted>
-        </details>
+                  {callUrl(link.slug)}
+                </a>
+                <CopyButton
+                  className="pointer-coarse:size-11"
+                  value={callUrl(link.slug)}
+                  label="Copy link"
+                />
+                {admin && (
+                  <button
+                    type="button"
+                    className={linkClass}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(link.id)}
+                  >
+                    Remove link
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
-        admin && (
-          <Button
-            touch
-            size="small"
-            variant="outline"
-            disabled={add.isPending}
-            onClick={() => add.mutate()}
-          >
-            {add.isPending ? 'Adding…' : 'Add web link'}
-          </Button>
-        )
+        <p>
+          Off.{' '}
+          {available
+            ? 'With a link, anyone can call it from a browser.'
+            : 'An operator must set up voice and bot protection first.'}
+        </p>
       )}
+      {available && admin ? (
+        <Button touch disabled={add.isPending} onClick={() => add.mutate()}>
+          Add web link
+        </Button>
+      ) : null}
       {(add.error || remove.error) && <Notice error>{(add.error ?? remove.error)?.message}</Notice>}
-    </section>
+    </div>
   );
 }
-
-const lineLabel = { number: 'Phone or WhatsApp', web: 'Web link' } as const;
 
 function Conversations({ id }: { id: string }) {
   const { session } = useWorkspace();
@@ -558,106 +730,100 @@ function Conversations({ id }: { id: string }) {
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const conversations = data?.pages.flatMap((page) => page.conversations) ?? [];
   return (
-    <section className="min-w-0 space-y-3">
-      <h2 className="font-semibold">Conversations</h2>
+    <section aria-label="Conversations" className="flex min-w-0 flex-col gap-3">
       {query.error && !query.isFetchNextPageError ? (
         <QueryError
           error={query.error}
-          title={data ? 'Couldn’t refresh conversations' : 'Couldn’t load conversations'}
-          stale={data ? 'Showing the last loaded conversations.' : undefined}
+          title={data ? 'Couldn’t refresh the calls' : 'Couldn’t load the calls'}
+          stale={data ? 'Showing the last loaded calls.' : undefined}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
       ) : null}
       {query.isPending ? (
-        <Loading>Loading conversations…</Loading>
+        <Loading>Loading calls…</Loading>
       ) : conversations.length ? (
-        <ul className="divide-y divide-border text-sm">
+        <ul className="divide-y divide-border rounded-xl border border-border text-sm">
           {conversations.map((conversation) => (
             <ConversationRow key={conversation.id} conversation={conversation} />
           ))}
         </ul>
       ) : query.isSuccess ? (
-        <Muted small>No calls or messages yet.</Muted>
+        <p className="text-sm text-muted-foreground">No calls or messages yet.</p>
       ) : null}
-      <ReadMore
-        query={query}
-        label="Earlier conversations"
-        failure="Couldn’t load earlier conversations"
-      />
+      <ReadMore query={query} label="Earlier calls" failure="Couldn’t load earlier calls" />
     </section>
   );
 }
 
+/** One call or message thread: who, a sentence, when, and what the agent did in it. */
 function ConversationRow({ conversation }: { conversation: CustomerConversationItem }) {
-  const uncertain = conversation.messages?.uncertain ?? 0;
-  const failed = conversation.messages?.failed ?? 0;
-  const sent = conversation.messages?.sent ?? 0;
-  const {
-    done = 0,
-    refused = 0,
-    unknown = 0,
-    pending = 0,
-    pending_review: review = 0,
-  } = conversation.actions ?? {};
+  const [open, setOpen] = useState(false);
+  const trace = useId();
+  const { uncertain = 0, failed = 0 } = conversation.messages ?? {};
+  const { unknown = 0, pending_review: review = 0 } = conversation.actions ?? {};
+  const badges = [
+    uncertain ? `${uncertain} ${uncertain === 1 ? 'reply' : 'replies'} may not have arrived` : null,
+    review ? `${review} awaiting review` : null,
+    unknown ? `${unknown} to check` : null,
+  ].filter((text): text is string => !!text);
+  const at = conversation.started_at ?? conversation.created_at;
   return (
-    <li className="flex flex-wrap items-center gap-2 py-2">
-      <EntryTime at={conversation.started_at ?? conversation.created_at} />
-      <span>
-        {conversation.channel !== 'voice'
-          ? 'Messages'
-          : conversation.direction === 'outbound'
-            ? 'Call to'
-            : 'Call'}
-      </span>
-      {conversation.line && <Muted small>{lineLabel[conversation.line]}</Muted>}
-      <bdi>{conversation.caller_number ?? 'Unknown caller'}</bdi>
-      {conversation.outcome && <Badge>{conversation.outcome.replaceAll('_', ' ')}</Badge>}
-      {conversation.channel === 'text' && <Muted small>{sent} sent</Muted>}
-      {uncertain > 0 && (
-        <Badge tone="pending">
-          {uncertain} uncertain {uncertain === 1 ? 'reply' : 'replies'}
-        </Badge>
-      )}
-      {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
-      {done > 0 && (
-        <Muted small>
-          {done} {done === 1 ? 'action' : 'actions'} completed
-        </Muted>
-      )}
-      {refused > 0 && (
-        <Muted small>
-          {refused} {refused === 1 ? 'action' : 'actions'} refused
-        </Muted>
-      )}
-      {pending > 0 && (
-        <Muted small>
-          {pending} {pending === 1 ? 'action' : 'actions'} pending
-        </Muted>
-      )}
-      {review > 0 && (
-        <Badge tone="pending">
-          {review} {review === 1 ? 'action' : 'actions'} awaiting review
-        </Badge>
-      )}
-      {unknown > 0 && (
-        <Badge tone="pending">
-          {unknown} action {unknown === 1 ? 'outcome' : 'outcomes'} to check
-        </Badge>
-      )}
-      {conversation.event_id ? (
-        <Link className="underline" to="/e/$id" params={{ id: conversation.event_id }}>
-          Open conversation
-        </Link>
-      ) : (
-        // Its event would show this. Without one, the row is the only place to look.
-        <ConversationTrace id={conversation.id} />
-      )}
+    <li className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex flex-col gap-x-6 gap-y-1 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <bdi dir={conversation.caller_number ? 'ltr' : undefined} className="font-medium">
+              {conversation.caller_number ?? 'Unknown caller'}
+            </bdi>
+            {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
+            {badges.map((text) => (
+              <Badge key={text} tone="pending">
+                {text}
+              </Badge>
+            ))}
+          </p>
+          <p className="text-muted-foreground">{conversationText(conversation)}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 sm:flex-col sm:items-end">
+          <time dateTime={at} className="text-muted-foreground">
+            {whenText(at, new Date())}
+          </time>
+          <span className="flex flex-wrap items-center gap-x-4">
+            {conversation.event_id ? (
+              <Link className={linkClass} to="/e/$id" params={{ id: conversation.event_id }}>
+                Open conversation
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={trace}
+              className={linkClass}
+              onClick={() => setOpen(!open)}
+            >
+              What the agent did
+            </button>
+          </span>
+        </div>
+      </div>
+      {open ? (
+        <div id={trace} className="border-t border-border pt-3">
+          <LoadedTrace id={conversation.id} />
+        </div>
+      ) : null}
     </li>
   );
 }
 
-function VoiceUsage({ id }: { id: string }) {
+/** The automations after each call, each once with its controls, then those that call people. */
+function AfterCalls({
+  id,
+  changes,
+}: {
+  id: string;
+  changes: ReturnType<typeof useAutomationChanges>;
+}) {
   const { session } = useWorkspace();
   const query = useInfiniteQuery({
     queryKey: [session.workspace.id, 'automations', 'voice', id, session.actor, session.scopes],
@@ -675,84 +841,106 @@ function VoiceUsage({ id }: { id: string }) {
     !query.error || isTransientReadError(query.error)
       ? (query.data?.pages.flatMap((page) => page.items) ?? [])
       : [];
-  const followUps = items.flatMap(({ followUps }) => followUps ?? []);
+  const followUps = [
+    ...new Map(
+      items.flatMap(({ followUps }) => followUps ?? []).map((item) => [item.planId, item]),
+    ).values(),
+  ];
   const uses = items.filter(({ followUps }) => !followUps?.length);
   const copy = automationCopy();
   if (!session.jobsAvailable) return null;
+  const controlsOf = (planId: string) => {
+    const triggers = changes.details?.voice?.followUps
+      .filter((binding) => binding.planId === planId)
+      .map(({ triggerId }) => triggerId);
+    return changes.controls.filter(
+      ({ component }) => component.kind === 'follow_up' && triggers?.includes(component.triggerId),
+    );
+  };
   return (
-    <section className="space-y-2">
-      <h2 className="font-semibold">Used by</h2>
-      {query.error && !query.isFetchNextPageError && (
-        <QueryError
-          error={query.error}
-          title="Couldn’t load automations using this voice"
-          retry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
-      {query.isPending && <Loading>Loading automations…</Loading>}
-      {followUps.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="font-semibold">{copy.afterCall}</h3>
-          <ul className="divide-y divide-border">
+    <>
+      <section aria-label="After each call" className="flex flex-col gap-3">
+        <h2 className="border-b border-border pb-2 text-base font-semibold">After each call</h2>
+        {query.error && !query.isFetchNextPageError && (
+          <QueryError
+            error={query.error}
+            title="Couldn’t load what happens after calls"
+            retry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
+        )}
+        {query.isPending && <Loading>Loading automations…</Loading>}
+        {query.isSuccess && !followUps.length ? <Muted>Nothing starts after a call.</Muted> : null}
+        {followUps.length > 0 && (
+          <ul className="flex flex-col gap-5 text-sm">
             {followUps.map((followUp) => (
-              <li key={followUp.planId} className="min-w-0 space-y-1 py-2 text-sm">
-                <div className="flex flex-wrap items-center gap-x-3">
-                  <AutomationLink
-                    target={{ kind: 'plan', id: followUp.planId }}
-                    className="inline-flex min-h-11 items-center wrap-anywhere underline"
-                  >
-                    <bdi>{followUp.name ?? copy.untitled}</bdi>
-                  </AutomationLink>
-                  <Badge>{copy.followUpState[followUp.state]}</Badge>
-                  {followUp.line && <bdi dir="ltr">{followUp.line}</bdi>}
+              <li
+                key={followUp.planId}
+                className="flex flex-col gap-x-6 gap-y-2 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <AutomationLink
+                      target={{ kind: 'plan', id: followUp.planId }}
+                      className={linkClass}
+                    >
+                      <bdi>{followUp.name ?? copy.untitled}</bdi>
+                    </AutomationLink>
+                    <Badge tone={followUp.state === 'active' ? 'success' : 'neutral'}>
+                      {copy.followUpState[followUp.state]}
+                    </Badge>
+                  </p>
+                  <p dir="auto" className="text-muted-foreground wrap-anywhere">
+                    {[
+                      followUp.goal,
+                      followUp.member &&
+                        `${copy.actingFor} ${followUp.member}${followUp.accounts.length ? ` (${followUp.accounts.join(', ')})` : ''}`,
+                      followUp.lastJobOutcome &&
+                        `${copy.lastJobOutcome}: ${followUp.lastJobOutcome}`,
+                    ]
+                      .filter((part): part is string => !!part)
+                      .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
+                      .join(' ')}
+                  </p>
+                  {followUp.attention.length > 0 && (
+                    <p className="text-warning">
+                      {followUp.attention.map((reason) => copy.reasons[reason]).join(' · ')}
+                    </p>
+                  )}
                 </div>
-                {followUp.goal && (
-                  <p dir="auto" className="wrap-anywhere">
-                    {followUp.goal}
-                  </p>
-                )}
-                {followUp.member && (
-                  <p>
-                    {copy.actingFor} <bdi>{followUp.member}</bdi>
-                  </p>
-                )}
-                {followUp.accounts.length > 0 && (
-                  <p>
-                    {copy.usingAccounts} · <bdi>{followUp.accounts.join(' · ')}</bdi>
-                  </p>
-                )}
-                {followUp.lastJobOutcome && (
-                  <p>
-                    {copy.lastJobOutcome} · <bdi>{followUp.lastJobOutcome}</bdi>
-                  </p>
-                )}
-                {followUp.attention.length > 0 && (
-                  <p>{followUp.attention.map((reason) => copy.reasons[reason]).join(' · ')}</p>
-                )}
+                <div className="flex shrink-0 flex-wrap gap-4">
+                  {controlsOf(followUp.planId).map((option) => (
+                    <button
+                      key={JSON.stringify([option.component, option.action])}
+                      type="button"
+                      className={linkClass}
+                      disabled={changes.pending}
+                      onClick={() => changes.run(option)}
+                    >
+                      {option.action === 'remove_follow_up' ? copy.remove : changeLabel(option)}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {uses.length > 0 && (
+        <section aria-label="Calls people for" className="flex flex-col gap-3">
+          <h2 className="border-b border-border pb-2 text-base font-semibold">Calls people for</h2>
+          <ul className="flex flex-col gap-2 text-sm">
+            {uses.map(({ ref, name }) => (
+              <li key={ref.id}>
+                <AutomationLink target={ref} className={linkClass}>
+                  <bdi>{name ?? copy.untitled}</bdi>
+                </AutomationLink>
               </li>
             ))}
           </ul>
         </section>
       )}
-      {query.isSuccess && items.length === 0 && (
-        <Muted>No visible automations use this voice.</Muted>
-      )}
-      {uses.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {uses.map(({ ref, name }) => (
-            <li key={ref.id}>
-              <AutomationLink
-                target={ref}
-                className="flex min-h-11 items-center px-3 text-sm underline hover:bg-hover"
-              >
-                <bdi>{name ?? 'Untitled automation'}</bdi>
-              </AutomationLink>
-            </li>
-          ))}
-        </ul>
-      )}
       <ReadMore query={query} label="More automations" failure="Couldn’t load more automations" />
-    </section>
+    </>
   );
 }

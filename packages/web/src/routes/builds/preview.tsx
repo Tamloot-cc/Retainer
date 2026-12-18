@@ -15,7 +15,9 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
+import { Decide, linkClass } from '../jobs/decision.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
+import { VoiceDecisionCard } from '../voice-agents/decision-card.js';
 import {
   CustomerPreview,
   missingVoiceOwners,
@@ -196,6 +198,46 @@ export function BuildPreview({
   const audience = useId();
   const target = useId();
   const targetName = actions.includes('update') ? data?.target?.name : undefined;
+  const others = otherOwners.map(({ name }) => name).join(', ');
+  if (journey && data?.voiceAgent && !data.receipt)
+    return (
+      <VoiceDecisionCard
+        definition={data.voiceAgent}
+        review={review}
+        edit={!!data.target}
+        access={others ? 'ask' : null}
+        others={others}
+        uses={ownAccess ? 'Your connected account' : undefined}
+        error={keep.error ?? query.error}
+        primary={
+          canPublish ? (
+            <Decide disabled={keep.isPending} onClick={() => keep.mutate(voiceAction)}>
+              {others ? `Ask ${others} for access` : data.target ? 'Apply changes' : 'Turn on'}
+            </Decide>
+          ) : null
+        }
+        details={
+          <Link
+            className={linkClass}
+            to="/builds/$workspaceId/$draftId"
+            params={{ workspaceId: session.workspace.id, draftId }}
+          >
+            Details
+          </Link>
+        }
+      >
+        {data.status === 'expired' && (
+          <Notice>This has expired. Ask the agent to prepare it again.</Notice>
+        )}
+        {data.status === 'pending' && !canMutate(session) && (
+          <Notice>Someone who can edit this workspace can turn it on.</Notice>
+        )}
+        {data.target?.stale && (
+          <Notice>The phone agent changed. Ask the agent to prepare this again.</Notice>
+        )}
+        <BuildProblems problems={data.problems ?? []} />
+      </VoiceDecisionCard>
+    );
   const card = (
     <DraftCard
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
@@ -261,21 +303,11 @@ export function BuildPreview({
                     aria-describedby={heading}
                     onClick={() => keep.mutate(voiceAction)}
                   >
-                    {keep.isPending
-                      ? 'Saving…'
-                      : journey
-                        ? otherOwners.length
-                          ? `Ask ${otherOwners.map((owner) => owner.name).join(', ')} for access`
-                          : data.target
-                            ? 'Apply changes'
-                            : 'Turn on'
-                        : otherOwners.length
-                          ? 'Request access'
-                          : ownAccess
-                            ? 'Allow access and publish'
-                            : data.target
-                              ? 'Publish changes'
-                              : 'Publish'}
+                    {others
+                      ? `Ask ${others} for access`
+                      : data.target
+                        ? 'Apply changes'
+                        : 'Turn on'}
                   </Button>
                 )
               : actions.map((action) => (
@@ -363,43 +395,27 @@ export function BuildPreview({
           {data.program && <DashboardView program={data.program} />}
           {!data.voiceAgent && <BuildProblems warning problems={data.warnings ?? []} />}
           {view && openable && <ViewBuildPreview {...view} />}
-          {data.voiceAgent &&
-            (journey ? (
-              <div className="space-y-2 text-sm">
-                <p dir="auto">{data.voiceAgent.instructions}</p>
-                <p className="text-muted-foreground">
-                  {data.voiceAgent.actions.map((action) => action.description).join(' · ')}
-                </p>
-                <p>Calls last up to {data.voiceAgent.voice.maxSeconds} seconds.</p>
+          {data.voiceAgent && (
+            <>
+              <VoiceDefinition
+                definition={data.voiceAgent}
+                disclosure={data.disclosure}
+                warnings={data.warnings}
+              />
+              {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
+                <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
+              )}
+              {standalone && data.automationRequestId && (
                 <Link
                   className="underline"
-                  to="/builds/$workspaceId/$draftId"
-                  params={{ workspaceId: session.workspace.id, draftId }}
+                  to="/automations/decide/$requestId"
+                  params={{ requestId: data.automationRequestId }}
                 >
-                  Details
+                  Decision
                 </Link>
-              </div>
-            ) : (
-              <>
-                <VoiceDefinition
-                  definition={data.voiceAgent}
-                  disclosure={data.disclosure}
-                  warnings={data.warnings}
-                />
-                {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
-                  <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
-                )}
-                {standalone && data.automationRequestId && (
-                  <Link
-                    className="underline"
-                    to="/automations/decide/$requestId"
-                    params={{ requestId: data.automationRequestId }}
-                  >
-                    Decision
-                  </Link>
-                )}
-              </>
-            ))}
+              )}
+            </>
+          )}
         </>
       )}
     </DraftCard>

@@ -14,10 +14,9 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
-import { JobAccess } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './model.js';
+import { jobsKey, useVersionWords } from './model.js';
 import { countFocus, type FocusWords } from './plain.js';
 
 /**
@@ -260,6 +259,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const [open, setOpen] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const schema = inputSchema.safeParse(version.inputSchema);
+  const words = useVersionWords(version);
   const canSupplyInputs = version.consent?.canGrant && version.consent.granted;
   const start = useMutation({
     mutationFn: ({ input, key }: { input: JobRunNowInput['input']; key: string }) =>
@@ -316,13 +316,9 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
       {open && (
         <JobDialog title={version.name} pending={start.isPending} onClose={() => setOpen(false)}>
           <p className="text-sm">
-            Run once as <bdi>{version.consent?.member}</bdi>.
+            Runs once, now, from <bdi>{version.consent?.member}</bdi>’s account.
           </p>
-          {version.access.length > 0 && (
-            <div className="text-sm">
-              <JobAccess access={version.access} />
-            </div>
-          )}
+          <p className="text-sm text-muted-foreground">{words.abilities.join(' ')}</p>
           {start.error && <Notice error>{start.error.message}</Notice>}
           {uncertain ? (
             <>
