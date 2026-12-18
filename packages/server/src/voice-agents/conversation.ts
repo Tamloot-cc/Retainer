@@ -472,7 +472,7 @@ export class CustomerConversations {
             ? undefined
             : {
                 goal: row.goal,
-                opening: called?.opening?.trim() || undefined,
+                opening: called?.opening?.trim(),
                 person: called?.label ?? null,
               },
         );
