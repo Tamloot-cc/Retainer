@@ -416,6 +416,38 @@ async function answer(world: World, finish: Partial<CustomerFinish> = {}) {
   return { claim, done, id: stream.id };
 }
 
+it('uses the per-call opening and a long goal with the same published voice and tools', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const opening = 'Hi, this is Maya from the clinic. Is Dana there?';
+  const goal =
+    'Wish Dana a happy birthday. ' + 'Details for this call. '.repeat(900) + 'Say goodbye.';
+  expect(await place(world, j.lease, person, { opening, goal })).toMatchObject({ status: 'done' });
+  const { claim, done } = await answer(world);
+  expect(claim.session.opening).toEqual({ greeting: opening, outbound: true });
+  expect(claim.session.instructions).toContain(opening);
+  expect(claim.session.instructions).not.toContain('Hello, this is the clinic.');
+  expect(claim.session.instructions).toContain(goal);
+  expect(claim.session.instructions).toContain('confirm that you are speaking with that person');
+  expect(claim.session.tools.map(({ name }) => name)).toEqual(['end', 'voicemail']);
+  await done();
+});
+
+it('refuses oversized prompts before dialing and accepts a shorter retry', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  for (const extra of [{ opening: ' שלום!'.repeat(300) }, { goal: '🦄'.repeat(11000) }]) {
+    expect(await place(world, j.lease, person, extra)).toMatchObject({
+      errorCode: 'call_prompt_too_long',
+    });
+  }
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'done' });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+});
+
 it('places a call from a run, gives the agent its goal and person, and wakes the job once with the event', async () => {
   const world = await clinicWorkspace();
   const person = await world.person('Dana', dana);

@@ -28,6 +28,7 @@ import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { fitsOutboundPrompt } from './prompt-budget.js';
 import { sameVoiceAccountUse } from './publication-scope.js';
 import {
   type ConversationRow,
@@ -45,6 +46,7 @@ import {
   loadCustomerVersion,
   type VoiceAgents,
 } from './service.js';
+import { compileCustomerSession } from './session.js';
 
 /** Twilio's terminal call statuses (spec §6). */
 export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
@@ -269,6 +271,22 @@ export class OutboundCalls {
     if (matches.length > 1) return 'call_number_ambiguous';
     const [to] = matches;
     if (!to) return 'call_no_number';
+    // Check before charging a send or dialing. The CRM brief is fitted when the person answers.
+    const prompt = compileCustomerSession(
+      definition,
+      version.contracts.tools,
+      'voice',
+      { number: to, matches: 1 },
+      '[]',
+      [],
+      new Date(),
+      voiceModel(voice, definition),
+      false,
+      false,
+      'UTC',
+      { goal: input.goal, opening: input.opening, person: record.label },
+    );
+    if (!(await fitsOutboundPrompt(prompt))) return 'call_prompt_too_long';
     const [job] = await tx<{ focus: string | null }[]>`
       select focus_record_id as focus from jobs where id=${lease.jobId}`;
     const focus = job?.focus ?? null;

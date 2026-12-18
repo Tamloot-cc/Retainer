@@ -274,8 +274,17 @@ export const jobCallRequestSchema = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(2_000)
+    .max(24_000)
     .describe('What the call should achieve, and what the caller needs to know for it.'),
+  opening: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe(
+      'Optional opening instead of the published greeting. Identify the business and ask for the person without disclosing the purpose. Use at most 480 estimated tokens.',
+    ),
   number: z
     .string()
     .max(40)

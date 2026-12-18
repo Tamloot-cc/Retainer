@@ -1,0 +1,32 @@
+import { type CustomerSession, liveInstructions } from '@retainer/shared';
+import { boundedBrief } from './scope.js';
+
+// GPT-Live allows 16,384 initial tokens and 500 per append. Leave room for
+// tokenizer differences and the time, zone and record label at answer time.
+// Each token represents at least one byte. Keep the vocabulary out of cold
+// starts unless a UTF-8 byte count alone cannot prove that the prompt fits.
+async function tokenizer() {
+  const { countTokens } = await import('gpt-tokenizer/encoding/o200k_base');
+  const disallowedSpecial = new Set<string>();
+  return (text: string) => countTokens(text, { disallowedSpecial });
+}
+
+export async function fitsOutboundPrompt(session: CustomerSession) {
+  if (!('greeting' in session.opening)) return false;
+  const { greeting } = session.opening;
+  const instructions = liveInstructions(session);
+  if (Buffer.byteLength(greeting) <= 480 && Buffer.byteLength(instructions) <= 15000) return true;
+  const tokens = await tokenizer();
+  return tokens(greeting) <= 480 && tokens(instructions) <= 15000;
+}
+
+// Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
+export async function fitOutboundBrief(compile: (brief: string) => CustomerSession, brief: string) {
+  const instructions = liveInstructions(compile('[]'));
+  if (Buffer.byteLength(instructions) + Buffer.byteLength(brief) <= 15500) return brief;
+  const tokens = await tokenizer();
+  const remaining = 15500 - tokens(instructions);
+  if (tokens(brief) <= remaining) return brief;
+  // One less: the budget charges a comma for every entry, boundedBrief all but the first.
+  return boundedBrief(JSON.parse(brief) as unknown[], remaining - 1, tokens);
+}

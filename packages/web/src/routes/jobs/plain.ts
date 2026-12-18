@@ -354,6 +354,7 @@ const errorWords: Record<string, string> = {
   stop_rule: 'Not sent: the record matches the stop rule',
   calls_busy: 'Not called: too many calls right now, or the day’s minutes are used up',
   call_too_soon: 'Not called: this person is on a call, or did not answer within the last hour',
+  call_prompt_too_long: 'Not called: shorten the opening, goal or voice instructions',
   call_no_number: 'Not called: the record has no such phone number',
   call_number_ambiguous: 'Not called: the record has several phone numbers',
   call_agent_unavailable:
