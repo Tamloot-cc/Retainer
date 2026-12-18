@@ -1,6 +1,6 @@
 # WhatsApp Business Coexistence
 
-**V1 implementation and release acceptance**
+**Status:** V1 is built and live, 2026-12-02 (#277). This is its design and release acceptance.
 
 A workspace connects its existing WhatsApp Business App number through Kapso
 and Meta Coexistence. When a customer messages that number, a member opens the

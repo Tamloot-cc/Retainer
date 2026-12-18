@@ -835,7 +835,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `${extension}/upgrade`],
     ['POST', `${extension}/configure`],
     ['POST', `${extension}/bindings`],
-    ['PUT', '/v1/workspace/extension-ai'],
   ] as const;
   const assertDenied = async () => {
     for (const [method, path] of routes) {

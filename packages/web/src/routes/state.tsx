@@ -15,6 +15,8 @@ import { api, useWorkspace } from '../api/client.js';
 import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read-errors.js';
 import { Button, Notice, Stack } from '../ui/index.js';
 export type ViewSearch = {
+  /** Open the Activity tab explicitly, even when review items are waiting. */
+  home?: string;
   tab?: string;
   /** Record activity kinds, comma-separated. */
   activity?: string;

@@ -1,6 +1,6 @@
 # Minimum contract for an agent-designed workspace
 
-**Workspace schema contract · December 7, 2026 · Fresh workspaces**
+**Status:** built, December 7, 2026 (#330). Applies to fresh workspaces.
 
 The setup agent designs the CRM in the business's own vocabulary. To finish setup it must tell Retainer **where a person's contact details and memory belong** and **where to log a conversation and its notes**. A clinic can choose Patient and Consultation. A recruiting firm can choose Candidate and Interview. Retainer can record a call in either workspace without asking an administrator to map fields afterward.
 
@@ -8,7 +8,7 @@ The setup agent designs the CRM in the business's own vocabulary. To finish setu
 
 | Destination | Minimum shape |
 | --- | --- |
-| Contact | One active, visible entity. Its label field is non-unique, writable `text` or `full_name`. Select one `emails` field with unique normalized claims and one non-unique `phones` field. The entity accepts creation from a name, an email, or a phone independently. All three fields are nullable. |
+| Contact | One active, visible entity. Its label field is non-unique, writable `text` or `full_name`. Select one `emails` field with unique normalized claims and one non-unique `phones` field. The entity accepts creation from a name, an email, or a phone independently. All three fields are nullable. An optional `links` field can hold the LinkedIn address. |
 | Conversation | One active, visible event type that accepts the ordinary event envelope with a title and zero participants. Select one non-unique, writable, nullable `text` field for long-form notes, distinct from the engine's title and summary. No other business input can be required to log the event. |
 
 Use the existing record ID as the durable identity for facts, assertions and timeline entries. Primary and additional emails are lookup keys. A shared household email can be stored in a separate, non-unique field if needed. Phone lookup may return several people. Attribute a conversation to a specific person only when the existing matching or explicit-link rules permit it. A contact mapping grants no access to records and does not opt anyone into automatic contact creation.

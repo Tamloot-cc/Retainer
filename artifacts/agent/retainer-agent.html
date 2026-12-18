@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Retainer Workspace Agent</title>
+<meta name="claude:search" content="An illustrated explainer of Retainer's workspace agent: the AI agent members chat with on the web, WhatsApp and the command line, and that Jobs and extensions hand tasks to. Diagrams show where it runs, one chat turn step by step, how a turn ends, tasks, access, storage, limits and the model settings.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column that zooms in section by section. Each zone keeps one color everywhere:
+   people and callers grey, Retainer (trusted) blue, the agent function violet, Anthropic and models amber. */
+:root {
+  --bg: #f5f6f9; --surface: #ffffff; --fg: #1a2030; --muted: #5a6376; --line: #d8dde6;
+  --accent: #2f5bd3;
+  --trusted: #e6edfc; --trusted-line: #8ba6e6;
+  --agent: #efe9fb; --agent-line: #9a82d6; --agent-ink: #5b3fb0;
+  --outside: #eef0f3; --outside-line: #a9b1bf;
+  --model: #fff2d9; --model-line: #c98a12; --model-ink: #9a6200;
+  --good: #1f7a4a; --bad: #b3342b; --code-bg: #eef1f6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+    --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8;
+    --agent: #251d3b; --agent-line: #7a62c2; --agent-ink: #c2b0ff;
+    --outside: #232833; --outside-line: #566073;
+    --model: #3a2c12; --model-line: #d79a2b; --model-ink: #f0b54a;
+    --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+  --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8;
+  --agent: #251d3b; --agent-line: #7a62c2; --agent-ink: #c2b0ff;
+  --outside: #232833; --outside-line: #566073;
+  --model: #3a2c12; --model-line: #d79a2b; --model-ink: #f0b54a;
+  --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 80px;
+}
+main { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+.prose { max-width: 68ch; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.25; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; font-weight: 600; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 18px; }
+.eyebrow { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.lead { font-size: 1.1rem; color: var(--muted); }
+code { font-family: var(--mono); font-size: 0.86em; }
+p code, li code, td code, dd code, small code, .sub code, .note code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { margin: 0; background: var(--code-bg); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.8rem; line-height: 1.5; }
+pre code { font-size: inherit; }
+ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+
+.map { display: flex; flex-wrap: wrap; gap: 8px; }
+.map a { text-decoration: none; font-size: 0.9rem; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); }
+.map a:hover, .map a:focus-visible { border-color: var(--accent); outline: none; }
+
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.scroll { overflow-x: auto; }
+.figure svg { display: block; width: 100%; height: auto; }
+.scroll svg { min-width: 760px; }
+figcaption, .caption { font-size: 0.85rem; color: var(--muted); }
+svg text { font-family: var(--sans); fill: var(--fg); font-size: 13px; }
+svg .small { font-size: 11px; fill: var(--muted); }
+svg .zlabel { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; fill: var(--muted); }
+svg .b-trusted { fill: var(--surface); stroke: var(--trusted-line); stroke-width: 1.5; }
+svg .b-agent { fill: var(--surface); stroke: var(--agent-line); stroke-width: 1.5; }
+svg .b-out { fill: var(--surface); stroke: var(--outside-line); stroke-width: 1.5; }
+svg .b-model { fill: var(--surface); stroke: var(--model-line); stroke-width: 1.5; }
+svg .b-hl { fill: var(--model); stroke: var(--model-line); stroke-width: 1.8; }
+svg .b-good { fill: var(--surface); stroke: var(--good); stroke-width: 1.5; }
+svg .b-bad { fill: var(--surface); stroke: var(--bad); stroke-width: 1.5; }
+svg .z-trusted { fill: var(--trusted); }
+svg .z-agent { fill: var(--agent); }
+svg .z-out { fill: var(--outside); }
+svg .z-model { fill: var(--model); }
+svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg .arrow-model { stroke: var(--model-line); stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; }
+svg .arrow-agent { stroke: var(--agent-line); stroke-width: 1.8; fill: none; }
+svg .life { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 3 4; }
+svg .loop { fill: none; stroke: var(--agent-line); stroke-width: 1.2; stroke-dasharray: 4 3; }
+svg .axis { stroke: var(--fg); stroke-width: 1.5; }
+svg .tick { stroke: var(--muted); stroke-width: 1; }
+svg .head { fill: var(--muted); }
+svg .head-model { fill: var(--model-line); }
+svg .head-agent { fill: var(--agent-line); }
+svg .agentink { fill: var(--agent-ink); font-weight: 600; }
+svg .modelink { fill: var(--model-ink); font-weight: 600; }
+svg .goodink { fill: var(--good); font-weight: 600; }
+svg .badink { fill: var(--bad); font-weight: 600; }
+svg .mono { font-family: var(--mono); font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .cards { grid-template-columns: 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card .k { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.card p { font-size: 0.88rem; color: var(--muted); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel .sub { font-size: 0.85rem; color: var(--muted); }
+
+/* Mastra tiles */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .tiles { grid-template-columns: 1fr; } }
+.tilecol { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tilecol h3 { display: flex; align-items: center; gap: 8px; }
+.tag { font-size: 0.7rem; font-weight: 700; border-radius: 999px; padding: 1px 9px; border: 1.5px solid; letter-spacing: 0.02em; }
+.tag.built { color: var(--agent-ink); border-color: var(--agent-line); background: var(--agent); }
+.tag.ours { color: var(--accent); border-color: var(--trusted-line); background: var(--trusted); }
+.tag.off { color: var(--muted); border-color: var(--line); }
+.chiplist { display: flex; flex-wrap: wrap; gap: 6px; }
+.chiplist span { font-size: 0.82rem; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; background: var(--bg); }
+.chiplist span small { color: var(--muted); font-size: 0.74rem; }
+
+/* chains */
+.chain { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; }
+.node { flex: 1 1 130px; min-width: 0; border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; border: 1.5px solid; display: flex; flex-direction: column; gap: 3px; }
+.node small { color: var(--muted); font-size: 0.75rem; line-height: 1.35; }
+.node.t { background: var(--trusted); border-color: var(--trusted-line); }
+.node.a { background: var(--agent); border-color: var(--agent-line); }
+.node.o { background: var(--outside); border-color: var(--outside-line); }
+.node.m { background: var(--model); border-color: var(--model-line); }
+.arr { align-self: center; color: var(--muted); font-family: var(--mono); flex: 0 0 auto; }
+
+/* tables */
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.tablewrap table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.88rem; }
+.tablewrap th, .tablewrap td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.tablewrap thead th { font-size: 0.8rem; color: var(--muted); font-weight: 600; background: var(--bg); }
+.tablewrap tbody th { font-weight: 500; }
+.tablewrap tr:last-child th, .tablewrap tr:last-child td { border-bottom: none; }
+.num { font-variant-numeric: tabular-nums; }
+.y { color: var(--good); font-weight: 600; }
+.n { color: var(--muted); }
+.warn { color: var(--model-ink); font-weight: 600; }
+
+/* toggle comparison */
+.mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .mode { grid-template-columns: 1fr; } }
+.mode .panel h3 { display: flex; gap: 8px; align-items: center; }
+.ticks { list-style: none; padding: 0; gap: 6px; font-size: 0.9rem; }
+.ticks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 6px; }
+.ticks li::before { font-weight: 700; }
+.ticks li.yes::before { content: "✓"; color: var(--good); }
+.ticks li.no::before { content: "✕"; color: var(--bad); }
+.ticks li.dot::before { content: "•"; color: var(--muted); }
+
+/* PR track */
+.track { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 760px) { .track { grid-template-columns: 1fr; } }
+.track > li { background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.track > li.first { border-color: var(--agent-line); }
+.track .pr { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+.track ul { font-size: 0.85rem; color: var(--muted); }
+
+/* decisions */
+.decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 720px) { .decisions { grid-template-columns: 1fr; } }
+.dec { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.dec b { font-weight: 600; font-size: 0.92rem; }
+.dec span { font-size: 0.84rem; color: var(--muted); }
+.note { font-size: 0.86rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 12px; }
+footer { font-size: 0.82rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
+</style>
+</head>
+<body>
+
+
+<main>
+  <header class="prose" style="display:flex;flex-direction:column;gap:14px">
+    <span class="eyebrow">Retainer · docs/specs/agent.md</span>
+    <h1>The workspace agent</h1>
+    <p class="lead">Retainer's own agent, built on Mastra and fixed on Claude Sonnet 5.5. It runs in its own <code>agent</code> function and calls Anthropic directly. A person chats with it on the web, on WhatsApp or in a terminal; Jobs and extensions hand it tasks. This page starts with the whole picture and zooms in section by section.</p>
+    <nav class="map" aria-label="Sections">
+      <a href="#glance">1. At a glance</a>
+      <a href="#zones">2. Where it runs</a>
+      <a href="#mastra">3. Mastra vs ours</a>
+      <a href="#turn">4. A chat turn</a>
+      <a href="#states">5. Turn states</a>
+      <a href="#tasks">6. Tasks</a>
+      <a href="#authority">7. Authority</a>
+      <a href="#storage">8. Storage</a>
+      <a href="#limits">9. Limits</a>
+      <a href="#model">10. The model</a>
+      <a href="#later">11. Later</a>
+      <a href="#decisions">12. Decisions</a>
+    </nav>
+  </header>
+
+  <!-- 1 -->
+  <section id="glance">
+    <span class="eyebrow">1 · At a glance</span>
+    <h2>Two ways in, one agent</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 380" role="img" aria-label="A person opens a chat, and Jobs and extensions hand over tasks. Both go through Retainer's API, which gives the agent a session. The agent runs in its own function. It reaches Retainer's data only through the API's tools, as the caller. It calls Anthropic directly with Retainer's key, and web search runs there. It keeps its own history in Postgres, in the mastra schema only. Separately, job and extension code makes plain model calls through the model proxy, with a model token; the proxy calls Anthropic with Retainer's key, and the agent doesn't use it.">
+        <defs>
+          <marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+          <marker id="h1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-model"/></marker>
+          <marker id="h1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-agent"/></marker>
+        </defs>
+        <text x="20" y="24" class="zlabel">CALLERS</text>
+        <rect x="20" y="40" width="170" height="64" rx="10" class="b-out"/>
+        <text x="105" y="66" text-anchor="middle">Person</text>
+        <text x="105" y="86" text-anchor="middle" class="small">web · WhatsApp · CLI</text>
+        <rect x="20" y="150" width="170" height="56" rx="10" class="b-out"/>
+        <text x="105" y="174" text-anchor="middle">Job</text>
+        <text x="105" y="192" text-anchor="middle" class="small">retainer.agent()</text>
+        <rect x="20" y="226" width="170" height="56" rx="10" class="b-out"/>
+        <text x="105" y="250" text-anchor="middle">Extension</text>
+        <text x="105" y="268" text-anchor="middle" class="small">agentClient()</text>
+
+        <rect x="260" y="100" width="170" height="110" rx="10" class="b-trusted"/>
+        <text x="345" y="128" text-anchor="middle">Retainer API</text>
+        <text x="345" y="150" text-anchor="middle" class="small">sessions, access checks</text>
+        <text x="345" y="166" text-anchor="middle" class="small">records, events, memory</text>
+        <text x="345" y="182" text-anchor="middle" class="small">extension tools</text>
+
+        <rect x="520" y="96" width="200" height="118" rx="12" class="b-hl" style="fill:var(--agent);stroke:var(--agent-line)"/>
+        <text x="620" y="128" text-anchor="middle" class="agentink">Agent</text>
+        <text x="620" y="150" text-anchor="middle" class="small">Mastra loop, in its own function</text>
+        <text x="620" y="166" text-anchor="middle" class="small">Claude Sonnet 5.5</text>
+        <text x="620" y="182" text-anchor="middle" class="small">tools · step reports · history</text>
+
+        <rect x="800" y="40" width="128" height="70" rx="10" class="b-model"/>
+        <text x="864" y="64" text-anchor="middle">Anthropic</text>
+        <text x="864" y="82" text-anchor="middle" class="small">our key;</text>
+        <text x="864" y="97" text-anchor="middle" class="small">web search runs here</text>
+        <rect x="800" y="216" width="128" height="66" rx="10" class="b-trusted"/>
+        <text x="864" y="240" text-anchor="middle">Postgres</text>
+        <text x="864" y="258" text-anchor="middle" class="small">schema mastra only:</text>
+        <text x="864" y="273" text-anchor="middle" class="small">its own history</text>
+
+        <rect x="520" y="306" width="200" height="58" rx="10" class="b-model"/>
+        <text x="620" y="330" text-anchor="middle">Model proxy</text>
+        <text x="620" y="348" text-anchor="middle" class="small">one request, one answer</text>
+
+        <line x1="190" y1="72" x2="258" y2="124" class="arrow" marker-end="url(#h1)"/>
+        <text x="198" y="104" class="small">chat</text>
+        <line x1="190" y1="178" x2="258" y2="162" class="arrow" marker-end="url(#h1)"/>
+        <line x1="190" y1="254" x2="258" y2="196" class="arrow" marker-end="url(#h1)"/>
+        <text x="198" y="236" class="small">task</text>
+        <line x1="430" y1="128" x2="518" y2="128" class="arrow" marker-end="url(#h1)"/>
+        <text x="440" y="120" class="small">session</text>
+        <line x1="518" y1="184" x2="432" y2="184" class="arrow-agent" marker-end="url(#h1a)"/>
+        <text x="440" y="202" class="small" style="fill:var(--agent-ink)">tools, as</text>
+        <text x="440" y="216" class="small" style="fill:var(--agent-ink)">the caller</text>
+        <line x1="720" y1="126" x2="798" y2="82" class="arrow-model" marker-end="url(#h1m)"/>
+        <text x="728" y="96" class="small">direct</text>
+        <line x1="720" y1="186" x2="798" y2="244" class="arrow-agent" marker-end="url(#h1a)"/>
+        <text x="728" y="258" class="small" style="fill:var(--agent-ink)">history</text>
+        <path d="M60,206 L60,216 Q60,222 54,222 L16,222 Q10,222 10,228 L10,329 Q10,335 16,335 L518,335" class="arrow-model" marker-end="url(#h1m)"/>
+        <path d="M60,282 L60,335" class="arrow-model"/>
+        <text x="76" y="327" class="small">plain model calls from job and extension code, with a model token</text>
+        <text x="76" y="351" class="mono">retainer.model · modelClient</text>
+        <path d="M720,335 L938,335 Q944,335 944,329 L944,81 Q944,75 938,75 L930,75" class="arrow-model" marker-end="url(#h1m)"/>
+        <text x="732" y="327" class="small">our key · requests checked</text>
+        <text x="732" y="351" class="small">usage recorded</text>
+      </svg>
+      </div>
+      <figcaption>Both kinds are sessions: a chat stays open, a task ends with a typed answer. Same harness, same store, same tools. The model proxy is a separate path: job and extension code uses it for plain model calls, and the agent doesn't go through it.</figcaption>
+    </figure>
+
+    <div class="cards">
+      <div class="card"><span class="k">Own function</span><h3>Next to, not inside, the proxy</h3><p>Hosted, the <code>agent</code> function; self-hosted, the <code>agent</code> container. Mastra calls Anthropic directly. The same function also writes the text replies of voice agents to customers, on a separate path with its own access.</p></div>
+      <div class="card"><span class="k">Caller's authority</span><h3>Never more access</h3><p>Every read and write uses the caller's access and is recorded as an agent acting for them.</p></div>
+      <div class="card"><span class="k">Mastra loop</span><h3>Retainer data behind the API</h3><p>Mastra runs the loop, streams and keeps the history. Every CRM read and write is a tool call through the API.</p></div>
+      <div class="card"><span class="k">One database role</span><h3>The <code>mastra</code> schema only</h3><p>The agent stores its own history as <code>retainer_mastra</code>, which reaches nothing else. It also holds the Anthropic key. Both are accepted risks.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section id="zones">
+    <span class="eyebrow">2 · Where it runs</span>
+    <h2>Its own function, next to its own store</h2>
+    <p class="prose">Hosted, the agent runs in the <code>agent</code> function. A function URL serves the chat stream, and the launcher starts it for tasks. It runs in the VPC so it can reach its own store, the <code>mastra</code> schema, and reaches the rest of Retainer only through the API. It calls Anthropic directly with Retainer's key. The model proxy serves extension and job calls separately.</p>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 505" role="img" aria-label="A person gets a stream token from the Retainer API and streams a chat turn from the agent function. Job and extension runs reach the API, which queues tasks that the launcher hands to the agent. The agent calls the API with a turn token for tools and step reports, and the API reaches Retainer's tables. The agent connects to Postgres directly as retainer_mastra, which reaches only the mastra schema. It calls Anthropic directly with Retainer's key. The model proxy, a separate model function, serves plain model calls from extension and job code with a model token.">
+        <defs>
+          <marker id="h2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+          <marker id="h2m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-model"/></marker>
+          <marker id="h2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-agent"/></marker>
+        </defs>
+        <rect x="10" y="12" width="160" height="300" rx="12" class="z-out"/>
+        <text x="24" y="34" class="zlabel">CALLERS</text>
+        <rect x="190" y="12" width="280" height="300" rx="12" class="z-trusted"/>
+        <text x="204" y="34" class="zlabel">RETAINER · TRUSTED</text>
+        <rect x="490" y="12" width="270" height="300" rx="12" class="z-agent"/>
+        <text x="504" y="34" class="zlabel">AGENT FUNCTION · in the VPC</text>
+        <rect x="780" y="12" width="170" height="300" rx="12" class="z-model"/>
+        <text x="794" y="34" class="zlabel">ANTHROPIC</text>
+
+        <rect x="24" y="70" width="132" height="58" rx="8" class="b-out"/>
+        <text x="90" y="95" text-anchor="middle">Person</text>
+        <text x="90" y="113" text-anchor="middle" class="small">web · WhatsApp · CLI</text>
+        <rect x="24" y="220" width="132" height="58" rx="8" class="b-out"/>
+        <text x="90" y="245" text-anchor="middle">Job run</text>
+        <text x="90" y="263" text-anchor="middle" class="small">or extension run</text>
+
+        <rect x="210" y="70" width="170" height="170" rx="8" class="b-trusted"/>
+        <text x="295" y="98" text-anchor="middle">Retainer API</text>
+        <text x="295" y="122" text-anchor="middle" class="small">sessions, claims, limits</text>
+        <text x="295" y="140" text-anchor="middle" class="small">checks every call</text>
+        <text x="295" y="158" text-anchor="middle" class="small">queues tasks</text>
+
+        <rect x="510" y="70" width="230" height="180" rx="10" class="b-agent"/>
+        <text x="625" y="96" text-anchor="middle" class="agentink">Mastra Agent</text>
+        <text x="625" y="120" text-anchor="middle" class="small">loop, ≤ 50 steps a turn</text>
+        <text x="625" y="138" text-anchor="middle" class="small">Retainer tools, via the API</text>
+        <text x="625" y="156" text-anchor="middle" class="small">a step report after each step</text>
+        <text x="625" y="174" text-anchor="middle" class="small">history: @mastra/pg</text>
+        <text x="625" y="192" text-anchor="middle" class="small">function URL: chat stream</text>
+        <text x="625" y="228" text-anchor="middle" class="small">key · role password · runtime secret</text>
+
+        <rect x="800" y="100" width="136" height="110" rx="8" class="b-model"/>
+        <text x="868" y="128" text-anchor="middle">Messages API</text>
+        <text x="868" y="150" text-anchor="middle" class="small">Sonnet 5.5</text>
+        <text x="868" y="170" text-anchor="middle" class="small">web search</text>
+        <text x="868" y="186" text-anchor="middle" class="small">runs here</text>
+
+        <rect x="190" y="332" width="570" height="130" rx="12" class="z-trusted"/>
+        <text x="204" y="354" class="zlabel">POSTGRES</text>
+        <rect x="210" y="366" width="260" height="80" rx="8" class="b-trusted"/>
+        <text x="340" y="394" text-anchor="middle">public schema</text>
+        <text x="340" y="414" text-anchor="middle" class="small">Retainer's tables · RLS</text>
+        <rect x="520" y="366" width="220" height="80" rx="8" class="b-agent" style="fill:var(--agent)"/>
+        <text x="630" y="394" text-anchor="middle" class="agentink">schema mastra</text>
+        <text x="630" y="414" text-anchor="middle" class="small">threads and messages</text>
+        <text x="630" y="430" text-anchor="middle" class="small">no workspace column</text>
+
+        <rect x="780" y="332" width="170" height="130" rx="12" class="z-out"/>
+        <text x="794" y="354" class="zlabel">MODEL PROXY</text>
+        <rect x="796" y="366" width="144" height="80" rx="8" class="b-model"/>
+        <text x="868" y="390" text-anchor="middle">model function</text>
+        <text x="868" y="408" text-anchor="middle" class="small">serves</text>
+        <text x="868" y="422" text-anchor="middle" class="small">extension and</text>
+        <text x="868" y="436" text-anchor="middle" class="small">job calls</text>
+
+        <line x1="156" y1="96" x2="208" y2="96" class="arrow" marker-end="url(#h2)"/>
+        <text x="160" y="88" class="small">token</text>
+        <path d="M100,70 C100,44 560,44 600,52 L600,68" class="arrow" marker-end="url(#h2)"/>
+        <text x="240" y="64" class="small">chat stream (SSE), stream token</text>
+        <line x1="156" y1="240" x2="208" y2="222" class="arrow" marker-end="url(#h2)"/>
+        <text x="160" y="214" class="small">task</text>
+        <line x1="508" y1="112" x2="382" y2="112" class="arrow-agent" marker-end="url(#h2a)"/>
+        <text x="390" y="104" class="small" style="fill:var(--agent-ink)">turn token:</text>
+        <text x="390" y="128" class="small" style="fill:var(--agent-ink)">tools, reports</text>
+        <line x1="382" y1="206" x2="508" y2="206" class="arrow" marker-end="url(#h2)"/>
+        <text x="390" y="198" class="small">tasks</text>
+        <text x="390" y="222" class="small">via the launcher</text>
+        <line x1="295" y1="242" x2="295" y2="364" class="arrow" marker-start="url(#h2)" marker-end="url(#h2)"/>
+        <text x="303" y="300" class="small">CRM data</text>
+        <line x1="650" y1="252" x2="650" y2="364" class="arrow-agent" marker-start="url(#h2a)" marker-end="url(#h2a)"/>
+        <text x="658" y="300" class="mono" style="fill:var(--agent-ink)">retainer_mastra</text>
+        <line x1="742" y1="150" x2="798" y2="150" class="arrow-model" marker-end="url(#h2m)"/>
+        <text x="746" y="142" class="small">direct</text>
+        <text x="746" y="166" class="small">our key</text>
+        <line x1="912" y1="364" x2="912" y2="212" class="arrow-model" marker-end="url(#h2m)"/>
+        <text x="904" y="290" text-anchor="end" class="small">our key</text>
+        <path d="M90,280 L90,474 Q90,490 106,490 L852,490 Q868,490 868,474 L868,448" class="arrow-model" marker-end="url(#h2m)"/>
+        <text x="300" y="484" class="small">plain model calls, with a model token</text>
+      </svg>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--trusted)"></i>Trusted: sees every workspace</span>
+        <span><i class="sw" style="background:var(--agent)"></i>Agent: our key, the <code>mastra</code> role, one turn token at a time</span>
+        <span><i class="sw" style="background:var(--model);border:1px dashed var(--model-line)"></i>Model calls</span>
+      </div>
+      <figcaption>The agent needs no network beyond Postgres, Retainer's API and Anthropic, because web search runs at Anthropic. Accepted risk: the process that reads untrusted text holds the Anthropic key and the <code>mastra</code> role's password. A compromised agent could read and write every workspace's chats and tasks, but nothing else in the database.</figcaption>
+    </figure>
+    <div class="two">
+      <div class="panel">
+        <h3>Hosted</h3>
+        <ul class="ticks">
+          <li class="dot"><span>The <code>agent</code> function, with a streaming function URL that allows the web app's origin, and a 900-second timeout.</span></li>
+          <li class="dot"><span>In the VPC: private subnets whose only route out is the existing NAT, and a security group that allows Postgres and nothing else inside the VPC.</span></li>
+          <li class="dot"><span>The launcher starts it for tasks.</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Self-hosted</h3>
+        <ul class="ticks">
+          <li class="dot"><span>An <code>agent</code> container, the same code. Its <code>DATABASE_URL</code> is for <code>retainer_mastra</code> only.</span></li>
+          <li class="dot"><span>The server forwards the chat stream to it without buffering, so the web app keeps one origin.</span></li>
+          <li class="dot"><span>The worker hands it tasks. Both sides prove themselves with the runtime credential.</span></li>
+          <li class="dot"><span><code>RETAINER_ROLE=all</code> doesn't run agent turns.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="mastra">
+    <span class="eyebrow">3 · Mastra vs ours</span>
+    <h2>Use Mastra's built-ins; build only the seams</h2>
+    <div class="tiles">
+      <div class="tilecol">
+        <h3>Mastra <span class="tag built">built-in</span></h3>
+        <div class="chiplist">
+          <span>Agent loop <small><code>stream()</code>, full stream read</small></span>
+          <span>Model string <small><code>anthropic/claude-sonnet-5-5</code></small></span>
+          <span>Anthropic options <small>thinking, effort, caching, drop setting</small></span>
+          <span>Memory <small>whole history, saved per step</small></span>
+          <span>Retries <small>the AI SDK's: twice, when nothing came back</small></span>
+          <span>Chat stream <small>toAISdkStream</small></span>
+          <span>Per-request auth <small>RequestContext</small></span>
+          <span>Step and time limits</span>
+          <span>Tool call caps <small>beforeToolCall</small></span>
+          <span>Web search <small>Anthropic 20250305, AI SDK</small></span>
+          <span><code>@mastra/pg</code> <small>run by the agent, mastra role</small></span>
+        </div>
+      </div>
+      <div class="tilecol">
+        <h3>Retainer <span class="tag ours">ours</span></h3>
+        <div class="chiplist">
+          <span>Retainer tools <small>same as MCP</small></span>
+          <span>Session API <small>claims, tokens, checks</small></span>
+          <span>Runtime routes <small>default deny</small></span>
+          <span>Step reports <small>after each step: continue or stop</small></span>
+          <span>Thread titles <small>first 80 characters, no model call</small></span>
+          <span>Pinned tools and system blocks</span>
+          <span>The <code>retainer_mastra</code> role</span>
+          <span>Erasure function <small>chat delete, retention, purge</small></span>
+          <span>Orphan sweep <small>daily</small></span>
+          <span>Logger <small>codes and metadata only</small></span>
+        </div>
+      </div>
+      <div class="tilecol">
+        <h3>Not used <span class="tag off">off</span></h3>
+        <div class="chiplist">
+          <span>Semantic recall <small>no embeddings</small></span>
+          <span>Working, observational memory <small>Retainer's memory instead</small></span>
+          <span>Context management <small>would edit history</small></span>
+          <span>Compaction <small>1M tokens is enough</small></span>
+          <span>Tool approvals <small>later</small></span>
+          <span>Workflow snapshots <small>nothing pauses a turn</small></span>
+          <span>handleChatStream <small>hides the full stream</small></span>
+          <span>Durable agents <small>later, for longer tasks</small></span>
+          <span>Tracing <small>messages are the trace</small></span>
+          <span>Resumable streams <small>need Redis</small></span>
+          <span>Signals steering <small>need Redis</small></span>
+          <span>Mastra's own web tools</span>
+          <span>Enterprise (ee) features</span>
+          <span>Mastra server, Studio</span>
+        </div>
+      </div>
+    </div>
+    <p class="note">No custom <code>fetch</code> and no provider instance of ours: Mastra's model string with <code>ANTHROPIC_API_KEY</code>, on the AI SDK version Mastra bundles. No Redis anywhere. Licence: everything used is Apache-2.0. Mastra confirmed in writing (2026-11-25) that with no FGA provider configured this is not Enterprise use, hosted or self-hosted.</p>
+  </section>
+
+  <!-- 4 -->
+  <section id="turn">
+    <span class="eyebrow">4 · A chat turn</span>
+    <h2>One message, start to finish</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 770" role="img" aria-label="Sequence of a chat turn. The client gets a stream token from the API and posts one message to the agent. The agent claims the turn with its runtime credential and gets a turn token. It saves the person's message to its own store, creating the thread on the first turn, and only then shows it as received. It loads the whole history. Then each step: it waits for the last step report's answer, calls Sonnet 5.5 directly with Retainer's key, streams reasoning and text to the client, runs tools through the API, saves the step, and reports its usage, which the API answers with continue or stop. At the end the turn closes with its counts.">
+        <defs>
+          <marker id="h4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+          <marker id="h4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-model"/></marker>
+          <marker id="h4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-agent"/></marker>
+        </defs>
+        <rect x="20" y="14" width="140" height="44" rx="8" class="b-out"/><text x="90" y="41" text-anchor="middle">Client</text>
+        <rect x="220" y="14" width="140" height="44" rx="8" class="b-trusted"/><text x="290" y="41" text-anchor="middle">Retainer API</text>
+        <rect x="420" y="14" width="140" height="44" rx="8" class="b-agent"/><text x="490" y="35" text-anchor="middle" class="agentink">Agent</text><text x="490" y="50" text-anchor="middle" class="small">agent function</text>
+        <rect x="620" y="14" width="140" height="44" rx="8" class="b-trusted"/><text x="690" y="35" text-anchor="middle">Postgres</text><text x="690" y="50" text-anchor="middle" class="small">schema mastra</text>
+        <rect x="800" y="14" width="140" height="44" rx="8" class="b-model"/><text x="870" y="35" text-anchor="middle">Anthropic</text><text x="870" y="50" text-anchor="middle" class="small">Sonnet 5.5</text>
+        <line x1="90" y1="58" x2="90" y2="760" class="life"/>
+        <line x1="290" y1="58" x2="290" y2="760" class="life"/>
+        <line x1="490" y1="58" x2="490" y2="760" class="life"/>
+        <line x1="690" y1="58" x2="690" y2="760" class="life"/>
+        <line x1="870" y1="58" x2="870" y2="760" class="life"/>
+
+        <line x1="92" y1="92" x2="288" y2="92" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="84" class="small">POST /chats/:id/token</text>
+        <line x1="288" y1="116" x2="92" y2="116" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="132" class="small">stream token · 15 min</text>
+        <line x1="92" y1="164" x2="488" y2="164" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="156" class="small">POST /chats/:id/stream · one message</text>
+        <line x1="488" y1="204" x2="292" y2="204" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="300" y="182" class="small" style="fill:var(--agent-ink)">claim: runtime credential</text>
+        <text x="300" y="196" class="small" style="fill:var(--agent-ink)">+ stream token</text>
+        <line x1="292" y1="228" x2="488" y2="228" class="arrow" marker-end="url(#h4)"/>
+        <text x="300" y="244" class="small">turn token, run ID, date part</text>
+        <text x="300" y="258" class="small">limits checked · lease taken</text>
+        <line x1="492" y1="290" x2="688" y2="290" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="500" y="282" class="small" style="fill:var(--agent-ink)">save the message</text>
+        <text x="500" y="304" class="small" style="fill:var(--agent-ink)">first turn: create thread</text>
+        <line x1="488" y1="326" x2="92" y2="326" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="318" class="small">message shown as received</text>
+        <line x1="492" y1="356" x2="688" y2="356" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="500" y="348" class="small" style="fill:var(--agent-ink)">load the whole history</text>
+
+        <rect x="110" y="376" width="840" height="314" rx="10" class="loop"/>
+        <text x="122" y="396" class="mono" style="fill:var(--agent-ink)">each step · up to 50</text>
+        <text x="500" y="410" class="small" style="fill:var(--agent-ink)">prepareStep: waits for the</text>
+        <text x="500" y="424" class="small" style="fill:var(--agent-ink)">last report's answer</text>
+        <line x1="492" y1="452" x2="868" y2="452" class="arrow-model" marker-end="url(#h4m)"/>
+        <text x="500" y="444" class="small">direct: model string, our key</text>
+        <line x1="868" y1="480" x2="492" y2="480" class="arrow-model" marker-end="url(#h4m)"/>
+        <text x="700" y="496" class="small">reasoning, text, tool calls</text>
+        <line x1="488" y1="480" x2="92" y2="480" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="472" class="small">streamed: reasoning, text, tool lines</text>
+        <line x1="488" y1="530" x2="292" y2="530" class="arrow-agent" marker-start="url(#h4a)" marker-end="url(#h4a)"/>
+        <text x="300" y="522" class="small" style="fill:var(--agent-ink)">tool calls, as the caller</text>
+        <text x="300" y="546" class="small" style="fill:var(--agent-ink)">access checked on each call</text>
+        <line x1="492" y1="580" x2="688" y2="580" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="500" y="572" class="small" style="fill:var(--agent-ink)">save the step</text>
+        <line x1="488" y1="620" x2="292" y2="620" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="300" y="612" class="small" style="fill:var(--agent-ink)">step report: usage</text>
+        <line x1="292" y1="650" x2="488" y2="650" class="arrow" marker-end="url(#h4)"/>
+        <text x="300" y="666" class="small">continue, or stop at a limit</text>
+
+        <line x1="488" y1="722" x2="92" y2="722" class="arrow" marker-end="url(#h4)"/>
+        <text x="100" y="714" class="small">finish</text>
+        <line x1="488" y1="748" x2="292" y2="748" class="arrow-agent" marker-end="url(#h4a)"/>
+        <text x="300" y="742" class="small" style="fill:var(--agent-ink)">close the turn, with counts</text>
+      </svg>
+      </div>
+      <figcaption>The client's token only opens the stream. The agent proves it is the runtime with a credential the client never sees, and every later API call carries the fenced turn token. The person's message is saved before the first model request, so a crash can't lose it. Model requests go straight to Anthropic, and the next one waits for the last step's report. All turn long, the agent asks the API for the turn's state every 5 seconds, to notice a cancel.</figcaption>
+    </figure>
+    <div class="two">
+      <div class="panel">
+        <h3>Chat endpoints</h3>
+<pre><code>POST   /v1/agent/chats             → id, agentOrigin
+GET    /v1/agent/chats             the person's chats
+GET    /v1/agent/chats/:id         chat + messages
+POST   /v1/agent/chats/:id/token   stream token, 15 min
+POST   /v1/agent/chats/:id/cancel  stop a running turn
+DELETE /v1/agent/chats/:id         delete the chat
+POST   …/chats/:id/stream          (agent) one turn → SSE</code></pre>
+      </div>
+      <div class="panel">
+        <h3>What the client may send</h3>
+        <ul class="ticks">
+          <li class="yes"><span>One new message, text only. The agent assigns its ID.</span></li>
+          <li class="no"><span>Anything else: history, message IDs, run IDs, resume data, options, regenerate. Refused with 400.</span></li>
+        </ul>
+        <p class="sub">The agent builds every Mastra parameter itself, from the session and the API's records. A closed tab doesn't stop the turn: it runs to its end and is saved, and reopening the chat reads the saved history. The read endpoint and the stream hide the parts the server added, such as the date.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Runtime routes, for the agent only</h3>
+<pre><code>POST /v1/agent/runtime/sessions/:id/claim         runtime credential → turn token, run ID, date part
+POST /v1/agent/runtime/sessions/:id/tools/:name   one Retainer or extension tool call
+POST /v1/agent/runtime/sessions/:id/input-saved   the person's message is stored
+POST /v1/agent/runtime/sessions/:id/report        one step's usage → continue | stop
+GET  /v1/agent/runtime/sessions/:id/turn          the turn's state, to notice a cancel
+POST /v1/agent/runtime/sessions/:id/close         the turn's counts</code></pre>
+      <p class="sub">Only these routes accept a turn token, so a turn can't reach any other REST route, such as deleting a record or a decision route. There is no storage route: the agent writes its history itself (section 8).</p>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section id="states">
+    <span class="eyebrow">5 · Turn states</span>
+    <h2>A turn is a lease, and every way it can end</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 375" role="img" aria-label="A turn is claimed with a generation and a deadline, then runs its steps and tools. It ends as done, cancelled, timed out, limit reached, context limit reached, incomplete, refused, model unavailable, or history rejected. Nothing pauses a turn. After a cancel, a new claim gets 409 turn_stopping until the old runtime has stopped.">
+        <defs>
+          <marker id="h5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <rect x="20" y="150" width="150" height="70" rx="12" class="b-trusted"/>
+        <text x="95" y="178" text-anchor="middle">claimed</text>
+        <text x="95" y="198" text-anchor="middle" class="small">generation, deadline</text>
+        <rect x="250" y="150" width="150" height="70" rx="12" class="b-agent"/>
+        <text x="325" y="178" text-anchor="middle" class="agentink">running</text>
+        <text x="325" y="198" text-anchor="middle" class="small">steps, tools</text>
+        <line x1="170" y1="185" x2="248" y2="185" class="arrow" marker-end="url(#h5)"/>
+
+        <text x="20" y="262" class="small">A second message while a turn</text>
+        <text x="20" y="276" class="small">runs gets 409 turn_running.</text>
+        <text x="20" y="300" class="small">After a cancel, a new claim</text>
+        <text x="20" y="314" class="small">gets 409 turn_stopping until</text>
+        <text x="20" y="328" class="small">the old runtime has stopped.</text>
+
+        <rect x="560" y="12" width="180" height="34" rx="10" class="b-good"/><text x="650" y="34" text-anchor="middle" class="goodink">done</text>
+        <rect x="560" y="51" width="180" height="34" rx="10" class="b-out"/><text x="650" y="73" text-anchor="middle">cancelled</text>
+        <rect x="560" y="90" width="180" height="34" rx="10" class="b-out"/><text x="650" y="112" text-anchor="middle">timed_out</text>
+        <rect x="560" y="129" width="180" height="34" rx="10" class="b-out"/><text x="650" y="151" text-anchor="middle">limit_reached</text>
+        <rect x="560" y="168" width="180" height="34" rx="10" class="b-out"/><text x="650" y="190" text-anchor="middle">context_limit_reached</text>
+        <rect x="560" y="207" width="180" height="34" rx="10" class="b-out"/><text x="650" y="229" text-anchor="middle">incomplete</text>
+        <rect x="560" y="246" width="180" height="34" rx="10" class="b-bad"/><text x="650" y="268" text-anchor="middle" class="badink">refused</text>
+        <rect x="560" y="285" width="180" height="34" rx="10" class="b-out"/><text x="650" y="307" text-anchor="middle">model_unavailable</text>
+        <rect x="560" y="324" width="180" height="34" rx="10" class="b-out"/><text x="650" y="346" text-anchor="middle">history_rejected</text>
+
+        <path d="M400,157 C478,157 492,29 558,29" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,163 C478,163 492,68 558,68" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,169 C478,169 492,107 558,107" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,175 C478,175 492,146 558,146" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,181 C478,181 492,185 558,185" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,187 C478,187 492,224 558,224" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,193 C478,193 492,263 558,263" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,199 C478,199 492,302 558,302" class="arrow" marker-end="url(#h5)"/>
+        <path d="M400,205 C478,205 492,341 558,341" class="arrow" marker-end="url(#h5)"/>
+
+        <text x="756" y="33" class="small">answer saved</text>
+        <text x="756" y="72" class="small">API records it at once</text>
+        <text x="756" y="104" class="small">past deadline + grace;</text>
+        <text x="756" y="118" class="small">next claim or sweep closes it</text>
+        <text x="756" y="150" class="small">a step report answered stop</text>
+        <text x="756" y="182" class="small">too long, or stopped at the</text>
+        <text x="756" y="196" class="small">context window: new chat</text>
+        <text x="756" y="221" class="small">cut short, as by max_tokens;</text>
+        <text x="756" y="235" class="small">never shown as finished</text>
+        <text x="756" y="267" class="small">no fallback model</text>
+        <text x="756" y="299" class="small">no response after two retries;</text>
+        <text x="756" y="313" class="small">the next message continues</text>
+        <text x="756" y="338" class="small">only if the drop setting</text>
+        <text x="756" y="352" class="small">can't be sent: new chat</text>
+      </svg>
+      </div>
+      <figcaption>Tool calls, step reports and the close carry the turn's generation, and a stale one is refused; a late step report still counts and is answered stop. The agent writes its own store directly, so after a cancel the API holds off a new claim until the old runtime has closed, or its deadline plus the 60-second grace has passed: steps from two turns never interleave. Nothing pauses a turn, because no tool waits for an approval.</figcaption>
+    </figure>
+  </section>
+
+  <!-- 6 -->
+  <section id="tasks">
+    <span class="eyebrow">6 · Tasks</span>
+    <h2>A job waits in place; an extension gets a callback</h2>
+    <div class="panel">
+<pre><code>// in a job plan's code
+const turn = await retainer.agent(
+  { scope: 'batch', step: 'followUp', item: 'primary' },
+  { instructions: GOAL },
+);
+if (turn.status !== 'done') throw Error('agent unavailable');
+return turn.result;   // how the run ends: wait, ask or finish</code></pre>
+      <p class="sub">Code never names a model. The instructions become a second system block, pinned on the session; the input goes in the first user message, labelled as data. The agent can use only the tools the published plan, or the extension's manifest, allows.</p>
+    </div>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 290" role="img" aria-label="Timeline of a job run that calls the agent. The run's code starts, calls retainer.agent and waits in place. The API records the call as a job action and starts an agent task. The agent works through Retainer's tools, checked against the plan on every call, and returns a typed answer. The code continues from the same line and ends the run with wait, ask or finish. If the worker dies while waiting, a finished answer is reused; otherwise the old turn is fenced off and a new one starts with what was already done.">
+        <defs>
+          <marker id="h6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <text x="20" y="72" class="zlabel">JOB RUN</text>
+        <text x="20" y="182" class="zlabel">AGENT TASK</text>
+        <line x1="20" y1="252" x2="940" y2="252" class="axis"/>
+        <text x="20" y="274" class="small">time →  the wait lasts as long as the plan allows: 120 seconds by default, 600 at most</text>
+
+        <rect x="130" y="50" width="200" height="36" rx="6" class="b-trusted"/>
+        <text x="230" y="73" text-anchor="middle" class="small">reads, cheap exits → agent()</text>
+        <rect x="330" y="50" width="330" height="36" rx="6" class="z-out"/>
+        <text x="495" y="73" text-anchor="middle" class="small">waits in place, holding its lease</text>
+        <rect x="660" y="50" width="280" height="36" rx="6" class="b-trusted"/>
+        <text x="800" y="73" text-anchor="middle" class="small">same line: check the answer → wait, ask, finish</text>
+
+        <rect x="350" y="160" width="290" height="36" rx="6" class="b-agent"/><text x="495" y="183" text-anchor="middle" class="small">tools and results, inside the plan's fence</text>
+        <text x="350" y="216" class="small">Stopping the job, or losing its lease, ends the agent's turn</text>
+
+        <line x1="330" y1="88" x2="370" y2="158" class="arrow" marker-end="url(#h6)"/>
+        <text x="196" y="118" class="small">recorded as a job</text>
+        <text x="196" y="132" class="small">action, then started</text>
+        <line x1="640" y1="158" x2="680" y2="90" class="arrow" marker-end="url(#h6)"/>
+        <text x="672" y="130" class="small">typed answer stored on the action</text>
+      </svg>
+      </div>
+      <figcaption>If the worker dies while the run waits, a finished answer is reused for the same call. Otherwise the old turn is fenced off and a new one starts, told what the batch already did. The Jobs page shows the whole run.</figcaption>
+    </figure>
+    <div class="chain" aria-label="An extension hands a task to the agent and gets the answer in a callback">
+      <div class="node o">Extension function<small><code>agentClient(invocation).start(…)</code> stages the task</small></div>
+      <span class="arr">→</span>
+      <div class="node o">Returns <code>waitFor(taskId)</code><small>one transaction parks it and starts the task</small></div>
+      <span class="arr">→</span>
+      <div class="node a">Task runs<small>one run of at most 14 minutes</small></div>
+      <span class="arr">→</span>
+      <div class="node o"><code>onAgentResult</code><small>a child run with the answer</small></div>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <h3>Crash safety</h3>
+        <ul class="ticks">
+          <li class="dot"><span>Each step is saved when it ends. A task that dies mid-step is delivered again, resumes from the last saved step and asks the model again.</span></li>
+          <li class="dot"><span>A Retainer write from the dead step may repeat: accepted, since most writes are safe to repeat.</span></li>
+          <li class="dot"><span>A job's sends go through its recorded actions, so a repeated call doesn't send twice.</span></li>
+          <li class="dot"><span>Three deliveries without a claim, or the deadline, end a task as <code>timed_out</code>.</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Answers</h3>
+        <ul class="ticks">
+          <li class="dot"><span>Typed by the caller's JSON schema, through native structured output.</span></li>
+          <li class="dot"><span>One repair turn if it fails the schema, then <code>invalid_output</code>.</span></li>
+          <li class="dot"><span>An answer cut by <code>max_tokens</code> or the context window ends as <code>incomplete</code> or <code>context_limit_reached</code>, with no repair.</span></li>
+          <li class="dot"><span>A refused task ends as <code>refused</code>, and one with no response after two retries as <code>model_unavailable</code>.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="authority">
+    <span class="eyebrow">7 · Authority</span>
+    <h2>Three credentials for the API, plus a role and a key</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Credential</th><th>Held by</th><th>Opens</th><th>Lives</th></tr></thead>
+        <tbody>
+          <tr><th>Stream token</th><td>The client</td><td>The agent's stream endpoint only: it can start a turn on one chat, nothing else</td><td class="num">15 min, renewed by the client</td></tr>
+          <tr><th>Runtime credential</th><td>The agent runtime and the API</td><td>Claiming a turn, with a stream token or an API-owned job (a task's job)</td><td>A shared secret; clients never see it</td></tr>
+          <tr><th>Turn token</th><td>The agent runtime</td><td>Only the runtime routes: tools, step reports, turn state, close. Nothing else (default deny)</td><td class="num">Until the turn's deadline, plus 60 s to close</td></tr>
+          <tr><th><code>retainer_mastra</code> password</th><td>The agent runtime</td><td>The <code>mastra</code> schema, directly in Postgres. No grants on <code>public</code></td><td>The runtime's environment</td></tr>
+          <tr><th>Anthropic key</th><td>The agent runtime</td><td>Anthropic, directly, through Mastra's model string</td><td>The runtime's environment</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">No credential goes into anything Mastra saves: the turn token rides in the <code>RequestContext</code> in a wrapper that can't be serialized, and a task job delivered again gets a fresh one. The API re-checks access on every call, so removing the person, ending an elevation, stopping a job or deleting the workspace stops the agent's calls to Retainer at once; its own writes to Mastra's store stop when it notices. The agent has no model token. Extension and job model tokens open nothing of the agent's.</p>
+
+    <h3>Who the agent acts as</h3>
+    <div class="chain">
+      <div class="node o">Chat<small>person "Dana"</small></div>
+      <span class="arr">→</span>
+      <div class="node a">Actor: agent<small>"Retainer agent for Dana", never Dana</small></div>
+      <span class="arr">→</span>
+      <div class="node t">Dana's role caps it<small>and it can use Dana's <code>me</code> memory</small></div>
+    </div>
+    <div class="chain">
+      <div class="node o">Task from a job<small>or an extension</small></div>
+      <span class="arr">→</span>
+      <div class="node a">Actor: the job's agent<small>or the installation's actor</small></div>
+      <span class="arr">→</span>
+      <div class="node t">Tools ⊆ the caller's<small>no <code>me</code>; the cause chain carries over</small></div>
+    </div>
+
+    <h3>Chats from the CLI</h3>
+    <div class="mode">
+      <div class="panel">
+        <h3>Logged in <span class="tag off">default</span></h3>
+        <ul class="ticks">
+          <li class="yes"><span>Search, read records, read <code>me</code>, search the web</span></li>
+          <li class="no"><span>Write records, log events, remember, extension tools</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>After <code>retainer elevate</code> <span class="tag built">30 min</span></h3>
+        <ul class="ticks">
+          <li class="yes"><span>Writes within the person's role, for that login, in that workspace, checked at each write</span></li>
+          <li class="yes"><span>Writes still recorded as the agent, never the person</span></li>
+          <li class="no"><span>Never the CLI's decision routes</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">Access follows the credential that started the turn, not where the chat was created. A chat's tool list is fixed when it's created, so its thinking stays valid. A tool it can't use right now returns an error such as <code>elevation_required</code>.</p>
+
+    <h3>Tools</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Group</th><th>Tools</th><th>Chat</th><th>Task</th></tr></thead>
+        <tbody>
+          <tr><th>Read</th><td>The same read tools as MCP: search, records, context, timeline, schema, views, guides</td><td class="y">Yes</td><td>If allowed</td></tr>
+          <tr><th>Write</th><td>upsert_record, upsert_records, log_event, remember</td><td class="y">Yes</td><td>If allowed</td></tr>
+          <tr><th>Build and automate</th><td>Prepare dashboards, views, voice agents and Jobs. The agent drafts; a person keeps or publishes</td><td class="y">Web and CLI</td><td class="n">No</td></tr>
+          <tr><th><code>web_search</code></th><td>Anthropic's <code>web_search_20250305</code>, run at Anthropic, <code>max_uses</code> 10 per request</td><td class="y">Yes</td><td>If allowed</td></tr>
+          <tr><th>Extension tools that read</th><td>Such as treg's lead data, each call as its own run</td><td class="y">Yes</td><td>If allowed</td></tr>
+          <tr><th>Extension tools that send</th><td>In a chat, only from the member's own connected Gmail or Google Calendar, with write access. In a job, only the actions its published plan declares</td><td>Own account</td><td>Plan's actions</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">No tool call stops to ask. What needs a person is decided before: a person publishes a plan, keeps a build or connects an account. Agent writes rank below people's, and deletions and schema changes go to review.</p>
+  </section>
+
+  <!-- 8 -->
+  <section id="storage">
+    <span class="eyebrow">8 · Storage</span>
+    <h2>Mastra's Postgres store, run by the agent itself</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 360" role="img" aria-label="The agent runtime runs Mastra's MemoryPG and connects to Postgres directly as retainer_mastra, which reaches only the mastra schema. Every CRM read and write goes to the API as a tool call with the turn token. The API reads the mastra schema only, with the same role, for the chat read endpoints. Chat delete, the seven-day task retention and the workspace purge all erase through one security definer function. A daily sweep deletes orphan rows.">
+        <defs>
+          <marker id="h8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+          <marker id="h8a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-agent"/></marker>
+        </defs>
+        <rect x="20" y="30" width="220" height="120" rx="10" class="b-agent"/>
+        <text x="130" y="56" text-anchor="middle" class="agentink">Agent runtime</text>
+        <text x="130" y="80" text-anchor="middle" class="small">Mastra Agent</text>
+        <text x="130" y="98" text-anchor="middle" class="small">MemoryPG only</text>
+        <text x="130" y="116" text-anchor="middle" class="small">small pool · no DDL</text>
+        <text x="130" y="134" text-anchor="middle" class="small">IDs from the claim</text>
+
+        <rect x="380" y="20" width="200" height="140" rx="10" class="z-agent"/>
+        <text x="480" y="44" text-anchor="middle" class="mono">mastra.*</text>
+        <text x="480" y="68" text-anchor="middle" class="small">threads and messages:</text>
+        <text x="480" y="84" text-anchor="middle" class="small">text, reasoning,</text>
+        <text x="480" y="100" text-anchor="middle" class="small">tool calls and results</text>
+        <text x="480" y="142" text-anchor="middle" class="small">no workspace column</text>
+
+        <rect x="700" y="30" width="240" height="110" rx="10" class="b-trusted"/>
+        <text x="820" y="56" text-anchor="middle">Retainer API</text>
+        <text x="820" y="78" text-anchor="middle" class="small">Retainer's tables, RLS</text>
+        <text x="820" y="98" text-anchor="middle" class="small">chat read endpoints:</text>
+        <text x="820" y="114" text-anchor="middle" class="small">a read-only mastra store</text>
+
+        <line x1="242" y1="80" x2="378" y2="80" class="arrow-agent" marker-start="url(#h8a)" marker-end="url(#h8a)"/>
+        <text x="250" y="72" class="mono" style="fill:var(--agent-ink)">retainer_mastra</text>
+        <text x="250" y="98" class="small" style="fill:var(--agent-ink)">reads and writes</text>
+        <line x1="698" y1="96" x2="582" y2="96" class="arrow" marker-end="url(#h8)"/>
+        <text x="590" y="88" class="small">reads only</text>
+        <text x="590" y="114" class="small">same role</text>
+        <path d="M130,152 L130,196 L820,196 L820,142" class="arrow-agent" marker-end="url(#h8a)"/>
+        <text x="150" y="188" class="small" style="fill:var(--agent-ink)">tools and step reports (turn token): all CRM data</text>
+
+        <rect x="20" y="240" width="150" height="48" rx="8" class="b-out"/><text x="95" y="269" text-anchor="middle">chat delete</text>
+        <rect x="190" y="240" width="150" height="48" rx="8" class="b-out"/><text x="265" y="260" text-anchor="middle">task retention</text><text x="265" y="277" text-anchor="middle" class="small">after 7 days</text>
+        <rect x="360" y="240" width="150" height="48" rx="8" class="b-out"/><text x="435" y="260" text-anchor="middle">workspace purge</text><text x="435" y="277" text-anchor="middle" class="small">the hard purge</text>
+        <path d="M95,290 L95,310 L640,310 L640,302" class="arrow" marker-end="url(#h8)"/>
+        <line x1="265" y1="290" x2="265" y2="310" class="arrow"/>
+        <line x1="435" y1="290" x2="435" y2="310" class="arrow"/>
+        <rect x="560" y="246" width="200" height="54" rx="8" class="b-hl"/>
+        <text x="660" y="268" text-anchor="middle">one erasure function</text>
+        <text x="660" y="286" text-anchor="middle" class="small">security definer, by session</text>
+        <line x1="620" y1="244" x2="540" y2="162" class="arrow" marker-end="url(#h8)"/>
+        <text x="628" y="230" class="small">deletes in every mastra table</text>
+        <text x="20" y="342" class="small">A daily sweep also deletes rows whose thread or run maps to no session, so a step saved after its chat was erased lasts at most a day.</text>
+      </svg>
+      </div>
+      <figcaption>Mastra's tables have no workspace column, so row-level security doesn't cover them. Isolation between sessions rests on the agent's code, which builds every ID from the claim: part of the accepted risk. The erasure function is the one place Retainer's code writes Mastra's tables, and a test checks it reaches every table in the schema. The purge erases in the transaction that deletes the workspace, with no extra lock, so a restore and a purge never mix.</figcaption>
+    </figure>
+    <p class="note">Agent content goes by chat delete, the 7-day task retention and the workspace purge. What a chat said about a record stays in the chat after the record is deleted, until its person deletes the chat.</p>
+    <div class="cards">
+      <div class="card"><span class="k">Ours</span><h3><code>agent_sessions</code></h3><p>Workspace, kind, caller, person, title, status, pinned tools and system blocks, last date sent, limits and use.</p></div>
+      <div class="card"><span class="k">Ours</span><h3><code>agent_turns</code></h3><p>Status, claim generation, deadline, counts, durations, and the Mastra run IDs the claim issued. IDs and counts only.</p></div>
+      <div class="card"><span class="k">Ours</span><h3><code>ai_usage</code></h3><p>One row per step, of kind <code>agent</code>, with the session and its caller.</p></div>
+      <div class="card"><span class="k">Mastra's</span><h3>History</h3><p>Threads and messages: reasoning, tool calls, results. This is the trace. Thread ID = resource ID = session ID.</p></div>
+      <div class="card"><span class="k">Ours</span><h3><code>agent_tasks</code></h3><p>One row per task: who asked (a job or an extension), its tools, limits, status and typed answer.</p></div>
+      <div class="card"><span class="k">The role</span><h3><code>retainer_mastra</code></h3><p>A login role with <code>USAGE</code> and DML on <code>mastra</code>. No grants on <code>public</code>, member of no other role.</p></div>
+      <div class="card"><span class="k">One writer</span><h3><code>turn_stopping</code></h3><p>Nothing in the database fences a stale save, so after a cancel no new claim runs until the old runtime has stopped.</p></div>
+      <div class="card"><span class="k">Migrations</span><h3><code>pnpm db:migrate</code></h3><p>Runs Mastra's <code>init()</code> for the memory domain, then grants the role. Nothing runs DDL at runtime.</p></div>
+    </div>
+  </section>
+
+  <!-- 9 -->
+  <section id="limits">
+    <span class="eyebrow">9 · Limits</span>
+    <h2>Generous at first, tightened from real use</h2>
+    <div class="tablewrap">
+      <table class="num">
+        <thead><tr><th>Limit</th><th>Chat, per turn</th><th>Task, per task</th></tr></thead>
+        <tbody>
+          <tr><th>Steps</th><td>50</td><td>100</td></tr>
+          <tr><th>Output per step</th><td>32,000 tokens</td><td>32,000 tokens</td></tr>
+          <tr><th>Tool calls</th><td>200</td><td>500</td></tr>
+          <tr><th>Web searches</th><td>30</td><td>100</td></tr>
+          <tr><th>Searches in one request</th><td>10</td><td>10</td></tr>
+          <tr><th>Request size</th><td>The 1M-token context</td><td>Same</td></tr>
+          <tr><th>Time</th><td>14 minutes</td><td>14 minutes; from a job, its plan's limit (600 seconds at most)</td></tr>
+          <tr><th>Agent steps per day, by default</th><td>2,000 per person · 20,000 per workspace</td><td>20,000 per workspace</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="figure">
+      <svg viewBox="0 0 900 190" role="img" aria-label="Deadline chain for a turn on a 15-minute axis. A chat turn or a task runs from its claim to deadline T, 14 minutes later, where the request in flight ends. A 60-second grace follows for closing the turn, with no tool or model call. The agent function's 900-second timeout covers both. A claim made late in an invocation gets an earlier deadline." style="max-width:900px">
+        <text x="797" y="40" text-anchor="end" class="modelink" style="font-size:11px">deadline T: the request in flight ends</text>
+        <line x1="805" y1="46" x2="805" y2="90" style="stroke:var(--model-line);stroke-width:2"/>
+        <rect x="40" y="70" width="765" height="20" class="z-agent"/>
+        <text x="50" y="84" class="small" style="fill:var(--agent-ink)">chat turn or task: claim → T</text>
+        <rect x="805" y="70" width="55" height="20" class="z-model"/>
+        <line x1="40" y1="90" x2="860" y2="90" class="axis"/>
+        <line x1="40" y1="90" x2="40" y2="98" class="tick"/><text x="40" y="112" text-anchor="middle" class="small">0</text>
+        <line x1="805" y1="90" x2="805" y2="98" class="tick"/><text x="805" y="112" text-anchor="middle" class="small">14 min</text>
+        <line x1="860" y1="90" x2="860" y2="98" class="tick"/><text x="860" y="112" text-anchor="middle" class="small">15</text>
+        <text x="858" y="130" text-anchor="end" class="small">60 s grace after T: close the turn, no tool or model call</text>
+        <rect x="40" y="140" width="820" height="16" class="z-model"/>
+        <text x="50" y="152" class="small">agent function timeout: 900 s, covers the turn and its grace</text>
+        <text x="40" y="180" class="small">A claim made late in an invocation gets an earlier T: never later than its remaining time less 30 s.</text>
+      </svg>
+      <figcaption>No proxy sits in between, so the turn's deadline and the agent's own abort signal bound every model request. The agent polls the turn every 5 seconds, so a cancel ends the request in flight within about 5 seconds.</figcaption>
+    </figure>
+    <div class="chain">
+      <div class="node a">At claim<small>the person's and workspace's day and the turn's totals checked; writer lease for the whole turn</small></div>
+      <span class="arr">→</span>
+      <div class="node m"><code>max_uses</code> fixed at 10<small>on web search, part of the pinned tools</small></div>
+      <span class="arr">→</span>
+      <div class="node t">After each step: one report<small>usage from Mastra's step; counts, <code>ai_usage</code>, continue or stop</small></div>
+      <span class="arr">→</span>
+      <div class="node a"><code>prepareStep</code> waits<small>no next request until the answer; over a cap → <code>limit_reached</code></small></div>
+    </div>
+    <p class="note">Soft limits: no reservation before a request, so a turn passes a cap by at most one step. Anthropic's monthly spend limit is the hard backstop.</p>
+  </section>
+
+  <!-- 10 -->
+  <section id="model">
+    <span class="eyebrow">10 · The model</span>
+    <h2>Claude Sonnet 5.5, and what it asks of the harness</h2>
+    <div class="cards">
+      <div class="card"><span class="k">Access</span><h3>Mastra's model string</h3><p><code>anthropic/claude-sonnet-5-5</code> with <code>ANTHROPIC_API_KEY</code>. No provider instance or <code>fetch</code> of ours.</p></div>
+      <div class="card"><span class="k">Thinking</span><h3>Always on, shown</h3><p><code>display: "summarized"</code> so the chat can show reasoning. Effort <code>medium</code>, set in <code>providerOptions.anthropic</code>.</p></div>
+      <div class="card"><span class="k">History</span><h3>Only grows</h3><p>Thinking blocks go back unchanged. The whole thread every turn: no trimming, no context management.</p></div>
+      <div class="card"><span class="k">Tools</span><h3>Fixed per session</h3><p>Pinned at creation, in a fixed order. Changing them mid-chat would invalidate earlier thinking.</p></div>
+      <div class="card"><span class="k">Answers</span><h3>Native structured output</h3><p>Forced <code>tool_choice</code> is refused on this model.</p></div>
+      <div class="card"><span class="k">Web</span><h3>Search, no fetch</h3><p><code>web_search_20250305</code>, run by Anthropic. <code>pause_turn</code> is continued within the limits, never shown as an answer.</p></div>
+      <div class="card"><span class="k">Stop reasons</span><h3>Read raw</h3><p>From Mastra's full stream. <code>model_context_window_exceeded</code> → <code>context_limit_reached</code>; any other <code>length</code> finish → <code>incomplete</code>.</p></div>
+      <div class="card"><span class="k">Length</span><h3>No check before sending</h3><p>Chats are assumed to stay under 1M tokens. Too long or too large (400, 413): "start a new chat". No compaction: 1M tokens is enough.</p></div>
+      <div class="card"><span class="k">Refusals</span><h3>No fallback</h3><p>Every answer comes from Sonnet 5.5. A refusal ends as <code>refused</code>.</p></div>
+      <div class="card"><span class="k">Retries</span><h3>Twice, when nothing came back</h3><p>A 429, a 5xx or a connection error is sent again. Still failing: the turn ends as <code>model_unavailable</code>.</p></div>
+      <div class="card"><span class="k">Titles</span><h3>From the first message</h3><p>Its first 80 characters. No model call.</p></div>
+      <div class="card"><span class="k">Thinking check</span><h3>Dropped, not refused</h3><p>Anthropic checks that history is unchanged. Every request asks it to drop a block that fails, so a changed history costs some reasoning, not the chat.</p></div>
+    </div>
+
+    <h3>Prompt caching</h3>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 200" role="img" aria-label="A request's prefix, in order. First the pinned tools, then the pinned system prompt, with a 1-hour cache breakpoint after it. Then the conversation: the first user message with the person, the workspace and the date, the earlier turns, and this turn, with a short date part appended only when the date has changed. Anthropic's automatic caching, 5 minutes, covers the conversation and moves with each step.">
+        <text x="320" y="34" text-anchor="middle" class="small">1 h breakpoint</text>
+        <text x="920" y="34" text-anchor="end" class="small">automatic caching, 5 min</text>
+        <rect x="314" y="40" width="12" height="12" transform="rotate(45 320 46)" class="b-hl"/>
+        <rect x="914" y="40" width="12" height="12" transform="rotate(45 920 46)" class="b-hl"/>
+
+        <rect x="20" y="62" width="120" height="56" class="b-trusted" style="fill:var(--trusted)"/>
+        <text x="80" y="86" text-anchor="middle">Tools</text>
+        <text x="80" y="104" text-anchor="middle" class="small">fixed order</text>
+        <rect x="140" y="62" width="180" height="56" class="b-trusted" style="fill:var(--trusted)"/>
+        <text x="230" y="86" text-anchor="middle">System prompt</text>
+        <text x="230" y="104" text-anchor="middle" class="small">base + task block</text>
+        <rect x="320" y="62" width="200" height="56" class="b-out"/>
+        <text x="420" y="86" text-anchor="middle">First user message</text>
+        <text x="420" y="104" text-anchor="middle" class="small">person, workspace, date</text>
+        <rect x="520" y="62" width="240" height="56" class="b-out"/>
+        <text x="640" y="86" text-anchor="middle">Earlier turns</text>
+        <text x="640" y="104" text-anchor="middle" class="small">history only grows</text>
+        <rect x="760" y="62" width="160" height="56" class="b-out"/>
+        <text x="840" y="86" text-anchor="middle">This turn</text>
+        <text x="840" y="104" text-anchor="middle" class="small">+ “Today is …” if new day</text>
+
+        <line x1="20" y1="134" x2="318" y2="134" class="tick"/>
+        <line x1="20" y1="130" x2="20" y2="138" class="tick"/><line x1="318" y1="130" x2="318" y2="138" class="tick"/>
+        <text x="169" y="154" text-anchor="middle" class="small">pinned per session, cached between replies</text>
+        <line x1="322" y1="134" x2="920" y2="134" class="tick"/>
+        <line x1="322" y1="130" x2="322" y2="138" class="tick"/><line x1="920" y1="130" x2="920" y2="138" class="tick"/>
+        <text x="621" y="154" text-anchor="middle" class="small">each step reads the last step's prefix and writes its own</text>
+        <text x="20" y="186" class="small">Order: tools → system → messages. A change anywhere invalidates everything after it, so nothing is injected and later removed.</text>
+      </svg>
+      </div>
+      <figcaption>Two breakpoints, no third. The system prompt is static text, stored on the session when it is created, so a new base prompt reaches new sessions only. What varies per chat goes in the first user message; the date moves on by appending, read in the workspace's time zone. Each step reads the previous step's whole input from the cache. A turn after one that carried thinking rewrites that part once.</figcaption>
+    </figure>
+  </section>
+
+  <!-- 11 -->
+  <section id="later">
+    <span class="eyebrow">11 · Later</span>
+    <h2>Built in three parts, and what waits for a real need</h2>
+    <ol class="track">
+      <li class="first">
+        <span class="pr">Live since 2026-11-26</span><h3>The first three parts</h3>
+        <ul>
+          <li>The agent core and chat backend (#192)</li>
+          <li>Tasks, with typed answers (#193)</li>
+          <li>The web chat screen (#194)</li>
+        </ul>
+      </li>
+      <li>
+        <span class="pr">Added since</span><h3>More ways in, more to do</h3>
+        <ul>
+          <li>Building views, dashboards, voice agents and Jobs in the chat</li>
+          <li>Chat on WhatsApp, for members who link a phone</li>
+          <li>Sending from a member's own Gmail and Calendar</li>
+          <li>Doing a job's work, inside the plan's fence</li>
+        </ul>
+      </li>
+      <li>
+        <span class="pr">Not built</span><h3>Later</h3>
+        <ul>
+          <li>Approving one tool call inside a chat</li>
+          <li>Fetching a web page</li>
+          <li>Tasks longer than one run</li>
+          <li>Joining a running turn's live stream after a reload</li>
+          <li>Steering a turn while it runs</li>
+        </ul>
+      </li>
+    </ol>
+  </section>
+
+  <!-- 12 -->
+  <section id="decisions">
+    <span class="eyebrow">12 · Decisions</span>
+    <h2>What's settled</h2>
+    <div class="decisions">
+      <div class="dec"><b>Mastra as a library</b><span>Apache-2.0 parts only; licence confirmed by Mastra in writing</span></div>
+      <div class="dec"><b>Mastra's built-ins first</b><span>Use what Mastra ships where it fits; build only the seams</span></div>
+      <div class="dec"><b>Sonnet 5.5 for every session</b><span>Effort medium; callers never choose a model</span></div>
+      <div class="dec"><b>How callers wait</b><span>A job's code waits in place; an extension parks and gets a callback</span></div>
+      <div class="dec"><b>Generous limits</b><span>Tightened from real usage</span></div>
+      <div class="dec"><b>Tracing off</b><span>Saved messages are the trace; logs carry no content</span></div>
+      <div class="dec"><b>CLI chats read-only</b><span>The agent writes after <code>retainer elevate</code>, checked at each write</span></div>
+      <div class="dec"><b>D1 · No refusal fallback</b><span>Every answer from Sonnet 5.5</span></div>
+      <div class="dec"><b>D2 · No length check</b><span>No preflight; a refusal or a stop at the context window ends the turn as <code>context_limit_reached</code></span></div>
+      <div class="dec"><b>D3 · Own container self-hosted</b><span>Its only database credential is the <code>mastra</code> role</span></div>
+      <div class="dec"><b>D5 · A crashed step runs again</b><span>A rare repeated Retainer write is accepted</span></div>
+      <div class="dec"><b>D6 · Own function, Anthropic direct</b><span>Mastra's model string and our key; the model proxy stays separate</span></div>
+      <div class="dec"><b>D7 · Soft limits</b><span>Counted after each step; overshoot at most one step; Anthropic's spend limit is the backstop</span></div>
+      <div class="dec"><b>D8 · The agent stores its own history</b><span><code>@mastra/pg</code> as <code>retainer_mastra</code>, hosted in the VPC; CRM data only through the API</span></div>
+      <div class="dec"><b>Agent content has its own life</b><span>It goes by chat delete, 7-day task retention and the workspace purge</span></div>
+      <div class="dec"><b>D9 · No approval inside a turn</b><span>People decide before: they publish a plan, keep a build or connect an account</span></div>
+      <div class="dec"><b>D9 · A task is one run</b><span>At most 14 minutes; durable agents later</span></div>
+      <div class="dec"><b>D9 · Retries and the thinking check</b><span>A request with no response is retried twice; a block that fails the history check is dropped</span></div>
+      <div class="dec"><b>D9 · No compaction, fixed on Sonnet 5.5</b><span>1M tokens is enough; a switch of model is worked out when one is wanted</span></div>
+      <div class="dec"><b>Prompt caching</b><span>Pinned system prompt with a 1-hour breakpoint; automatic caching for the conversation</span></div>
+      <div class="dec"><b>No Redis</b><span>Hosted or self-hosted; no extra subprocessor</span></div>
+      <div class="dec"><b>Steering later</b><span>Without Redis: pending input picked up between steps</span></div>
+    </div>
+    <p class="note">Considered and dropped: the agent inside the model proxy (it needed its own list of allowed requests, a longer timeout chain and its own metering, and an agent bug could reach extension calls), and <code>@mastra/pg</code> behind the API with a pass-through store.</p>
+  </section>
+
+  <footer>Source: <code>docs/specs/agent.md</code> and the code in <code>packages/agent</code>. Updated 2026-12-17.</footer>
+</main>
+</body>
+</html>

@@ -1,11 +1,12 @@
 # Automations
 
-**Status** · Workspace, reuse, Schedule once, combined call setup and inbound follow-up are implemented. The original proposal was based on Retainer
+**Status** · Built: workspace and reuse (#415), Schedule once (#417), combined call
+setup and inbound follow-up (#418), and the list redesign (#426). The original proposal was based on Retainer
 [`637d7e8d`](https://github.com/Tamloot-cc/Retainer/tree/637d7e8de9b1056fa2c5afa869a3ea42e597f34f).
 That rollout preserved existing jobs, plans and published voices.
 
 [Authoring and managing Automations](automation-authoring.md) defines
-the next v1 cutover, including permission to discard test automations,
+the v1 cutover that followed, including permission to discard test automations,
 cross-client continuation, continuous edits and scoped removal. Its
 [two-PR plan](automation-authoring.md#9-execution-in-two-prs) follows the
 three completed PRs recorded here.
@@ -110,15 +111,26 @@ An answered call alone never means “Confirmed”.
 
 ### Filters and attention
 
-- **All** puts attention first, then ongoing work, then idle and finished items.
-- **Active** includes scheduled, running and waiting jobs, enabled rules
-  and live lines. An idle manual plan is **Ready** in All.
+- **Active** opens by default. It includes usable published plans, even
+  manual record actions with no jobs, scheduled one-offs and live lines.
+  Show running and waiting jobs separately from a plan's enabled state.
 - **Completed** shows individual jobs (Done, Stopped or Expired), latest
   end first. A finished job never marks its standing plan Done.
-- **Needs attention** groups assigned questions, stuck jobs, decisions on
-  external actions, blocked triggers, failure pauses, missed starts and
-  actionable reviews by visible parent. Intentional pauses are neutral.
+- **Needs attention** groups saved setups, assigned questions, stuck jobs,
+  decisions on external actions, blocked triggers, failure pauses, missed
+  starts and reviews by visible parent. Count visible rows across the
+  queue before search. A usable automation with a pending review appears
+  in both Active and Needs attention.
   Question assignment alone grants only the question. Link it to Review.
+  Keep separate decisions reachable on one row, including a Voice proposal
+  and an account access request for its linked follow-up. The request owner
+  can dismiss a stale or blocked change review from its detail.
+- Use **Other states** to find paused, archived and off automations. An
+  archived one-off has an archived entry and keeps its job in Completed.
+- Show creation dates from the underlying automation or job. Last run is
+  the last recorded run claim from visible Jobs history. Last conversation
+  is the most recent inbound customer conversation start, excluding previews.
+  Omit the date when there is no visible history.
 
 Buttons name their scope: **Stop this job**, **Pause follow-up**, **Pause
 answering**. Never offer one ambiguous Pause or Retry for a combined
@@ -277,7 +289,7 @@ send tool, ask for an available alternative.
 1. **Voice draft.** Use `prepare_automation` with the full Voice definition
    and the Job goal, start description and direction in `jobSetup`. The
    request is private to the workspace member and persists across clients.
-2. **Published.** Review and propose the Voice. An admin publishes it, then
+2. **Published.** Review the Voice. An editor or admin publishes it, then
    an operator attaches the line when needed. Look up the same request,
    refresh capabilities, and continue its Job step using its current revision.
 3. **Job ready.** Review and Start once, or collect consent, approve the
@@ -380,8 +392,11 @@ Skipped inbound candidates carry an `ignored_reason` on their receipt. Plan admi
 
 Add `GET /v1/automations` and SDK `listAutomations`, with `filter` (all,
 attention, active, completed), optional `q`, `limit` and an opaque
-`cursor`. Search is a bounded, case-insensitive literal match over visible
-titles, descriptions and permitted record labels. It never covers code,
+`cursor`. The workspace uses `view` for Active, Needs attention, Completed,
+Paused, Archived and Off. Existing `filter` callers keep their current
+behavior. Search is a bounded, case-insensitive literal match over visible
+titles, descriptions, permitted record labels and the member's own saved
+setup titles in the workspace views. It never covers code,
 transcripts, phone numbers or private inputs.
 
 - Each item has a typed reference (`job`, `plan`, `voice_agent` or an

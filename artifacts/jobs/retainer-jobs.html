@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Jobs</title>
-<meta name="claude:search" content="A visual design page for Retainer Jobs, a system of plans, triggers, jobs and runs that is replacing routines and enrollments. It goes top-down through diagrams: the whole idea, the four parts, a worked timeline, how a delivery finds its job, the job inbox, job states, and storage. Extra explanation is folded under More links. A system design explainer.">
+<meta name="claude:search" content="A visual explainer of Retainer Jobs, the system that runs automations. It goes top-down: a plan, its triggers, one job per record and its short runs; the Automations screen and who may publish; how a delivery finds its job, the inbox and job states; emails, calls and WhatsApp templates as actions; and the tables behind it. It ends with what is decided, built, open and not built.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: one column, top-down, four levels of depth. Each section = a heading + a visual, with extra text folded under "More". Same visual language as the other Retainer pages. One color per part everywhere: trigger grey, plan amber, job blue, run green. */
+/* Layout: one column, top-down, five levels of depth. Each section = a heading + a visual, with extra text folded under "More". Same visual language as the other Retainer pages. One color per part everywhere: trigger grey, plan amber, job blue, run green. */
 :root {
   --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2230; --muted: #5b6577; --line: #d9dee7;
   --accent: #2d5bd0;
@@ -66,7 +66,6 @@ ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap:
 .map a { text-decoration: none; font-size: 0.9rem; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); }
 .map a:hover, .map a:focus-visible { border-color: var(--accent); outline: none; }
 .status { align-self: flex-start; font-size: 0.78rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1.5px solid var(--key); color: var(--key); background: var(--key-bg); }
-.new { font-family: var(--sans); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; text-transform: none; padding: 0 8px; border-radius: 999px; border: 1.5px solid var(--good); color: var(--good); }
 
 /* diagrams */
 .figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
@@ -152,8 +151,25 @@ details.more b { color: var(--fg); }
 .node .k { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .node.j { background: var(--trusted); border-color: var(--trusted-line); }
 .node.r { background: var(--ext); border-color: var(--ext-line); }
+.node.p { background: var(--key-bg); border-color: var(--key); }
+.node.t { background: var(--outside); border-color: var(--outside-line); }
 .node .chips span { background: var(--surface); }
 .arr { align-self: center; color: var(--muted); font-family: var(--mono); flex: 0 0 auto; }
+
+/* the Automations screen, drawn */
+.screen { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.screen .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+.screen .top b { font-size: 1.1rem; }
+.screen .new-btn { font-size: 0.82rem; font-weight: 600; padding: 4px 12px; border-radius: 8px; background: var(--accent); color: var(--surface); }
+.screen .tabs { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 0.88rem; color: var(--muted); }
+.screen .tabs span { padding: 6px 0; border-bottom: 2px solid transparent; }
+.screen .tabs .on { color: var(--fg); font-weight: 600; border-color: var(--accent); }
+.arow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.arow:last-child { border-bottom: none; }
+.arow > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.arow b { font-size: 0.94rem; font-weight: 600; }
+.arow small { font-size: 0.82rem; color: var(--muted); }
+.arow .right { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
 
 /* tables */
 .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
@@ -161,7 +177,8 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 0.88rem; min-wid
 .grid th, .grid td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .grid th { color: var(--muted); font-weight: 500; font-size: 0.76rem; font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
 .grid tr:last-child td { border-bottom: none; }
-.grid tr.later td { color: var(--muted); }
+.grid td.ok { color: var(--good); font-weight: 600; }
+.grid td.no { color: var(--muted); }
 .tag { display: inline-block; font-size: 0.76rem; font-weight: 600; border-radius: 999px; padding: 0 9px; border: 1.5px solid; white-space: nowrap; }
 .tag.t { border-color: var(--outside-line); background: var(--outside); }
 .tag.j { border-color: var(--trusted-line); background: var(--trusted); }
@@ -188,15 +205,16 @@ footer { font-size: 0.82rem; color: var(--muted); }
 <body>
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
-    <span class="eyebrow">Retainer · jobs · issue #342</span>
+    <span class="eyebrow">Retainer · jobs · docs/specs/jobs.md</span>
     <h1>Plans, triggers, jobs and runs</h1>
-    <p class="lead">One way to hand work to Retainer. You describe a goal. Retainer builds a plan, starts a job for each piece of work, and wakes the job for short runs until it is done.</p>
-    <span class="status">Built in part · aligned with the code on main, 2026-12-09 · legacy routines still run standing work · spec: docs/specs/jobs.md</span>
+    <p class="lead">One way to hand work to Retainer. You describe a goal. An agent writes a plan, a person publishes it, and Retainer starts one job for each piece of work, most often one per record. Each job wakes for short runs until it is done.</p>
+    <span class="status">Built · matches the code on main, 2026-12-17</span>
     <nav class="map" aria-label="Sections">
       <div class="lvl"><span>1 · The idea</span><a href="#idea">One picture</a></div>
-      <div class="lvl"><span>2 · The parts</span><a href="#parts">Four parts</a><a href="#delegate">Two ways to delegate</a><a href="#example">One job over a week</a><a href="#requests">Six requests</a></div>
-      <div class="lvl"><span>3 · How it moves</span><a href="#routing">Finding the job</a><a href="#inbox">The inbox</a><a href="#states">Job states</a><a href="#run">Inside a run</a></div>
-      <div class="lvl"><span>4 · How it is built</span><a href="#storage">Storage</a><a href="#sources">Where it comes from</a></div>
+      <div class="lvl"><span>2 · The parts</span><a href="#parts">Four parts</a><a href="#delegate">Three ways to delegate</a><a href="#example">One job over a week</a><a href="#requests">Six requests</a><a href="#sweep">One job per record</a></div>
+      <div class="lvl"><span>3 · What people see</span><a href="#automations">The Automations screen</a><a href="#publish">Who publishes</a></div>
+      <div class="lvl"><span>4 · How it moves</span><a href="#routing">Finding the job</a><a href="#inbox">The inbox</a><a href="#states">Job states</a><a href="#run">Inside a run</a><a href="#actions">Emails, calls, templates</a></div>
+      <div class="lvl"><span>5 · How it is built</span><a href="#storage">Storage</a><a href="#sources">Where it comes from</a></div>
       <div class="lvl"><span>Status</span><a href="#status">Built and open</a></div>
     </nav>
   </header>
@@ -207,7 +225,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>A goal becomes a plan. A plan becomes jobs. A job is many short runs.</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="At build time a person describes a goal in plain words, the builder proposes a plan and a person approves it. At run time a trigger or a person pressing Start sends a delivery to a job, which is one instance of the plan. The job starts a run, and the run ends with wait, ask or finish.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="At build time a person describes a goal in plain words, an agent prepares a plan and a person publishes it. At run time a trigger or a person pressing Start sends a delivery to a job, which is one instance of the plan. The job starts a run, and the run ends with wait, ask or finish.">
         <defs>
           <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -217,28 +235,28 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="91" y="91" text-anchor="middle" class="small">describes a goal</text>
 
         <rect x="226" y="40" width="160" height="70" rx="10" class="b-trig"/>
-        <text x="306" y="72" text-anchor="middle">Builder</text>
-        <text x="306" y="91" text-anchor="middle" class="small">the agent in the chat</text>
+        <text x="306" y="72" text-anchor="middle">Agent</text>
+        <text x="306" y="91" text-anchor="middle" class="small">chat, MCP or the CLI</text>
 
         <rect x="440" y="40" width="250" height="70" rx="10" class="b-plan"/>
         <text x="565" y="68" text-anchor="middle" font-weight="600">Plan</text>
         <text x="565" y="87" text-anchor="middle" class="small">goal · code · permissions</text>
         <text x="565" y="101" text-anchor="middle" class="small">limits · ending</text>
 
-        <text x="706" y="72" class="small">A person approves it</text>
+        <text x="706" y="72" class="small">A person publishes it</text>
         <text x="706" y="88" class="small">before anything acts.</text>
 
         <line x1="168" y1="75" x2="224" y2="75" class="arrow" marker-end="url(#a1)"/>
         <text x="196" y="66" text-anchor="middle" class="small">plain words</text>
         <line x1="388" y1="75" x2="438" y2="75" class="arrow" marker-end="url(#a1)"/>
-        <text x="413" y="66" text-anchor="middle" class="small">proposes</text>
+        <text x="413" y="66" text-anchor="middle" class="small">drafts</text>
 
         <line x1="16" y1="150" x2="944" y2="150" class="base"/>
         <text x="16" y="174" class="zlabel">EVERY TIME</text>
 
         <rect x="16" y="190" width="200" height="56" rx="10" class="b-trig"/>
         <text x="116" y="214" text-anchor="middle" font-weight="600">Trigger</text>
-        <text x="116" y="232" text-anchor="middle" class="small">record change, schedule, message</text>
+        <text x="116" y="232" text-anchor="middle" class="small">record, schedule, message, call</text>
 
         <rect x="16" y="262" width="200" height="48" rx="10" class="b-trig"/>
         <text x="116" y="291" text-anchor="middle">A person presses Start</text>
@@ -278,11 +296,10 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <figcaption>The colors stay the same in every figure below.</figcaption>
     </figure>
     <details class="more">
-      <summary>More: what this replaces</summary>
+      <summary>More: what a delivery is</summary>
       <div>
-        <p>Today four features each build “a piece of work with a goal, authority, limits, a log and an ending” on their own: a routine run, an enrollment, an agent task and a customer conversation.</p>
-        <p><b>Routine</b> becomes a plan with a trigger. <b>Enrollment</b> becomes a job. <b>Routine run</b> and <b>agent task</b> become runs. Customer conversations are left for a later step.</p>
-        <p>A <b>delivery</b> is one thing arriving for a job: its start, a reply, an event about its record, a timer, or a person's answer.</p>
+        <p>A <b>delivery</b> is one thing arriving for a job. There are ten kinds: its start, a reply, an event about its record, its timer, a person's answer, a person's note, the result of a call it placed, a WhatsApp message that failed, a resend that a person allowed, and its time limit.</p>
+        <p>Jobs replaced Routines on 2026-12-13. What used to be a routine is now a plan with a trigger.</p>
       </div>
     </details>
   </section>
@@ -294,9 +311,9 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <div class="parts">
       <div class="part p">
         <h3>Plan</h3>
-        <p class="what">What the builder made from your description.</p>
+        <p class="what">What the agent wrote from your description.</p>
         <span class="k">Holds</span>
-        <div class="chips"><span>goal</span><span>code</span><span>permissions</span><span>limits</span><span>ending</span></div>
+        <div class="chips"><span>goal</span><span>code</span><span>permissions</span><span>limits</span><span>rules</span><span>ending</span></div>
         <span class="k">Lives</span>
         <span class="life">Until archived. Versioned.</span>
       </div>
@@ -330,23 +347,25 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div>
         <p>Each run starts fresh. It reads the job's notes and the live data, acts, saves new notes, and says what comes next. Nothing is resumed from where an earlier run stopped.</p>
         <p>This is why a plan's code can call the agent with no change to the structure. Nothing has to be replayed, and nothing has to be deterministic across days.</p>
-        <p>A plan can exist with no trigger. An admin approves “consultation follow-up” once, and members start it for one person at a time.</p>
+        <p>A plan can exist with no trigger. “Book a consultation” is published once, and people start it for one record at a time.</p>
       </div>
     </details>
   </section>
 
   <section id="delegate">
-    <span class="eyebrow">Level 2 · the parts <span class="new">added after review</span></span>
-    <h2>Two ways to delegate: one job now, or a plan for reuse</h2>
+    <span class="eyebrow">Level 2 · the parts</span>
+    <h2>Three ways to delegate: once, for the team, or by itself</h2>
     <div class="rules">
-      <div class="rule end-wait"><span class="mono">Start this job</span><h3>One job, for Dana, today</h3><p>It has a plan of its own. You approve it on a card in the chat, and it acts with your access and your mailbox.</p></div>
-      <div class="rule end-ask"><span class="mono">Save it for reuse</span><h3>A shared plan</h3><p>Members can start it for one record at a time. An admin approves it. Promoting a one-off to a shared plan is not built yet; a shared plan is proposed in the chat.</p></div>
-      <div class="rule end-ask"><span class="mono">Add a trigger</span><h3>It starts by itself</h3><p>The shared plan starts jobs for records nobody has seen yet. An admin approves that too.</p></div>
+      <div class="rule end-wait"><span class="mono">Once</span><h3>One job, for Dana</h3><p>It has a private plan of its own. You start it now or pick a time. It acts with your access and your mailbox.</p></div>
+      <div class="rule end-ask"><span class="mono">For the team</span><h3>A shared plan</h3><p>Anyone who can edit starts it for a record, with a button on the record, or for up to 50 records at once.</p></div>
+      <div class="rule end-fin"><span class="mono">By itself</span><h3>A shared plan with a trigger</h3><p>It starts jobs for records nobody has seen yet. The review says who will be contacted and when.</p></div>
     </div>
     <details class="more">
       <summary>More: why these are different</summary>
       <div>
-        <p>“Follow up with Dana” authorizes work for Dana. “Follow up with every new lead” authorizes Retainer to start work for people nobody has seen yet. The first draft sent both through one approval.</p>
+        <p>“Follow up with Dana” authorizes work for Dana. “Follow up with every new lead” authorizes Retainer to start work for people nobody has seen yet.</p>
+        <p><b>A set time is a window.</b> A job for tomorrow at 10:00 makes its first run between 10:00 and 11:00. If it misses the window it ends, and you are told. It never starts late by itself.</p>
+        <p><b>Make reusable</b> turns a one-off into a draft of a shared plan, in a chat. The first job stays as it was, and the new plan gets its own review.</p>
         <p><b>The goal says what counts as finished.</b> For “book and confirm”, booking is progress and confirmation ends the job. You see that ending before you start.</p>
       </div>
     </details>
@@ -357,7 +376,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>“Follow up with Dana until she books”: one job, five runs, eight days</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 292" role="img" aria-label="A timeline of one job. Five deliveries arrive over eight days: the start, Dana's reply, Maayan's answer, a timer, and Dana picking a time. Each starts one short run. Between runs the job is waiting, once it needs a person, and after the fifth run it is done.">
+      <svg viewBox="0 0 960 292" role="img" aria-label="A timeline of one job. Five deliveries arrive over eight days: the start, Dana's reply, your answer, a timer, and Dana picking a time. Each starts one short run. Between runs the job is waiting, once it needs a person, and after the fifth run it is done.">
         <defs>
           <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -371,7 +390,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <circle cx="170" cy="62" r="5" class="dot"/><line x1="170" y1="68" x2="170" y2="109" class="arrow" marker-end="url(#a3)"/>
           <text x="330" y="44" text-anchor="middle">Dana replies</text>
           <circle cx="330" cy="62" r="5" class="dot"/><line x1="330" y1="68" x2="330" y2="109" class="arrow" marker-end="url(#a3)"/>
-          <text x="470" y="44" text-anchor="middle">Maayan answers</text>
+          <text x="470" y="44" text-anchor="middle">you answer</text>
           <circle cx="470" cy="62" r="5" class="dot"/><line x1="470" y1="68" x2="470" y2="109" class="arrow" marker-end="url(#a3)"/>
           <text x="650" y="44" text-anchor="middle">timer</text>
           <circle cx="650" cy="62" r="5" class="dot"/><line x1="650" y1="68" x2="650" y2="109" class="arrow" marker-end="url(#a3)"/>
@@ -387,7 +406,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
           <rect x="308" y="112" width="44" height="34" rx="6" class="f-run"/><text x="330" y="134" text-anchor="middle" font-weight="600">2</text>
           <text x="330" y="166" text-anchor="middle" class="small">can't answer price</text>
-          <text x="330" y="182" text-anchor="middle" class="small">ask Maayan</text>
+          <text x="330" y="182" text-anchor="middle" class="small">ask you</text>
 
           <rect x="448" y="112" width="44" height="34" rx="6" class="f-run"/><text x="470" y="134" text-anchor="middle" font-weight="600">3</text>
           <text x="470" y="166" text-anchor="middle" class="small">sends price, 2 times</text>
@@ -432,7 +451,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <summary>More: what to notice</summary>
       <div>
         <p><b>The timer is a fallback, not a script.</b> Run 1 said “look again on Thursday”. Dana replied on Tuesday, so the job woke then, and the Thursday timer was replaced.</p>
-        <p><b>A question is a normal ending.</b> Run 2 could not answer a price question, so it ended by asking Maayan. Her answer is a delivery like any other.</p>
+        <p><b>A question is a normal ending.</b> Run 2 could not answer a price question, so it ended by asking you. Your answer is a delivery like any other.</p>
         <p><b>Nobody wrote the cadence.</b> Each run decides the next step from the notes and what it finds.</p>
       </div>
     </details>
@@ -449,37 +468,167 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <tr><td>Follow up with Dana until she books</td><td><span class="tag t">a person</span></td><td><span class="tag j">Dana</span></td><td>many</td><td><span class="tag k">an agent call</span></td></tr>
           <tr><td>Follow up with every new lead</td><td><span class="tag t">record created</span></td><td><span class="tag j">lead</span></td><td>many</td><td><span class="tag k">an agent call</span></td></tr>
           <tr><td>Send me the pipeline every Monday</td><td><span class="tag t">schedule</span></td><td><span class="tag j">Monday</span></td><td>1</td><td><span class="tag r">fixed steps</span></td></tr>
-          <tr class="later"><td>Answer customers on WhatsApp</td><td><span class="tag t">inbound message</span></td><td><span class="tag j">conversation</span></td><td>1 per message</td><td><span class="tag none">later</span></td></tr>
-          <tr class="later"><td>Answer the phone</td><td><span class="tag t">inbound call</span></td><td><span class="tag j">call</span></td><td>1, live</td><td><span class="tag none">later</span></td></tr>
+          <tr><td>Remind everyone with an open task</td><td><span class="tag t">schedule + filter</span></td><td><span class="tag j">person</span></td><td>many</td><td><span class="tag k">an agent call</span></td></tr>
+          <tr><td>Write to callers who didn't book</td><td><span class="tag t">answered call</span></td><td><span class="tag j">caller</span></td><td>many</td><td><span class="tag k">an agent call</span></td></tr>
         </tbody>
       </table>
     </div>
-    <h3>Two of them, end to end</h3>
+    <details class="more">
+      <summary>More: two of them, end to end</summary>
+      <div style="max-width:none">
     <div class="tablewrap">
       <table class="grid">
         <thead><tr><th></th><th>Summary when a task is Done</th><th>Follow up with Dana</th></tr></thead>
         <tbody>
           <tr><td>You authorize</td><td>A shared plan with a trigger, for every task from now on</td><td>One job for Dana, with your access, up to 30 emails and 60 days</td></tr>
-          <tr><td>A distinct job is</td><td><span class="tag j">each move to Done</span></td><td><span class="tag j">Dana</span> A second Start is refused</td></tr>
+          <tr><td>A distinct job is</td><td><span class="tag j">each move to Done</span></td><td><span class="tag j">Dana</span></td></tr>
           <tr><td>What wakes it</td><td><span class="tag none">nothing</span></td><td><span class="tag t">her reply</span> <span class="tag t">its timer</span> <span class="tag t">your answer</span></td></tr>
           <tr><td>Finished when</td><td>The summary was sent</td><td>Dana confirmed, or declined</td></tr>
-          <tr><td>Runs</td><td>1</td><td>many</td></tr>
-          <tr><td>The code is</td><td><span class="tag r">fixed steps</span> with one model call for the summary</td><td><span class="tag k">an agent call</span> and nothing else</td></tr>
         </tbody>
       </table>
     </div>
+      </div>
+    </details>
     <details class="more">
       <summary>More: a plan is always code</summary>
       <div>
-        <p>The builder writes the plan's process as code. The code is <b>fixed steps only</b>, <b>an agent call between fixed steps</b>, or <b>nothing but an agent call</b>. The agent is a call the code makes, not a second kind of plan.</p>
-        <p>The last two rows fit the structure. Their authority is different, since nobody trusted stands behind a customer's message. That is deferred.</p>
+        <p>The agent writes the plan's process as code. The code is <b>fixed steps only</b>, <b>an agent call between fixed steps</b>, or <b>nothing but an agent call</b>.</p>
+        <p>Answering the phone or a WhatsApp message is not a job. A <b>voice agent</b> does that, live. A job can ask it to place a call, and can follow up after a call.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="sweep">
+    <span class="eyebrow">Level 2 · many records</span>
+    <h2>Many records means many small jobs, one per record</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 272" role="img" aria-label="A sweep is a schedule with a filter. On weekdays at 09:00 it finds every record that matches, here people with an open task. Dana and Lee have no live job, so each gets a job. Omar already has a live job and Noa matches the stop rule, so both are skipped.">
+        <defs>
+          <marker id="a8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <text x="16" y="24" class="zlabel">SWEEP</text>
+        <text x="290" y="24" class="zlabel">RECORDS THAT MATCH NOW</text>
+        <text x="650" y="24" class="zlabel">RESULT</text>
+
+        <rect x="16" y="108" width="196" height="72" rx="10" class="b-trig"/>
+        <text x="114" y="138" text-anchor="middle" font-weight="600">Weekdays at 09:00</text>
+        <text x="114" y="158" text-anchor="middle" class="small">people with an open task</text>
+
+        <rect x="290" y="38" width="250" height="46" rx="10" class="b-trig"/>
+        <text x="306" y="66" font-weight="600">Dana</text><text x="524" y="66" text-anchor="end" class="small">no live job</text>
+        <rect x="290" y="94" width="250" height="46" rx="10" class="b-trig"/>
+        <text x="306" y="122" font-weight="600">Lee</text><text x="524" y="122" text-anchor="end" class="small">no live job</text>
+        <rect x="290" y="150" width="250" height="46" rx="10" class="b-trig"/>
+        <text x="306" y="178" font-weight="600">Omar</text><text x="524" y="178" text-anchor="end" class="small">has a live job</text>
+        <rect x="290" y="206" width="250" height="46" rx="10" class="b-trig"/>
+        <text x="306" y="234" font-weight="600">Noa</text><text x="524" y="234" text-anchor="end" class="small">matches the stop rule</text>
+
+        <rect x="650" y="38" width="294" height="46" rx="10" class="b-job"/>
+        <text x="666" y="66" font-weight="600">Job · Dana</text><text x="928" y="66" text-anchor="end" class="small">own timer, notes, limits</text>
+        <rect x="650" y="94" width="294" height="46" rx="10" class="b-job"/>
+        <text x="666" y="122" font-weight="600">Job · Lee</text><text x="928" y="122" text-anchor="end" class="small">own timer, notes, limits</text>
+        <rect x="650" y="150" width="294" height="46" rx="10" class="b-dash"/>
+        <text x="666" y="178">Skipped</text><text x="928" y="178" text-anchor="end" class="small">the live job carries on</text>
+        <rect x="650" y="206" width="294" height="46" rx="10" class="b-dash"/>
+        <text x="666" y="234">Skipped</text><text x="928" y="234" text-anchor="end" class="small">asked not to be contacted</text>
+
+        <line x1="214" y1="132" x2="288" y2="64" class="arrow" marker-end="url(#a8)"/>
+        <line x1="214" y1="140" x2="288" y2="118" class="arrow" marker-end="url(#a8)"/>
+        <line x1="214" y1="150" x2="288" y2="172" class="arrow" marker-end="url(#a8)"/>
+        <line x1="214" y1="158" x2="288" y2="226" class="arrow" marker-end="url(#a8)"/>
+        <line x1="542" y1="61" x2="648" y2="61" class="arrow" marker-end="url(#a8)"/>
+        <line x1="542" y1="117" x2="648" y2="117" class="arrow" marker-end="url(#a8)"/>
+        <line x1="542" y1="173" x2="648" y2="173" class="arrow-dash"/>
+        <line x1="542" y1="229" x2="648" y2="229" class="arrow-dash"/>
+      </svg>
+      </div>
+      <figcaption>A <b>sweep</b> is a schedule with a filter. If one job fails, the others carry on, and each person's story is in one place.</figcaption>
+    </figure>
+    <h3>Three triggers can start a job for a record</h3>
+    <div class="rules">
+      <div class="rule"><span class="mono">On a schedule</span><h3>The sweep</h3><p>Each tick starts up to 100 jobs, or up to the number the plan sets. The rest start at a later tick.</p></div>
+      <div class="rule"><span class="mono">A record changes</span><h3>Created, or a field moves</h3><p>With a filter, such as new leads that came from the website.</p></div>
+      <div class="rule"><span class="mono">Something happens</span><h3>An email, a meeting, an answered call</h3><p>If the record already has a live job, that job gets the news. No second job starts.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: the limits of a sweep</summary>
+      <div>
+        <p><b>Before it is switched on,</b> a preview shows how many records match now, five of them, and how many jobs would start.</p>
+        <p><b>Coming back.</b> A sweep says whether a record may enter again after its job ended: always, never, or after a number of days.</p>
+        <p><b>Caps.</b> A tick can be set to start up to 1,000 jobs. Triggers also stop once a plan has 1,000 live jobs. A person's own Start is not capped.</p>
+        <p><b>A crash loses nothing.</b> The sweep reads 200 records at a time and saves its place after each page.</p>
+        <p><b>After an answered call</b> works for one phone line and one shared plan, and only when the caller is one known contact.</p>
       </div>
     </details>
   </section>
 
   <!-- LEVEL 3 -->
+  <section id="automations">
+    <span class="eyebrow">Level 3 · what people see</span>
+    <h2>One screen lists everything that works by itself</h2>
+    <div class="screen" role="img" aria-label="A drawing of the Automations screen. Tabs: Active, Needs attention, Completed, and Other states. Four rows: New lead follow-up, when a record is created, active, with a stuck job to review. Call Dana, once, scheduled. Reception, incoming calls, active, with a follow-up after the call. Book a consultation, from a record, ready.">
+      <div class="top"><b>Automations</b><span class="new-btn">New automation</span></div>
+      <div class="tabs"><span class="on">Active</span><span>Needs attention</span><span>Completed</span><span>Other states</span></div>
+      <div class="arow"><div><b>New lead follow-up</b><small>When a record is created · 2 running · 24 waiting</small></div><div class="right"><span class="tag k">Review stuck job</span><span class="tag r">Active</span></div></div>
+      <div class="arow"><div><b>Call Dana</b><small>Once · Mon 21 Dec, 10:00</small></div><div class="right"><span class="tag t">Scheduled</span></div></div>
+      <div class="arow"><div><b>Reception</b><small>Incoming calls · Main line · After the call: write to callers who didn't book</small></div><div class="right"><span class="tag r">Active</span></div></div>
+      <div class="arow"><div><b>Book a consultation</b><small>From a record</small></div><div class="right"><span class="tag j">Ready</span></div></div>
+    </div>
+    <p style="font-size:0.85rem;color:var(--muted)">A drawing with example rows.</p>
+    <div class="rules">
+      <div class="rule end-wait"><span class="mono">A one-off</span><h3>Opens the job</h3><p>Its state, what each run did, what it waits for, and any question for you.</p></div>
+      <div class="rule end-ask"><span class="mono">A shared plan</span><h3>One row, however many jobs</h3><p>Opens its triggers, jobs, versions and controls.</p></div>
+      <div class="rule"><span class="mono">A voice agent</span><h3>Answers a line</h3><p>Opens its conversations, lines and the follow-up after a call.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: where else a job shows up</summary>
+      <div>
+        <p><b>On the record.</b> A record lists its live jobs and its latest ended ones.</p>
+        <p><b>On Home.</b> A job's question waits under Needs review for the person it is meant for.</p>
+        <p><b>New automation</b> opens a chat. A coding agent over MCP, or the CLI, can prepare the same work, and an unfinished setup can be continued from any of them.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="publish">
+    <span class="eyebrow">Level 3 · what people see</span>
+    <h2>An agent prepares. A person publishes, in one review.</h2>
+    <div class="chain">
+      <div class="node t"><span class="k">Agent</span><b>Prepares a draft</b><div class="chips"><span>chat</span><span>MCP</span><span>CLI</span></div></div>
+      <span class="arr">→</span>
+      <div class="node t"><span class="k">Retainer</span><b>Checks it</b><div class="chips"><span>the code</span><span>the permissions</span></div></div>
+      <span class="arr">→</span>
+      <div class="node p"><span class="k">Person</span><b>Reviews it once</b><div class="chips"><span>what changed</span><span>who acts</span><span>accounts</span><span>recipients</span><span>when it starts</span><span>live jobs it moves</span></div></div>
+      <span class="arr">→</span>
+      <div class="node r"><span class="k">Person</span><b>Publishes</b><div class="chips"><span>live from here</span></div></div>
+    </div>
+    <div class="tablewrap">
+      <table class="grid">
+        <thead><tr><th>Shared automations</th><th>Agent</th><th>Viewer</th><th>Editor</th><th>Admin</th></tr></thead>
+        <tbody>
+          <tr><td>Prepare a draft</td><td class="ok">yes, for a member</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
+          <tr><td>Publish</td><td class="no">never</td><td class="no">no</td><td class="ok">drafts they prepared</td><td class="ok">any draft</td></tr>
+          <tr><td>Pause, resume, change start rules</td><td class="no">asks for a review</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
+          <tr><td>Delete</td><td class="no">asks for a review</td><td class="no">no</td><td class="no">no</td><td class="ok">yes</td></tr>
+          <tr><td>Allow use of a mailbox or calendar</td><td colspan="4">only the person who owns that account, whatever their role</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <details class="more">
+      <summary>More: accounts, edits and one-offs</summary>
+      <div>
+        <p><b>Your own account.</b> If the plan uses the publisher's own mailbox, one button allows the access and publishes. If it uses someone else's, they get a request under Needs attention and can decline. An admin cannot allow it for them.</p>
+        <p><b>When the owner is asked again.</b> A wording fix reuses the earlier consent. A new channel, account or purpose, or a wider audience, asks again.</p>
+        <p><b>A live plan keeps running while you edit.</b> Publishing moves its live jobs to the new version at their next run. A paused plan stays paused.</p>
+        <p><b>A one-off is not published.</b> Its owner reviews the exact person, time, account and limits, and presses Start.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- LEVEL 4 -->
   <section id="routing">
-    <span class="eyebrow">Level 3 · how it moves <span class="new">revised after review</span></span>
+    <span class="eyebrow">Level 4 · how it moves</span>
     <h2>Three questions route everything that happens</h2>
     <figure class="figure">
       <div class="scroll">
@@ -489,7 +638,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         </defs>
         <rect x="16" y="30" width="160" height="70" rx="10" class="b-trig"/>
         <text x="96" y="60" text-anchor="middle" font-weight="600">Something happens</text>
-        <text x="96" y="79" text-anchor="middle" class="small">a change, a message, a tick</text>
+        <text x="96" y="79" text-anchor="middle" class="small">change · message · tick</text>
 
         <rect x="210" y="30" width="340" height="70" rx="10" class="b-trig"/>
         <circle cx="234" cy="53" r="10" class="badge"/><text x="234" y="57" text-anchor="middle" class="badge-t">1</text>
@@ -499,7 +648,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <rect x="210" y="130" width="340" height="70" rx="10" class="b-trig"/>
         <circle cx="234" cy="153" r="10" class="badge"/><text x="234" y="157" text-anchor="middle" class="badge-t">2</text>
         <text x="254" y="158">Does it belong to a live job?</text>
-        <text x="254" y="179" class="small">a reply to its message · an event it listens for</text>
+        <text x="254" y="179" class="small">a reply in its thread · news on its record</text>
 
         <rect x="210" y="230" width="340" height="70" rx="10" class="b-trig"/>
         <circle cx="234" cy="253" r="10" class="badge"/><text x="234" y="257" text-anchor="middle" class="badge-t">3</text>
@@ -512,7 +661,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
         <rect x="700" y="133" width="244" height="64" rx="10" class="b-job"/>
         <text x="822" y="161" text-anchor="middle" font-weight="600">Joins that job's inbox</text>
-        <text x="822" y="180" text-anchor="middle" class="small">Dana's reply reaches the job that wrote</text>
+        <text x="822" y="180" text-anchor="middle" class="small">a reply reaches the job that wrote</text>
 
         <rect x="700" y="233" width="244" height="64" rx="10" class="b-job"/>
         <text x="822" y="261" text-anchor="middle" font-weight="600">Starts a new job</text>
@@ -537,7 +686,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="193" y="256" text-anchor="middle" class="small">no</text>
       </svg>
       </div>
-      <figcaption>The first draft answered all three with one key. Three cases broke it, so each question now has its own rule.</figcaption>
+      <figcaption>Each question has its own rule, because one shared rule gets the cases below wrong.</figcaption>
     </figure>
     <div class="tablewrap">
       <table class="grid">
@@ -548,25 +697,27 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <tr><td>A lead is created</td><td><span class="tag r">a new job for that lead</span></td></tr>
           <tr><td>A person presses Start for Dana</td><td><span class="tag r">a new job</span> or <span class="tag none">refused</span> if Dana has one</td></tr>
           <tr><td>Dana replies in the job's thread</td><td><span class="tag j">that job only</span></td></tr>
-          <tr><td>A new email about Dana, outside that thread</td><td><span class="tag j">each live job on Dana that listens</span></td></tr>
-          <tr><td>A timer, or a person's answer</td><td><span class="tag j">the job itself</span></td></tr>
+          <tr><td>Dana replies after that job ended</td><td><span class="tag t">treated as a new email about Dana</span></td></tr>
+          <tr><td>A new email about Dana, outside that thread</td><td><span class="tag j">each live job on Dana that listens</span> or <span class="tag r">a new job</span> if a trigger starts one</td></tr>
+          <tr><td>A sweep finds Dana</td><td><span class="tag r">a new job</span> or <span class="tag none">skipped</span> if Dana has one</td></tr>
+          <tr><td>A timer, a person's answer, or a call's result</td><td><span class="tag j">the job itself</span></td></tr>
         </tbody>
       </table>
     </div>
     <details class="more">
-      <summary>More: the three cases that broke one key</summary>
+      <summary>More: the cases behind the rules of routing</summary>
       <div>
-        <p><b>A task is reopened and done again</b> while its first summary runs. With the task as the key, the second move joined the first job and got no summary. Now each move is its own job, and a redelivery of the same move is dropped.</p>
-        <p><b>Two teammates press Start for Dana</b> from different mailboxes. The second used to join the first silently. Now it is refused, and the person sees the job that exists and who started it.</p>
+        <p><b>A task is reopened and done again</b> while its first summary runs. Each move is its own job, so both get a summary. A second delivery of the same move is dropped.</p>
+        <p><b>Two teammates press Start for Dana</b> from different mailboxes. The second is refused, and that person sees the job that exists and who started it.</p>
         <p><b>A parent replies about their child's appointment.</b> The child is the focus record and the parent is the sender. A reply goes to the job that wrote in that thread, whoever replies.</p>
-        <p><b>A trigger that wakes jobs never starts one.</b> Otherwise every email from anyone would start a follow-up.</p>
+        <p><b>An event that starts jobs needs a filter in practice.</b> Without one, every email from anyone would start a follow-up.</p>
         <p><b>A schedule does not catch up.</b> If the worker was down over two Mondays, one job starts, for the latest.</p>
       </div>
     </details>
   </section>
 
   <section id="inbox">
-    <span class="eyebrow">Level 3 · how it moves</span>
+    <span class="eyebrow">Level 4 · how it moves</span>
     <h2>The inbox: one run at a time per job</h2>
     <figure class="figure">
       <div class="scroll">
@@ -579,14 +730,14 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
         <rect x="16" y="64" width="154" height="66" rx="10" class="b-trig"/>
         <text x="93" y="92" text-anchor="middle" font-weight="600">Deliveries</text>
-        <text x="93" y="111" text-anchor="middle" class="small">trigger · timer · answer</text>
+        <text x="93" y="111" text-anchor="middle" class="small">start · reply · timer</text>
 
         <rect x="250" y="64" width="430" height="66" rx="10" class="b-job"/>
         <text x="264" y="84" class="small">Inbox</text>
         <rect x="264" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="314" y="111" text-anchor="middle" class="small">Dana replied</text>
         <rect x="372" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="422" y="111" text-anchor="middle" class="small">Dana replied</text>
         <rect x="480" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="530" y="111" text-anchor="middle" class="small">timer due</text>
-        <rect x="588" y="92" width="84" height="28" rx="6" class="b-dash"/><text x="630" y="111" text-anchor="middle" class="small">arrives later</text>
+        <rect x="588" y="92" width="84" height="28" rx="6" class="b-dash"/><text x="630" y="111" text-anchor="middle" class="small">comes later</text>
 
         <rect x="250" y="160" width="205" height="76" rx="10" class="b-job"/>
         <text x="352" y="192" text-anchor="middle">Notes</text>
@@ -626,20 +777,21 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <p><b>A reply during a run.</b> Run 3 says “wait until Friday”, but Dana wrote again while it worked. The inbox is not empty when the run settles, so the next run starts at once.</p>
         <p><b>A run that fails.</b> Nothing it meant to save is saved. Sends it already made stay in the action log, so the next attempt sees them. A failed attempt is tried again on the same batch, up to three times. If all three fail, the deliveries go back to the inbox and the job waits five minutes.</p>
         <p><b>One timer per job.</b> It is the next look, not a queue of plans. A pass every minute turns due timers into deliveries.</p>
-        <p><b>A run that finds nothing new says so.</b> A job woken by its own email syncing back is the usual case. Each run stores whether anything changed. Folding such runs into a streak in the log is not built yet.</p>
+        <p><b>A run that finds nothing new says so.</b> A job woken by its own email syncing back is the usual case. Each run stores whether anything changed. The log does not fold such runs together yet.</p>
         <p><b>A reply while a run finishes.</b> The run reads “confirmed” and decides to finish. Before it commits, Dana writes “actually, I need to reschedule”. Rule 4 gives the job another run. Without it the job would be Done with an unread reply.</p>
-        <p><b>An ended job</b> drops its timer and takes no new deliveries. A later message is still on the record's timeline.</p>
-        <p>Enrollments worked this way on Postgres, and jobs have their own TLA+ model (<code>docs/tla/jobs</code>): 2,720,979 states with no violation, and ten mutations that each break an invariant. The change from enrollments: a run sees every delivery, where an enrollment merged them into one.</p>
+        <p><b>An ended job</b> drops its timer and takes no new deliveries. A later message is on the record's timeline, and can start a new job if a trigger says so.</p>
+        <p><b>People first.</b> A job woken by a reply, an event, an answer or a note runs before jobs woken by a timer or a sweep.</p>
+        <p><b>Checked by a model.</b> The TLA+ model in <code>docs/tla/jobs</code> explored 22,778,649 states with no violation. Seventeen deliberate mistakes each break a rule, as they should.</p>
       </div>
     </details>
   </section>
 
   <section id="states">
-    <span class="eyebrow">Level 3 · how it moves</span>
+    <span class="eyebrow">Level 4 · how it moves</span>
     <h2>A job's states</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="A job starts in Running. A run that ends with wait moves it to Waiting, and a delivery or timer moves it back to Running. A run that ends with ask moves it to Needs you, and an answer or timer moves it back. Two failed runs move it to Stuck until a person retries. Finish ends it as Done. From any live state a person can stop it, or a limit can expire it after one last run.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="A job starts in Running. A run that ends with wait moves it to Waiting, and a delivery or timer moves it back to Running. A run that ends with ask moves it to Needs you, and an answer or timer moves it back. Two failed runs move it to Stuck until a person retries. Finish ends it as Done. From any live state a person or a rule can stop it, or a limit can expire it after one last run.">
         <defs>
           <marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -684,7 +836,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
         <rect x="760" y="36" width="160" height="56" rx="10" class="b-trig"/>
         <text x="840" y="60" text-anchor="middle" font-weight="600">Stopped</text>
-        <text x="840" y="78" text-anchor="middle" class="small">by a person</text>
+        <text x="840" y="78" text-anchor="middle" class="small">by a person or a rule</text>
 
         <rect x="760" y="137" width="160" height="56" rx="10" class="b-trig"/>
         <text x="840" y="161" text-anchor="middle" font-weight="600">Done</text>
@@ -698,7 +850,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="680" y="156" text-anchor="middle" class="small">finish</text>
 
         <line x1="600" y1="64" x2="758" y2="64" class="arrow" marker-end="url(#a6)"/>
-        <text x="680" y="55" text-anchor="middle" class="small">a person stops it</text>
+        <text x="680" y="55" text-anchor="middle" class="small">Stop, or the stop rule</text>
         <text x="590" y="60" text-anchor="end" class="small">any live state</text>
 
         <line x1="600" y1="266" x2="758" y2="266" class="arrow" marker-end="url(#a6)"/>
@@ -707,36 +859,38 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="590" y="262" text-anchor="end" class="small">any live state</text>
       </svg>
       </div>
-      <figcaption>Four live states and three endings. A person sees these words on the job.</figcaption>
+      <figcaption>Four live states and three endings. In the database: running, waiting, needs_you, stuck, done, stopped and expired.</figcaption>
     </figure>
     <details class="more">
       <summary>More: the edges that matter</summary>
       <div>
         <p><b>Done is the plan's own ending.</b> “Booked and confirmed” and “she declined” are both Done, with different outcomes.</p>
-        <p><b>Stopped and Expired come from outside the run.</b> A person presses Stop, or the job reaches its limit of days or runs. Either one cancels the timer and fences a run still working.</p>
-        <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again, five minutes later if the run gave no time, and can ask again or carry on. The question goes to one member: whoever started the job, or the member a shared plan names.</p>
+        <p><b>Stopped and Expired come from outside the run.</b> A person presses Stop, the record matches the plan's stop rule, or the job reaches its limit of days or runs. Each one cancels the timer and cuts off a run still working.</p>
+        <p><b>The stop rule is a filter on the record,</b> such as “do not contact is on”. Retainer checks it before a job starts, before a run and before a send. It does not watch in between, so a waiting job stops at its next wake.</p>
+        <p><b>A missed start also reads Expired.</b> A one-off set for a time that never got its first run ends with no run at all.</p>
+        <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again, five minutes later if the run gave no time, and can ask again or carry on. The question goes to one member: whoever started the job, or the member a shared plan names. It shows on Home under Needs review.</p>
         <p><b>The last run is inside the limits.</b> The final run a job is allowed is told it is the last, and why: the time limit or the run limit. It can tell the person, record an outcome or hand the work over, and it may send. It cannot set a timer or ask. If it ends with finish the job is Done; otherwise it is Expired.</p>
         <p><b>A merged record keeps its job,</b> which follows the surviving record. <b>A deleted record stops its job.</b></p>
         <p><b>Stuck also covers lost access.</b> If the member a job acts for has left, or the connected account is gone, the job waits for a person.</p>
         <p><b>Stuck is not an ending.</b> After a first failed run the job waits five minutes and tries again. A second failed run in a row, with three attempts each, makes it Stuck. The job stops waking until a person retries it.</p>
-        <p><b>A plan can be paused.</b> An admin pauses a shared plan: its jobs claim no runs, and starts and timers that come due are held. Resume continues them, or the admin discards what was held.</p>
-        <p><b>Four runs at once.</b> A workspace has at most four live runs. The rest wait their turn.</p>
+        <p><b>A plan can be paused.</b> Its jobs start no runs, and new starts are held. Resume continues them, or an admin or editor discards what was held. A shared plan also pauses itself after five failed runs in a row across its jobs.</p>
+        <p><b>Four runs at once.</b> A workspace has four live runs at most by default, and a server setting can raise it to 32. The rest wait their turn.</p>
       </div>
     </details>
   </section>
 
   <section id="run">
-    <span class="eyebrow">Level 3 · how it moves</span>
+    <span class="eyebrow">Level 4 · how it moves</span>
     <h2>Inside a run: the plan's code, which may call the agent</h2>
     <div class="chain">
       <div class="node j">
         <span class="k">It gets, from the job</span>
-        <div class="chips"><span>goal and input</span><span>focus record</span><span>notes</span><span>log</span><span>the deliveries</span><span>the timer and its reason</span><span>what it tried, and how it ended</span><span>the time</span></div>
+        <div class="chips"><span>goal and input</span><span>focus record</span><span>notes</span><span>log</span><span>the deliveries</span><span>the timer and its reason</span><span>what it tried, and how it ended</span><span>what earlier jobs did here</span><span>the time</span></div>
       </div>
       <span class="arr">→</span>
       <div class="node r">
         <span class="k">It does, with its token</span>
-        <div class="chips"><span>reads live data</span><span>writes records</span><span>calls tools</span></div>
+        <div class="chips"><span>reads the record and its history</span><span>writes records and facts</span><span>sends and books</span><span>calls the agent</span></div>
       </div>
       <span class="arr">→</span>
       <div class="node j">
@@ -746,16 +900,18 @@ footer { font-size: 0.82rem; color: var(--muted); }
     </div>
     <div class="rules">
       <div class="rule end-wait"><span class="mono">wait</span><h3>Look again later</h3><p>At a time the run picks, with a reason. Sooner if a delivery arrives.</p></div>
-      <div class="rule end-ask"><span class="mono">ask</span><h3>Ask a person</h3><p>The question shows in the Review inbox. The answer is a delivery.</p></div>
+      <div class="rule end-ask"><span class="mono">ask</span><h3>Ask a person</h3><p>The question shows on Home. The answer is a delivery.</p></div>
       <div class="rule end-fin"><span class="mono">finish</span><h3>End the job</h3><p>With an outcome, such as “booked” or “declined”.</p></div>
     </div>
-    <h3>Who picks the next look</h3>
-    <div class="rules">
-      <div class="rule"><span class="mono">A one-run job</span><h3>Nobody</h3><p>It ends with <code>finish</code>. There is no next look.</p></div>
-      <div class="rule"><span class="mono">Fixed steps that continue</span><h3>The code computes it</h3><p>Such as three days from now. No model is called.</p></div>
-      <div class="rule"><span class="mono">A call to the agent</span><h3>Part of the agent's answer</h3><p>The turn that read the reply also says when to look again, and the code returns it. No extra model call.</p></div>
-    </div>
     <h3>The code takes one of three shapes</h3>
+    <div class="rules">
+      <div class="rule"><span class="mono">Fixed steps only</span><h3>No agent</h3><p>It may ask a model for one typed answer. The code computes the next look.</p></div>
+      <div class="rule"><span class="mono">Fixed steps and the agent</span><h3>A guard before, a write after</h3><p>The code handles what needs no judgment, then calls the agent.</p></div>
+      <div class="rule"><span class="mono">The agent only</span><h3>It reads, sends and books</h3><p>Its answer also says when to look again. A <a href="#status" style="color:var(--accent)">fence</a> can keep it inside one family of records.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: the code in each shape</summary>
+      <div style="max-width:none">
     <div class="two">
       <div class="panel">
         <h3>Fixed steps only</h3>
@@ -800,13 +956,15 @@ footer { font-size: 0.82rem; color: var(--muted); }
 }</code></pre>
       </div>
     </div>
-    <p class="sub" style="font-size:0.85rem;color:var(--muted)">Shortened from tests; <code>alreadyBooked</code> and <code>finished</code> are the plan's own helpers. Every effect names an intent (a scope, a step and an item), so a retried run repeats nothing. The types come from the workspace's schema and the tools the version allows.</p>
+    <p style="font-size:0.85rem">Shortened; <code>alreadyBooked</code> and <code>finished</code> are the plan's own helpers. Every effect names an intent (a scope, a step and an item), so a retried run repeats nothing. The types come from the workspace's schema and the tools the version allows.</p>
+      </div>
+    </details>
     <details class="more">
       <summary>More: how the code calls the agent</summary>
       <div>
         <p><b>One call.</b> The agent gets what the run got, works with the tools the plan allows, and may send and book itself. Its answer is typed: the ending, the next look and its reason, the notes, and anything else the code asked for.</p>
         <p><b>The agent decides, or the code does.</b> Code can return the agent's ending as it is, or check and change it first.</p>
-        <p><b>The run waits while the agent works.</b> The code reads top to bottom, with no parking and no replay. How long a run may last is a limit on the plan version: 120 seconds by default and 600 at most. Real agent turns have not been measured yet.</p>
+        <p><b>The run waits while the agent works.</b> The code reads top to bottom, and nothing is replayed. How long a run may last is a limit on the plan version: 120 seconds by default and 600 at most.</p>
         <p><b>Every run starts in the sandbox,</b> also when the code is nothing but an agent call, so there is one path.</p>
         <p><b>Why always code.</b> One kind of plan and one contract. A plan that starts as nothing but an agent call can gain a guard later without changing kind.</p>
       </div>
@@ -828,18 +986,97 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div>
         <p><b>Authority is on the job, set at its start.</b> It says who the job acts for, which tools and accounts it may use, and its limits. The run's token carries it, and the API checks every call.</p>
         <p><b>Checked again at each run.</b> The member the job acts for must still have that access, and the account must still be connected.</p>
-        <p><b>A job is pinned to the plan version it started on.</b> A new version applies to new jobs. Moving live jobs to it is meant to be a separate, explicit step, and it is not built yet.</p>
-        <p><b>Each action is logged before it happens, and its outcome after:</b> done, failed or unknown. Unknown means the worker died around the send. The next run is told, and checks before repeating.</p>
+        <p><b>Live jobs follow the plan.</b> When a new version of a shared plan is published, its live jobs move to it at their next run. A run already working finishes on its own version. A one-off never moves.</p>
+        <p><b>Each action is logged before it happens, and its outcome after:</b> done, failed or unknown. Unknown means the answer was lost around the send. Retainer never repeats it by itself. The next run is told, and a person can allow another try.</p>
         <p><b>A run that gives no valid ending</b> is a fault. The attempt is tried again, up to three times. If all fail, the job waits five minutes, and two failed runs in a row make it Stuck.</p>
-        <p><b>The core calls no model.</b> The plan's code runs in the sandbox, and the agent it calls runs in the agent runtime, as today. Retainer hands out the work and checks the calls.</p>
+        <p><b>The core calls no model.</b> The plan's code runs in the sandbox, and the agent it calls runs in the agent runtime, and voice agents talk in theirs. Retainer hands out the work and checks the calls.</p>
       </div>
     </details>
   </section>
 
-  <!-- LEVEL 4 -->
+  <section id="actions">
+    <span class="eyebrow">Level 4 · how it moves</span>
+    <h2>A job can email, call and send a WhatsApp template</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 292" role="img" aria-label="Three actions a run can take. An email goes out through Gmail or Resend Inbox with words the plan wrote, and a reply in that thread wakes the job. A phone call is held by a published voice agent that can book during the call, and its result always wakes the job. A WhatsApp template carries text Meta approved with the blanks filled in. Only a failed delivery wakes the job, and a reply goes to the voice agent on that number.">
+        <defs>
+          <marker id="a9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <text x="16" y="24" class="zlabel">A RUN</text>
+        <text x="186" y="24" class="zlabel">ASKS FOR</text>
+        <text x="436" y="24" class="zlabel">THE PERSON GETS</text>
+        <text x="716" y="24" class="zlabel">WHAT WAKES THE JOB</text>
+
+        <rect x="16" y="38" width="124" height="238" rx="10" class="b-run"/>
+        <text x="78" y="152" text-anchor="middle" font-weight="600">Run</text>
+        <text x="78" y="172" text-anchor="middle" class="small">code or agent</text>
+
+        <rect x="186" y="38" width="204" height="66" rx="10" class="b-run"/>
+        <text x="288" y="67" text-anchor="middle" font-weight="600">Email</text>
+        <text x="288" y="87" text-anchor="middle" class="small">Gmail or Resend Inbox</text>
+        <rect x="186" y="124" width="204" height="66" rx="10" class="b-run"/>
+        <text x="288" y="153" text-anchor="middle" font-weight="600">Phone call</text>
+        <text x="288" y="173" text-anchor="middle" class="small">calls.place</text>
+        <rect x="186" y="210" width="204" height="66" rx="10" class="b-run"/>
+        <text x="288" y="239" text-anchor="middle" font-weight="600">WhatsApp template</text>
+        <text x="288" y="259" text-anchor="middle" class="small">whatsapp.send</text>
+
+        <rect x="436" y="38" width="234" height="66" rx="10" class="b-trig"/>
+        <text x="553" y="67" text-anchor="middle">A message the job wrote</text>
+        <text x="553" y="87" text-anchor="middle" class="small">from the approved mailbox</text>
+        <rect x="436" y="124" width="234" height="66" rx="10" class="b-trig"/>
+        <text x="553" y="153" text-anchor="middle">A published voice agent</text>
+        <text x="553" y="173" text-anchor="middle" class="small">talks, and books during the call</text>
+        <rect x="436" y="210" width="234" height="66" rx="10" class="b-trig"/>
+        <text x="553" y="239" text-anchor="middle">Text Meta approved</text>
+        <text x="553" y="259" text-anchor="middle" class="small">with the blanks filled in</text>
+
+        <rect x="716" y="38" width="228" height="66" rx="10" class="b-job"/>
+        <text x="830" y="67" text-anchor="middle">A reply in that thread</text>
+        <text x="830" y="87" text-anchor="middle" class="small">it reaches this job only</text>
+        <rect x="716" y="124" width="228" height="66" rx="10" class="b-job"/>
+        <text x="830" y="153" text-anchor="middle">The result, always</text>
+        <text x="830" y="173" text-anchor="middle" class="small">answered, no answer, voicemail</text>
+        <rect x="716" y="210" width="228" height="66" rx="10" class="b-job"/>
+        <text x="830" y="239" text-anchor="middle">Only a failed delivery</text>
+        <text x="830" y="259" text-anchor="middle" class="small">the voice agent gets the reply</text>
+
+        <line x1="142" y1="71" x2="184" y2="71" class="arrow" marker-end="url(#a9)"/>
+        <line x1="142" y1="157" x2="184" y2="157" class="arrow" marker-end="url(#a9)"/>
+        <line x1="142" y1="243" x2="184" y2="243" class="arrow" marker-end="url(#a9)"/>
+        <line x1="392" y1="71" x2="434" y2="71" class="arrow" marker-end="url(#a9)"/>
+        <line x1="392" y1="157" x2="434" y2="157" class="arrow" marker-end="url(#a9)"/>
+        <line x1="392" y1="243" x2="434" y2="243" class="arrow" marker-end="url(#a9)"/>
+        <line x1="672" y1="71" x2="714" y2="71" class="arrow" marker-end="url(#a9)"/>
+        <line x1="672" y1="157" x2="714" y2="157" class="arrow" marker-end="url(#a9)"/>
+        <line x1="672" y1="243" x2="714" y2="243" class="arrow" marker-end="url(#a9)"/>
+      </svg>
+      </div>
+      <figcaption>The run does not wait on the line. It asks, ends with <code>wait</code>, and the job sleeps until something comes back.</figcaption>
+    </figure>
+    <div class="rules">
+      <div class="rule"><span class="mono">Allowed by the review</span><h3>Exact senders</h3><p>The plan names the mailbox, the voice agent and number, and each template. Anything else is refused.</p></div>
+      <div class="rule"><span class="mono">Counted together</span><h3>One send limit</h3><p>All three count toward the job's limit, stop at the stop rule, and keep the gap between two messages the plan sends by itself.</p></div>
+      <div class="rule"><span class="mono">Never doubled</span><h3>Each send has a name</h3><p>A retried run finds the send already in the log. If the outcome is unknown, a person decides.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: calls and templates</summary>
+      <div>
+        <p><b>Calls.</b> The job reads the history and writes the goal of the call. The voice agent holds the conversation and books with its own published permissions. If the person calls back, that call also reaches the job.</p>
+        <p><b>Room for callers.</b> Outbound calls always leave one place and the day's last 30 minutes of call time for people calling in. A job that finds no room looks again later.</p>
+        <p><b>No answer does not count toward the gap,</b> so a job can send an email right after a call nobody picked up.</p>
+        <p><b>Templates</b> reach someone who has not written in the last 24 hours. An operator gets the text approved in Twilio as Utility and registers it for the workspace.</p>
+        <p><b>Time of day is the plan's choice.</b> Retainer does not enforce sending or calling hours.</p>
+        <p><b>Other actions:</b> record writes, facts, calendar bookings and the tools of installed extensions. All go through the same action log.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- LEVEL 5 -->
   <section id="storage">
-    <span class="eyebrow">Level 4 · how it is built</span>
-    <h2>Thirteen tables on Postgres: six at the core</h2>
+    <span class="eyebrow">Level 5 · how it is built</span>
+    <h2>Fifteen tables on Postgres: six at the core</h2>
     <figure class="figure">
       <div class="scroll">
       <svg viewBox="0 0 960 160" role="img" aria-label="The six core tables. Triggers point to plans. A plan has many jobs. A job has inbox rows and runs. A run has actions.">
@@ -876,23 +1113,25 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <line x1="832" y1="110" x2="858" y2="110" class="arrow" marker-end="url(#a7)"/>
       </svg>
       </div>
-      <figcaption>No new service. The queue is Postgres itself, as it is today. Names here drop the <code>job_</code> prefix the tables carry.</figcaption>
+      <figcaption>The queue is Postgres itself. Names here drop the <code>job_</code> prefix the tables carry.</figcaption>
     </figure>
-    <p class="sub">The design named six stores. Postgres can enforce an identity only when it has its own table, so the build adds seven beside them:</p>
-    <div class="chips"><span>job_plan_versions</span><span>job_trigger_occurrences</span><span>job_delivery_receipts</span><span>job_threads</span><span>job_questions</span><span>job_previews</span><span>job_bulk_reviews</span></div>
+    <p>Postgres can enforce an identity only when it has its own table, so nine more sit beside them:</p>
+    <div class="chips"><span>job_plan_versions</span><span>job_drafts</span><span>job_previews</span><span>job_bulk_reviews</span><span>job_trigger_occurrences</span><span>job_sweeps</span><span>job_delivery_receipts</span><span>job_threads</span><span>job_questions</span></div>
     <details class="more">
-      <summary>More: why not an engine off the shelf</summary>
+      <summary>More: what the nine hold, and why there is no outside engine</summary>
       <div>
+        <p><b>Writing a plan:</b> its versions, the draft under review, dry runs, and a staged start for up to 50 records. <b>Starting jobs:</b> each matching change, each tick of a sweep, and each delivery accepted once. <b>Working:</b> who owns an email thread, and the open question.</p>
+        <p>Three tables nearby serve Jobs too: <code>automation_requests</code> and <code>automation_request_steps</code> keep an unfinished setup, and <code>job_model_days</code> counts model calls per day.</p>
         <p><b>Job state must commit with what it guards.</b> A send's limit count and its log row commit together, and so do a run's ending and its next timer. An outside engine keeps job state in its own store, so each of these becomes a handshake between two systems.</p>
         <p><b>Most engines sell replay,</b> which this design does not use. What is left is a queue, timers and one run at a time per job.</p>
         <p><b>Retainer deploys two ways,</b> Docker Compose and Lambda. Most engines need an always-on server or long-lived workers in both.</p>
-        <p>Looked at and not chosen: Temporal, Inngest, Trigger.dev, DBOS, Restate, Cloudflare Durable Objects, Camunda. Restate is the closest fit. These product facts are from memory and were not checked again for this page.</p>
+        <p>Looked at and not chosen: Temporal, Inngest, Trigger.dev, DBOS, Restate, Cloudflare Durable Objects, Camunda. Restate is the closest fit.</p>
       </div>
     </details>
   </section>
 
   <section id="sources">
-    <span class="eyebrow">Level 4 · where it comes from</span>
+    <span class="eyebrow">Level 5 · where it comes from</span>
     <h2>Three known patterns, one for each layer</h2>
     <div class="rules">
       <div class="rule"><span class="mono">Structure</span><h3>Process engines</h3><p>A definition and its instances. A key that sends a message to a live instance or starts one. BPMN, and Temporal's signal-with-start.</p></div>
@@ -902,7 +1141,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <details class="more">
       <summary>More: the choice between replay and a fresh start</summary>
       <div>
-        <p>Engines keep a long job alive in one of two ways. <b>Replay:</b> one long function that sleeps and waits, replayed from its history. It needs deterministic code, and it is where today's parked runs and <code>diverged</code> endings come from.</p>
+        <p>Engines keep a long job alive in one of two ways. <b>Replay:</b> one long function that sleeps and waits, replayed from its history. It needs code that behaves the same every time.</p>
         <p><b>A fresh start:</b> each run reads the notes and the live data and decides again. It is simpler, and it works for an agent, which cannot be replayed. This design takes it.</p>
         <p><b>Claude Code's self-paced loop</b> works the same way, and five rules here come from it: a run picks its next look with a reason, a long fallback instead of polling, a mark for a run that found nothing, one last run before expiry, and no catch-up for missed schedule ticks.</p>
       </div>
@@ -919,61 +1158,57 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <ul>
           <li>Four parts: plan, trigger, job, run</li>
           <li>The job holds the state; each run starts fresh</li>
-          <li>Our own engine, on Postgres</li>
+          <li>Many records means one job per record</li>
           <li>A plan is always code, and the code calls the agent</li>
-          <li>A one-off job may send without an admin</li>
-          <li>A merged record keeps its job; a deleted one stops it</li>
-          <li>Built beside routines, which keep standing work until cutover</li>
-          <li>Authority belongs to the job</li>
-          <li>The run waits while the agent works, inside a 120 to 600 second window</li>
-          <li>A shared plan names a member, who answers its jobs' questions and whose account they send from</li>
-          <li>A person can tell a live job something new</li>
-          <li>A new thread wakes every job that listens</li>
-          <li>The last run at a time limit may send</li>
-          <li>Every run starts in the sandbox</li>
-          <li>A chat is not a job</li>
+          <li>Our own engine, on Postgres</li>
+          <li>Editors and admins publish; an agent never does</li>
+          <li>Only the owner of an account allows its use</li>
+          <li>What a job learns goes on the record, not in its notes</li>
+          <li>Retainer enforces no sending or calling hours; the plan picks a sensible one</li>
+          <li>A chat is not a job, and neither is an answered call</li>
         </ul>
       </div>
       <div class="col np">
         <h3>Built</h3>
         <ul>
-          <li>The engine, the agent call and the Start card (#346)</li>
-          <li>Three routing questions, and the inbox with its four rules</li>
-          <li>Four live states, three endings, the last run</li>
-          <li>The timer and its reason</li>
-          <li>The action log with outcomes</li>
-          <li>Jobs pinned to their plan version</li>
-          <li>REST and SDK, screens and Review, CLI and MCP (#348 to #350)</li>
-          <li>Calendar and extension tools (#351)</li>
-          <li>Manual starts moved to Jobs per workspace (#352)</li>
-          <li>Drafting in chat, with validation before Start (#353)</li>
-          <li>A TLA+ model of the lifecycle</li>
+          <li>The engine, screens, API, SDK, MCP and CLI (#346 to #354)</li>
+          <li>Sweeps, event starts, the stop rule and the send gap (#360, #363)</li>
+          <li>Live jobs follow the published version; a failing plan pauses itself</li>
+          <li>Calls placed by a job (#406)</li>
+          <li>WhatsApp templates (#416)</li>
+          <li>Routines removed (#413)</li>
+          <li>The Automations screen, a set start time, follow-up after a call (#415, #417, #418, #426)</li>
+          <li>Setup that continues in any client, then edit and remove (#419, #420)</li>
+          <li>One review to publish (#425)</li>
+          <li>The family fence and larger plan limits (#434)</li>
         </ul>
       </div>
       <div class="col op">
         <h3>Open</h3>
         <ul>
+          <li>Is ten minutes enough for a long agent turn? Not measured yet</li>
+          <li>How often voicemail detection is right. Not measured yet</li>
+          <li>A live test of a follow-up plan where the fenced agent does the work</li>
           <li>A better name for “plan”</li>
-          <li>Is the run window enough for an agent's turn? Not measured yet</li>
-          <li>Legacy routines still run standing schedules, triggers and enrollments</li>
         </ul>
       </div>
       <div class="col lt">
         <h3>Not built</h3>
         <ul>
-          <li>Moving live jobs to a new plan version</li>
-          <li>Saving a one-off as a shared plan</li>
-          <li>Authoring from MCP and the CLI (proposed)</li>
-          <li>Folding runs that found nothing into a streak</li>
-          <li>Webhook triggers and child jobs</li>
-          <li>Voice agents, on calls and WhatsApp</li>
-          <li>Privacy and hidden instructions</li>
+          <li>A webhook as a trigger</li>
+          <li>Two follow-ups for one phone line</li>
+          <li>A set start time for many records at once</li>
+          <li>A WhatsApp reply that goes straight to the job that sent the template</li>
+          <li>Leaving a message on voicemail</li>
+          <li>Phone calls from a fenced job</li>
+          <li>Folding runs that found nothing into one line</li>
         </ul>
       </div>
     </div>
+    <p style="font-size:0.9rem;color:var(--muted)"><b>The fence</b> keeps a job inside one family: its record, the relatives the plan names, and their tasks, visits and messages. It has its own page, <code>artifacts/jobs/retainer-jobs-agent-fence.html</code>.</p>
   </section>
 
-  <footer>Source: the design discussion on issue #342, 2026-12-08. Aligned with the code on main on 2026-12-09 (PRs #346 to #353). Borrows from <code>docs/specs/routines.md</code>, <code>routine-enrollments.md</code>, <code>agent.md</code> and <code>voice-agents.md</code>.</footer>
+  <footer>Sources: <code>docs/specs/jobs.md</code>, <code>jobs-contract.md</code>, <code>jobs-upgrade.md</code>, <code>automations.md</code>, <code>automation-publishing.md</code>, <code>voice-agents-outbound.md</code>, <code>whatsapp-templates.md</code> and <code>jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-17.</footer>
 </main>
 </body>
 </html>

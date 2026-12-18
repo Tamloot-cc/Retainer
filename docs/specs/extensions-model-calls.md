@@ -1,9 +1,7 @@
 # Model calls in extensions
 
-Status: accepted, 2026-11-14, and revised the same day after a review against
-the code (§12). PR 1 (the platform, §9) shipped in #92, and the hosted
-`model` function is live (§9, step 3). PR 2 (the enrichment release) is
-built; §6.7 records what it chose where this spec was silent.
+Status: **built** and live, November 2026 (#92, #93); accepted 2026-11-14 and
+revised the same day after a review against the code (§12). §6.7 records what it chose where this spec was silent.
 First written 2026-11-13. Builds on the extension platform in
 [extensions.md](extensions.md) and the output mapping and enrichment bundle in
 [extensions-company-enrichment-implementation.md](extensions-company-enrichment-implementation.md)
@@ -114,15 +112,17 @@ deterministic) is unchanged.
 
 ## 3. Model proxy
 
-### 3.1 Manifest and workspace consent
+### 3.1 Manifest and AI access
 
-Functions declare `uses: ['model']` or `uses: ['agent']`. A human admin can
-allow all current and future extensions to send workspace data to Anthropic.
-The first AI-capable install asks when the workspace has no recorded decision.
-Workspace settings can change it at any time. Installations and upgrades proceed
-with AI off. The worker withholds the model token and the handler can continue
-with its other work. Already-issued tokens expire within five minutes. Extension
-agent tasks check consent at staging and before model steps.
+Functions declare `uses: ['model']` or `uses: ['agent']`. The install screen
+discloses that the extension can send workspace data to Anthropic for AI
+processing. An upgrade that adds either capability waits for a human admin
+to review and apply it. Both are available once the release is installed
+and granted the declared capability.
+
+The worker issues model tokens only to eligible runs. Already-issued tokens
+expire within five minutes. Agent tasks retain their function, installation
+and tool-grant checks.
 
 ### 3.2 Endpoint
 

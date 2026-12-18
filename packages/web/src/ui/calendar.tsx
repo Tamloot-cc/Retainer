@@ -16,7 +16,6 @@ export function CalendarHeader({
   onNext,
   onToday,
   period = 'month',
-  responsive = false,
   shortcuts,
   picker,
   children,
@@ -33,62 +32,52 @@ export function CalendarHeader({
   onNext: () => void;
   onToday: () => void;
   period?: 'day' | 'week' | 'month';
-  responsive?: boolean;
   shortcuts?: { previous: string; today: string; next: string };
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        'flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5',
-        responsive
-          ? 'grid grid-cols-[minmax(0,1fr)_auto] @lg:flex @lg:flex-nowrap'
-          : 'sm:flex-nowrap',
-      )}
-    >
-      {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
-      <h2
-        className={cn('min-w-0 truncate text-sm font-semibold', picker && '-ms-1.5')}
-        aria-live="polite"
-      >
-        {picker ? <DatePickerTitle title={title} {...picker} /> : title}
-      </h2>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button
-          variant="ghost"
-          size="iconSmall"
-          aria-label={`Previous ${period}`}
-          shortcut={shortcuts?.previous}
-          touch
-          onClick={onPrevious}
+    <div className="@container/period shrink-0">
+      {/* A short month and a long month need the same space for repeated Next clicks. */}
+      <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5 @[32rem]/period:grid-cols-[12rem_auto_minmax(0,1fr)]">
+        {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
+        <h2
+          className={cn('min-w-0 truncate text-sm font-semibold', picker && '-ms-1.5')}
+          aria-live="polite"
         >
-          <ChevronLeft size={16} className="rtl:rotate-180" />
-        </Button>
-        <Button variant="ghost" size="small" onClick={onToday} shortcut={shortcuts?.today} touch>
-          Today
-        </Button>
-        <Button
-          variant="ghost"
-          size="iconSmall"
-          aria-label={`Next ${period}`}
-          shortcut={shortcuts?.next}
-          touch
-          onClick={onNext}
-        >
-          <ChevronRight size={16} className="rtl:rotate-180" />
-        </Button>
-      </div>
-      {children ? (
-        <div
-          className={cn(
-            'flex items-center gap-2 text-xs text-muted-foreground',
-            responsive ? 'col-span-2 w-full justify-end @lg:ms-auto @lg:w-auto' : 'ms-auto',
-          )}
-        >
-          {children}
+          {picker ? <DatePickerTitle title={title} {...picker} /> : title}
+        </h2>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="ghost"
+            size="iconSmall"
+            aria-label={`Previous ${period}`}
+            shortcut={shortcuts?.previous}
+            touch
+            onClick={onPrevious}
+          >
+            <ChevronLeft size={16} className="rtl:rotate-180" />
+          </Button>
+          <Button variant="ghost" size="small" onClick={onToday} shortcut={shortcuts?.today} touch>
+            Today
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSmall"
+            aria-label={`Next ${period}`}
+            shortcut={shortcuts?.next}
+            touch
+            onClick={onNext}
+          >
+            <ChevronRight size={16} className="rtl:rotate-180" />
+          </Button>
         </div>
-      ) : null}
+        {children ? (
+          <div className="col-span-2 flex min-w-0 items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden @[32rem]/period:col-span-1">
+            {children}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

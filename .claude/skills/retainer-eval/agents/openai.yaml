@@ -1,0 +1,4 @@
+interface:
+  display_name: "Retainer Workspace Eval"
+  short_description: "Stress-test workspace automations via real customer journeys"
+  default_prompt: "Use $retainer-eval to evaluate the target Retainer workspace with sequential synthetic personas and report product and automation gaps."

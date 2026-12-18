@@ -13,9 +13,20 @@ import { objectLabel, useDebounced } from '../state.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
 
-export function JobPreview({ version }: { version: JobPlanVersion }) {
+/**
+ * A version's dry run. Without `onClose` it starts as a button that opens it;
+ * with `onClose` it opens at once and closing hands control back.
+ */
+export function JobPreview({
+  version,
+  onClose,
+}: {
+  version: JobPlanVersion;
+  onClose?: () => void;
+}) {
   const { session } = useWorkspace();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onClose);
+  const close = () => (onClose ? onClose() : setOpen(false));
   const [sample, setSample] = useState<{ id: string; label: string }>();
   const schema = inputSchema.safeParse(version.inputSchema);
   const preview = useMutation({
@@ -69,7 +80,7 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
               <Button touch type="button" variant="outline" onClick={() => preview.reset()}>
                 Dry run again
               </Button>
-              <Button touch variant="ghost" onClick={() => setOpen(false)}>
+              <Button touch variant="ghost" onClick={close}>
                 Close preview
               </Button>
             </div>
@@ -89,13 +100,7 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
               <Button touch variant="primary" type="submit" disabled={pending}>
                 {pending ? 'Queuing…' : 'Run preview'}
               </Button>
-              <Button
-                type="button"
-                touch
-                variant="ghost"
-                disabled={pending}
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" touch variant="ghost" disabled={pending} onClick={close}>
                 Cancel
               </Button>
             </div>

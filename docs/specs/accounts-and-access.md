@@ -1,7 +1,7 @@
 # Accounts, organizations and access: spec
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
 Status: **implemented** November 7, 2026, in the three pull requests of section 6.
 Proposed November 6, 2026; Better Auth was chosen for login after a throwaway test,

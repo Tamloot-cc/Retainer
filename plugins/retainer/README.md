@@ -26,6 +26,14 @@ before starting Claude Code. Your server must run in
 [accounts mode](../../docs/self-hosting.md#accounts-mode) for the sign-in to
 work.
 
+## Build and manage Automations
+
+With a Retainer 3 server, ask Claude to read the Automations guide and find
+the right workspace and existing setup. Claude can prepare reception and Job
+follow-up, or review the impact of pausing or retiring a component. Open
+Claude's returned link in Retainer to make the decision. Your same-member
+OAuth connection can recover the saved request in Codex or Retainer Chat.
+
 ## What it adds
 
 - **The Retainer MCP server**, with every Retainer tool, its guides and its

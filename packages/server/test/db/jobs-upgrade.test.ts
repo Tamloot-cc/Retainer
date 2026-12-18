@@ -855,6 +855,8 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     expect(preview.wouldStart).toBeLessThan(preview.matched);
     expect(preview.sample.length).toBeGreaterThan(0);
     const jobId = await startedJob(plan, focus);
+    // No send yet: nothing to name as the last one.
+    expect((await jobs.planStats(session, plan.planId)).lastSendAt).toBeNull();
     const claimed = required(await engine.claim(workspaceId, jobId));
     expect((await send(claimed.lease, 'reminder', '1')).status).toBe('done');
     const timeline = (await broker.read(claimed.lease, {
@@ -868,7 +870,17 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
       live: { running: 0, waiting: 1, needs_you: 0, stuck: 0 },
       ended: [],
       sendsLast30Days: 1,
+      lastSendAt: expect.any(String),
     });
+    const [sent] = await db.owner<{ at: Date }[]>`select max(created_at) as at from job_actions
+      where workspace_id=${workspaceId} and job_id=${jobId}`;
+    expect(new Date(stats.lastSendAt ?? 0).getTime()).toBe(sent?.at.getTime());
+    // A send older than 30 days is still the last one, but no longer counted.
+    await db.owner`update job_actions set created_at=now()-interval '31 days'
+      where workspace_id=${workspaceId} and job_id=${jobId}`;
+    const older = await jobs.planStats(session, plan.planId);
+    expect(older.sendsLast30Days).toBe(0);
+    expect(older.lastSendAt).not.toBeNull();
   });
 
   it('pauses a plan after five failed runs in a row, and resumes it with the count cleared', async () => {

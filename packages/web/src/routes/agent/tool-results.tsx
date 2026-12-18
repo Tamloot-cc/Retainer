@@ -37,7 +37,7 @@ type BuildResult = {
 export type ToolCard =
   | BuildResult
   | { type: 'automation'; draftId: string }
-  | { type: 'job'; draft: JobDraftCard; draftId: string }
+  | { type: 'job'; draft: Extract<JobDraftCard, { kind: 'job_start' }>; draftId: string }
   | { type: 'job-draft'; draftId: string }
   | { type: 'job-bulk'; planId: string; draftId: string };
 
@@ -45,7 +45,11 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
-    if (name === 'prepare_automation' || name === 'get_automation_status') {
+    if (
+      name === 'prepare_automation' ||
+      name === 'get_automation_status' ||
+      name === 'request_automation_change'
+    ) {
       const id = automationSetupSummary.shape.requestId.safeParse(
         (part.output as { requestId?: unknown } | null)?.requestId,
       );
@@ -64,13 +68,13 @@ export function toolCards(message: ChatMessage): ToolCard[] {
       const reference = jobDraftReference.safeParse(part.output);
       if (reference.success) return [{ type: 'job-draft', draftId: reference.data.draftId }];
       const parsed = jobDraftCard.safeParse(part.output);
-      if (!parsed.success) return [];
+      if (!parsed.success || parsed.data.kind !== 'job_start') return [];
       const draft = parsed.data;
       return [
         {
           type: 'job',
           draft,
-          draftId: draft.kind === 'job_start' ? draft.requestId : draft.versionId,
+          draftId: draft.requestId,
         },
       ];
     }
@@ -99,13 +103,11 @@ export function ToolResultCards({
   latest,
   chatId,
   answering,
-  onContinueSetup,
 }: {
   cards: ToolCard[];
   chatId: string;
   latest: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
-  onContinueSetup?: (draftId: string) => void;
 }) {
   return cards.map((card) => (
     <Suspense key={card.draftId} fallback={<Notice>Loading preview…</Notice>}>
@@ -118,7 +120,7 @@ export function ToolResultCards({
           historical={latest[card.feature] !== card.draftId}
         />
       ) : answering ? null : card.type === 'automation' ? (
-        <AutomationSetup requestId={card.draftId} inline onContinue={onContinueSetup} />
+        <AutomationSetup requestId={card.draftId} inline />
       ) : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />
       ) : card.type === 'job-draft' ? (

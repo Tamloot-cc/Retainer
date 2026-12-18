@@ -92,10 +92,22 @@ const onRootElement = (statements: string) => `{
   }).observe(document, { childList: true });
 }`;
 
+const tool = (name: string, input: unknown) => ({
+  blocks: [
+    { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
+  ],
+  stopReason: 'tool_use',
+});
+
+const reply = (text: string) => ({
+  blocks: [{ type: 'text' as const, text }],
+  stopReason: 'end_turn',
+});
+
 test.describe('Calls and follow-up', () => {
   test.use({ phoneFixture: true });
 
-  test('continues the saved voice setup after a failed review and enables follow-up separately', async ({
+  test('opens Voice and follow-up publication directly and preserves the rule on an edit', async ({
     accounts,
     browser,
     context,
@@ -108,24 +120,17 @@ test.describe('Calls and follow-up', () => {
     const [event] = await accounts.owner<
       { id: string }[]
     >`select universal_id as id from object_types where name_singular='conversation'`;
+    const [match] = await accounts.owner<{ id: string }[]>`
+      select f.universal_id as id from fields f join object_types o on o.id=f.object_type_id
+      where o.name_singular='person' and f.name='phones'`;
     const [member] = await accounts.owner<
       { id: string }[]
     >`select id from users where email=${profile.email}`;
-    if (!ws || !event || !member || !accounts.anthropic)
+    if (!ws || !event || !match || !member || !accounts.anthropic)
       throw new Error('Missing combined setup fixtures');
     const model = accounts.anthropic;
     const app = `${accounts.url}/app/w/browser-jobs`;
     const request = workspaceRequest(context, accounts.url, ws.id);
-    const tool = (name: string, input: unknown) => ({
-      blocks: [
-        { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
-      ],
-      stopReason: 'tool_use',
-    });
-    const reply = (text: string) => ({
-      blocks: [{ type: 'text' as const, text }],
-      stopReason: 'end_turn',
-    });
     model.enqueue(
       tool('prepare_automation', {
         request: {
@@ -138,6 +143,7 @@ test.describe('Calls and follow-up', () => {
               language: 'English',
               instructions: 'Answer incoming calls.',
               event: event.id,
+              records: { match: [match.id] },
               voice: { greeting: 'Hello, this is reception.' },
             },
             jobSetup: {
@@ -151,19 +157,17 @@ test.describe('Calls and follow-up', () => {
       reply('The voice is ready to review.'),
     );
     await page.goto(`${app}/automations`);
-    await page.getByRole('link', { name: 'New automation', exact: true }).click();
+    await page.locator('header').getByRole('link', { name: 'New automation', exact: true }).click();
     await send(page, 'Set up reception and check bookings after answered calls.');
-    await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn on', exact: true })).toBeVisible();
+    const originalChat = page.url();
     await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Propose for approval', exact: true }).click();
     const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
     if (!setup) throw new Error('Missing durable setup');
-    await expect(page.getByRole('link', { name: 'Review publication', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Review publication', exact: true }).click();
-    await page.getByRole('button', { name: 'Publish proposal', exact: true }).click();
-    await expect(page.getByText('Published version', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await expect(page.getByText(/operator must make a telephone number/)).toBeVisible();
     await page.goto(`${accounts.url}${setup.statusPath}`);
-    await expect(page.getByText('Waiting for a line', { exact: true })).toBeVisible();
+    await expect(page.getByText(/operator must make a telephone number/)).toBeVisible();
     const [build] = await accounts.owner<{ definition: Record<string, unknown> }[]>`
       select definition from feature_build_drafts where workspace_id=${ws.id} and feature='voice_agent'`;
     const [agent] = await accounts.owner<{ id: string; active_version_id: string }[]>`
@@ -177,7 +181,7 @@ test.describe('Calls and follow-up', () => {
       agent: agent.id,
       providerId: `PN${'c'.repeat(32)}`,
     });
-    await expect(page.getByText('Ready to prepare', { exact: true })).toBeVisible();
+    await expect(page.getByText(/prepare the saved Job step/)).toBeVisible();
     if (process.env.RETAINER_AUTOMATION_SCREENSHOTS) {
       await page.screenshot({
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-setup.png`,
@@ -191,7 +195,7 @@ test.describe('Calls and follow-up', () => {
       });
       const phone = await mobile.newPage();
       await phone.goto(`${accounts.url}${setup.statusPath}`);
-      await expect(phone.getByText('אפשר להמשיך בהכנה', { exact: true })).toBeVisible();
+      await expect(phone.getByRole('button', { name: 'Continue setup' })).toBeVisible();
       await phone.screenshot({
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-mobile.png`,
       });
@@ -217,11 +221,8 @@ test.describe('Calls and follow-up', () => {
         },
       },
     };
-    // Reopen from the saved setup in a new Chat. A malformed replacement cannot create a Job.
-    await page
-      .getByRole('link', { name: 'Continue setup', exact: true })
-      .and(page.locator('a[href*="chat?"]'))
-      .click();
+    await page.getByRole('button', { name: 'Continue setup', exact: true }).click();
+    await expect(page).toHaveURL(originalChat);
     model.enqueue(
       tool('get_automation_status', { requestId: setup.requestId }),
       tool('prepare_automation', { request: { ...prepare, lineId: randomUUID() } }),
@@ -261,16 +262,30 @@ test.describe('Calls and follow-up', () => {
     expect(await accounts.owner`select id from voice_agent_versions`).toHaveLength(1);
     await accounts.checkJobDrafts(ws.id);
     await page.goto(`${accounts.url}${replacement.statusPath}`);
-    await page.getByRole('link', { name: 'Review access', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Review draft', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
-    const approve = page.getByRole('button', { name: 'Approve version', exact: true });
-    await expect(approve).toBeEnabled();
-    await approve.click();
-    await expect(page.getByRole('button', { name: 'Enable follow-up' })).toBeVisible();
-    expect(await accounts.owner`select id from job_triggers`).toEqual([]);
-    await page.getByRole('button', { name: 'Enable follow-up' }).click();
-    await expect(page.getByRole('button', { name: 'Disable follow-up' })).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (
+            await request<AutomationStatus>(
+              `/v1/automations/requests/${replacement.requestId}/status`,
+            )
+          ).preview?.state,
+      )
+      .toBe('queued');
+    while (await accounts.runJobPreview(ws.id)) {
+      /* Run all queued sandbox samples. */
+    }
+    const publishWithAccess = page.getByRole('button', { name: 'Turn on', exact: true });
+    await expect(publishWithAccess).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-publish.png`,
+      });
+    await publishWithAccess.click();
+    await expect(
+      page.getByRole('heading', { name: 'Check the booking', level: 1 }).first(),
+    ).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Check the booking chat' })).toBeVisible();
     const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
     const binding = detail.voice?.followUps[0];
     if (!binding) throw new Error('No active follow-up');
@@ -282,30 +297,35 @@ test.describe('Calls and follow-up', () => {
       expectedRevision: binding.revision,
       candidate: {
         ...prepare.candidate,
-        version: { ...prepare.candidate.version, goal: 'Check the booking at 14:00 tomorrow.' },
+        version: {
+          ...prepare.candidate.version,
+          description: 'Check the booking after a reception call.',
+        },
       },
     });
     await accounts.checkJobDrafts(ws.id);
     await page.goto(`${accounts.url}${edit.statusPath}`);
-    await page.getByRole('link', { name: 'Review access', exact: true }).click();
-    await expect(
-      page.getByText('The current start rules and their cutoffs continue with this version.'),
-    ).toBeVisible();
-    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
-      await page.screenshot({
-        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-edit.png`,
-        fullPage: true,
-      });
-    await page.getByRole('button', { name: 'Consent to use my account', exact: true }).click();
-    await approve.click();
-    await expect(page.getByText('Version approved', { exact: true })).toBeVisible();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
     expect(await accounts.owner`select id,status from job_triggers`).toEqual([
       { id: binding.triggerId, status: 'enabled' },
     ]);
+    await page.goto(`${app}/voice-agents/${agent.id}`);
+    await page.getByRole('button', { name: 'Pause answering', exact: true }).click();
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    const pausedChange = page.getByRole('region', { name: 'Automation change applied' });
+    await pausedChange.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(pausedChange.getByText('Undone', { exact: true })).toBeVisible();
+    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause answering', exact: true })).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, 'voice-pause-undo.png'),
+      });
     await page.goto(`${app}/automations`);
-    await expect(
-      page.getByRole('link', { name: /After the call.*Check the booking/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
+      /After the call:\s*Check the booking/,
+    );
     for (const dir of ['ltr', 'rtl']) {
       await page.locator('html').evaluate((root, value) => root.setAttribute('dir', value), dir);
       for (const width of [320, 390, 1440]) {
@@ -321,9 +341,9 @@ test.describe('Calls and follow-up', () => {
     await expect(page.getByText('Couldn’t load automations')).toBeVisible();
     await page.unroute(list);
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(
-      page.getByRole('link', { name: /After the call.*Check the booking/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
+      /After the call:\s*Check the booking/,
+    );
     const viewer = { name: 'Jordan', email: 'voice-viewer@example.test', sub: 'voice-viewer' };
     const [workspace] = await accounts.owner<
       { organization_id: string }[]
@@ -347,8 +367,84 @@ test.describe('Calls and follow-up', () => {
       onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
     );
     await page.goto(`${app}/automations`);
-    await expect(page.getByRole('link', { name: /אחרי השיחה.*Check the booking/ })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'אוטומציות' })).toContainText(
+      /אחרי השיחה:\s*Check the booking/,
+    );
     expect(await accounts.owner`select id from jobs`).toEqual([]);
+    await accounts.signIn(context, profile);
+    const from = '+12025550123';
+    await request('/v1/objects/person/records', {
+      values: { name: { first: 'Dana' }, phones: { primary: { number: from } } },
+    });
+    expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+    const current = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
+    const control = current.controls?.find(({ action }) => action === 'remove_follow_up');
+    if (!control) throw new Error('No follow-up control');
+    const remove = { ...control, target: current.ref, idempotencyKey: randomUUID() };
+    model.enqueue(
+      tool('request_automation_change', remove),
+      reply('Review removing the follow-up. Reception will keep answering.'),
+    );
+    await page.goto(`${app}/chat?new=automation`);
+    await send(page, 'Remove the follow-up. Keep answering.');
+    await expect(page.getByRole('heading', { name: 'הסרת מעקב' })).toBeVisible();
+    const review = await request<AutomationStatus>('/v1/automations/changes', remove);
+    const desktop = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 },
+      storageState: await context.storageState(),
+    });
+    const phone = await browser.newContext({
+      locale: 'he-IL',
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      storageState: await context.storageState(),
+    });
+    try {
+      const desktopPage = await desktop.newPage();
+      const phonePage = await phone.newPage();
+      await phonePage.addInitScript(
+        onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
+      );
+      await Promise.all(
+        [desktopPage, phonePage].map((p) => p.goto(`${accounts.url}${review.statusPath}`)),
+      );
+      const desktopReview = desktopPage.getByRole('region', { name: 'Remove follow-up' });
+      const phoneReview = phonePage.getByRole('region', { name: 'הסרת מעקב' });
+      await expect(desktopReview.getByText('1 live job')).toBeVisible();
+      await expect(phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' })).toBeVisible();
+      await expect(desktopReview.getByRole('radio', { name: 'Let them finish' })).not.toBeChecked();
+      await expect(phonePage.locator('html')).toHaveAttribute('dir', 'rtl');
+      expect(await phonePage.locator('html').evaluate((root) => root.scrollWidth)).toBe(390);
+      const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+      if (screenshots) {
+        await desktopReview.screenshot({ path: `${screenshots}/remove-follow-up-desktop.png` });
+        await phoneReview.screenshot({ path: `${screenshots}/remove-follow-up-hebrew-mobile.png` });
+      }
+      await phoneReview.getByRole('radio', { name: 'לאפשר למשימות להסתיים' }).tap();
+      await phoneReview.getByRole('button', { name: 'הסרת מעקב', exact: true }).tap();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await phonePage.reload();
+      await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
+      await desktopPage.goto(`${app}/voice-agents/${agent.id}`);
+      await expect(desktopPage.getByText('Change history', { exact: true })).toBeVisible();
+      await desktopPage.getByText('Change history', { exact: true }).click();
+      await expect(desktopPage.getByRole('link', { name: 'Remove follow-up' })).toBeVisible();
+      expect((await accounts.call(ws.id, from, '+12025550137')).outcome).toBe('answered');
+      expect(await accounts.owner`select id from jobs`).toHaveLength(1);
+      expect(await accounts.owner`select id,status from job_triggers`).toEqual([
+        { id: binding.triggerId, status: 'disabled' },
+      ]);
+      expect(
+        await accounts.owner`select active_version_id from voice_agents where id=${agent.id}`,
+      ).toEqual([{ active_version_id: agent.active_version_id }]);
+      const after = await request<AutomationPage>('/v1/automations?filter=attention');
+      expect(after.items.some(({ ref }) => ref.id === agent.id)).toBe(false);
+    } finally {
+      await desktop.close();
+      await phone.close();
+    }
   });
 });
 
@@ -400,19 +496,26 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toHaveCount(0);
 
   await page.goto(`${app}/automations?filter=active`);
-  const row = page.getByRole('link', { name: /Check the handoff.*Scheduled/ });
-  await expect(row).toBeVisible();
-  for (const timeZone of ['UTC', startAt.timeZone]) {
-    const clock = new Intl.DateTimeFormat('en', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone,
-    }).format(new Date(startAt.at));
-    await expect(row.getByText(`${clock} ${timeZone}`, { exact: true })).toBeVisible();
-  }
+  const row = page
+    .getByRole('list', { name: 'Automations' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Check the handoff', exact: true }) });
+  await expect(row).toContainText('Scheduled');
+  // The next start shows in the zone it was set in, named when it differs from the viewer's.
+  const year = (at: Date) =>
+    new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: startAt.timeZone }).format(at);
+  const clock = new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    ...(year(new Date(startAt.at)) === year(new Date()) ? {} : { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: startAt.timeZone,
+  }).format(new Date(startAt.at));
+  await expect(row).toContainText(`${clock} ${startAt.timeZone}`);
   await assertLayout(page);
   await captureState(page, 'schedule-once-list');
-  await row.click();
+  await row.getByRole('link', { name: 'Check the handoff', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Cancel scheduled job' })).toBeVisible();
   await assertLayout(page);
   await captureState(page, 'schedule-once-job');
@@ -436,10 +539,15 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     await accounts.owner`update jobs set started_at=clock_timestamp()-interval '2 hours',
       start_at=clock_timestamp()-interval '60 minutes', expires_at=clock_timestamp()+interval '23 hours'
       where id=${id ?? ''}`;
-    await hebrew.goto(`${app}/automations?filter=attention`);
-    const missedRow = hebrew.getByRole('link', { name: /Check the second handoff/ });
+    await hebrew.goto(`${app}/automations`);
+    const missedRow = hebrew
+      .getByRole('list', { name: 'דורש טיפול' })
+      .getByRole('heading', { name: 'Check the second handoff' })
+      .getByRole('link');
     await expect(missedRow).toBeVisible();
-    await expect(hebrew.getByText('מועד ההתחלה הוחמץ', { exact: true })).toBeVisible();
+    await expect(hebrew.getByRole('list', { name: 'דורש טיפול' })).toContainText(
+      'החמיץ את מועד ההתחלה',
+    );
     await assertLayout(hebrew);
     await captureState(hebrew, 'schedule-once-missed-list-rtl');
     await missedRow.click();
@@ -449,8 +557,8 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     const acknowledge = hebrew.getByRole('button', { name: 'אישור שמועד ההתחלה הוחמץ' });
     await acknowledge.click();
     await expect(acknowledge).toHaveCount(0);
-    await hebrew.goto(`${app}/automations?filter=attention`);
-    await expect(hebrew.getByText('אין פריטים לטיפול')).toBeVisible();
+    await hebrew.goto(`${app}/automations`);
+    await expect(hebrew.getByText('אין כרגע משהו שדורש אותך.')).toBeVisible();
     expect(
       await accounts.owner`select state,runs_started from jobs where workspace_id=${workspace.id}
       order by state`,
@@ -461,6 +569,30 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   } finally {
     await rtl.close();
   }
+
+  const jobUrl = page.url();
+  await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
+  const archiveButton = page.getByRole('button', { name: 'Archive', exact: true });
+  await expect(archiveButton).toBeVisible();
+  await archiveButton.click();
+  await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+  await page.goto(jobUrl);
+  const deleteButton = page.getByRole('button', { name: 'Delete permanently', exact: true });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  const deletion = page.getByRole('region', { name: 'Delete permanently' });
+  const irreversible = deletion.getByRole('checkbox', {
+    name: 'I understand this deletion is permanent.',
+  });
+  await expect(irreversible).not.toBeChecked();
+  const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+  if (screenshots) await deletion.screenshot({ path: `${screenshots}/delete-one-off-job.png` });
+  await irreversible.check();
+  await deletion.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await expect(deletion.getByRole('status')).toHaveText('Change applied.');
+  expect(await accounts.owner`select state from jobs where workspace_id=${workspace.id}`).toEqual([
+    { state: 'expired' },
+  ]);
 });
 
 test('Automations keeps filters across details and recovers from a failed read or role loss', async ({
@@ -488,7 +620,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     const page = await member.newPage();
     const app = `${accounts.url}/app/w/browser-jobs`;
     const endpoint = '**/v1/automations?**';
-    const empty = page.getByRole('heading', { name: 'No automations yet' });
+    const empty = page.getByRole('heading', { name: 'No active automations' });
     let release!: () => void;
     const delayed = new Promise<void>((resolve) => {
       release = resolve;
@@ -500,7 +632,10 @@ test('Automations keeps filters across details and recovers from a failed read o
     try {
       await page.goto(`${app}/automations`);
       await expect(
-        page.getByRole('status').filter({ hasText: 'Loading automations…' }),
+        page
+          .getByRole('region', { name: 'Automations' })
+          .getByRole('status')
+          .filter({ hasText: 'Loading automations…' }),
       ).toBeVisible();
       await expect(empty).toHaveCount(0);
       release();
@@ -554,7 +689,9 @@ test('Automations keeps filters across details and recovers from a failed read o
     await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /Visible shared plan/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Archived shared plan.*Once/ })).toBeVisible();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Archived shared plan' }),
+    ).toContainText('Once');
     await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 780 });
@@ -583,20 +720,31 @@ test('Automations keeps filters across details and recovers from a failed read o
     await page.setViewportSize({ width: 320, height: 568 });
     const heading = page.getByRole('heading', { name: 'Automations' });
     expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    const tabs = page.getByRole('navigation', { name: 'Filter automations' });
-    const firstTab = await tabs.getByRole('link', { name: 'All', exact: true }).boundingBox();
-    const lastTab = await tabs.getByRole('link', { name: 'Completed', exact: true }).boundingBox();
-    expect(firstTab?.y).toBe(lastTab?.y);
-    await captureState(page, 'automations-workspace');
+    const status = page.getByRole('button', { name: /^Status / });
     const search = page.getByRole('searchbox', { name: 'Search automations' });
+    const searchBox = await search.boundingBox();
+    const statusBox = await status.boundingBox();
+    // Search and Status share one row at the narrowest width.
+    expect(
+      Math.abs(
+        (statusBox?.y ?? 0) +
+          (statusBox?.height ?? 0) / 2 -
+          ((searchBox?.y ?? 0) + (searchBox?.height ?? 0) / 2),
+      ),
+    ).toBeLessThan(2);
+    await captureState(page, 'automations-workspace');
     await search.fill('Customer ');
     await expect(page).toHaveURL(/q=Customer(?:&|$)/);
     await expect(search).toHaveValue('Customer ');
     await search.press('End');
     await search.pressSequentially('handoff');
-    await page.getByRole('link', { name: 'Active', exact: true }).click();
+    await status.click();
+    await page.getByRole('option', { name: 'Paused' }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('paused');
+    await status.click();
+    await page.getByRole('option', { name: 'Active' }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Customer handoff');
-    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('active');
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe(null);
     await page.getByRole('link', { name: /Visible one-off job/ }).click();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
@@ -614,7 +762,8 @@ test('Automations keeps filters across details and recovers from a failed read o
         },
       }),
     );
-    await page.getByRole('link', { name: 'All', exact: true }).click();
+    await status.click();
+    await page.getByRole('option', { name: 'Completed' }).click();
     await expect(
       page.getByRole('alert').filter({ hasText: 'Couldn’t load automations' }),
     ).toBeVisible();
@@ -658,7 +807,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
   );
   await page.goto(`${accounts.url}/app/w/browser-jobs/automations`);
-  await page.getByRole('link', { name: 'New automation', exact: true }).click();
+  await page.locator('header').getByRole('link', { name: 'New automation', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Automation skill' })).toBeVisible();
   if (process.env.JOBS_SCREENSHOTS_DIR) {
@@ -670,7 +819,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   const messages = page.getByRole('region', { name: 'Messages' });
   await expect(messages.getByText('I drafted the handoff job.')).toBeVisible();
   await expect(messages.getByText('Checking the plan…')).toBeVisible();
-  const firstLink = await messages.getByRole('link', { name: 'Open review' }).getAttribute('href');
+  const firstLink = await messages.getByRole('link', { name: 'Details' }).getAttribute('href');
   const firstId = firstLink?.split('/').at(-1);
   if (!firstLink || !firstId) throw new Error('Missing the inline review link');
   await accounts.checkJobDrafts(workspaceId);
@@ -702,11 +851,11 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   );
   await send(page, 'Revise the starting input.');
   await expect(messages.getByText('I revised the handoff job.')).toBeVisible();
-  await expect(messages.getByRole('link', { name: 'Open review' })).toHaveCount(2);
+  await expect(messages.getByRole('link', { name: 'Details' })).toHaveCount(2);
   await expect(messages.getByText('Draft superseded')).toBeVisible();
   await expect(messages.getByRole('button', { name: 'Start job' })).toHaveCount(0);
   const revisedLink = await messages
-    .getByRole('link', { name: 'Open review' })
+    .getByRole('link', { name: 'Details' })
     .last()
     .getAttribute('href');
   if (!revisedLink) throw new Error('Missing the revised review link');
@@ -820,7 +969,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   }
 });
 
-test('reviews shared consent and trigger activation separately and keeps bulk review links', async ({
+test('requests an owner’s access and publishes changed start rules once', async ({
   accounts,
   page,
   context,
@@ -876,29 +1025,42 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
       { blocks: [{ type: 'text', text: 'What should we change?' }], stopReason: 'end_turn' },
     );
     await page.getByRole('button', { name: 'Edit with agent' }).click();
+    await expect(
+      page.getByRole('complementary', { name: 'Check this handoff chat' }),
+    ).toBeVisible();
+    await send(page, 'Help me change the handoff plan.');
     await expect(page.getByText('What should we change?')).toBeVisible();
     const modelRequest = JSON.stringify(accounts.anthropic?.requests.at(-1)?.body);
     expect(modelRequest).toContain(base.planId);
     expect(modelRequest).toContain(base.versionId);
     expect(modelRequest).toContain('export async function main');
+    const [attached] = await accounts.owner<
+      { chat_id: string }[]
+    >`select chat_id from job_plans where id=${base.planId}`;
     const stored = JSON.stringify(
-      await accounts.owner`select content from mastra.mastra_messages
-      where thread_id=${page.url().split('/').at(-1) ?? ''}`,
+      await accounts.owner`select content from mastra.mastra_messages where thread_id=${attached?.chat_id ?? ''}`,
     );
-    expect(stored).toContain(base.versionId);
+    expect(stored).toContain('Help me change the handoff plan.');
     expect(stored).not.toContain('export async function main');
 
-    const draft = await request<JobDraftReference>('/v1/job-drafts', {
-      kind: 'shared',
-      target: { planId: base.planId, expectedActiveVersionId: base.versionId },
-      version: {
-        ...version,
-        name: 'Check handoffs every day',
-        goal: 'Check handoffs every day',
-        recordAction: { objectTypeId: taskType, label: 'Check handoff' },
-        grantCeiling: {
-          ...version.grantCeiling,
-          triggerMember: { userId: memberId, accounts: [] },
+    const target = await request<AutomationDetail>(`/v1/automations/plan/${base.planId}`);
+    const prepared = await request<AutomationStatus>('/v1/automations/prepare', {
+      intent: 'edit',
+      target: target.ref,
+      component: { kind: 'plan' },
+      expectedRevision: target.revision,
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'shared',
+        version: {
+          ...version,
+          name: 'Check handoffs every day',
+          goal: 'Check handoffs every day',
+          recordAction: { objectTypeId: taskType, label: 'Check handoff' },
+          grantCeiling: {
+            ...version.grantCeiling,
+            triggerMember: { userId: memberId, accounts: [] },
+          },
         },
       },
       routing: {
@@ -907,48 +1069,61 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
         triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
       },
     });
+    const step = prepared.steps.find(({ kind }) => kind === 'job');
+    if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing edit draft');
+    const draft = { draftId: step.draftId, versionId: step.revisionId, planId: step.ref.id };
     await accounts.checkJobDrafts(workspaceId);
-    await page.goto(new URL(draft.reviewPath, accounts.url).href);
+    const decisionPath = new URL(prepared.statusPath, accounts.url).href;
+    await page.goto(decisionPath);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByText('Based on an earlier version').click();
-    await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
-    // The proposed schedule reads plainly once on the card.
+    await expect(page.getByText('Dry run · No eligible records for a dry run.')).toBeVisible();
     await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
-    await expect(page.getByText('0 8 * * *')).toHaveCount(0);
-    await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
-    const activate = page.getByRole('button', { name: 'Activate replacement', exact: true });
-    await expect(activate).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+    const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+    if (reviewShots) await page.screenshot({ path: join(reviewShots, 'decision-phone.png') });
+    await page.getByRole('button', { name: 'Ask Riley Chen for access', exact: true }).click();
+    await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
 
     const consent = await member.newPage();
-    await consent.goto(new URL(draft.reviewPath, accounts.url).href);
-    await expect(consent.getByRole('button', { name: 'Approve version' })).toHaveCount(0);
-    await consent.getByRole('button', { name: 'Consent to use my account' }).click();
-    await expect(consent.getByRole('button', { name: 'Consent to use my account' })).toHaveCount(0);
+    await consent.goto(`${accounts.url}/app/w/browser-jobs/automations`);
+    const approvalQueue = consent
+      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('listitem')
+      .filter({ has: consent.getByRole('heading', { name: 'Check this handoff' }) });
+    await expect(approvalQueue).toHaveCount(1);
+    await approvalQueue.getByRole('link', { name: 'Review access' }).click();
+    await expect(consent).toHaveURL(decisionPath);
+    await expect(consent.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+    await expect(consent.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
+    if (reviewShots)
+      await consent.screenshot({ path: `${reviewShots}/follow-up-allow-access.png` });
+    await consent.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(consent.getByRole('button', { name: 'Allow', exact: true })).toHaveCount(0);
     await page.reload();
-    await page.getByRole('button', { name: 'Approve version' }).click();
-    await expect(page.getByText('Version approved')).toBeVisible();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toHaveCount(0);
     expect(
-      await accounts.owner`select id from job_triggers where plan_id=${draft.planId}`,
-    ).toHaveLength(0);
-    await activate.click();
-    await expect(
-      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
-    ).toBeVisible();
-    await page.reload();
-    await expect(
-      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
-    ).toBeVisible();
-    await expect(activate).toHaveCount(0);
-    // This admin cannot edit the schedule owner's inputs. No empty form or repeated review.
-    await page.getByRole('link', { name: 'View plan' }).click();
+      await accounts.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: draft.versionId }]);
+    await page.goto(planPath);
     await page.getByRole('button', { name: 'Run now' }).click();
     await expect(page.getByRole('link', { name: 'Open job', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.goBack();
+    await page.goto(`${planPath}?tab=how`);
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
-    await expect(page.getByText('Off', { exact: true })).toBeVisible();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(/Every day at 08:00: starts one job each time\. \(Off\)/),
+    ).toBeVisible();
+    if (reviewShots)
+      await page.screenshot({ path: join(reviewShots, 'trigger-off-with-undo.png') });
+    await page
+      .getByRole('region', { name: 'Automation change applied' })
+      .getByRole('button', { name: 'Undo' })
+      .click();
+    await expect(page.getByText('Undone', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn off', exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
       proposals: [{ triggerId: expect.any(String) }],
     });
@@ -1070,8 +1245,8 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(base.validation.status).toBe('pending');
     await accounts.checkJobDrafts(workspace.id);
     await page.goto(new URL(base.reviewPath, accounts.url).href);
-    await page.getByRole('button', { name: 'Approve version' }).click();
-    await expect(page.getByText('Version approved')).toBeVisible();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Published', { exact: true })).toBeVisible();
     const lookup = JSON.parse(
       await run(['job-plan', 'show', base.planId, '--for-edit', ...sequence]),
     ) as { result: JobPlanAuthoring };
@@ -1142,7 +1317,160 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.goto(new URL(output.reviewPath, accounts.url).href);
     await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+
+    const detail = JSON.parse(await run(['automation', 'show', `plan:${base.planId}`, ...sequence]))
+      .result as AutomationDetail;
+    const pause = detail.controls?.find(({ action }) => action === 'pause');
+    if (!pause) throw new Error('Missing the plan pause control');
+    const change = { ...pause, target: detail.ref, idempotencyKey: randomUUID() };
+    accounts.anthropic?.enqueue(
+      tool('request_automation_change', change),
+      reply('Open Retainer to review the plan pause.'),
+    );
+    const chatChange = await run(['agent', 'chat', '--message', 'Pause this plan', ...sequence]);
+    const prepared = chatChange
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .find((chunk) => chunk.type === 'tool-output-available' && chunk.output?.change)?.output as
+      | AutomationStatus
+      | undefined;
+    if (!prepared) throw new Error('The CLI Chat did not return a change review');
+    expect(prepared).toMatchObject({
+      applied: true,
+      change: { action: 'pause', state: 'applied' },
+    });
+    expect(
+      JSON.parse(await run(['automation', 'change', '--file', '-', ...sequence], 0, change)).result,
+    ).toMatchObject({ requestId: prepared.requestId, revision: prepared.revision });
+    await page.goto(new URL(prepared.statusPath, accounts.url).href);
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    expect(
+      JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ change: { state: 'applied', receipt: { state: 'paused' } }, decisions: [] });
+    expect(
+      JSON.parse(await run(['automation', 'undo', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ applied: true });
+    expect(
+      JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ undone: true });
   } finally {
     await rm(config, { recursive: true, force: true });
   }
+});
+
+test('turns on a new automation in its chat, keeps its thread and applies a later edit with Undo', async ({
+  accounts,
+  page,
+  context,
+}) => {
+  const [workspace] = await accounts.owner<
+    { id: string }[]
+  >`select id from workspaces where slug='browser-jobs'`;
+  if (!workspace || !accounts.anthropic) throw new Error('Missing automation fixture');
+  const app = `${accounts.url}/app/w/browser-jobs`;
+  const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+  const request = workspaceRequest(context, accounts.url, workspace.id);
+  const original = {
+    ...version,
+    name: 'Appointment reminder',
+    goal: 'Remind 24 hours before an appointment',
+    limits: { ...version.limits, maxRuns: 3 },
+  };
+  await page.goto(`${app}/automations`);
+  await expect(page.getByRole('link', { name: 'New automation', exact: true })).toHaveCount(2);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'empty-automations.png') });
+  await page.getByRole('link', { name: 'New automation', exact: true }).last().click();
+  accounts.anthropic.enqueue(
+    tool('prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: { kind: 'shared', version: original },
+        note: 'Initial reminder',
+      },
+    }),
+    reply('The reminder is ready.'),
+  );
+  await send(page, 'Remind patients 24 hours before their appointments.');
+  await expect(page.getByText('The reminder is ready.')).toBeVisible();
+  const chatId = page.url().split('/').at(-1);
+  await accounts.checkJobDrafts(workspace.id);
+  const pending = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
+  if (!pending) throw new Error('Missing automation request');
+  await expect
+    .poll(
+      async () =>
+        (await request<AutomationStatus>(`/v1/automations/requests/${pending.requestId}/status`))
+          .preview?.state,
+    )
+    .toBe('queued');
+  while (await accounts.runJobPreview(workspace.id)) {
+    /* Run each sampled job. */
+  }
+  const turnOn = page.getByRole('button', { name: 'Turn on', exact: true });
+  await expect(turnOn).toBeEnabled();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'inline-decision.png') });
+  await turnOn.click();
+  await expect(page).toHaveURL(/jobs\/plans\//);
+  const planId = new URL(page.url()).pathname.split('/').at(-1);
+  const panel = page.getByRole('complementary', { name: 'Appointment reminder chat' });
+  await expect(panel.getByText('The reminder is ready.')).toBeVisible();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'live-plan-chat.png') });
+  const [attached] = await accounts.owner<
+    { chat_id: string }[]
+  >`select chat_id from job_plans where id=${planId ?? ''}`;
+  expect(attached?.chat_id).toBe(chatId);
+  await panel.getByRole('button', { name: 'Close chat' }).click();
+  await page.getByRole('button', { name: 'Edit with agent' }).click();
+  await expect(panel.getByText('The reminder is ready.')).toBeVisible();
+  const detail = await request<AutomationDetail>(`/v1/automations/plan/${planId}`);
+  accounts.anthropic.enqueue(
+    tool('prepare_automation', {
+      request: {
+        intent: 'edit',
+        target: detail.ref,
+        component: { kind: 'plan' },
+        expectedRevision: detail.revision,
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'shared',
+          version: { ...original, goal: 'Remind 48 hours before an appointment' },
+        },
+        note: 'Moved to 48 hours',
+      },
+    }),
+    reply('I prepared the timing change.'),
+  );
+  await send(page, 'Send it 48 hours before instead.');
+  await expect(panel.getByText('I prepared the timing change.')).toBeVisible();
+  await accounts.checkJobDrafts(workspace.id);
+  const applied = panel
+    .getByRole('region', { name: 'Automation change applied' })
+    .filter({ hasText: 'Moved to 48 hours' });
+  await expect(applied.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(applied.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+  if (screenshots) {
+    await page.screenshot({ path: join(screenshots, 'applied-with-undo.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('html').evaluate((root) => root.setAttribute('dir', 'rtl'));
+    await page.screenshot({ path: join(screenshots, 'automation-chat-mobile-rtl.png') });
+    await page.locator('html').evaluate((root) => root.setAttribute('dir', 'ltr'));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+  await applied.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel.getByText('Undone', { exact: true })).toBeVisible();
+  expect(
+    await accounts.owner`select active_version_id from job_plans where id=${planId ?? ''}`,
+  ).toEqual([{ active_version_id: detail.plan?.plan.activeVersionId }]);
+  expect(
+    await accounts.owner`select id from agent_sessions where workspace_id=${workspace.id}`,
+  ).toHaveLength(1);
+  await page.keyboard.press('ControlOrMeta+k');
+  const command = page.getByRole('option', { name: 'New automation', exact: false });
+  await expect(command).toBeVisible();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'new-automation-command.png') });
+  await command.click();
+  await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
 });

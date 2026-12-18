@@ -8,7 +8,6 @@ import {
   isIanaTimeZone,
   normalizeEmail,
 } from '@retainer/shared';
-import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import {
@@ -22,14 +21,19 @@ import {
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { requestHash } from '../idempotency.js';
+import { extensionJobAction } from '../job-runtime/extension-tools.js';
+import {
+  familyScope,
+  requireFamilyCalendar,
+  requireFamilyEmails,
+  requireFamilyRecord,
+} from '../job-runtime/family-fence.js';
 import {
   addLinks,
   loadLinks,
-  lockLinkTargets,
   MAX_PARTICIPANTS,
   normalizeParticipants,
 } from '../memory/event-links.js';
-import { matchEmails } from '../records/participant-matches.js';
 import { findLiveRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
@@ -293,51 +297,6 @@ function applySourceMode(copy: CalendarCopy, mode: CalendarSourceMode): Calendar
     return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
   }
   return copy;
-}
-
-/**
- * The addresses a copy's own calendar stands for: the member's, and the
- * source calendar's when its key is an address. They never qualify a meeting.
- */
-function ownEmails(owner: string | null, copy: EntryCopy) {
-  const source = copy.source && z.email().safeParse(copy.source).success ? copy.source : null;
-  return new Set([owner, source].flatMap((value) => (value ? [normalizeEmail(value)] : [])));
-}
-
-function otherGuestEmails(owner: string | null, copy: EntryCopy) {
-  const own = ownEmails(owner, copy);
-  return copy.entry.participants.flatMap((person) => {
-    const email = normalizeEmail(person.email);
-    return email && !own.has(email) && !person.resource ? [email] : [];
-  });
-}
-
-async function qualifiesForMember(
-  tx: Tx,
-  context: WriteContext,
-  owner: string | null,
-  copy: EntryCopy,
-  grant: 'guests' | 'participants',
-) {
-  const emails = otherGuestEmails(owner, copy);
-  if (grant === 'guests') return emails.length > 0;
-  // Old releases keep the scope their workspace approved.
-  const matched = await matchEmails(tx, context.workspaceId, context.schema, emails, true);
-  const live = await lockLinkTargets(
-    tx,
-    context.workspaceId,
-    context.schema,
-    [...matched.values()].flatMap((entry) => entry.live),
-  );
-  return [...matched.values()].some(
-    (entry) =>
-      new Set(
-        entry.live.flatMap((id) => {
-          const record = live.get(id);
-          return record && !record.deleted ? [record.id] : [];
-        }),
-      ).size === 1,
-  );
 }
 
 /**
@@ -636,6 +595,13 @@ export class CalendarProvider {
     });
   }
 
+  /** The family scope of the job that called this extension, if it is fenced. */
+  private async callerFence(tx: Tx, caller: Caller) {
+    const parent =
+      caller.run && (await extensionJobAction(tx, caller.workspaceId, caller.run.jobId));
+    return parent ? familyScope(tx, parent.lease) : null;
+  }
+
   async ownCopy(caller: Caller, id: string, includeCancelled: boolean) {
     return withRead(this.sql, caller, async (tx) => {
       const grant = await this.grant(tx, caller);
@@ -655,7 +621,10 @@ export class CalendarProvider {
         throw new AppError(404, 'not_on_calendar', 'this meeting has no copy on your calendar');
       if (!copy.authority)
         throw new AppError(403, 'not_organizer', 'you must organize this meeting to change it');
+      const fence = await this.callerFence(tx, caller);
+      if (fence) requireFamilyCalendar(fence, id);
       return {
+        ...(fence ? { familyEmails: fence.emails } : {}),
         calendar: copy.calendar_id,
         sourceItemId: copy.source_item_id,
         generation: grant.generation,
@@ -667,17 +636,23 @@ export class CalendarProvider {
     return withRead(this.sql, caller, async (tx, schema) => {
       const grant = await this.grant(tx, caller);
       if (!grant.connection) throw forbidden('a member calendar is required');
+      const fence = await this.callerFence(tx, caller);
+      if (fence) for (const id of ids) requireFamilyRecord(fence, id, true);
       return {
         emails: await Promise.all(
           ids.map(async (id) => {
             const record = await findLiveRecord(tx, caller.workspaceId, schema, id);
+            if (fence) requireFamilyRecord(fence, record.id, true);
             const object = schema.objectsById.get(record.object_type_id);
             const fields =
               object?.activeFields.filter((field) => field.type === 'emails' && field.isUnique) ??
               [];
             for (const field of fields) {
               const value = record.data[field.key] as { primary?: string } | undefined;
-              if (value?.primary) return value.primary;
+              if (value?.primary) {
+                if (fence) requireFamilyEmails(fence, [value.primary]);
+                return value.primary;
+              }
             }
             throw new AppError(
               422,
@@ -757,10 +732,6 @@ export class CalendarProvider {
           }
         }
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
-        const live =
-          copy.change === 'entry' &&
-          (grant.qualify === 'all' ||
-            (await qualifiesForMember(tx, context, calendar.owner_email, copy, grant.qualify)));
         const authority =
           copy.change === 'entry' &&
           (grant.qualify === 'all' ||
@@ -769,13 +740,10 @@ export class CalendarProvider {
         const authoritativeCancel =
           copy.change === 'cancel' && previous?.authority && previous.meeting_key;
         const retainsCancellation =
-          previous?.state === 'cancelled' &&
-          !(live && authority && incomingKey === previous.meeting_key);
+          previous?.state === 'cancelled' && !(authority && incomingKey === previous.meeting_key);
         // A private restoration can block this member's time while the old
         // shared cancellation still fences the other copies of the meeting.
-        const redactedRestoration =
-          retainsCancellation &&
-          (copy.change === 'busy_only' || (copy.change === 'entry' && !live));
+        const redactedRestoration = retainsCancellation && copy.change === 'busy_only';
         if (retainsCancellation && !redactedRestoration) {
           fence.push(copy.sourceItemId);
           if (copy.change === 'withdraw' || copy.change === 'cancel') clear.push(copy.sourceItemId);
@@ -789,24 +757,22 @@ export class CalendarProvider {
               : 'private'
             : authoritativeCancel
               ? 'cancelled'
-              : copy.change !== 'entry'
-                ? 'withdrawn'
-                : live
-                  ? 'live'
-                  : previous?.meeting_key && grant.qualify === 'participants'
-                    ? 'unmatched'
-                    : 'busy';
-        const hidden = state === 'busy' || state === 'private';
-        const redacted = hidden || redactedRestoration;
-        const key = live ? incomingKey : hidden ? null : (previous?.meeting_key ?? null);
-        const details = live
-          ? {
-              entry: copy.entry,
-              installation: grant.installation,
-              provider: grant.provider,
-              updated: copy.updated ?? null,
-            }
-          : null;
+              : copy.change === 'entry'
+                ? 'live'
+                : 'withdrawn';
+        const redacted = copy.change === 'busy_only';
+        // A redacted restoration keeps its key; other busy copies drop theirs.
+        const key =
+          redacted && !redactedRestoration ? null : (incomingKey ?? previous?.meeting_key ?? null);
+        const details =
+          copy.change === 'entry'
+            ? {
+                entry: copy.entry,
+                installation: grant.installation,
+                provider: grant.provider,
+                updated: copy.updated ?? null,
+              }
+            : null;
         const timed =
           copy.change === 'entry' ? copy.entry : copy.change === 'busy_only' ? copy : null;
         if (copy.change === 'entry') validateCalendarEntry(copy.entry);
@@ -815,7 +781,7 @@ export class CalendarProvider {
         }
         const blocks =
           timed?.showAs === 'busy' &&
-          (redacted || state === 'unmatched') &&
+          redacted &&
           Date.parse(timed.startsAt) < Date.parse(timed.endsAt);
         writes.push({
           source_item_id: copy.sourceItemId,
@@ -825,8 +791,8 @@ export class CalendarProvider {
           starts_at: timed?.startsAt ?? null,
           ends_at: timed?.endsAt ?? null,
           state,
-          authority: Boolean(redactedRestoration || authoritativeCancel || (live && authority)),
-          response: live ? (copy.self?.response ?? null) : null,
+          authority: Boolean(redactedRestoration || authoritativeCancel || authority),
+          response: copy.change === 'entry' ? (copy.self?.response ?? null) : null,
           details: details ? tx.json(jsonValue(details)) : null,
         });
         (blocks ? block : clear).push(copy.sourceItemId);

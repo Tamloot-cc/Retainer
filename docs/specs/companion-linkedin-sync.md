@@ -1,6 +1,6 @@
 # LinkedIn conversation snapshots in workspace Events
 
-**Status** — approved design, 2026-12-10. Companion previews the open thread locally. The production contract imports ordered snapshots of the loaded messages. The earlier recorder prototype uses a different, per-message contract. Its consent work can carry forward. The snapshot routes and evidence policy still need implementation.
+**Status** — built, 2026-12-10 (#361). Companion previews the open thread locally and imports ordered snapshots of the loaded messages. Companion ships it as an opt-in Beta on macOS.
 
 ## 1. Behavior
 

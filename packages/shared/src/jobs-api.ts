@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
-import type { JobPreviewEvidence } from './job-runtime.js';
+import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
@@ -36,7 +36,19 @@ const jobAccountBinding = z.strictObject({
   releaseDigest: z.string().min(1).optional(),
 });
 
+/** Optional focus-relative family fence, pinned as part of plan approval. */
+export const jobFenceSchema = z.strictObject({
+  /** Approved text field on related appointment records holding Retainer calendar entry IDs. */
+  calendarEntryField: z.uuid().optional(),
+  family: z
+    .array(z.string().min(1).max(128))
+    .max(20)
+    .refine((keys) => new Set(keys).size === keys.length, 'family field keys must be distinct'),
+});
+export type JobFence = z.infer<typeof jobFenceSchema>;
+
 export const jobGrantCeiling = z.strictObject({
+  fence: jobFenceSchema.optional(),
   records: z
     .array(
       z.strictObject({
@@ -158,7 +170,10 @@ export const jobPlanVersionInput = z.strictObject({
   source: z
     .string()
     .min(1)
-    .max(64 * 1024),
+    .max(JOB_RUNTIME_LIMITS.sourceBytes)
+    .refine((source) => new TextEncoder().encode(source).length <= JOB_RUNTIME_LIMITS.sourceBytes, {
+      message: 'plan source exceeds 512 KiB',
+    }),
   inputSchema: jsonObject,
   grantCeiling: jobGrantCeilingInput,
   limits: jobLimits,
@@ -373,6 +388,8 @@ export type JobPlanStats = {
   live: Record<'running' | 'waiting' | 'needs_you' | 'stuck', number>;
   ended: { state: 'done' | 'stopped' | 'expired'; outcome: string | null; count: number }[];
   sendsLast30Days: number;
+  /** When the plan last sent or tried a send, done or unknown; null before its first. */
+  lastSendAt: string | null;
 };
 export type JobSweep = {
   id: string;
@@ -428,7 +445,13 @@ export type JobDraftReview = JobDraftStatus & {
   }[];
   /** Live jobs of a shared plan that will continue on this version once it is approved. */
   liveJobs?: number;
+  changes?: string[];
+  publisherBlocker?: string;
   separateDecisions?: boolean;
+  reusableConsent?: boolean;
+  automationRequestId?: string;
+  newPower?: string[];
+  consentRequest?: 'requested' | 'declined' | null;
   routing?: {
     kind: JobEditRouting['kind'];
     pending?: 'drain' | 'discard' | undefined;
@@ -510,6 +533,7 @@ export type JobPlanVersion = Omit<
   access: string[];
   source?: string;
   approvalDigest: string;
+  reviewDraftId?: string;
   consent?: {
     bindingDigest: string;
     member: string;
@@ -518,6 +542,9 @@ export type JobPlanVersion = Omit<
     canGrant: boolean;
   };
   approvedAt: string | null;
+  /** The name of who approved the version, when the approval recorded one. */
+  approvedBy?: string | null;
+  note?: string | null;
   withdrawnAt: string | null;
 };
 

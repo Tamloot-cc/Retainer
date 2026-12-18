@@ -1,8 +1,7 @@
 # Jobs upgrade: spec
 
-Status: **accepted** 2026-12-10. PR 1 (server and runner) is built; §22
-lists where it differs from this text. PR 2 (screens) is built; §23 lists
-where it differs.
+Status: **built** 2026-12-10: server and runner (#360), screens (#363). §22
+and §23 list where each differs from this text.
 
 This spec upgrades [Jobs](jobs.md). It keeps the four parts (plan, trigger,
 job, run) and the engine. It changes how jobs start, what a run can read,

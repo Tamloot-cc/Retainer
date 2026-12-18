@@ -1,9 +1,4 @@
-import { STARTER_OBJECT_IDS } from './base.js';
-import { TEMPLATES, type Template, templateOperations } from './index.js';
-
-const BASE_NAMES = new Map<string, string>(
-  Object.entries(STARTER_OBJECT_IDS).map(([name, id]) => [id, name]),
-);
+import { objectNames, TEMPLATES, type Template, templateOperations } from './index.js';
 
 export type TemplateView = {
   name: string;
@@ -19,6 +14,7 @@ export type TemplateView = {
 };
 
 function describeTemplate(template: Template, applied: boolean): TemplateView {
+  const names = objectNames(template);
   const objects: TemplateView['adds']['objects'] = [];
   const fields: TemplateView['adds']['fields'] = [];
   for (const operation of templateOperations(template)) {
@@ -29,7 +25,7 @@ function describeTemplate(template: Template, applied: boolean): TemplateView {
       });
     } else if (operation.op === 'create_field') {
       fields.push({
-        object: BASE_NAMES.get(operation.object) ?? operation.object,
+        object: names.get(operation.object) ?? operation.object,
         field: operation.field.name,
       });
     }

@@ -33,9 +33,6 @@ import { chatTransport } from './transport.js';
 const ABOUT =
   'Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s.';
 
-const continueSetupPrompt = (id: string) =>
-  `Continue automation setup ${id}. Read its current status and carry on from the saved step.`;
-
 /** The column a chat's thread and message box share. */
 const COLUMN = 'mx-auto w-full max-w-3xl px-4 md:px-8';
 
@@ -97,12 +94,11 @@ export function ChatsPage() {
     search.new ?? '',
     search.object ?? '',
     calendar.id,
-    search.setup ?? '',
   );
   // Removing the preset returns to the normal composer, keeping the typed draft.
   const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
   const creating = kind === starter?.skill.kind && kind === 'automation';
-  const title = creating ? (search.setup ? 'Continue setup' : 'New automation') : 'Chat';
+  const title = creating ? 'New automation' : 'Chat';
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
@@ -146,15 +142,7 @@ export function ChatsPage() {
       <div className="flex flex-col gap-3">
         <Composer
           draft={
-            draft?.value ??
-            (calendar.draft
-              ? { text: calendar.draft, mentions: [] }
-              : search.setup
-                ? {
-                    text: continueSetupPrompt(search.setup),
-                    mentions: [],
-                  }
-                : undefined)
+            draft?.value ?? (calendar.draft ? { text: calendar.draft, mentions: [] } : undefined)
           }
           onDraft={write}
           busy={start.isPending}
@@ -163,7 +151,7 @@ export function ChatsPage() {
           startingChat
         />
         <p className="text-xs text-muted-foreground">Only you can see your chats.</p>
-        {creating && !search.setup && !draft?.value.text.trim() && (
+        {creating && !draft?.value.text.trim() && (
           <div className="flex flex-wrap gap-2">
             {[
               ...(session.jobsAvailable ? ['Follow up with someone'] : []),
@@ -234,6 +222,10 @@ export function ChatsPage() {
 /** `/chat/:id`: one chat. Loads the saved messages, then streams each new turn. */
 export function ChatPage() {
   const { id } = useParams({ strict: false }) as { id: string };
+  return <ChatThread id={id} />;
+}
+
+export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string }) {
   const { session } = useWorkspace();
   const key = [...agentKey(session.workspace.id), 'chat', id];
   const detail = useQuery({
@@ -262,11 +254,26 @@ export function ChatPage() {
         <Loading>Loading the chat…</Loading>
       </Page>
     );
-  return <Conversation key={id} chat={detail.data} updatedAt={detail.dataUpdatedAt} />;
+  return (
+    <Conversation
+      key={id}
+      chat={detail.data}
+      updatedAt={detail.dataUpdatedAt}
+      panelTitle={panelTitle}
+    />
+  );
 }
 
 /** `updatedAt`: when `chat` was fetched. */
-function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: number }) {
+function Conversation({
+  chat,
+  updatedAt,
+  panelTitle,
+}: {
+  chat: AgentChatDetail;
+  updatedAt: number;
+  panelTitle?: string;
+}) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -476,33 +483,32 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const again = useRef(() => {});
   again.current = () => send(lastQuestion);
   const retry = useCallback(() => again.current(), []);
-  const resumeSetup = useRef((_id: string) => {});
-  resumeSetup.current = (id) => send(continueSetupPrompt(id));
-  const continueSetup = useCallback((id: string) => resumeSetup.current(id), []);
   return (
     <Page
       layout="fill"
       eyebrow="Chat"
       eyebrowLink={{ to: '/chat' }}
-      title={chat.title || 'New chat'}
+      title={panelTitle || chat.title || 'New chat'}
       actions={
-        <>
-          <Button size="small" asChild touch>
-            <Link to="/chat">
-              <MessageSquarePlus size={14} /> New chat
-            </Link>
-          </Button>
-          <Button
-            size="iconSmall"
-            variant="ghost"
-            touch
-            aria-label="Delete chat"
-            title="Delete chat"
-            onClick={() => setDeleting(true)}
-          >
-            <Trash2 size={14} />
-          </Button>
-        </>
+        panelTitle ? undefined : (
+          <>
+            <Button size="small" asChild touch>
+              <Link to="/chat">
+                <MessageSquarePlus size={14} /> New chat
+              </Link>
+            </Button>
+            <Button
+              size="iconSmall"
+              variant="ghost"
+              touch
+              aria-label="Delete chat"
+              title="Delete chat"
+              onClick={() => setDeleting(true)}
+            >
+              <Trash2 size={14} />
+            </Button>
+          </>
+        )
       }
     >
       <MessageScroller label="Messages" className="flex-1" contentClassName={`${COLUMN} py-6`}>
@@ -511,9 +517,13 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             <div className="flex flex-col gap-4">
               <div className="flex items-start gap-3">
                 <LogoMark mood={mood} size={32} className="shrink-0" />
-                <p className="pt-1.5 text-sm text-muted-foreground">{ABOUT}</p>
+                <p className="pt-1.5 text-sm text-muted-foreground">
+                  {panelTitle
+                    ? 'Ask the agent what you want to change about this automation.'
+                    : ABOUT}
+                </p>
               </div>
-              {locked ? null : (
+              {locked || panelTitle ? null : (
                 <div className="ps-11">
                   <Suggestions onSend={send} />
                 </div>
@@ -532,7 +542,6 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             stoppingMessageId={chat.stopping ? chat.messages.at(-1)?.id : undefined}
             mood={mood}
             onEdit={locked ? undefined : edit}
-            onContinueSetup={locked || !session.jobsAvailable ? undefined : continueSetup}
             onRetry={retryable && lastQuestion ? retry : undefined}
             afterLastAnswer={
               replies.length > 0 ? (

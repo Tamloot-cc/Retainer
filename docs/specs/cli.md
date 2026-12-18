@@ -1,20 +1,22 @@
 # The `retainer` CLI: spec
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
 Current automation authoring uses `retainer automation list|show|capabilities|prepare|status|preview`.
 Discovery works with an ordinary CLI login. Preparing and previewing require
 workspace elevation. The same member can use the saved request from another
 authorized client. See the [command reference](../cli/commands.mdx#automations).
 
-Status: **proposed**, 2026-11-23. Nothing here is built. The product owner
-decided these things: there will be a command-line tool for admins and
+Status: **built**, 2026-11-23 (#168), and extended since: the
+[command reference](../cli/commands.mdx) lists today's commands, and
+[cli-upgrade.md](cli-upgrade.md) adds remote approval and unattended mode.
+The product owner decided these things: there will be a command-line tool for admins and
 developers; its main users are their AI agents (Claude Code, Codex and others
 with a shell); it is called `retainer`; it logs in through the browser, not
 with an API key; and it uses the Better Auth server we already run. The
-operator CLI that has that name today becomes `retainer-ops` (§8). The rest
-is a proposal, settled after four review rounds by two independent agents
+operator CLI that had that name became `retainer-ops` (§8). The rest
+was settled after four review rounds by two independent agents
 (Claude Code and Codex).
 
 ## 1. The idea on one page

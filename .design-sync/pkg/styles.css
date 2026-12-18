@@ -1,0 +1,25 @@
+@import "../../packages/web/src/style.css";
+@source "../previews";
+/*
+ * Designs built with this system lay themselves out with Tailwind classes, but
+ * only compiled classes exist. These are the families they can rely on.
+ */
+@source inline("{,sm:,md:,lg:}{flex,inline-flex,grid,block,hidden}");
+@source inline("{,sm:,md:,lg:}{flex-row,flex-col,flex-wrap,flex-1,shrink-0,items-start,items-center,items-end,items-baseline,justify-start,justify-center,justify-end,justify-between}");
+@source inline("{,sm:,md:,lg:}grid-cols-{1,2,3,4,6,12}");
+@source inline("{,sm:,md:,lg:}col-span-{1,2,3,4,6,12}");
+@source inline("{gap,gap-x,gap-y,p,px,py,pt,pb,pl,pr,m,mx,my,mt,mb,ml,mr}-{0,0.5,1,1.5,2,2.5,3,4,5,6,8,10,12,16}");
+@source inline("{m,mx,ml,mr,mt}-auto");
+@source inline("space-{x,y}-{1,2,3,4,6}");
+@source inline("{w,h}-{full,screen,fit,4,5,6,7,8,9,10,12,16,20,24,32,40,48,56,64,72,80,96}");
+@source inline("{min-w-0,min-h-0,min-h-screen,max-w-xs,max-w-sm,max-w-md,max-w-lg,max-w-xl,max-w-2xl,max-w-3xl,max-w-4xl,max-w-5xl,max-w-6xl}");
+@source inline("overflow-{auto,hidden,x-auto,y-auto}");
+@source inline("{relative,absolute,fixed,sticky,inset-0,top-0,right-0,bottom-0,left-0,z-10,z-20}");
+@source inline("text-{xs,sm,base,lg,xl,2xl,3xl,left,center,right}");
+@source inline("font-{normal,medium,semibold,bold,mono}");
+@source inline("{truncate,uppercase,capitalize,tracking-tight,leading-tight,leading-relaxed,whitespace-nowrap,whitespace-pre-wrap,tabular-nums}");
+@source inline("text-{foreground,secondary-foreground,muted-foreground,primary,primary-foreground,accent,destructive,success,info,warning,selection-foreground}");
+@source inline("bg-{background,card,popover,muted,hover,selection,primary,accent,destructive,success,info,warning}");
+@source inline("{bg,border}-{muted,accent,destructive,success,info,warning}/{5,10,20,30,40}");
+@source inline("{border,border-0,border-t,border-b,border-l,border-r,border-dashed,border-border,border-input,border-accent,divide-y,divide-border}");
+@source inline("{rounded,rounded-sm,rounded-md,rounded-lg,rounded-xl,rounded-2xl,rounded-full,shadow-xs,shadow-sm,shadow-md,shadow-lg,shadow-xl}");

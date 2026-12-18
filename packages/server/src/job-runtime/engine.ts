@@ -11,6 +11,7 @@ import { movedAuthority, PLAN_FAILURE_PAUSE } from './plan-rules.js';
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
+  assertJobPlanNotStopping,
   closeJob,
   closeQuestions,
   fenceJobRun,
@@ -20,6 +21,7 @@ import {
   openRun,
   staleLease,
   stickJob,
+  stopRetiredJobs,
 } from './state.js';
 import {
   type ClaimedJobRun,
@@ -75,9 +77,9 @@ async function lockPlanRow(tx: Tx, workspaceId: string, planId: string | Fragmen
 }
 
 /** Stable for the transaction only after lockJobConfiguration. */
-async function planPaused(tx: Tx, workspaceId: string, planId: string) {
+async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
   const [row] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
-    and id=${planId} and status='paused'`;
+    and id=${planId} and (status='paused' or stop_on_retirement)`;
   return !!row;
 }
 
@@ -129,7 +131,7 @@ export class JobEngine {
       select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
       where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
-      and p.status<>'paused' and j.state in ('running','waiting','needs_you')
+      and p.status<>'paused' and not p.stop_on_retirement and j.state in ('running','waiting','needs_you')
       and (j.start_at is null or j.runs_started>0 or
         (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
       and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
@@ -163,7 +165,7 @@ export class JobEngine {
       accounts: [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])],
     });
     await lockJobConfiguration(tx, workspaceId);
-    if (await planPaused(tx, workspaceId, candidate.plan_id)) return null;
+    if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
     await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
     const [count] = await tx<
       { n: number }[]
@@ -172,7 +174,7 @@ export class JobEngine {
     if (!count || count.n >= this.concurrency) return null;
     await lockPlanRow(tx, workspaceId, candidate.plan_id);
     // A failure that paused the plan may have committed while this claim waited for the row.
-    if (await planPaused(tx, workspaceId, candidate.plan_id)) return null;
+    if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
     let [job] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
@@ -187,9 +189,35 @@ export class JobEngine {
           job.authority.principalUserId !== candidate.authority.principalUserId
         )
           return null;
-        if (!plannedAuthority) {
+        if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
           await stickJob(tx, job, 'job_authority_lost');
           return null;
+        }
+        if (
+          !job.authority.trigger &&
+          target.approved_by?.id !== job.authority.principalUserId &&
+          (plannedAuthority.calls ||
+            plannedAuthority.messages ||
+            plannedAuthority.accounts.some(({ ownerId }) => ownerId))
+        ) {
+          const [prior] = await tx<
+            Pick<JobVersion, 'source_digest' | 'goal' | 'completion_criteria' | 'rules'>[]
+          >`
+            select source_digest,goal,completion_criteria,rules from job_plan_versions
+            where workspace_id=${workspaceId} and id=${job.version_id}`;
+          if (
+            !prior ||
+            prior.source_digest !== target.source_digest ||
+            prior.goal !== target.goal ||
+            prior.completion_criteria !== target.completion_criteria ||
+            requestHash(prior.rules) !== requestHash(target.rules) ||
+            target.limits.maxSends > job.limits.maxSends ||
+            target.limits.maxDays > job.limits.maxDays ||
+            target.limits.maxRuns > job.limits.maxRuns
+          ) {
+            await stickJob(tx, job, 'job_authority_lost');
+            return null;
+          }
         }
         [job] = await tx<JobView[]>`update jobs set version_id=${target.id},
           authority=${tx.json(jsonValue(plannedAuthority))},limits=${tx.json(jsonValue(target.limits))},
@@ -354,6 +382,10 @@ export class JobEngine {
   }
 
   async tick(workspaceId: string, limit = 50): Promise<number> {
+    const stopped = await inWorkspace(this.sql, workspaceId, async (tx) => {
+      await lockJobConfiguration(tx, workspaceId);
+      return stopRetiredJobs(tx, workspaceId, limit);
+    });
     const candidates = await inWorkspace(
       this.sql,
       workspaceId,
@@ -361,7 +393,8 @@ export class JobEngine {
       select j.id,j.plan_id,j.timer_generation::text as generation from jobs j join job_plans p
         on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
-      where j.workspace_id=${workspaceId} and j.state in ('running','waiting','needs_you','stuck')
+      where j.workspace_id=${workspaceId} and not p.stop_on_retirement
+      and j.state in ('running','waiting','needs_you','stuck')
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
         or (j.final_due_at is not null and coalesce(r.retry_until,
@@ -371,7 +404,7 @@ export class JobEngine {
         case when j.runs_started=0 then j.start_at+${startWindow(tx)} end),j.id
       limit ${Math.max(1, Math.min(limit, 500))}`,
     );
-    let changed = 0;
+    let changed = stopped;
     for (const candidate of candidates) {
       changed += await inWorkspace(this.sql, workspaceId, (tx) =>
         this.tickOne(tx, workspaceId, candidate),
@@ -388,7 +421,12 @@ export class JobEngine {
     // Match source routing and plan control before touching a job or receipt.
     await lockJobConfiguration(tx, workspaceId);
     await lockPlanRouting(tx, workspaceId, candidate.plan_id);
-    const paused = await planPaused(tx, workspaceId, candidate.plan_id);
+    const [plan] = await tx<
+      { status: string; stop_on_retirement: boolean }[]
+    >`select status,stop_on_retirement
+      from job_plans where workspace_id=${workspaceId} and id=${candidate.plan_id}`;
+    if (!plan || plan.stop_on_retirement) return 0;
+    const paused = plan.status === 'paused';
     const job = await lockJob(tx, workspaceId, candidate.id);
     if (!job || !isLiveJob(job.state)) return 0;
     const now = await jobClock(tx);
@@ -468,6 +506,7 @@ export class JobEngine {
     >`select * from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}
       and job_id=${lease.jobId} and fence=${lease.fence}::bigint for update`;
     if (!job || !run) throw staleLease();
+    await assertJobPlanNotStopping(tx, lease.workspaceId, job.plan_id);
     return { job, run, now: await jobClock(tx) };
   }
 
@@ -629,7 +668,7 @@ export class JobEngine {
     });
   }
 
-  async fail(lease: JobLease, code: string): Promise<JobSettlement> {
+  async fail(lease: JobLease, code: string, message?: string): Promise<JobSettlement> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, now);
@@ -642,6 +681,7 @@ export class JobEngine {
           retrying: false,
         };
       }
+      await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
       return this.failAttempt(tx, job, run, now, code);
     });
   }

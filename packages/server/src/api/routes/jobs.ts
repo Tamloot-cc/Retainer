@@ -1,4 +1,5 @@
 import {
+  JOB_RUNTIME_LIMITS,
   type JobActionView,
   type JobAuthoringInput,
   type JobBulkPrepareInput,
@@ -95,6 +96,23 @@ export interface JobsApi {
   draftStatus(caller: Caller, surface: BuildSurface, id: string): Promise<JobDraftStatus>;
   reviewDraft(caller: Caller, id: string): Promise<JobDraftReview>;
   approveDraft(caller: Caller, id: string): Promise<{ versionId: string }>;
+  publishDraft(
+    caller: Caller,
+    id: string,
+    input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined },
+  ): Promise<{ versionId: string }>;
+  decideDraftAccess(
+    caller: Caller,
+    id: string,
+    action: 'request' | 'decline',
+  ): Promise<{ status: string }>;
+  restoreVersion(
+    caller: Caller,
+    plan: string,
+    version: string,
+    base: string,
+    key?: string,
+  ): Promise<JobDraftReference>;
   activateDraftTrigger(caller: Caller, id: string, index: number): Promise<{ triggerId: string }>;
   listPlans(caller: Caller, page: Pagination & { kind?: JobPlanKind }): Promise<Page<JobPlan>>;
   plan(caller: Caller, planId: string): Promise<JobPlanDetail>;
@@ -242,7 +260,7 @@ const filters = z.object({
     .transform((value) => value === 'true')
     .optional(),
 });
-const maxPlanBody = 256 * 1024;
+const maxPlanBody = JOB_RUNTIME_LIMITS.planBodyBytes;
 const maxDeliveryBody = 32 * 1024;
 
 function planKindFilter(kind: string | undefined) {
@@ -317,9 +335,28 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     c.header('Cache-Control', 'no-store');
     return c.json(await jobs.reviewDraft(c.get('caller'), idParam(c, 'draftId')));
   });
-  app.post('/job-drafts/:draftId/approve', requireScope('admin'), async (c) => {
+  app.post('/job-drafts/:draftId/approve', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(await jobs.approveDraft(c.get('caller'), idParam(c, 'draftId')));
+  });
+  app.post('/job-drafts/:draftId/publish', requireScope('write'), async (c) => {
+    const input = await readBody(
+      c,
+      z.strictObject({
+        allowAccess: z.string().optional(),
+        pendingWork: z.enum(['drain', 'discard']).optional(),
+      }),
+      maxDeliveryBody,
+    );
+    return c.json(await jobs.publishDraft(c.get('caller'), idParam(c, 'draftId'), input));
+  });
+  app.post('/job-drafts/:draftId/access', requireScope('write'), async (c) => {
+    const { action } = await readBody(
+      c,
+      z.strictObject({ action: z.enum(['request', 'decline']) }),
+      maxDeliveryBody,
+    );
+    return c.json(await jobs.decideDraftAccess(c.get('caller'), idParam(c, 'draftId'), action));
   });
   app.post('/job-drafts/:draftId/triggers', requireScope('admin'), async (c) => {
     const { index } = await readBody(c, jobDraftTriggerInput, maxDeliveryBody);
@@ -331,6 +368,23 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/job-plans/:planId/versions', requireScope('write'), async (c) => {
     const input = await readBody(c, jobPlanVersionInput, maxPlanBody);
     return c.json(await jobs.createVersion(c.get('caller'), idParam(c, 'planId'), input), 202);
+  });
+  app.post('/job-plans/:planId/versions/:versionId/restore', requireScope('write'), async (c) => {
+    const { baseVersionId } = await readBody(
+      c,
+      z.strictObject({ baseVersionId: z.uuid() }),
+      maxDeliveryBody,
+    );
+    return c.json(
+      await jobs.restoreVersion(
+        c.get('caller'),
+        idParam(c, 'planId'),
+        idParam(c, 'versionId'),
+        baseVersionId,
+        requestKey(c),
+      ),
+      202,
+    );
   });
   app.post('/job-plans/:planId/versions/:versionId/consent', requireScope('write'), async (c) => {
     const { bindingDigest } = await readBody(c, jobConsentInput, maxDeliveryBody);
@@ -391,7 +445,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     return c.json(await jobs.archive(c.get('caller'), idParam(c, 'planId')));
   });
   for (const action of ['pause', 'resume'] as const) {
-    app.post(`/job-plans/:planId/${action}`, requireScope('admin'), async (c) => {
+    app.post(`/job-plans/:planId/${action}`, requireScope('write'), async (c) => {
       const { expectedVersionId } = await readBody(c, jobPlanControlInput, maxDeliveryBody);
       return c.json(
         await jobs.pause(
@@ -403,16 +457,16 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       );
     });
   }
-  app.post('/job-plans/:planId/held', requireScope('admin'), async (c) => {
+  app.post('/job-plans/:planId/held', requireScope('write'), async (c) => {
     const input = await readBody(c, jobHeldInput, maxDeliveryBody);
     return c.json(await jobs.held(c.get('caller'), idParam(c, 'planId'), input));
   });
-  app.post('/job-plans/:planId/run-now', requireScope('admin'), async (c) => {
+  app.post('/job-plans/:planId/run-now', requireScope('write'), async (c) => {
     const key = requestKey(c);
     const input = await readBody(c, jobRunNowInput, maxDeliveryBody);
     return c.json(await jobs.runNow(c.get('caller'), idParam(c, 'planId'), input, key), 202);
   });
-  app.post('/job-plans/:planId/triggers', requireScope('admin'), async (c) => {
+  app.post('/job-plans/:planId/triggers', requireScope('write'), async (c) => {
     const input = await readBody(c, jobTriggerInput, maxDeliveryBody);
     return c.json(await jobs.addTrigger(c.get('caller'), idParam(c, 'planId'), input), 201);
   });
@@ -439,7 +493,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       );
     });
   }
-  app.delete('/job-plans/:planId/triggers/:triggerId', requireScope('admin'), async (c) => {
+  app.delete('/job-plans/:planId/triggers/:triggerId', requireScope('write'), async (c) => {
     await jobs.disableTrigger(c.get('caller'), idParam(c, 'planId'), idParam(c, 'triggerId'));
     return c.body(null, 204);
   });

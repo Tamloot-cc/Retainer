@@ -1,7 +1,9 @@
 # Workspaces without built-in objects
 
-Status: accepted, 2026-11-22; revised after five review rounds, then the
-`closed` mark was dropped for linked records. Amends
+Status: **built**, 2026-11-23 (#154, #157). Later changes win where they
+differ: Last Contact was removed, a destination may wait instead of blocking an
+install, and upgrades apply without a review
+([extensions-simple-access.md](extensions-simple-access.md)). Amends
 [ARCHITECTURE.md](../../ARCHITECTURE.md) 1.1 (protection), 3 (seeding and
 upgrades), 3.1 (base objects and templates) and 6.2 (`get_context`);
 [extensions.md](extensions.md) §6 and §7 (contributions and installation),
@@ -102,6 +104,9 @@ bindings and accepts a valid replacement in the same change.
 There is one copy of the starter definitions. The other templates extend it
 (`sales` is `starter` plus `deal` and the company fields it adds), declared
 in code as `extends: 'starter'`, so their definitions can't drift apart.
+A template can leave out starter objects it has no use for: `clinic` and
+`real_estate` omit `company` and the relations to it. It can also rename them:
+`clinic` calls `person` `patient`. The universal IDs stay the same.
 
 **A template is a one-time copy into a workspace without business types.**
 A template that targets a workspace with a visible business type is refused

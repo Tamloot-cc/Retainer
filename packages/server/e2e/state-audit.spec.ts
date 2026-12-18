@@ -85,8 +85,7 @@ test('saved-view reads fail closed, recover the requested filter, and require an
 
   fail = false;
   await refreshVisiblePage(page);
-  await page.getByRole('button', { name: 'View: All deals' }).click();
-  await page.getByRole('menuitemradio', { name: 'Open proposals' }).click();
+  await page.getByRole('button', { name: 'Open proposals' }).click();
   await expect(page.getByRole('link', { name: 'Closed deal' })).toHaveCount(0);
   fail = true;
   reads.length = 0;
@@ -251,10 +250,6 @@ test('Review recovery fits above the fold and leaves the healthy queue usable', 
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByText("You're all caught up")).toHaveCount(0);
   await captureState(page, 'review-partial');
-  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
-  await expect(page.getByText('No structure changes to review')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('pendingAssertions');
-  await expect(failure).toBeVisible();
   await page.unroute(review);
   await retry.click();
   await expect(page.getByText("You're all caught up")).toBeVisible();

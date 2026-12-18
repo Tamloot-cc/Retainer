@@ -79,11 +79,14 @@ export type JobVersionProjection = {
   validation: { status: JobPlanVersion['validation']['status']; problems?: unknown };
   source_digest: string;
   source?: string | null;
+  draft_id?: string | null;
   sdk_version: string;
   consented_by: string | null;
   consent_digest: string | null;
   consent_withdrawn_at: Date | null;
   approved_at: Date | null;
+  approved_by?: Actor | null;
+  note?: string | null;
   withdrawn_at: Date | null;
 };
 type JobRow = {
@@ -256,8 +259,11 @@ export function presentJobVersion(
     permissions: jobAccess(schema, row.grant_ceiling, undefined, externalLabels),
     access: versionAccess(schema, row.grant_ceiling, kind, row.accounts, externalLabels),
     ...(row.source ? { source: row.source } : {}),
+    ...(row.draft_id && { reviewDraftId: row.draft_id }),
     approvalDigest: digest,
+    note: row.note ?? null,
     approvedAt: row.approved_at?.toISOString() ?? null,
+    ...(row.approved_by !== undefined ? { approvedBy: row.approved_by?.name ?? null } : {}),
     withdrawnAt: row.withdrawn_at?.toISOString() ?? null,
     ...(triggerMember
       ? {
@@ -353,23 +359,30 @@ export function jobVisible(tx: Tx, caller: Caller) {
 }
 
 export function planRows(tx: Tx, caller: Caller) {
+  const draftMember = editor(caller) ? member(caller) : null;
   return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
       p.created_at::text as stamp,p.operator_pauses,p.updated_at,p.feed_error,
       shown.name,shown.description,shown.goal,shown.grant_ceiling,shown.record_action,shown.created_at as version_created_at
     from job_plans p
     -- The active version, or before approval the latest version the caller may see.
     left join lateral (
-      select name,description,goal,grant_ceiling,record_action,created_at from job_plan_versions where workspace_id=p.workspace_id and plan_id=p.id
-       and (id=p.active_version_id or ${admin(caller)} or p.owner_user_id=${member(caller)}
-         or grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
-      order by id=p.active_version_id desc nulls last,number desc limit 1
+      select v.name,v.description,v.goal,v.grant_ceiling,v.record_action,v.created_at from job_plan_versions v
+      where v.workspace_id=p.workspace_id and v.plan_id=p.id
+       and (v.id=p.active_version_id or ${admin(caller)} or p.owner_user_id=${member(caller)}
+         or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}
+         or p.kind='shared' and exists (select 1 from job_drafts d where d.workspace_id=v.workspace_id
+           and d.version_id=v.id and d.member_id=${draftMember}))
+      order by v.id=p.active_version_id desc nulls last,v.number desc limit 1
     ) shown on true
     where p.workspace_id=${caller.workspaceId} and ${planVisible(tx, caller)}`;
 }
 
-/** Whether the caller may see plan `p`: an admin, its owner, its trigger member, or anyone once it is shared and active. */
+/** Plan `p` is visible to admins, its owner, and its trigger member. Shared plans are also visible to the drafting editor or once active. */
 function planVisible(tx: Tx, caller: Caller) {
+  const draftMember = editor(caller) ? member(caller) : null;
   return tx`(${admin(caller)} or p.owner_user_id=${member(caller)} or p.active_version_id is not null and p.kind='shared'
+    or p.kind='shared' and exists (select 1 from job_drafts draft where draft.workspace_id=p.workspace_id
+      and draft.plan_id=p.id and draft.member_id=${draftMember})
     or exists (select 1 from job_plan_versions candidate where candidate.workspace_id=p.workspace_id
       and candidate.plan_id=p.id and candidate.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}))`;
 }
@@ -517,16 +530,21 @@ export class JobReads {
         admin(caller) || (plan.owner_user_id !== null && plan.owner_user_id === member(caller));
       const canReviewCode = human(caller) && canReview;
       const consentingViewer = editor(caller) ? member(caller) : null;
+      const publishedHistory = tx`p.kind='shared' and v.approved_at is not null`;
       const schema = await getSchema(tx, caller.workspaceId);
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; accounts: JobAccountLabel[] })[]
       >`select v.id,v.plan_id,v.number,v.name,v.description,v.goal,
         v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.rules,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
-        case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
+        case when ${canReviewCode}
+          or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
-        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
-        accounts.accounts
+        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.approved_by,v.note,v.withdrawn_at,m.user_name as member_name,
+        accounts.accounts,case when ${canReview} or d.member_id=${consentingViewer}
+          or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer} then d.id end as draft_id
         from job_plan_versions v
+        join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+        left join job_drafts d on d.workspace_id=v.workspace_id and d.version_id=v.id
         left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,v.workspace_id,null) m on m.role is not null
         left join lateral (${accountLabels(
           tx,
@@ -535,7 +553,8 @@ export class JobReads {
           tx`(${canReview} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})`,
         )}) accounts on true
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
-          and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
+          and (${canReview} or v.id=${plan.active_version_id} or (${editor(caller)} and ${publishedHistory})
+            or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
       // Versions mostly share their grants, so each distinct one is labeled once.
       const labels = new Map<string, Promise<string[]>>();
@@ -557,7 +576,7 @@ export class JobReads {
         ...presentPlan(plan),
         ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
-        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
+        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), true),
         versions: await Promise.all(
           versions.map(async (version) =>
             presentJobVersion(

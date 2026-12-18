@@ -1933,6 +1933,55 @@
       "when": 1797279004625,
       "tag": "0275_automation_request_access",
       "breakpoints": true
+    },
+    {
+      "idx": 276,
+      "version": "7",
+      "when": 1797282846591,
+      "tag": "0276_automation_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 277,
+      "version": "7",
+      "when": 1797282908790,
+      "tag": "0277_automation_retirement_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 278,
+      "version": "7",
+      "when": 1797284924126,
+      "tag": "0278_automation_purge_traces",
+      "breakpoints": true
+    },
+    {
+      "idx": 279,
+      "version": "7",
+      "when": 1797331272573,
+      "tag": "0279_automation_publishing",
+      "breakpoints": true
+    },
+    {
+      "idx": 280,
+      "version": "7",
+      "when": 1797363910973,
+      "tag": "0280_remove_extension_ai_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 281,
+      "version": "7",
+      "when": 1797467415432,
+      "tag": "0281_job_family_fence",
+      "breakpoints": true
+    },
+    {
+      "idx": 282,
+      "version": "7",
+      "when": 1797605874831,
+      "tag": "0282_automation_journey",
+      "breakpoints": true
     }
   ]
 }

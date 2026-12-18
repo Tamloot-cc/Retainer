@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { InputSchema } from '@retainer/extension';
 import { checkJobPlan } from '@retainer/runner/job';
 import {
+  type AutomationChangeDecision,
+  type AutomationChangeInput,
   type CustomerFinish,
   JOB_CALL_OPERATION,
   JOB_SDK_VERSION,
@@ -18,13 +20,16 @@ import {
 import twilioSdk from 'twilio';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import { Automations } from '../../src/automations/service.js';
+import { FeatureBuilds } from '../../src/builds/service.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { readAction } from '../../src/job-runtime/actions.js';
+import { readAction, resolveJobAction } from '../../src/job-runtime/actions.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
+import { lockExtensionJobParent } from '../../src/job-runtime/extension-tools.js';
 import { sendAllowedAt } from '../../src/job-runtime/plan-rules.js';
 import { jobReviewDigest } from '../../src/job-runtime/review.js';
 import type { JobLease } from '../../src/job-runtime/types.js';
@@ -37,7 +42,6 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { logEventFor } from '../../src/memory/service.js';
-import { resetTestAutomations } from '../../src/operator/automation-cutover.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
@@ -271,6 +275,7 @@ type World = Awaited<ReturnType<typeof clinicWorkspace>>;
 
 type PlanOptions = {
   shared?: boolean;
+  fence?: JobPlanVersionInput['grantCeiling']['fence'];
   calls?: boolean;
   templates?: string[];
   triggerMember?: boolean;
@@ -300,6 +305,7 @@ async function plan(
     source: planSource,
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     grantCeiling: {
+      ...(options.fence ? { fence: options.fence } : {}),
       records:
         options.records === false
           ? []
@@ -409,6 +415,38 @@ async function answer(world: World, finish: Partial<CustomerFinish> = {}) {
     });
   return { claim, done, id: stream.id };
 }
+
+it('uses the per-call opening and a long goal with the same published voice and tools', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const opening = 'Hi, this is Maya from the clinic. Is Dana there?';
+  const goal =
+    'Wish Dana a happy birthday. ' + 'Details for this call. '.repeat(900) + 'Say goodbye.';
+  expect(await place(world, j.lease, person, { opening, goal })).toMatchObject({ status: 'done' });
+  const { claim, done } = await answer(world);
+  expect(claim.session.opening).toEqual({ greeting: opening, outbound: true });
+  expect(claim.session.instructions).toContain(opening);
+  expect(claim.session.instructions).not.toContain('Hello, this is the clinic.');
+  expect(claim.session.instructions).toContain(goal);
+  expect(claim.session.instructions).toContain('confirm that you are speaking with that person');
+  expect(claim.session.tools.map(({ name }) => name)).toEqual(['end', 'voicemail']);
+  await done();
+});
+
+it('refuses oversized prompts before dialing and accepts a shorter retry', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  for (const extra of [{ opening: ' שלום!'.repeat(300) }, { goal: '🦄'.repeat(11000) }]) {
+    expect(await place(world, j.lease, person, extra)).toMatchObject({
+      errorCode: 'call_prompt_too_long',
+    });
+  }
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  expect(await place(world, j.lease, person)).toMatchObject({ status: 'done' });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+});
 
 it('places a call from a run, gives the agent its goal and person, and wakes the job once with the event', async () => {
   const world = await clinicWorkspace();
@@ -1237,53 +1275,6 @@ it('drains eligible calls that were admitted before a routing replacement', asyn
   ]);
 });
 
-it('rehearses the inventory-scoped v1 cutover with call evidence and a purchased number', async () => {
-  const world = await clinicWorkspace();
-  const person = await world.person('Fixture caller', dana);
-  const followUp = await receptionistFollowUp(world);
-  await followUp.enable();
-  const finished = await (await inboundCall(world)).finish();
-  const sources = new JobSources(world.sql);
-  await sources.process(world.workspaceId);
-  await sources.process(world.workspaceId);
-  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toHaveLength(1);
-  const keep = await world.jobs.createPlan(world.owner, 'shared');
-  const inventory = {
-    workspaceId: world.workspaceId,
-    voiceIds: [world.agentId],
-    chatIds: [],
-    voiceDraftIds: [],
-    planIds: [followUp.planId],
-  };
-  expect(await resetTestAutomations(db.owner, inventory)).toMatchObject({
-    applied: false,
-    plans: 1,
-    voices: 1,
-  });
-  expect(await db.owner`select id from job_triggers where plan_id=${followUp.planId}`).toHaveLength(
-    1,
-  );
-  expect(await resetTestAutomations(db.owner, inventory, world.workspaceId)).toMatchObject({
-    applied: true,
-    plans: 1,
-    voices: 1,
-  });
-  expect(await db.owner`select id from job_plans where workspace_id=${world.workspaceId}`).toEqual([
-    { id: keep.id },
-  ]);
-  expect(await db.owner`select id from jobs where plan_id=${followUp.planId}`).toEqual([]);
-  expect(
-    await db.owner`select id from records where id in (${person},${finished.eventId ?? null})`,
-  ).toHaveLength(2);
-  expect(
-    await db.owner`select id,(unassigned_at is not null) as detached from customer_numbers where id=${world.numberId}`,
-  ).toEqual([{ id: world.numberId, detached: true }]);
-  expect(
-    await db.owner`select active_version_id,pause_reason from voice_agents where id=${world.agentId}`,
-  ).toEqual([{ active_version_id: null, pause_reason: 'admin' }]);
-  expect(await sources.process(world.workspaceId)).toBe(0);
-});
-
 it('holds call follow-up while paused and rechecks the participant and enabled rule before dispatch', async () => {
   const world = await clinicWorkspace();
   await world.person('Dana', dana);
@@ -2026,7 +2017,7 @@ async function whatsappWorld() {
     signed = true,
   ) => {
     const { statusCallback } = required(send.mock.lastCall)[0];
-    const url = new URL(statusCallback);
+    const url = new URL(required(statusCallback));
     const form = {
       AccountSid: twilio.accountSid,
       From: `whatsapp:${clinic}`,
@@ -2388,4 +2379,354 @@ it('checks the stop rule again if the focus changes during Twilio approval looku
   expect(world.send).not.toHaveBeenCalled();
   const [row] = await db.owner`select send_count from jobs where id=${j.jobId}`;
   expect(row?.send_count).toBe(0);
+});
+
+function automationControls(world: World) {
+  return new Automations(
+    world.sql,
+    world.jobs,
+    world.agents,
+    new FeatureBuilds(world.sql, true, origin, world.agents),
+    { jobs: true, calling: true, phone: true, chat: true },
+    undefined,
+    true,
+    origin,
+  );
+}
+
+async function changeFollowUp(world: World, action: 'pause' | 'resume' | 'remove_follow_up') {
+  const automations = automationControls(world);
+  const target = { kind: 'voice_agent', id: world.agentId } as const;
+  const detail = await automations.detail(world.owner, 'rest', { target });
+  const option = required(
+    detail.controls?.find((item) => item.action === action && item.component.kind === 'follow_up'),
+  );
+  const input = { ...option, target, idempotencyKey: randomUUID() } satisfies AutomationChangeInput;
+  const review = await automations.requestChange(world.owner, 'rest', input);
+  const decision = {
+    decision: 'approve',
+    expectedRevision: review.revision,
+    impact: required(review.change).digest,
+    idempotencyKey: randomUUID(),
+  } as const satisfies AutomationChangeDecision;
+  return { automations, review, input, decision };
+}
+
+it('retains paused jobs on scoped removal, discards captured work and answers on the original line', async () => {
+  const world = await clinicWorkspace();
+  await world.person('Dana', dana);
+  const other = '+12025550156';
+  await world.person('Ari', other);
+  const follow = await receptionistFollowUp(world);
+  const trigger = required(await follow.enable());
+  const original =
+    await db.owner`select id,number_id,agent_id from voice_agent_lines where detached_at is null`;
+  await (await inboundCall(world)).finish();
+  await world.jobs.sources.process(world.workspaceId);
+  await world.jobs.sources.process(world.workspaceId);
+  const [existing] = await db.owner<
+    { id: string }[]
+  >`select id from jobs where plan_id=${follow.planId}`;
+  const pause = await changeFollowUp(world, 'pause');
+  expect(pause.review).toMatchObject({
+    applied: true,
+    change: { state: 'applied', receipt: { state: 'paused' } },
+  });
+  await (await inboundCall(world, other)).finish();
+  await world.jobs.sources.process(world.workspaceId);
+  const spanning = await inboundCall(world, other);
+  const { automations, review, input, decision } = await changeFollowUp(world, 'remove_follow_up');
+  expect(review.change?.impact).toMatchObject({
+    live: 1,
+    held: 1,
+    lateCalls: 1,
+    finishResumesLive: true,
+    keepsAnswering: true,
+  });
+  expect((await automations.requestChange(world.owner, 'rest', input)).requestId).toBe(
+    review.requestId,
+  );
+  await expect(
+    automations.decideChange(world.owner, review.requestId, { ...decision, live: 'finish' }),
+  ).rejects.toMatchObject({ code: 'automation_choice_required' });
+  const approved = { ...decision, live: 'finish', resumeLive: true } as const;
+  const [left, right] = await Promise.all([
+    automations.decideChange(world.owner, review.requestId, approved),
+    automations.decideChange(world.owner, review.requestId, approved),
+  ]);
+  expect(left).toEqual(right);
+  expect(left).toMatchObject({ state: 'removed', stopped: 0, live: 'finish' });
+  expect(
+    await db.owner`select id,number_id,agent_id from voice_agent_lines where detached_at is null`,
+  ).toEqual(original);
+  expect(
+    await db.owner`select status,blocked_code from job_triggers where id=${trigger.id}`,
+  ).toEqual([{ status: 'disabled', blocked_code: null }]);
+  expect(
+    await db.owner`select ignored_reason from job_delivery_receipts where plan_id=${follow.planId} and ignored_reason='discarded_by_admin'`,
+  ).toHaveLength(1);
+  const active = required(await world.engine.claim(world.workspaceId));
+  expect(active.lease.jobId).toBe(required(existing).id);
+  await wait(world, active.lease);
+  expect(await spanning.finish()).toMatchObject({ outcome: 'answered' });
+  expect(await (await inboundCall(world, other)).finish()).toMatchObject({ outcome: 'answered' });
+  await world.jobs.sources.process(world.workspaceId);
+  await world.jobs.sources.process(world.workspaceId);
+  expect(await db.owner`select id from jobs where plan_id=${follow.planId}`).toEqual([existing]);
+  const detail = await automations.detail(world.owner, 'rest', { target: input.target });
+  expect(detail.voice?.followUps).toEqual([]);
+  expect(detail.history?.items[0]?.receipt).toEqual(left);
+  const attention = await listAutomations(world.sql, world.owner, automations.availability, {
+    filter: 'attention',
+    limit: 30,
+  });
+  expect(attention.items.map(({ ref }) => ref.id)).not.toContain(world.agentId);
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('refreshes removal when a previously empty category gains work and fences claims while cleanup is resumable', async () => {
+  const world = await clinicWorkspace();
+  await world.person('Dana', dana);
+  const follow = await receptionistFollowUp(world);
+  await follow.enable();
+  const inFlight = await inboundCall(world);
+  const first = await changeFollowUp(world, 'remove_follow_up');
+  await inFlight.finish();
+  await world.jobs.sources.process(world.workspaceId);
+  await world.jobs.sources.process(world.workspaceId);
+  await expect(
+    first.automations.decideChange(world.owner, first.review.requestId, first.decision),
+  ).rejects.toMatchObject({ code: 'automation_impact_changed' });
+  expect(
+    (await first.automations.status(world.owner, 'rest', first.review.requestId)).change?.state,
+  ).toBe('stale');
+  const claim = required(await world.engine.claim(world.workspaceId));
+  const action = randomUUID(),
+    nonce = randomUUID();
+  await db.owner`insert into job_actions(id,workspace_id,job_id,first_run_id,intent_key,kind,operation,request_hash,
+    request,status,effect_class,dispatch_nonce,dispatch_run_id,dispatch_fence,dispatch_state,created_by)
+    values(${action},${world.workspaceId},${claim.lease.jobId},${claim.lease.runId},'admitted-fixture','tool','fixture',
+      'digest','{}','pending','send',${nonce},${claim.lease.runId},${claim.lease.fence},'submitted',${db.owner.json(world.owner.actor)})`;
+  await db.owner`insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,authority,
+      started_by,expires_at,limits)
+    select j.workspace_id,j.plan_id,j.plan_kind,j.version_id,'occurrence','{}','stuck',j.authority,
+      j.started_by,now()+interval '1 day',j.limits from jobs j cross join generate_series(1,60) where j.id=${claim.lease.jobId}`;
+  const { automations, input, review, decision } = await changeFollowUp(world, 'remove_follow_up');
+  expect(review.change?.impact).toMatchObject({ live: 61, admitted: 1 });
+  const approved = { ...decision, live: 'stop' } as const;
+  const result = await automations.decideChange(world.owner, review.requestId, approved);
+  expect(result).toMatchObject({ stopped: 50, state: 'removed' });
+  expect((await automations.status(world.owner, 'rest', review.requestId)).change?.cleanup).toEqual(
+    { stopped: 50, remaining: 11 },
+  );
+  await expect(world.engine.context(claim.lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  expect(await world.engine.claim(world.workspaceId)).toBeNull();
+  // An existing extension child still takes this transaction lock when it reports its outcome.
+  await inWorkspace(world.sql, world.workspaceId, (tx) => lockExtensionJobParent(tx, claim.lease));
+  await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    resolveJobAction(tx, world.workspaceId, action, nonce, {
+      status: 'done',
+      result: { synthetic: true },
+    }),
+  );
+  expect(await db.owner`select workspace_id from retainer_jobs_due(null,500)`).toContainEqual({
+    workspace_id: world.workspaceId,
+  });
+  const restarted = new JobEngine(world.sql);
+  await Promise.all([restarted.tick(world.workspaceId), restarted.tick(world.workspaceId)]);
+  expect(await db.owner`select distinct state from jobs where plan_id=${follow.planId}`).toEqual([
+    { state: 'stopped' },
+  ]);
+  expect(await db.owner`select status from job_actions where id=${action}`).toEqual([
+    { status: 'done' },
+  ]);
+  expect((await automations.status(world.owner, 'rest', review.requestId)).change?.cleanup).toEqual(
+    { stopped: 61, remaining: 0 },
+  );
+  await (await inboundCall(world)).finish();
+  await world.jobs.sources.process(world.workspaceId);
+  expect(
+    await db.owner`select count(*)::int as n from jobs where plan_id=${follow.planId}`,
+  ).toEqual([{ n: 61 }]);
+  expect(await automations.decideChange(world.owner, review.requestId, approved)).toEqual(result);
+  expect(
+    await db.owner`select distinct status from job_triggers where plan_id=${follow.planId}`,
+  ).toEqual([{ status: 'disabled' }]);
+  const detail = await automations.detail(world.owner, 'rest', { target: input.target });
+  expect(detail.voice?.followUps).toEqual([]);
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('blocks scoped Voice retirement when another member has dependent work and retains conversation history', async () => {
+  const world = await clinicWorkspace({
+    text: { secret: 'fake-text-secret', model: { provider: 'fake', model: 'text' } },
+  });
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id: world.agentId } as const;
+  const getChange = async (action: 'pause' | 'archive' | 'delete') => {
+    const detail = await automation.detail(world.owner, 'rest', { target });
+    return automation.requestChange(world.owner, 'rest', {
+      target,
+      component: { kind: 'voice_agent' },
+      action,
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+    });
+  };
+  const before = await getChange('archive');
+  expect(before.change?.impact.blockers).toContainEqual(
+    expect.objectContaining({ code: 'voice_lines_attached' }),
+  );
+  const voiceOnly = await getChange('pause');
+  expect(voiceOnly).toMatchObject({ applied: true, change: { impact: { channels: ['phone'] } } });
+  await db.owner`update customer_numbers set whatsapp=true where id=${world.numberId}`;
+  const paused = await automation.detail(world.owner, 'rest', { target });
+  const resumed = await automation.requestChange(world.owner, 'rest', {
+    target,
+    component: { kind: 'voice_agent' },
+    action: 'resume',
+    expectedRevision: paused.revision,
+    idempotencyKey: randomUUID(),
+  });
+  expect(resumed).toMatchObject({
+    applied: true,
+    change: { impact: { channels: ['phone', 'text'] } },
+  });
+  const call = await inboundCall(world);
+  await call.finish();
+  const person = await world.person('Hidden caller', '+12025550197');
+  const hidden = await job(world, person);
+  await unassignCustomerNumber(db.owner, clinic);
+  const stranger = randomUUID();
+  await db.owner`update job_plans set owner_user_id=${stranger} where id=${hidden.planId}`;
+  const pending = await getChange('pause');
+  expect(pending.change?.impact).toMatchObject({
+    blockers: [{ code: 'other_automation_dependency' }],
+  });
+  expect(JSON.stringify(pending)).not.toContain(hidden.planId);
+  expect(pending.change?.impact.channels).not.toContain('outbound');
+  await db.owner`delete from job_plans where id=${hidden.planId}`;
+  const archive = await getChange('archive');
+  expect(archive).toMatchObject({ applied: true, change: { state: 'applied' } });
+  const deletion = await getChange('delete');
+  expect(deletion.change?.impact.blockers).toContainEqual(
+    expect.objectContaining({ code: 'voice_history_retained' }),
+  );
+  expect(await db.owner`select id from customer_conversations where id=${call.id}`).toEqual([
+    { id: call.id },
+  ]);
+  const attention = await listAutomations(world.sql, world.owner, automation.availability, {
+    filter: 'attention',
+    limit: 30,
+  });
+  expect(attention.items.map(({ ref }) => ref.id)).not.toContain(world.agentId);
+});
+
+it('purges an eligible private plan through the web runtime and erases only model traces owned by it', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const running = await job(world, person);
+  await world.jobs.stop(world.owner, running.jobId);
+  const workspace = world.workspaceId;
+  const ownedTrace = randomUUID();
+  const retainedTrace = randomUUID();
+  await db.owner`insert into model_calls(workspace_id,id,owner_kind,owner_id,attempt,provider,started_at,outcome)
+    values (${workspace},${ownedTrace},'job',${running.lease.runId},1,'fixture',now(),'started'),
+      (${workspace},${retainedTrace},'notes',${running.lease.runId},1,'fixture',now(),'started')`;
+  const automation = automationControls(world);
+  const target = { kind: 'job', id: running.jobId } as const;
+  const finished = await automation.detail(world.owner, 'rest', { target });
+  expect(finished.controls?.map(({ action }) => action)).toEqual(['archive']);
+  const archive = await automation.requestChange(world.owner, 'rest', {
+    ...required(finished.controls?.find(({ action }) => action === 'archive')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(archive).toMatchObject({ applied: true, change: { receipt: { state: 'archived' } } });
+  const detail = await automation.detail(world.owner, 'rest', { target });
+  expect(detail.controls?.map(({ action }) => action)).toEqual(['delete']);
+  const review = await automation.requestChange(world.owner, 'rest', {
+    ...required(detail.controls?.find(({ action }) => action === 'delete')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(review.change?.impact.inventory).toMatchObject({ jobs: 1, runs: 1, modelTraces: 1 });
+  expect(
+    await automation.decideChange(world.owner, review.requestId, {
+      decision: 'approve',
+      irreversible: true,
+      impact: required(review.change).digest,
+      expectedRevision: review.revision,
+      idempotencyKey: randomUUID(),
+    }),
+  ).toMatchObject({ state: 'deleted' });
+  expect(await db.owner`select id from model_calls where workspace_id=${workspace}`).toEqual([
+    { id: retainedTrace },
+  ]);
+  expect(
+    await db.owner`select id from records where workspace_id=${workspace} and id=${person}`,
+  ).toEqual([{ id: person }]);
+});
+
+it('archives an unpublished Voice without offering an undo that cannot restore a version', async () => {
+  const world = await clinicWorkspace();
+  const id = randomUUID();
+  await db.owner`insert into voice_agents(id,workspace_id,name) values(${id},${world.workspaceId},'Unpublished reception')`;
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id } as const;
+  const detail = await automation.detail(world.owner, 'rest', { target });
+  const archived = await automation.requestChange(world.owner, 'rest', {
+    ...required(detail.controls?.find(({ action }) => action === 'archive')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(archived.applied).toBe(true);
+  expect(archived.undo).toBeUndefined();
+  expect(await db.owner`select pause_reason from voice_agents where id=${id}`).toEqual([
+    { pause_reason: 'archived' },
+  ]);
+});
+
+it('deletes an unused Voice and its drafts while keeping its detached number', async () => {
+  const world = await clinicWorkspace();
+  await unassignCustomerNumber(db.owner, clinic);
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id: world.agentId } as const;
+  const detail = await automation.detail(world.owner, 'rest', { target });
+  const review = await automation.requestChange(world.owner, 'rest', {
+    ...required(detail.controls?.find(({ action }) => action === 'delete')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(review.change?.impact.inventory).toMatchObject({
+    versions: 1,
+    proposals: 1,
+    detachedLines: 1,
+  });
+  expect(
+    await automation.decideChange(world.owner, review.requestId, {
+      decision: 'approve',
+      irreversible: true,
+      impact: required(review.change).digest,
+      expectedRevision: review.revision,
+      idempotencyKey: randomUUID(),
+    }),
+  ).toMatchObject({ state: 'deleted' });
+  expect(
+    await db.owner`select id from voice_agents where workspace_id=${world.workspaceId}`,
+  ).toEqual([]);
+  expect(
+    await db.owner`select id from customer_numbers where workspace_id=${world.workspaceId}`,
+  ).toEqual([{ id: world.numberId }]);
+});
+
+it('sends a fenced WhatsApp template only to the focus family', async () => {
+  const world = await whatsappWorld();
+  const focus = await world.person('Fictional patient', dana);
+  const outside = await world.person('Other patient', '+972525555559');
+  const j = await job(world, focus, { ...world.options, fence: { family: [] } });
+  await expect(world.message(j.lease, outside)).rejects.toMatchObject({ code: 'job_family_fence' });
+  expect(world.send).not.toHaveBeenCalled();
+  await expect(world.message(j.lease, focus)).resolves.toMatchObject({ status: 'done' });
+  expect(world.send).toHaveBeenCalledOnce();
 });

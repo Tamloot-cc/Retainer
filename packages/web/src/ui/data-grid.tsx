@@ -18,7 +18,7 @@ import { ApiName, CopyButton } from './layout.js';
 import { type EditorHandlers, EditorHostContext } from './property.js';
 import { ActionTooltip, DescriptionTooltip } from './tooltip.js';
 
-export type GridColumn = {
+type GridColumn = {
   id: string;
   label: string;
   description?: string | null;
@@ -30,7 +30,7 @@ export type GridColumn = {
   pinned?: boolean;
 };
 /** `label` names the row for its checkbox: "Select Acme". */
-export type GridRow = { id: string; label?: string; cells: ReactNode[] };
+type GridRow = { id: string; label?: string; cells: ReactNode[] };
 /** Row checkboxes: which rows are selected, and how to change that. */
 export type GridSelection = {
   selected: ReadonlySet<string>;
@@ -504,22 +504,6 @@ export function CopyableCell({
     <div className="group/cell relative flex min-w-0 flex-1 items-center self-stretch">
       <span className="min-w-0 flex-1 truncate">{children}</span>
       <CellCopyButton label={label} value={value} besideAction={besideAction} />
-    </div>
-  );
-}
-
-/** The bar above a grid: filters on the left, view controls on the right. */
-export function Toolbar({ children, end }: { children: ReactNode; end?: ReactNode }) {
-  return (
-    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 md:px-5">
-      <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:flex-1">
-        {children}
-      </div>
-      {end ? (
-        <div className="flex w-full max-w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
-          {end}
-        </div>
-      ) : null}
     </div>
   );
 }

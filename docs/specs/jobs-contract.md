@@ -1,12 +1,12 @@
 # Jobs implementation contract
 
-Proposed for PR 1 of [Jobs](jobs.md). This document defines the database,
-HTTP and sandbox interfaces for the first engine. PR 1 ships the fixed-step
+Status: **built** (#346 onward). The database, HTTP and sandbox interfaces of
+[Jobs](jobs.md). PR 1 shipped the fixed-step
 path, including a typed model call and a Gmail send for “email me a summary
-when a task moves to Done.” PR 2 adds the blocking agent call and the Start
+when a task moves to Done.” PR 2 added the blocking agent call and the Start
 card on the same admission and effect contracts.
 
-[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) proposes the
+[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) describes the
 shared preparation and browser review flow for new plans and revisions.
 
 Updated on 2026-12-10 for the [Jobs upgrade](jobs-upgrade.md): §1, §2 and
@@ -598,7 +598,7 @@ payloads in collection views.
 | `POST /v1/job-plans/:planId/versions/:versionId/withdraw` | `{}` → `200` with withdrawn version. Clear the active pointer if it still selects this version and stop its feed/schedule admissions. | Owner of one-off, human admin for shared |
 | `POST /v1/job-plans/:planId/triggers` | `{ expectedVersionId, mode, source, keyMode? }` → `201` with enabled trigger. `source` is `{ kind: 'record_change', objectTypeId, operation, fieldKey?, enteredValue?, filter? }`, `{ kind: 'record_event', objectTypeId, focus? }` with `focus: { objectTypeId, filter? }`, or `{ kind: 'schedule', cron, records? }` with `records: { objectTypeId, filter?, focusField?, reenter, maxStarts? }`. `reenter` is `'always'`, `'never'` or `{ afterDays }` (1 to 3,650). `maxStarts` is 1 to 1,000. An event start and a sweep are record mode. A filter that does not fit returns `422 invalid_filter`. | Human admin, active shared plan |
 | `POST /v1/job-plans/:planId/triggers/preview` | `{ source }` → `200 { matched, sample, wouldStart }`. Read only. `matched` counts the records the filter matches now, `sample` is up to five `{ id, label }`, and `wouldStart` counts the distinct focus records with no live job of the plan that `reenter` and the active version's `stopWhen` let in, capped by `maxStarts` and the room under 1,000 live jobs. Only a source that names records can be previewed. | Editor or admin, read scope |
-| `GET /v1/job-plans/:planId/stats` | `{ live: { running, waiting, needs_you, stuck }, ended: [{ state, outcome, count }], sendsLast30Days }`. Sends count Done and Unknown sends. | A person who is an admin, or the one-off plan's owner, read scope |
+| `GET /v1/job-plans/:planId/stats` | `{ live: { running, waiting, needs_you, stuck }, ended: [{ state, outcome, count }], sendsLast30Days, lastSendAt }`. Sends count Done and Unknown sends; `lastSendAt` is the newest one, or null. | A person who is an admin, or the one-off plan's owner, read scope |
 | `GET /v1/job-plans/:planId/sweeps` | Cursor-paged `JobSweep` items, newest first: `{ id, triggerId, tickAt, matched, started, skippedLive, skippedStop, skippedReentry, capped, startedAt, finishedAt }`. | A person who is an admin, or the one-off plan's owner, read scope |
 | `POST /v1/job-plans/:planId/jobs/stop` · `POST /v1/job-plans/:planId/jobs/retry` | `{ expectedVersionId }` → `200 { planId, affectedJobs }`. Stop ends every live job of the plan as Stopped. Retry puts every Stuck job back in line, skipping one that is expired, has spent its runs, or has lost its live authority. | Human admin (browser session or CLI elevation), admin scope |
 | `DELETE /v1/job-plans/:planId/triggers/:triggerId` | `204`, disable the trigger and keep its identity/history. | Human admin |
@@ -668,6 +668,17 @@ current approved version and its authority at dispatch. A separate activation
 switches explicitly replaced rules and the version in one transaction, after
 checking the disposition of pending work. The historical approval and
 activation receipts remain readable after later controls.
+
+The Automations service also prepares scoped controls with
+`POST /v1/automations/changes`. A signed-in browser member decides at
+`POST /v1/automations/requests/:id/decision` using the exact review revision,
+impact digest and applicable choices. A removal holds the Jobs configuration
+and routing locks while retiring the dedicated plan and discarding queued
+starts. The same transaction stores its receipt. With **Let them finish**,
+previously started jobs keep their approved execution. With **Stop them too**,
+the plan stops claiming or admitting work immediately and the Jobs worker
+drains the bounded stop batches. Already admitted provider outcomes can settle.
+
 
 ### Runtime transport and sandbox SDK
 

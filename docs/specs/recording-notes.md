@@ -1,9 +1,8 @@
 # Notes and memory from recordings: spec
 
-Status: Retainer implementation in development, 2026-12-05. Hosted
-activation is handled separately in retainer-cloud (§13.5). It follows
+Status: **built** and live on hosted, 2026-12-06 (#312, #316, #320). It follows
 [issue #308](https://github.com/Tamloot-cc/Retainer/issues/308), which holds
-the requirements and how each was decided. It comes before the companion
+the requirements and how each was decided. It came before the companion
 desktop app, whose meeting page shows these notes
 ([companion-app.md](companion-app.md) §8.3 and §9.6).
 
@@ -12,7 +11,7 @@ The code was read on 2026-12-05 for how recordings, the model proxy, facts,
 people, schema changes and the Home feed work today; where this spec leans
 on something that exists, it names the file.
 
-If accepted, these documents change:
+It changed these documents:
 
 - `docs/specs/recording.md`: §2 and §7 ("Retainer writes no summary"),
   §4 (new columns, here §9, among them who made the recording), §8.1

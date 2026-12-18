@@ -11,14 +11,19 @@ linked to who wrote it and where it came from. Agents read it back through MCP
 or a REST API.
 
 The optional web app lets people review agent proposals, browse records with
-provenance, edit fields, and retract facts and events.
+provenance, edit fields, chat with a workspace agent, see their calendar, and
+run automations.
 
 - **Schema as data**: objects and fields are stored as rows, so a workspace,
   or an agent working in it, can add fields and objects at runtime.
 - **Agent-written memory**: Retainer's core never calls a language model. It
   validates writes, resolves conflicts between agents and people, keeps
   history and makes it searchable.
-- **Self-hosted**: one Docker image and Postgres.
+- **Work that acts on memory**: Jobs run plans over time, voice agents answer
+  and place calls, and extensions connect Gmail, Google Calendar, WhatsApp and
+  other services. A person approves what they may do.
+- **Self-hosted**: one server image and Postgres. The workspace agent, voice
+  and extensions are optional containers beside it.
 
 Retainer is available on npm (`@retainer/*`) and GitHub Container Registry.
 See the [changelog](CHANGELOG.md) for release details, [docs/](docs/README.md)
@@ -88,9 +93,8 @@ claude mcp add --transport http retainer http://localhost:8787/mcp \
   --header "Authorization: Bearer <key>"
 ```
 
-For clients that only speak stdio, use the `@retainer/mcp` bridge (once it is
-published to npm; until then, run it from a checkout as
-[Connecting agents](docs/agents.md#over-stdio) describes):
+For clients that only speak stdio, use the
+[`@retainer/mcp` bridge](docs/agents.md#over-stdio):
 
 ```sh
 claude mcp add retainer \
@@ -107,11 +111,10 @@ and logs what your chats teach Claude about your customers and work:
 /plugin install retainer@retainer
 ```
 
-Tools: `describe_schema`, `list_templates`, `apply_template`,
-`query_records`, `get_record`, `search`, `get_context`, `upsert_record`,
-`log_event`, `remember` and `propose_schema_change`. See
-[Connecting agents](docs/agents.md) for the workflow an agent should follow,
-and [the SDK guide](docs/sdk.mdx) to call the REST API from code.
+Agents read with tools such as `describe_schema`, `search` and `get_context`,
+and write with `upsert_record`, `log_event` and `remember`. See
+[Connecting agents](docs/agents.md) for every tool and the workflow an agent
+should follow, and [the SDK guide](docs/sdk.mdx) to call the REST API from code.
 
 ## Develop
 
@@ -159,18 +162,23 @@ covers Markdown exports, API reference maintenance, and the independent build.
 
 ## Packages
 
-| Package            | License  | Contents                                       |
-| ------------------ | -------- | ---------------------------------------------- |
-| `packages/server`  | AGPL-3.0 | API, MCP endpoint, workers, schema engine      |
-| `packages/shared`  | MIT      | Field types, composite value shapes, actors    |
-| `packages/sdk`     | MIT      | TypeScript client                              |
-| `packages/web`     | MIT      | Optional review and records web app            |
-| `packages/mcp`     | MIT      | stdio bridge for MCP clients                   |
-| `plugins/retainer` | MIT      | Claude Code plugin: MCP server and CRM logging |
+| Package | License | Contents |
+| --- | --- | --- |
+| `packages/server` | AGPL-3.0 | API, MCP endpoint, workers, schema engine |
+| `packages/shared` | MIT | Field types, composite value shapes, actors |
+| `packages/sdk` | MIT | TypeScript client |
+| `packages/cli` | MIT | The `retainer` command line |
+| `packages/web` | MIT | Optional web app |
+| `packages/mcp` | MIT | stdio bridge for MCP clients |
+| `packages/agent` | MIT | The workspace agent |
+| `packages/voice` | MIT | Live customer calls for voice agents |
+| `packages/extension` | MIT | Contracts for building extensions |
+| `packages/runner` | MIT | Runs extensions and Jobs in fresh processes |
+| `plugins/retainer` | MIT | Claude Code plugin: MCP server and CRM logging |
 
 ## License
 
-The server is licensed under [AGPL-3.0](LICENSE). The SDK, shared types and
-MCP bridge, web app and Claude Code plugin are MIT-licensed; see each package's `LICENSE`.
+The server is licensed under [AGPL-3.0](LICENSE). Every other package and the
+Claude Code plugin are MIT-licensed; see each package's `LICENSE`.
 
 See the [Retainer CLI guide](docs/cli/index.mdx) for workspace administration in accounts mode.

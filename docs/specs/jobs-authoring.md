@@ -1,8 +1,8 @@
 # Authoring Jobs in Chat, MCP, and CLI
 
-**Status** — Proposed, 2026-12-09.
+**Status** — Built, 2026-12-09 (#354).
 
-[Authoring and managing Automations](automation-authoring.md) defines
+[Authoring and managing Automations](automation-authoring.md) (#419, #420) defines
 a shared lifecycle across clients, including replacement of the Chat-only
 continuation in §4 and explicit routing decisions for shared edits.
 

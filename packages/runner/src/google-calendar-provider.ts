@@ -114,7 +114,6 @@ export const googleEventSchema = z.object({
   status: z.string().optional(),
   updated: z.iso.datetime({ offset: true }).optional(),
   eventType: z.string().optional(),
-  visibility: z.string().optional(),
   transparency: z.string().optional(),
   start: time.optional(),
   end: time.optional(),
@@ -199,12 +198,7 @@ export function normalizeGoogleEvent(
   if (ownResponse === 'declined') return { ...identity, change: 'withdraw' };
   const showAs = input.transparency === 'transparent' ? 'free' : 'busy';
   const organizer = validEmail(input.organizer?.email);
-  if (
-    origin.busyOnly ||
-    ['private', 'confidential'].includes(input.visibility ?? '') ||
-    !organizer ||
-    !input.iCalUID
-  ) {
+  if (origin.busyOnly || !organizer || !input.iCalUID) {
     return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
   }
   const organizerAttendee = input.attendees?.find((attendee) => attendee.organizer);

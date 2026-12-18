@@ -1,21 +1,33 @@
 import type {
   AutomationCapabilities,
+  AutomationChangeDecision,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
   AutomationDetail,
   AutomationPrepareInput,
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  AutomationUndoResult,
 } from '@retainer/shared';
 
 export type {
   AutomationCapabilities,
+  AutomationChangeDecision,
+  AutomationChangeImpact,
+  AutomationChangeInput,
+  AutomationChangeReceipt,
+  AutomationChangeReview,
   AutomationDetail,
   AutomationPrepareInput,
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
+  AutomationUndoResult,
+  JobPlanVersionInput,
+  JobTriggerInput,
 } from '@retainer/shared';
 
 import type {
@@ -64,6 +76,7 @@ import type {
   AttachedEventPage,
   AutomationFilter,
   AutomationPage,
+  AutomationWorkspaceView,
   BulkDeleteImpact,
   CommentPage,
   ContextInput,
@@ -278,6 +291,19 @@ export type VoiceAgentList = {
   availability: { voice: boolean; text: boolean };
 };
 export type CustomerWebLink = { id: string; slug: string; created_at: string };
+export type VoicePublicationReview = {
+  accessDigest: string | null;
+  missingOwners: { id: string; name: string }[];
+  declinedOwners: string[];
+  requested: boolean;
+  canDecideAccess?: boolean;
+  impactDigest?: string | null;
+  canPublish: boolean;
+  lines: string[];
+  followUps: number;
+  outbound: number;
+  blocker?: string;
+};
 export type VoiceAgentDetail = {
   agent: VoiceAgentItem;
   phoneNumbers: string[];
@@ -286,11 +312,18 @@ export type VoiceAgentDetail = {
   webLinks: CustomerWebLink[];
   /** Whether this deployment can serve web links (a voice runtime and Turnstile). */
   webLinksAvailable: boolean;
-  versions: Array<{ id: string; definition: import('@retainer/shared').VoiceAgentDefinition }>;
+  versions: Array<{
+    id: string;
+    created_at?: string;
+    note?: string | null;
+    definition: import('@retainer/shared').VoiceAgentDefinition;
+  }>;
   proposals: Array<{
     id: string;
     base_version_id?: string | null;
+    automationRequestId?: string;
     definition: import('@retainer/shared').VoiceAgentDefinition;
+    review?: VoicePublicationReview;
     check: {
       problems: FeatureBuildProblem[];
       warnings: FeatureBuildProblem[];
@@ -343,7 +376,14 @@ export type CustomerPreviewReply = {
   text?: string;
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
 };
-export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose';
+export type FeatureBuildAction =
+  | 'pin'
+  | 'save_view'
+  | 'update'
+  | 'save_as_new'
+  | 'propose'
+  | 'publish'
+  | 'request_access';
 export type FeatureBuildReceipt = {
   draftId: string;
   action: FeatureBuildAction;
@@ -407,10 +447,12 @@ export type FeatureBuildReview = {
   draftId: string;
   title: string;
   expiresAt: string;
+  automationRequestId?: string;
   status: 'pending' | 'kept' | 'expired';
   receipt?: FeatureBuildReceipt;
   voicePublication?: VoicePublication;
   separatePublication?: true;
+  publicationReview?: VoicePublicationReview;
   target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
   actions?: FeatureBuildAction[];
   problems?: FeatureBuildProblem[];
@@ -591,10 +633,12 @@ export class RetainerClient {
     );
   }
   ownCalendarCopy(entry: string, includeCancelled = false) {
-    return this.get<{ calendar: string; sourceItemId: string; generation: number }>(
-      `/v1/extensions/calendar/entries/${encodeURIComponent(entry)}/copy`,
-      { includeCancelled },
-    );
+    return this.get<{
+      calendar: string;
+      sourceItemId: string;
+      generation: number;
+      familyEmails?: string[];
+    }>(`/v1/extensions/calendar/entries/${encodeURIComponent(entry)}/copy`, { includeCancelled });
   }
   calendarGuestEmails(records: string[]) {
     return this.post<{ emails: string[] }>('/v1/extensions/calendar/guest-emails', { records });
@@ -787,10 +831,13 @@ export class RetainerClient {
   listAutomations({
     signal,
     ...params
-  }: PageOptions & { filter?: AutomationFilter; q?: string } = {}) {
+  }: PageOptions & { filter?: AutomationFilter; view?: AutomationWorkspaceView; q?: string } = {}) {
     return this.get<AutomationPage>('/v1/automations', params, signal);
   }
-  getAutomation({ kind, id }: AutomationRef, { signal, ...params }: PageOptions = {}) {
+  getAutomation(
+    { kind, id }: AutomationRef,
+    { signal, ...params }: PageOptions & { historyCursor?: string | undefined } = {},
+  ) {
     return this.get<AutomationDetail>(
       `/v1/automations/${kind}/${encodeURIComponent(id)}`,
       params,
@@ -803,6 +850,27 @@ export class RetainerClient {
   prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
     return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
   }
+  requestAutomationChange(input: AutomationChangeInput, signal?: AbortSignal) {
+    return this.post<AutomationStatus>('/v1/automations/changes', input, signal);
+  }
+
+  /** Applies an exact review using a signed-in browser session. */
+  decideAutomationChange(id: string, input: AutomationChangeDecision, signal?: AbortSignal) {
+    return this.post<AutomationChangeReceipt>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/decision`,
+      input,
+      signal,
+    );
+  }
+
+  undoAutomationChange(id: string, signal?: AbortSignal) {
+    return this.post<AutomationUndoResult>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/undo`,
+      {},
+      signal,
+    );
+  }
+
   getAutomationStatus(id: string, signal?: AbortSignal) {
     return this.get<AutomationStatus>(
       `/v1/automations/requests/${encodeURIComponent(id)}/status`,
@@ -830,9 +898,29 @@ export class RetainerClient {
   voiceAgent(id: string, signal?: AbortSignal) {
     return this.get<VoiceAgentDetail>(`/v1/voice-agents/${encodeURIComponent(id)}`, {}, signal);
   }
-  publishVoiceAgent(id: string, proposalId: string) {
+  publishVoiceAgent(id: string, proposalId: string, allowAccess?: string, reviewImpact?: string) {
     return this.post<{ versionId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/publish`, {
       proposalId,
+      allowAccess,
+      reviewImpact,
+    });
+  }
+  decideVoiceAccess(
+    id: string,
+    proposalId: string,
+    action: 'request' | 'allow' | 'decline',
+    digest?: string,
+  ) {
+    return this.post(`/v1/voice-agents/${encodeURIComponent(id)}/access`, {
+      proposalId,
+      action,
+      digest,
+    });
+  }
+  restoreVoiceVersion(id: string, versionId: string, baseVersionId: string) {
+    return this.post<{ proposalId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/restore`, {
+      versionId,
+      baseVersionId,
     });
   }
   addCustomerWebLink(id: string) {
@@ -892,9 +980,16 @@ export class RetainerClient {
   featureBuild(draftId: string, signal?: AbortSignal) {
     return this.get<FeatureBuildReview>(`/v1/builds/${encodeURIComponent(draftId)}`, {}, signal);
   }
-  keepFeatureBuild(draftId: string, action: FeatureBuildAction) {
+  keepFeatureBuild(
+    draftId: string,
+    action: FeatureBuildAction,
+    allowAccess?: string,
+    reviewImpact?: string,
+  ) {
     return this.post<FeatureBuildReceipt>(`/v1/builds/${encodeURIComponent(draftId)}/keep`, {
       action,
+      allowAccess,
+      reviewImpact,
     });
   }
   checkView(draft: unknown, object?: string, signal?: AbortSignal) {
@@ -2107,6 +2202,28 @@ export class RetainerClient {
       {},
     );
   }
+  publishJobDraft(
+    draftId: string,
+    input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined } = {},
+  ) {
+    return this.post<{ versionId: string }>(
+      `/v1/job-drafts/${encodeURIComponent(draftId)}/publish`,
+      input,
+    );
+  }
+  decideJobDraftAccess(draftId: string, action: 'request' | 'decline') {
+    return this.post<{ status: string }>(`/v1/job-drafts/${encodeURIComponent(draftId)}/access`, {
+      action,
+    });
+  }
+  restoreJobPlanVersion(planId: string, versionId: string, baseVersionId: string, key: string) {
+    return this.post<JobDraftReference>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { baseVersionId },
+      undefined,
+      key,
+    );
+  }
   activateJobDraftTrigger(draftId: string, index: number) {
     return this.post<{ triggerId: string }>(
       `/v1/job-drafts/${encodeURIComponent(draftId)}/triggers`,
@@ -2378,6 +2495,27 @@ export class RetainerClient {
   createAgentChat(signal?: AbortSignal, client?: 'web' | 'cli') {
     return this.post<AgentChat>('/v1/agent/chats', { client }, signal);
   }
+  automationChat(planId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/automation-chats/${encodeURIComponent(planId)}`,
+      {},
+      signal,
+    );
+  }
+  automationRequestChat(requestId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/automation-request-chats/${encodeURIComponent(requestId)}`,
+      {},
+      signal,
+    );
+  }
+  voiceAutomationChat(id: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/voice-automation-chats/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
   /** The person's chats with the workspace agent. */
   agentChats(signal?: AbortSignal) {
     return this.get<{ chats: AgentChat[] }>('/v1/agent/chats', {}, signal);
@@ -2422,12 +2560,6 @@ export class RetainerClient {
       `/v1/review/requests/${encodeURIComponent(id)}/answer`,
       answer,
     );
-  }
-  extensionAiConsent(signal?: AbortSignal) {
-    return this.get<{ enabled: boolean | null }>('/v1/workspace/extension-ai', {}, signal);
-  }
-  setExtensionAiConsent(enabled: boolean) {
-    return this.send<{ enabled: boolean }>('PUT', '/v1/workspace/extension-ai', { enabled });
   }
   workspaceTimeZone(signal?: AbortSignal) {
     return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);

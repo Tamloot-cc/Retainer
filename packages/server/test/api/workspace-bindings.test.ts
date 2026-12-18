@@ -201,7 +201,7 @@ describe('workspace schema contract', () => {
     const described = await sdk.schema();
     expect(described.workspace.initialized).toBe(true);
     expect(described.workspaceBindings.current).toMatchObject({
-      contact: { object: { name: 'person' } },
+      contact: { object: { name: name === 'clinic' ? 'patient' : 'person' } },
       conversation: { object: { name: 'conversation' }, notes: { name: 'notes' } },
     });
   });

@@ -30,18 +30,17 @@ The new rules:
 1. **Installing grants access to the whole workspace.** An admin who installs
    an extension lets it read and write the workspace's data. Nothing lists the
    fields it may read or send, so it doesn't need approval to read or send more.
-2. **AI is asked once per workspace.** Sending workspace data to a model
-   (`uses: model` or `agent`) is the one permission an admin gives. They give
-   it once, and it covers every extension.
-3. **Upgrades always apply.** The extension runs the newest release a few
-   minutes after it deploys. No admin approves a release.
+2. **AI access is disclosed at install.** The installed release can use the
+   model or workspace agent when declared by the function and granted to the
+   installation.
+3. **Upgrades normally apply automatically.** An update adding model or agent
+   access waits for an admin to review it.
 4. **New fields and objects:** an extension adds fields to **its own objects**
    without asking. Anything it wants to add to an object it doesn't own
    (People, Companies, another extension's or the workspace's own) **waits**
    for an admin's one-click approval. Meanwhile the extension runs without it.
-5. **An upgrade stops only when it can't apply:** it needs a value only a
-   person can give (an API key, a required setting) or it conflicts with the
-   schema. The card names what's missing. It never asks for approval.
+5. **The card explains why an upgrade waits.** It identifies a new AI
+   capability, missing input such as an API key, or a schema conflict.
 
 The approval machinery goes: the release contract comparison, the access
 approvals table, the `configuring` state, the `grantChange` flag and the
@@ -130,46 +129,19 @@ API) is part of what the extension does, and the install is the consent to
 it. The extension's description says what it does. Retainer has no way to
 see that traffic, so it doesn't ask about it separately.
 
-## 4. AI consent, once per workspace
+## 4. AI access
 
-A human admin turns AI on for the workspace once. It's stored in
-`workspaces.settings`:
+An admin installing an extension that declares `model` or `agent` sees that
+it can send workspace data to Anthropic for AI processing. Installing the
+release grants its declared capabilities. A release that adds a model or
+agent capability to an existing installation waits for an admin to review
+the disclosure and apply the update. The previously installed release keeps
+running while the update waits.
 
-```ts
-type WorkspaceSettings = {
-  // ...today's settings
-  /** Extensions may send workspace data to a model. Unset means not yet asked. */
-  aiConsent?: { enabled: boolean; at: string; by: Actor };
-};
-```
-
-- **When it's asked.** If the setting is unset when an admin first installs an extension that
-  declares `uses: model` or `agent`, the install screen asks first,
-  with a notice that names Anthropic and explicitly covers all current and
-  future extensions. Today’s `MODEL_USE_NOTICE` describes one extension;
-  `agentUseNotice` describes the current function set. An admin can also
-  turn it on or off in workspace settings. A pending install screen cannot
-  overwrite a newer workspace decision: record its answer only if still unset.
-- **What it covers.** Every extension, every release, every function that
-  declares `model` or `agent`. There's no per-extension or per-field list.
-- **When it's off.** Installs and upgrades apply with AI off, including a
-  release's first use of AI. The card says AI is off. Declining or turning
-  AI off records `enabled: false` so the next install doesn't ask again.
-  An admin can enable it later. Tamloot can still be mapped by hand.
-- **Where it's checked.** The extension worker currently issues the model
-  token before invoking the handler (`worker/extensions.ts`, `issueModel`).
-  With AI off, run the handler without a model token and surface
-  `ai_consent_required` if it requests a model. A function can still do
-  its non-AI work. Check current consent when issuing a token, including
-  for a job queued before consent changed. Already-issued tokens work at
-  the proxy until expiry, at most five minutes.
-- For extension-originated agent tasks, check at staging and again before
-  sending data to the model, including queued tasks and later turns. An
-  already-dispatched request can finish. Turning AI on takes effect for new
-  calls without reinstalling or releasing a held upgrade.
-
-The setting covers extensions. Chat, recording notes, jobs and routines keep
-their existing behavior.
+The worker issues model tokens only to runs whose function declares model
+access and whose installation grants it. Extension-originated agent tasks
+also require the function and installation grants, and can request only the
+tools listed in the function's manifest.
 
 ## 5. New fields and objects
 
@@ -300,10 +272,11 @@ installation pinned to its current release, with a reason on its card
 and in `availableUpgrade`. The pass skips it until the cause changes, using
 the `upgrade_held_digest` and `upgrade_held_reason` columns it uses today.
 
-| Reason             | When                                                                                | What resolves it                 |
-| ------------------ | ----------------------------------------------------------------------------------- | -------------------------------- |
-| `input_required`   | Missing required installation input, or a retained setting that needs a replacement | An admin supplies it; it applies |
-| `upgrade_conflict` | A structural change the schema engine refuses                                       | The publisher fixes the release  |
+| Reason               | When                                                                                 | What resolves it                         |
+| -------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
+| `ai_review_required` | The release adds model or agent access                                               | An admin reviews and applies the update |
+| `input_required`     | Missing required installation input, or a retained setting that needs a replacement | An admin supplies the input             |
+| `upgrade_conflict`   | A structural change the schema engine refuses                                       | The publisher fixes the release         |
 
 A held release keeps running while its executable is still deployed. When
 the old release has left the catalog, its workspace jobs cannot run until
@@ -358,9 +331,9 @@ Every other hold reason is removed: `release_changes`,
 `binding_changes` and `not_active`.
 
 `POST /v1/extensions/:id/upgrade` stays, for a human admin to apply a stopped
-upgrade with the missing input. Bind the request and any staged secrets to
-the displayed target digest. Recheck it under lock: if a newer release has
-already applied, an old card must not downgrade it. Explicit rollback is a
+upgrade after review or with the missing input. Bind the request and any
+staged secrets to the displayed target digest. Recheck it under lock: if a
+newer release has already applied, an old card must not downgrade it. Explicit rollback is a
 separate intent. The upgrade no longer takes `grantChange`, `accessOnly`
 or a reviewed plan digest.
 
@@ -369,8 +342,8 @@ or a reviewed plan digest.
 One screen, one click, by a human admin:
 
 1. **Install.** The screen shows what the extension does, its settings and
-   secrets, and the AI question if the workspace hasn't answered it (§4). For
-   a release with destinations on objects it doesn't own, it shows the
+   secrets, and the AI disclosure when relevant (§4). For a release with
+   destinations on objects it doesn't own, it shows the
    proposed destinations from the manifest's defaults, which the admin can
    change before clicking. The click approves the displayed selections.
    Today the planner also merges stored agent proposals and configure
@@ -396,7 +369,6 @@ commits one, as today.
 
 Through `packages/server/src/db/schema.ts` and `pnpm db:generate`:
 
-- `WorkspaceSettings` gains `aiConsent` (§4).
 - `extension_installations.state` drops `configuring`.
 - `extension_access_approvals` is dropped.
 - `extension_suggestions` stays, for the waiting destinations' prompt.
@@ -433,9 +405,9 @@ Web (`packages/web/src/routes/extensions/`):
 - The card shows "Updated to 1.2" for a day after an upgrade, the waiting
   prompt when there is one, and a stopped upgrade's reason with the input it
   needs. Use the last successful version change for the one-day window. The
-  pass also touches `updated_at` on retries. The upgrade review screen goes.
+  pass also touches `updated_at` on retries. The upgrade screen shows the AI
+  disclosure when relevant.
 - The install screen is §7's single screen.
-- Workspace settings gain the AI switch.
 
 ## 9. What this replaces
 
@@ -447,9 +419,6 @@ Web (`packages/web/src/routes/extensions/`):
   §4), the `configuring` state (§3), cancel and expiry (§4.4), the upgrade
   rules (§5.1 to §5.4) and the tables and routes they need (§6).
   `configure` itself, its suggestions and "Suggest again" (§2, §5.5) stay.
-- [extensions-model-calls.md](extensions-model-calls.md) §3.1: model use as a
-  per-installation grant approved with access, and the manual Tamloot install
-  that omits it. The workspace notice describes the same data transfer for all extensions.
 - `auto-upgrade.ts`: `releaseContract`, `contractHash`, `releaseHold` and
   every hold reason but §6's.
 
@@ -463,7 +432,7 @@ and reconnect.
 
 Unit (`auto-upgrade.test.ts`):
 
-- A release that changes text, timeouts, tools, scopes, actor or uses applies.
+- A release that changes text, timeouts, tools, scopes or actor applies.
 - Each §6 reason stops it, and only those.
 - Destinations: owned object, field on a created object and view are created;
   a field or binding on another object waits; a dismissed field on a created
@@ -483,9 +452,8 @@ Integration, against real Postgres:
 - A required destination can wait, and a trigger on a waiting binding
   doesn't fire. While it waits, an unrelated schema change in the workspace
   succeeds; deleting a mapped field is still refused until it's dismissed.
-- With AI off, an upgrade adding model or agent use applies. Its non-AI
-  work succeeds. New model calls and extension agent tasks are refused.
-  Cover a queued task, an already-issued token and enabling AI afterwards.
+- An upgrade adding model or agent use waits for an admin. The installed
+  version stays active until the admin applies the new release.
 - Race an upgrade against approval from the old card. If the upgrade wins,
   the stale approval creates nothing. If approval wins, the upgrade keeps
   its mapping. Replaying approval never queues a second setup for it.
@@ -499,7 +467,7 @@ Integration, against real Postgres:
   an already-failed installation between discovery and the pass's recheck.
 
 Web (`pnpm test:web`): one-click install of an extension with only owned
-objects; install with a waiting destination and its prompt; the AI switch.
+objects; install with a waiting destination and its prompt; the AI disclosure.
 
 ## 11. Delivery
 

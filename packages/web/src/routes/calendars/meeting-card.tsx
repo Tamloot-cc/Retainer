@@ -9,7 +9,6 @@ import {
   type ReactNode,
   type Ref,
   useContext,
-  useEffect,
   useId,
   useRef,
   useState,
@@ -30,25 +29,9 @@ import {
 } from './calendar-model.js';
 import { durationLabel } from './free-gaps.js';
 
-/** Below this calendar width the card opens as a bottom sheet (calendar-display.md §7). */
-export const PHONE_QUERY = '(max-width: 47.99rem)';
-
 /** Set by the Calendar page from `usePhoneLayout`: whether meeting cards open as bottom sheets. */
 export const PhoneLayout = createContext(false);
 export const usePhone = () => useContext(PhoneLayout);
-
-/** Whether the calendar is laid out for a phone; follows the window as it resizes. */
-export function usePhoneLayout() {
-  const [phone, setPhone] = useState(() => window.matchMedia?.(PHONE_QUERY).matches ?? false);
-  useEffect(() => {
-    const query = window.matchMedia?.(PHONE_QUERY);
-    if (!query) return;
-    const change = () => setPhone(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, []);
-  return phone;
-}
 
 const DAY_OPTIONS = { weekday: 'short', month: 'short', day: 'numeric' } as const;
 

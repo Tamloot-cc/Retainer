@@ -15,6 +15,7 @@ import { AppError, notFound } from '../errors.js';
 import { readAction, refuseReservedSend } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { familyScope, restrictFamily } from '../job-runtime/family-fence.js';
 import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
@@ -153,28 +154,37 @@ export class JobActionBroker {
       allowedAt,
     } = await this.withAuthority(lease, async () => {
       const context = await this.options.engine.context(lease, deliveryAfter);
-      const { actions, previous, allowedAt } = await inWorkspace(
-        this.options.sql,
-        lease.workspaceId,
-        async (tx) => {
-          await admitJob(tx, lease);
-          const { job, run, version } = context;
-          const focus = run.focus_at_claim;
-          return {
-            actions: await history(tx, lease, undefined),
-            previous: await planPrevious(tx, lease.workspaceId, job.plan_id, focus, job.id),
-            allowedAt: await sendAllowedAt(
-              tx,
-              lease.workspaceId,
-              job.plan_id,
-              focus,
-              version.rules,
-              context.now,
-            ),
-          };
-        },
-      );
-      return { context, actions, previous, allowedAt };
+      return inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        const { authority } = await admitJob(tx, lease);
+        const { job, run, version } = context;
+        const scope = authority.fence ? await familyScope(tx, lease) : null;
+        const deliveries = scope
+          ? context.deliveries.filter(({ payload, kind }) => {
+              if (typeof payload !== 'object' || !payload || Array.isArray(payload)) return true;
+              const ids = [payload.eventId, payload.recordId, payload.focusRecordId].filter(
+                (id): id is string => typeof id === 'string',
+              );
+              return (
+                ids.every((id) => scope.records.includes(id)) &&
+                (!['reply', 'call'].includes(kind) || ids.length > 0)
+              );
+            })
+          : context.deliveries;
+        const focus = run.focus_at_claim;
+        return {
+          context: { ...context, deliveries },
+          actions: await history(tx, lease, undefined),
+          previous: await planPrevious(tx, lease.workspaceId, job.plan_id, focus, job.id),
+          allowedAt: await sendAllowedAt(
+            tx,
+            lease.workspaceId,
+            job.plan_id,
+            focus,
+            version.rules,
+            context.now,
+          ),
+        };
+      });
     });
     return jobRuntimeContextSchema.parse({
       job: {
@@ -229,6 +239,7 @@ export class JobActionBroker {
             operation: 'calendar.get',
           });
           await guard?.(tx);
+          const fenced = authority.fence && (await familyScope(tx, lease));
           // The job reads as the member it acts for, whose own calendar is the default.
           // A member reads every calendar of the workspace, so the job may name any of them.
           return z.json().parse(
@@ -241,17 +252,19 @@ export class JobActionBroker {
                 scopes: ['read'],
                 userId: authority.principalUserId,
               },
-              query,
+              fenced ? { ...query, busyOnly: true } : query,
             ),
           );
         }
         const object = requireObject(schema, z.string().min(1).parse(args.object));
-        await admitJob(tx, lease, {
+        const { authority } = await admitJob(tx, lease, {
           kind: 'record_read',
           operation: readGrant(operation),
           objectTypeId: object.id,
         });
         await guard?.(tx);
+        const scope = authority.fence ? await familyScope(tx, lease) : null;
+        if (scope) await restrictFamily(tx, scope);
         if (operation === 'events.content') {
           const { id } = getRequest.parse(args);
           return object.isEvent ? readJobEventContent(tx, lease, schema, object.id, id) : null;

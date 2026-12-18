@@ -1,6 +1,7 @@
 # Tamloot extension
 
-Status: proposal, 2026-11-11. Not implemented. Extends
+Status: **built** and live, November 2026. Members connect with OAuth
+([extensions-tamloot-connect.md](extensions-tamloot-connect.md)). Extends
 [extensions.md](extensions.md). The Tamloot API work is specified in the
 Tamloot monorepo at `docs/integrations/retainer-api.md`. The implementation
 plan is [extensions-tamloot-implementation.md](extensions-tamloot-implementation.md).

@@ -1,6 +1,6 @@
 import type { CustomerConversationItem, CustomerWebLink, VoiceAgentItem } from '@retainer/sdk';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Pause, Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -19,25 +19,27 @@ import {
 } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { ChatThread } from '../agent/chat.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { useStartChat } from '../agent/use-start-chat.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { ConversationTrace } from './conversation-trace.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from './preview.js';
+import { CustomerPreview, missingVoiceOwners, VoiceDefinition, voiceAgentsKey } from './preview.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
+  if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
   if (agent.pause_reason) return <Badge tone="pending">Paused</Badge>;
-  return agent.active_version_id ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>;
+  return agent.active_version_id ? <Badge tone="success">Active</Badge> : <Badge>Draft</Badge>;
 }
 
 const reasonText: Readonly<Record<string, string>> = {
   admin:
     'New inbound and outbound calls and messages are paused. Follow-up from accepted calls can continue.',
   account_owner_unavailable:
-    'The account owner needs to reconnect before an admin publishes a new version.',
+    'The account owner needs to reconnect before publishing a new version.',
   tool_changed: 'An extension tool changed. Review the proposal and publish a new version.',
   schema_changed: 'The workspace schema changed. Review the proposal and publish a new version.',
 };
@@ -45,7 +47,7 @@ const reasonText: Readonly<Record<string, string>> = {
 export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
-  const { session } = useWorkspace();
+  const { session, accounts } = useWorkspace();
   const client = useQueryClient();
   const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
@@ -59,12 +61,41 @@ export function VoiceAgentPage() {
     ]);
   const [confirmPause, setConfirmPause] = useState(false);
   const publish = useMutation({
-    mutationFn: (proposal: string) => api.publishVoiceAgent(id, proposal),
+    mutationFn: ({
+      proposal,
+      allowAccess,
+      impact,
+    }: {
+      proposal: string;
+      allowAccess?: string | undefined;
+      impact?: string | undefined;
+    }) => api.publishVoiceAgent(id, proposal, allowAccess, impact),
     onSuccess: () =>
       Promise.all([
         refresh(),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
       ]),
+  });
+  const access = useMutation({
+    mutationFn: ({
+      proposal,
+      action,
+      digest,
+    }: {
+      proposal: string;
+      action: 'allow' | 'decline' | 'request';
+      digest?: string | undefined;
+    }) => api.decideVoiceAccess(id, proposal, action, digest),
+    onSettled: refresh,
+  });
+  const navigate = useNavigate();
+  const restore = useMutation({
+    mutationFn: ({ version, base }: { version: string; base: string }) =>
+      api.restoreVoiceVersion(id, version, base),
+    onSuccess: async ({ proposalId }) => {
+      await refresh();
+      await navigate({ to: '/voice-agents/$id', params: { id }, search: { proposal: proposalId } });
+    },
   });
   const pause = useMutation({
     mutationFn: (paused: boolean) => api.pauseVoiceAgent(id, paused),
@@ -73,7 +104,12 @@ export function VoiceAgentPage() {
       return refresh();
     },
   });
-  const edit = useStartChat();
+  const initialChat = useLocation({ select: (location) => location.state.automationChatId });
+  const [chatId, setChatId] = useState(initialChat);
+  const edit = useMutation({
+    mutationFn: () => api.voiceAutomationChat(id),
+    onSuccess: (chat) => setChatId(chat.id),
+  });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
     <QueryError
@@ -99,198 +135,332 @@ export function VoiceAgentPage() {
   const shown = selected ? current.filter((proposal) => proposal.id === selected) : current;
   const previous = selected ? [] : proposals.filter((p) => !current.includes(p));
   return (
-    <Page
-      title={agent.name}
-      breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
-      actions={
-        !failure && session.agentAvailable && canMutate(session) ? (
-          <EditWithAgent
-            pending={edit.isPending}
-            onEdit={() =>
-              edit.mutate(
-                `I want to edit the voice for automation ${id}. Read it with get_automation using its voice_agent reference and include the current uses in the review.`,
-              )
-            }
-          />
-        ) : null
-      }
-    >
-      <Stack>
-        <div className="flex items-center justify-between gap-2">
-          <Status agent={agent} />
-          {admin && active && (!agent.pause_reason || agent.pause_reason === 'admin') && (
-            <Button
-              touch
-              variant={agent.pause_reason ? 'primary' : 'outline'}
-              disabled={pause.isPending || publish.isPending}
-              onClick={() => (agent.pause_reason ? pause.mutate(false) : setConfirmPause(true))}
-            >
-              {agent.pause_reason ? (
-                <Play size={15} aria-hidden />
-              ) : (
-                <Pause size={15} aria-hidden />
-              )}
-              {agent.pause_reason
-                ? automationCopy().resumeAnswering
-                : automationCopy().pauseAnswering}
-            </Button>
-          )}
-        </div>
-        {failure}
-        <Dialog
-          open={confirmPause}
-          closeDisabled={pause.isPending}
-          onOpenChange={setConfirmPause}
-          title={`${automationCopy().pauseAnswering}?`}
-          description="New calls and messages using this voice are paused, including outbound calls. Follow-up from accepted calls continues. Calls already admitted can connect and conversations in progress can finish."
+    <div className="flex min-w-0">
+      <div className="flex-1 min-w-0">
+        <Page
+          title={agent.name}
+          breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
+          actions={
+            !failure &&
+            agent.pause_reason !== 'archived' &&
+            session.agentAvailable &&
+            canMutate(session) ? (
+              <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
+            ) : null
+          }
         >
-          {pause.error && <Notice error>{pause.error.message}</Notice>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button touch onClick={() => setConfirmPause(false)} disabled={pause.isPending}>
-              Cancel
-            </Button>
-            <Button
-              touch
-              variant="primary"
-              onClick={() => pause.mutate(true)}
-              disabled={pause.isPending}
+          <Stack>
+            <div className="flex items-center justify-between gap-2">
+              <Status agent={agent} />
+              {!accounts &&
+                admin &&
+                active &&
+                (!agent.pause_reason || agent.pause_reason === 'admin') && (
+                  <Button
+                    touch
+                    variant={agent.pause_reason ? 'primary' : 'outline'}
+                    disabled={pause.isPending || publish.isPending}
+                    onClick={() =>
+                      agent.pause_reason ? pause.mutate(false) : setConfirmPause(true)
+                    }
+                  >
+                    {agent.pause_reason ? (
+                      <Play size={15} aria-hidden />
+                    ) : (
+                      <Pause size={15} aria-hidden />
+                    )}
+                    {agent.pause_reason
+                      ? automationCopy().resumeAnswering
+                      : automationCopy().pauseAnswering}
+                  </Button>
+                )}
+            </div>
+            {failure}
+            <Dialog
+              open={confirmPause}
+              closeDisabled={pause.isPending}
+              onOpenChange={setConfirmPause}
+              title={`${automationCopy().pauseAnswering}?`}
+              description="New calls and messages using this voice are paused, including outbound calls. Follow-up from accepted calls continues. Calls already admitted can connect and conversations in progress can finish."
             >
-              {pause.isPending ? 'Pausing…' : automationCopy().pauseAnswering}
-            </Button>
-          </div>
-        </Dialog>
-        {agent.pause_reason && (
-          <Muted>
-            {reasonText[agent.pause_reason] ?? 'Review the voice settings before resuming.'}
-          </Muted>
-        )}
-        {(pause.error || edit.error) && (
-          <Notice error>{(pause.error ?? edit.error)?.message}</Notice>
-        )}
-        {current.length > 0 && active && (
-          <div className="space-y-3">
-            <Muted>
-              Publishing changes how this voice answers its attached lines and places future calls.
-            </Muted>
-            {(phoneNumbers.length > 0 || webLinks.length > 0) && (
+              {pause.error && <Notice error>{pause.error.message}</Notice>}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button touch onClick={() => setConfirmPause(false)} disabled={pause.isPending}>
+                  Cancel
+                </Button>
+                <Button
+                  touch
+                  variant="primary"
+                  onClick={() => pause.mutate(true)}
+                  disabled={pause.isPending}
+                >
+                  {pause.isPending ? 'Pausing…' : automationCopy().pauseAnswering}
+                </Button>
+              </div>
+            </Dialog>
+            {!failure && <AutomationManagement key={id} target={{ kind: 'voice_agent', id }} />}
+            {agent.pause_reason && agent.pause_reason !== 'archived' && (
               <Muted>
-                {phoneNumbers.map((number) => (
-                  <bdi key={number} dir="ltr" className="me-2">
-                    {number}
-                  </bdi>
-                ))}
-                <bdi>{webLinks.length}</bdi> web {webLinks.length === 1 ? 'link' : 'links'}
+                {reasonText[agent.pause_reason] ?? 'Review the voice settings before resuming.'}
               </Muted>
             )}
-            <VoiceUsage id={id} />
-          </div>
-        )}
-        {selected && !shown.length && !publish.isSuccess && (
-          <Notice>This proposal is already decided or needs a fresh review.</Notice>
-        )}
-        {shown.map((proposal, index) => (
-          <DraftCard
-            key={proposal.id}
-            notice={
-              publish.error &&
-              publish.variables === proposal.id && <Notice error>{publish.error.message}</Notice>
-            }
-            actions={
-              admin &&
-              !proposal.check.problems.length && (
-                <Button
-                  variant="primary"
-                  disabled={publish.isPending || pause.isPending}
-                  onClick={() => publish.mutate(proposal.id)}
-                >
-                  {publish.isPending && publish.variables === proposal.id
-                    ? 'Publishing…'
-                    : agent.pause_reason
-                      ? 'Publish and resume'
-                      : 'Publish proposal'}
-                </Button>
-              )
-            }
-          >
-            <h2 className="font-semibold wrap-anywhere">
-              {current.length > 1 && index === 0 ? 'Latest proposal' : 'Proposal'}
-              {proposal.definition.name !== agent.name && (
-                <>
-                  {' '}
-                  · <bdi>{proposal.definition.name}</bdi>
-                </>
-              )}
-            </h2>
-            <VoiceDefinition
-              definition={proposal.definition}
-              disclosure={proposal.check.disclosure}
-              warnings={proposal.check.warnings}
-            />
-            <BuildProblems problems={proposal.check.problems} />
-            {!proposal.check.problems.length && canMutate(session) && (
-              <CustomerPreview id={id} proposalId={proposal.id} definition={proposal.definition} />
+            {edit.error && <Notice error>{edit.error.message}</Notice>}
+            {current.length > 0 && active && (
+              <div className="space-y-3">
+                <Muted>
+                  Publishing changes how this voice answers its attached lines and places future
+                  calls.
+                </Muted>
+                {(phoneNumbers.length > 0 || webLinks.length > 0) && (
+                  <Muted>
+                    {phoneNumbers.map((number) => (
+                      <bdi key={number} dir="ltr" className="me-2">
+                        {number}
+                      </bdi>
+                    ))}
+                    <bdi>{webLinks.length}</bdi> web {webLinks.length === 1 ? 'link' : 'links'}
+                  </Muted>
+                )}
+                <VoiceUsage id={id} />
+              </div>
             )}
-          </DraftCard>
-        ))}
-        {previous.length > 0 && (
-          <details className="text-sm space-y-3">
-            <summary className="cursor-pointer pointer-coarse:min-h-11">
-              Outdated proposals ({previous.length})
-            </summary>
-            <Muted small>
-              These were based on a previous version. Edit the current version to publish changes.
-            </Muted>
-            {previous.map((p) => (
-              <DraftCard key={p.id}>
-                <h3 dir="auto" className="font-semibold wrap-anywhere">
-                  {p.definition.name}
-                </h3>
-                <VoiceDefinition definition={p.definition} disclosure={p.check.disclosure} />
-              </DraftCard>
-            ))}
-          </details>
-        )}
-        {active && (
-          <section className="space-y-3 border-t border-border pt-4">
-            <h2 className="font-semibold">Published version</h2>
-            <VoiceDefinition definition={active.definition} />
-          </section>
-        )}
-        {active && (
-          <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
-            <section className="min-w-0 space-y-3">
-              <h2 className="font-semibold">Phone numbers</h2>
-              {phoneNumbers.length ? (
-                <ul className="space-y-1">
-                  {phoneNumbers.map((number) => (
-                    <li key={number} className="flex flex-wrap items-center gap-2">
-                      <a className="text-sm underline" href={`tel:${number}`}>
-                        <bdi>{number}</bdi>
-                      </a>
-                      {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
-                    </li>
+            {selected && !shown.length && !publish.isSuccess && (
+              <Notice>This proposal is already decided or needs a fresh review.</Notice>
+            )}
+            {shown.map((proposal) => {
+              const review = proposal.review;
+              const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
+              const canDecide = !failure && canMutate(session) && !proposal.check.problems.length;
+              const canPublish =
+                canDecide &&
+                (review?.canPublish ?? admin) &&
+                !review?.declinedOwners.length &&
+                !review?.canDecideAccess;
+              const digest = review?.accessDigest ?? undefined;
+              const pending = publish.isPending || access.isPending;
+              const error =
+                (publish.variables?.proposal === proposal.id && publish.error) ||
+                (access.variables?.proposal === proposal.id && access.error);
+              return (
+                <DraftCard
+                  key={proposal.id}
+                  notice={error && <Notice error>{error.message}</Notice>}
+                  actions={
+                    proposal.automationRequestId ? (
+                      <Link
+                        className="underline"
+                        to="/automations/decide/$requestId"
+                        params={{ requestId: proposal.automationRequestId }}
+                      >
+                        Decision
+                      </Link>
+                    ) : (
+                      <>
+                        {canDecide && review?.canDecideAccess && digest && (
+                          <>
+                            <Button
+                              touch
+                              disabled={pending}
+                              onClick={() =>
+                                access.mutate({ proposal: proposal.id, action: 'decline', digest })
+                              }
+                            >
+                              Decline
+                            </Button>
+                            <Button
+                              touch
+                              variant="primary"
+                              disabled={pending}
+                              onClick={() =>
+                                access.mutate({ proposal: proposal.id, action: 'allow', digest })
+                              }
+                            >
+                              Allow access
+                            </Button>
+                          </>
+                        )}
+                        {canPublish && otherOwners.length > 0 && !review?.requested && (
+                          <Button
+                            touch
+                            variant="primary"
+                            disabled={pending}
+                            onClick={() =>
+                              access.mutate({
+                                proposal: proposal.id,
+                                action: 'request',
+                                digest: ownAccess ? digest : undefined,
+                              })
+                            }
+                          >
+                            Request access
+                          </Button>
+                        )}
+                        {canPublish && otherOwners.length === 0 && (
+                          <Button
+                            touch
+                            variant="primary"
+                            disabled={pending}
+                            onClick={() =>
+                              publish.mutate({
+                                proposal: proposal.id,
+                                allowAccess: ownAccess ? digest : undefined,
+                                impact: review?.impactDigest ?? undefined,
+                              })
+                            }
+                          >
+                            {pending
+                              ? 'Publishing…'
+                              : ownAccess
+                                ? 'Allow access and publish'
+                                : active
+                                  ? 'Publish changes'
+                                  : 'Publish'}
+                          </Button>
+                        )}
+                      </>
+                    )
+                  }
+                >
+                  <h2 className="font-semibold wrap-anywhere">
+                    {active ? 'Review changes' : 'Review voice'} ·{' '}
+                    <bdi>{proposal.definition.name}</bdi>
+                  </h2>
+                  {review?.blocker && <Notice error>{review.blocker}</Notice>}
+                  {!!review?.declinedOwners.length && (
+                    <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
+                  )}
+                  {otherOwners.length > 0 && (
+                    <Muted>
+                      {review?.requested ? 'Waiting for access from' : 'Needs access from'}{' '}
+                      {otherOwners.map(({ name }) => name).join(', ')}.
+                    </Muted>
+                  )}
+                  <VoiceDefinition
+                    definition={proposal.definition}
+                    disclosure={proposal.check.disclosure}
+                    warnings={proposal.check.warnings}
+                  />
+                  <BuildProblems problems={proposal.check.problems} />
+                  {canDecide && (
+                    <CustomerPreview
+                      id={id}
+                      proposalId={proposal.id}
+                      definition={proposal.definition}
+                    />
+                  )}
+                </DraftCard>
+              );
+            })}
+            {previous.length > 0 && (
+              <details className="text-sm space-y-3">
+                <summary className="cursor-pointer pointer-coarse:min-h-11">
+                  Outdated proposals ({previous.length})
+                </summary>
+                <Muted small>
+                  These were based on a previous version. Edit the current version to publish
+                  changes.
+                </Muted>
+                {previous.map((p) => (
+                  <DraftCard key={p.id}>
+                    <h3 dir="auto" className="font-semibold wrap-anywhere">
+                      {p.definition.name}
+                    </h3>
+                    <VoiceDefinition definition={p.definition} disclosure={p.check.disclosure} />
+                  </DraftCard>
+                ))}
+              </details>
+            )}
+            {active && (
+              <section className="space-y-3 border-t border-border pt-4">
+                <h2 className="font-semibold">Published version</h2>
+                <VoiceDefinition definition={active.definition} />
+              </section>
+            )}
+            {active && versions.length > 1 && (
+              <details className="space-y-3 text-sm">
+                <summary className="cursor-pointer pointer-coarse:min-h-11">
+                  Version history
+                </summary>
+                {restore.error && <Notice error>{restore.error.message}</Notice>}
+                {versions
+                  .filter((version) => version.id !== active.id)
+                  .map((version) => (
+                    <div
+                      key={version.id}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <bdi>{version.definition.name}</bdi>
+                      {version.created_at && (
+                        <time dateTime={version.created_at}>
+                          {new Date(version.created_at).toLocaleString()}
+                        </time>
+                      )}
+                      {canMutate(session) && agent.pause_reason !== 'archived' && (
+                        <Button
+                          touch
+                          disabled={restore.isPending}
+                          onClick={() => restore.mutate({ version: version.id, base: active.id })}
+                        >
+                          Restore version
+                        </Button>
+                      )}
+                    </div>
                   ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  An operator can assign a phone number to this automation.
-                </p>
-              )}
-            </section>
-            <WebLinks
-              key={id}
-              id={id}
-              links={webLinks}
-              admin={admin}
-              available={data.webLinksAvailable}
-              onChange={refresh}
-            />
+              </details>
+            )}
+            {active && (
+              <div className="grid gap-4 border-y border-border py-4 sm:grid-cols-2">
+                <section id="phone-numbers" className="min-w-0 space-y-3">
+                  <h2 className="font-semibold">Phone numbers</h2>
+                  {phoneNumbers.length ? (
+                    <ul className="space-y-1">
+                      {phoneNumbers.map((number) => (
+                        <li key={number} className="flex flex-wrap items-center gap-2">
+                          <a className="text-sm underline" href={`tel:${number}`}>
+                            <bdi>{number}</bdi>
+                          </a>
+                          {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      An operator can assign a phone number to this automation.
+                    </p>
+                  )}
+                </section>
+                <WebLinks
+                  key={id}
+                  id={id}
+                  links={webLinks}
+                  admin={admin}
+                  available={data.webLinksAvailable}
+                  onChange={refresh}
+                />
+              </div>
+            )}
+            {active && current.length === 0 && <VoiceUsage id={id} />}
+            {active && <Conversations id={id} />}
+          </Stack>
+        </Page>
+      </div>
+      {chatId && (
+        <aside
+          aria-label={`${agent.name} chat`}
+          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
+        >
+          <div className="flex justify-end p-2">
+            <Button touch onClick={() => setChatId(undefined)}>
+              Close chat
+            </Button>
           </div>
-        )}
-        {active && current.length === 0 && <VoiceUsage id={id} />}
-        {active && <Conversations id={id} />}
-      </Stack>
-    </Page>
+          {active?.note && <p className="p-3 text-sm text-muted-foreground">{active.note}</p>}
+          <div className="min-h-0 flex-1 overflow-hidden [--page-height:calc(100dvh-90px)]">
+            <ChatThread id={chatId} panelTitle={agent.name} />
+          </div>
+        </aside>
+      )}
+    </div>
   );
 }
 

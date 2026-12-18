@@ -3,7 +3,6 @@ import {
   MODEL_USE_NOTICE,
   newestReleases,
   POLICY_OPTION_LABELS,
-  usesAi,
 } from '@retainer/extension';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -13,20 +12,6 @@ import type { Tone } from '../../ui/index.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
 export type Installation = Awaited<ReturnType<typeof api.extensions>>['installations'][number];
-
-export const usesExtensionAi = (installation: Installation) => usesAi(installation.grantedUses);
-
-/** The cache key of the workspace's extension AI consent. */
-export const extensionAiKey = (workspaceId: string) => [workspaceId, 'extension-ai'];
-
-export function useExtensionAi(enabled: boolean) {
-  const { session } = useWorkspace();
-  return useQuery({
-    queryKey: extensionAiKey(session.workspace.id),
-    queryFn: ({ signal }) => api.extensionAiConsent(signal),
-    enabled,
-  });
-}
 
 export const queryKey = ['extensions'];
 /**
@@ -145,6 +130,7 @@ export const upgradeRelease = (releases: Release[], installation: Installation) 
 
 const HOLD_TEXT: Record<string, string> = {
   input_required: 'Supply the required settings to finish this update.',
+  ai_review_required: 'Review the new AI access before applying this update.',
   upgrade_conflict: 'The release conflicts with the workspace schema.',
   downgraded: 'An admin chose an earlier release.',
 };

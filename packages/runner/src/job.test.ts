@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { JOB_RUNTIME_PREFIX, type JobInvocation, type JobRuntimeContext } from '@retainer/shared';
+import {
+  JOB_RUNTIME_LIMITS,
+  JOB_RUNTIME_PREFIX,
+  JOB_SDK_VERSION,
+  type JobInvocation,
+  type JobRuntimeContext,
+} from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
 import { handle } from './handle.js';
 import { checkJobPlan, executeJobPlan, type JobSdkDescription } from './job.js';
@@ -41,12 +47,13 @@ it.skipIf(process.versions.node.split('.')[0] !== '24')(
         releaseDigest,
         apiOrigin: 'https://retainer.invalid',
         deadline: deadline(),
-        source: `export async function main(): Promise<JobReport> { return ${done}; }`,
+        source: `export async function main(): Promise<JobReport> { return ${done}; }\n/*${'a'.repeat(JOB_RUNTIME_LIMITS.sourceBytes - 250)}*/`,
         description,
       });
+      expect(Buffer.byteLength(check)).toBeGreaterThan(512 * 1024);
       await expect(handle(check, 'job')).resolves.toMatchObject({
         status: 'succeeded',
-        output: { problems: [], artifact: { sdkVersion: 1 } },
+        output: { problems: [], artifact: { sdkVersion: JOB_SDK_VERSION } },
       });
       await expect(handle(check, 'verify')).resolves.toEqual({
         status: 'failed',
@@ -329,3 +336,50 @@ it('checks the artifact and the report even if compilation was bypassed by plan 
     ),
   ).resolves.toEqual({ status: 'failed', code: 'invalid_job_artifact' });
 });
+
+it('runs a 200,000-character Hebrew playbook through the sandbox and preserves limit errors', async () => {
+  const playbook = 'א'.repeat(200_000);
+  const { invocation, context } =
+    await fixture(`export async function main({retainer}: JobContext): Promise<JobReport> {
+    const visit = await retainer.agent({scope:'batch',step:'agent',item:'visit'}, {instructions:${JSON.stringify(playbook)}});
+    if (visit.status !== 'done') throw Error('agent failed');
+    return visit.result;
+  }`);
+  let reject = false;
+  const transport = vi.fn<typeof fetch>(async (url, options) => {
+    if (String(url).includes('/run?')) return Response.json(context);
+    const body = JSON.parse(String(options?.body));
+    expect(body.input.instructions).toBe(playbook);
+    if (!reject)
+      return Response.json({
+        actionId: randomUUID(),
+        status: 'done',
+        result: {
+          ending: { kind: 'finish', outcome: 'Done' },
+          notes: {},
+          log: 'Done',
+          changed: false,
+        },
+      });
+    return Response.json(
+      {
+        error: {
+          code: 'invalid_agent_request',
+          message: 'agent instructions exceed 200,000 characters',
+        },
+      },
+      { status: 422 },
+    );
+  });
+  await expect(
+    executeJobPlan(invocation, AbortSignal.timeout(20_000), transport),
+  ).resolves.toMatchObject({ status: 'succeeded' });
+  reject = true;
+  await expect(executeJobPlan(invocation, AbortSignal.timeout(20_000), transport)).resolves.toEqual(
+    {
+      status: 'failed',
+      code: 'invalid_agent_request',
+      message: 'agent instructions exceed 200,000 characters',
+    },
+  );
+}, 30_000);

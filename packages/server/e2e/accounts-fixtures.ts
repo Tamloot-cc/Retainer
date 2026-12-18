@@ -18,6 +18,8 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { jobSdkDescription } from '../src/jobs/check.js';
 import { processJobPreview } from '../src/jobs/previews.js';
 import { Jobs } from '../src/jobs/service.js';
+import { CustomerConversations } from '../src/voice-agents/conversation.js';
+import { VoiceAgents } from '../src/voice-agents/service.js';
 import { RUNTIME_SECRET } from '../test/helpers/agent.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
 import {
@@ -58,6 +60,11 @@ export const test = base.extend<
       anthropic?: FakeAnthropic;
       checkJobDrafts: (workspaceId: string) => Promise<void>;
       runJobPreview: (workspaceId: string) => Promise<boolean>;
+      call: (
+        workspaceId: string,
+        from: string,
+        to: string,
+      ) => Promise<{ id: string; outcome: string | null | undefined }>;
       standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
     };
   },
@@ -235,6 +242,36 @@ export const test = base.extend<
           publicOrigin: url,
         })
       : undefined;
+    const phone = {
+      voice: {
+        origin: 'https://voice.example.test',
+        secret: 'fake-test-voice-secret',
+        model: { provider: 'fake', model: 'browser' },
+      },
+      twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fake-test-twilio-token' },
+    };
+    async function call(workspaceId: string, from: string, to: string) {
+      if (!phoneFixture || !jobs) throw new Error('Synthetic calls require the phone fixture');
+      const agents = new VoiceAgents(runtime, { ...phone, accounts: true, catalog: jobCatalog });
+      const calls = new CustomerConversations(agents);
+      const open = await calls.admitPhone({
+        from,
+        to,
+        key: 'fixture',
+        callSid: `CA${randomUUID().replaceAll('-', '')}`,
+      });
+      if (!open || !('admission' in open) || !open.admission)
+        throw new Error('The fixture line did not answer');
+      const claim = await calls.claim(open.id, open.admission, phone.voice.secret);
+      const ended = await calls.finish(open.id, claim.token, {
+        outcome: 'answered',
+        summary: 'Synthetic booking inquiry.',
+        transcript: [],
+      });
+      await jobs.sources.process(workspaceId);
+      await jobs.sources.process(workspaceId);
+      return { id: open.id, outcome: ended.outcome };
+    }
     const api = createApp({
       sql: runtime,
       publicOrigin: url,
@@ -250,16 +287,7 @@ export const test = base.extend<
           }
         : {}),
       platformAdmin,
-      ...(phoneFixture && {
-        voiceAgents: {
-          voice: {
-            origin: 'https://voice.example.test',
-            secret: 'fake-test-voice-secret',
-            model: { provider: 'fake', model: 'browser' },
-          },
-          twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fake-test-twilio-token' },
-        },
-      }),
+      ...(phoneFixture && { voiceAgents: phone }),
       ...(agentOrigin && {
         agent: {
           runtimeSecret: RUNTIME_SECRET,
@@ -341,6 +369,7 @@ export const test = base.extend<
         standalone,
         checkJobDrafts,
         runJobPreview,
+        call,
         ...(anthropic ? { anthropic } : {}),
       });
     } finally {

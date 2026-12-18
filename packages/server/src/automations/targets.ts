@@ -1,4 +1,5 @@
-import type { AutomationRef } from '@retainer/shared';
+import type { AutomationDetail, AutomationRef } from '@retainer/shared';
+import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -15,14 +16,16 @@ export async function planTarget(tx: Tx, workspaceId: string, id: string) {
       kind: string;
       active_version_id: string | null;
       status: string;
+      owner_user_id: string | null;
+      stamp: string;
     }[]
-  >`select id,kind,active_version_id,status from job_plans
+  >`select id,kind,active_version_id,status,owner_user_id,updated_at::text as stamp from job_plans
     where workspace_id=${workspaceId} and id=${id}`;
   if (!plan) throw notFound('automation plan');
   const routing = await currentRouting(tx, workspaceId, id);
   return {
     ...plan,
-    revision: requestHash([plan.active_version_id, routing.digest]),
+    revision: requestHash([plan.active_version_id, plan.stamp, routing.digest]),
     routing,
   };
 }
@@ -58,8 +61,28 @@ export async function setupForResource(
     select a.id from automation_requests a
     left join feature_build_drafts voice on voice.workspace_id=a.workspace_id and voice.id=a.voice_draft_id
     left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-    where a.workspace_id=${workspaceId} and a.owner_id=${ownerId} and a.cancelled_at is null
+    where a.workspace_id=${workspaceId} and a.owner_id=${ownerId} and a.journey and a.cancelled_at is null and a.intent<>'change'
       and ${setupMatches(tx, tx`${target.kind}::text`, tx`${target.id}::uuid`)}
     order by a.updated_at desc,a.id desc limit 1`;
   return row?.id;
+}
+
+export async function controlHistory(
+  tx: Tx,
+  workspace: string,
+  owner: string,
+  target: AutomationRef,
+  limit: number,
+  cursor?: string,
+): Promise<NonNullable<AutomationDetail['history']>> {
+  type Item = NonNullable<AutomationDetail['history']>['items'][number];
+  const rows = await tx<
+    (Item & { stamp: string })[]
+  >`select id,control->'scope'->>'action' as action,
+    control->'scope'->'component' as component,control->'receipt' as receipt,note,(owner_id=${owner}) as "canReadRequest",updated_at::text as stamp
+    from automation_requests where workspace_id=${workspace} and (owner_id=${owner} or (${target.kind}='plan' and exists(select 1 from job_plans where workspace_id=${workspace} and id=${target.id} and kind='shared'))) and control ? 'receipt'
+      and target=${tx.json(target)} and ${after(tx, tx`updated_at`, tx`id`, cursor, true)}
+    order by updated_at desc,id desc limit ${limit + 1}`;
+  const result = page(rows, limit);
+  return { ...result, items: result.items.map(({ stamp: _, ...item }) => item) };
 }

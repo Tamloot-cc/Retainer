@@ -63,7 +63,7 @@ const email = () => `person${++n}@acme.com`;
 
 describe('creating records', () => {
   it('stores values by field key, derived from assertions', async () => {
-    const result = await createRecord(app, as(AGENT), 'person', {
+    const result = await createRecord(app, as(AGENT), 'patient', {
       name: 'Dana Levi',
       emails: 'Dana@Acme.com',
       jobTitle: 'CTO',
@@ -78,7 +78,7 @@ describe('creating records', () => {
         preferredChannel: 'applied',
       },
       record: {
-        object: 'person',
+        object: 'patient',
         label: 'Dana Levi',
         fields: {
           name: { first: 'Dana', last: 'Levi' },
@@ -101,7 +101,7 @@ describe('creating records', () => {
 
   it('rejects invalid values with every problem listed', async () => {
     await expect(
-      createRecord(app, as(AGENT), 'person', { preferredChannel: 'fax', shoeSize: 42 }),
+      createRecord(app, as(AGENT), 'patient', { preferredChannel: 'fax', shoeSize: 42 }),
     ).rejects.toMatchObject({
       code: 'invalid_values',
       details: {
@@ -111,7 +111,7 @@ describe('creating records', () => {
             message: 'expected one of the options',
             allowed: ['email', 'phone', 'sms', 'whatsapp'],
           },
-          expect.objectContaining({ field: 'shoeSize', message: 'unknown field on person' }),
+          expect.objectContaining({ field: 'shoeSize', message: 'unknown field on patient' }),
         ],
       },
     });
@@ -120,7 +120,7 @@ describe('creating records', () => {
   it('two concurrent creates with the same email produce one record', async () => {
     const shared = email();
     const results = await Promise.allSettled(
-      Array.from({ length: 8 }, () => createRecord(app, as(AGENT), 'person', { emails: shared })),
+      Array.from({ length: 8 }, () => createRecord(app, as(AGENT), 'patient', { emails: shared })),
     );
     const created = results.filter((r) => r.status === 'fulfilled');
     const conflicts = results.filter((r) => r.status === 'rejected');
@@ -139,7 +139,7 @@ describe('creating records', () => {
     const shared = email();
     const results = await Promise.all(
       Array.from({ length: 8 }, (_, i) =>
-        upsertRecord(app, as(AGENT), 'person', {
+        upsertRecord(app, as(AGENT), 'patient', {
           match: { emails: shared },
           values: { jobTitle: `title ${i}` },
           ifMissing: 'create',
@@ -155,12 +155,18 @@ describe('creating records', () => {
     const values = { name: 'Idem Potent', emails: email() };
     const results = await Promise.all(
       Array.from({ length: 5 }, () =>
-        createRecord(app, as(AGENT), 'person', values, { idempotencyKey: 'key-1' }),
+        createRecord(app, as(AGENT), 'patient', values, { idempotencyKey: 'key-1' }),
       ),
     );
     expect(new Set(results.map((r) => r.id)).size).toBe(1);
     await expect(
-      createRecord(app, as(AGENT), 'person', { name: 'Someone else' }, { idempotencyKey: 'key-1' }),
+      createRecord(
+        app,
+        as(AGENT),
+        'patient',
+        { name: 'Someone else' },
+        { idempotencyKey: 'key-1' },
+      ),
     ).rejects.toMatchObject({ code: 'idempotency_key_reused' });
   });
 });
@@ -218,7 +224,7 @@ describe('writes to one record are serialized (rule 2.5)', () => {
 
 describe('precedence and review (rules 2.2, 2.3)', () => {
   it('holds a newer agent value against a user value for review', async () => {
-    const { id } = await createRecord(app, as(USER), 'person', {
+    const { id } = await createRecord(app, as(USER), 'patient', {
       emails: email(),
       jobTitle: 'CTO',
     });
@@ -229,7 +235,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
     const queue = await reviewQueue(app, as(USER), 100);
     const pending = queue.pendingAssertions.find((p) => p.recordId === id);
     expect(pending).toMatchObject({
-      object: 'person',
+      object: 'patient',
       field: 'jobTitle',
       value: 'CEO',
       currentValue: 'CTO',
@@ -261,7 +267,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('supersedes an agent value equal to the user value instead of holding it', async () => {
-    const { id } = await createRecord(app, as(USER), 'person', {
+    const { id } = await createRecord(app, as(USER), 'patient', {
       emails: email(),
       jobTitle: 'CTO',
     });
@@ -270,7 +276,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('lets integrations lose to people silently and agents beat agents by time', async () => {
-    const { id } = await createRecord(app, as(USER), 'person', {
+    const { id } = await createRecord(app, as(USER), 'patient', {
       emails: email(),
       jobTitle: 'CTO',
     });
@@ -278,7 +284,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
       (await patchRecord(app, as(INTEGRATION), id, { values: { jobTitle: 'VP' } })).fields,
     ).toEqual({ jobTitle: 'superseded' });
 
-    const other = await createRecord(app, as(AGENT), 'person', { emails: email(), jobTitle: 'A' });
+    const other = await createRecord(app, as(AGENT), 'patient', { emails: email(), jobTitle: 'A' });
     const second = await patchRecord(app, as({ type: 'agent', id: 'b' }), other.id, {
       values: { jobTitle: 'B' },
     });
@@ -287,14 +293,14 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('keeps an older agent claim from overwriting a newer one', async () => {
-    const { id } = await createRecord(app, as(AGENT), 'person', {
+    const { id } = await createRecord(app, as(AGENT), 'patient', {
       emails: email(),
       jobTitle: 'Now',
     });
     const statuses = await inWorkspace(app, workspaceId, async (tx) => {
       await lockSchemaShared(tx, workspaceId);
       const schema = await getSchema(tx, workspaceId);
-      const object = schema.objectsByName.get('person');
+      const object = schema.objectsByName.get('patient');
       if (!object) throw new Error('no person');
       const record = await lockRecord(tx, workspaceId, id);
       return writeFields(
@@ -311,10 +317,10 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('holds agent values below the confidence threshold', async () => {
-    const { id } = await createRecord(app, as(AGENT), 'person', { emails: email() });
+    const { id } = await createRecord(app, as(AGENT), 'patient', { emails: email() });
     const statuses = await inWorkspace(app, workspaceId, async (tx) => {
       const schema = await getSchema(tx, workspaceId);
-      const object = schema.objectsByName.get('person');
+      const object = schema.objectsByName.get('patient');
       if (!object) throw new Error('no person');
       const record = await lockRecord(tx, workspaceId, id);
       return writeFields(
@@ -332,7 +338,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('rejects a pending assertion without changing the record', async () => {
-    const { id } = await createRecord(app, as(USER), 'person', {
+    const { id } = await createRecord(app, as(USER), 'patient', {
       emails: email(),
       jobTitle: 'CTO',
     });
@@ -347,7 +353,10 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('clears a nullable field with null', async () => {
-    const { id } = await createRecord(app, as(AGENT), 'person', { emails: email(), jobTitle: 'X' });
+    const { id } = await createRecord(app, as(AGENT), 'patient', {
+      emails: email(),
+      jobTitle: 'X',
+    });
     const result = await patchRecord(app, as(AGENT), id, { values: { jobTitle: null } });
     expect(result.fields).toEqual({ jobTitle: 'applied' });
     expect(result.record.fields.jobTitle).toBeNull();
@@ -355,7 +364,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('rejects a stale expectedUpdatedAt', async () => {
-    const created = await createRecord(app, as(USER), 'person', { emails: email() });
+    const created = await createRecord(app, as(USER), 'patient', { emails: email() });
     await patchRecord(app, as(USER), created.id, { values: { jobTitle: 'A' } });
     await expect(
       patchRecord(app, as(USER), created.id, {
@@ -366,7 +375,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('exposes and compares updatedAt at microsecond precision', async () => {
-    const created = await createRecord(app, as(USER), 'person', { emails: email() });
+    const created = await createRecord(app, as(USER), 'patient', { emails: email() });
     // Two changes in one millisecond: only the microseconds tell them apart.
     await db.owner`update records set updated_at = '2026-11-21T10:00:00.123456Z' where id = ${created.id}`;
     const read = await readRecord(app, as(USER), created.id);
@@ -389,7 +398,7 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
   });
 
   it('lets one of two concurrent writes with the same expectedUpdatedAt through', async () => {
-    const created = await createRecord(app, as(USER), 'person', { emails: email() });
+    const created = await createRecord(app, as(USER), 'patient', { emails: email() });
     const results = await Promise.allSettled(
       ['A', 'B'].map((jobTitle) =>
         patchRecord(app, as(USER), created.id, {
@@ -408,8 +417,8 @@ describe('precedence and review (rules 2.2, 2.3)', () => {
 describe('upsert by match (6.2)', () => {
   it('updates the record whose unique email matches', async () => {
     const address = email();
-    const { id } = await createRecord(app, as(AGENT), 'person', { emails: address });
-    const result = await upsertRecord(app, as(AGENT), 'person', {
+    const { id } = await createRecord(app, as(AGENT), 'patient', { emails: address });
+    const result = await upsertRecord(app, as(AGENT), 'patient', {
       match: { emails: address.toUpperCase() },
       values: { address: { street1: '12 Rothschild Blvd', city: 'Tel Aviv' } },
       ifMissing: 'fail',
@@ -420,13 +429,13 @@ describe('upsert by match (6.2)', () => {
   it('fails by default when nothing matches, and creates with ifMissing create', async () => {
     const address = email();
     await expect(
-      upsertRecord(app, as(AGENT), 'person', {
+      upsertRecord(app, as(AGENT), 'patient', {
         match: { emails: address },
         values: {},
         ifMissing: 'fail',
       }),
     ).rejects.toMatchObject({ status: 404, message: expect.stringContaining('ifMissing') });
-    const created = await upsertRecord(app, as(AGENT), 'person', {
+    const created = await upsertRecord(app, as(AGENT), 'patient', {
       match: { emails: address },
       values: { jobTitle: 'New' },
       ifMissing: 'create',
@@ -437,7 +446,7 @@ describe('upsert by match (6.2)', () => {
 
   it('refuses names and phones, pointing to search', async () => {
     await expect(
-      upsertRecord(app, as(AGENT), 'person', {
+      upsertRecord(app, as(AGENT), 'patient', {
         match: { phones: '+972501234567' },
         values: {},
         ifMissing: 'fail',
@@ -448,7 +457,7 @@ describe('upsert by match (6.2)', () => {
       details: { allowed: ['emails'] },
     });
     await expect(
-      upsertRecord(app, as(AGENT), 'person', {
+      upsertRecord(app, as(AGENT), 'patient', {
         match: { name: 'Dana Levi' },
         values: {},
         ifMissing: 'fail',
@@ -458,10 +467,10 @@ describe('upsert by match (6.2)', () => {
 
   it('returns a conflict with the candidate when identifiers point at different records', async () => {
     const first = email();
-    const a = await createRecord(app, as(AGENT), 'person', { emails: first });
-    const b = await createRecord(app, as(AGENT), 'person', { emails: email() });
+    const a = await createRecord(app, as(AGENT), 'patient', { emails: first });
+    const b = await createRecord(app, as(AGENT), 'patient', { emails: email() });
     await expect(
-      upsertRecord(app, as(AGENT), 'person', {
+      upsertRecord(app, as(AGENT), 'patient', {
         id: b.id,
         values: { emails: first },
         ifMissing: 'fail',
@@ -475,17 +484,23 @@ describe('upsert by match (6.2)', () => {
 });
 
 describe('relations', () => {
+  let starterId: string;
+
+  beforeAll(async () => {
+    starterId = (await createWorkspace(db.owner, { name: 'Relations', template: 'starter' })).id;
+  });
+
   it('links a person to a company and shows both sides', async () => {
-    const company = await createRecord(app, as(AGENT), 'company', {
+    const company = await createRecord(app, as(AGENT, starterId), 'company', {
       name: 'Acme',
       domain: 'https://www.acme.com',
     });
-    const person = await createRecord(app, as(AGENT), 'person', {
+    const person = await createRecord(app, as(AGENT, starterId), 'person', {
       emails: email(),
       company: company.id,
     });
     expect(person.record.fields.company).toBe(company.id);
-    const companyRecord = await readRecord(app, as(AGENT), company.id);
+    const companyRecord = await readRecord(app, as(AGENT, starterId), company.id);
     expect(companyRecord.fields.people).toEqual([person.id]);
 
     const domains = await db.owner`select kind, value from record_identifiers
@@ -494,9 +509,9 @@ describe('relations', () => {
   });
 
   it('rejects links to missing records and records of the wrong object', async () => {
-    const task = await createRecord(app, as(AGENT), 'task', { title: 'Call back' });
+    const task = await createRecord(app, as(AGENT, starterId), 'task', { title: 'Call back' });
     await expect(
-      createRecord(app, as(AGENT), 'person', { emails: email(), company: task.id }),
+      createRecord(app, as(AGENT, starterId), 'person', { emails: email(), company: task.id }),
     ).rejects.toMatchObject({
       code: 'invalid_values',
       details: { errors: [{ field: 'company', message: `record ${task.id} is not a company` }] },
@@ -504,13 +519,13 @@ describe('relations', () => {
   });
 
   it('stops resolving a link once its target is deleted', async () => {
-    const company = await createRecord(app, as(AGENT), 'company', { name: 'Gone Inc' });
-    const person = await createRecord(app, as(AGENT), 'person', {
+    const company = await createRecord(app, as(AGENT, starterId), 'company', { name: 'Gone Inc' });
+    const person = await createRecord(app, as(AGENT, starterId), 'person', {
       emails: email(),
       company: company.id,
     });
-    await deleteRecord(app, as(AGENT), company.id);
-    expect((await readRecord(app, as(AGENT), person.id)).fields.company).toBeUndefined();
+    await deleteRecord(app, as(AGENT, starterId), company.id);
+    expect((await readRecord(app, as(AGENT, starterId), person.id)).fields.company).toBeUndefined();
   });
 
   it('cascades a soft delete through relations marked cascade', async () => {
@@ -529,13 +544,17 @@ describe('relations', () => {
               name: 'patient',
               label: 'Patient',
               type: 'relation',
-              settings: { targetObject: 'person', inverseField: 'visitNotes', onDelete: 'cascade' },
+              settings: {
+                targetObject: 'patient',
+                inverseField: 'visitNotes',
+                onDelete: 'cascade',
+              },
             },
           ],
         },
       },
     ]);
-    const person = await createRecord(app, as(USER), 'person', { emails: email() });
+    const person = await createRecord(app, as(USER), 'patient', { emails: email() });
     const note = await createRecord(app, as(USER), 'visitNote', {
       title: 'First visit',
       patient: person.id,
@@ -551,14 +570,14 @@ describe('relations', () => {
 describe('deleted and merged records', () => {
   it('keeps uniqueness claims after a soft delete', async () => {
     const address = email();
-    const { id } = await createRecord(app, as(AGENT), 'person', { emails: address });
+    const { id } = await createRecord(app, as(AGENT), 'patient', { emails: address });
     await deleteRecord(app, as(AGENT), id);
     await expect(readRecord(app, as(AGENT), id)).rejects.toMatchObject({ status: 404 });
-    await expect(createRecord(app, as(AGENT), 'person', { emails: address })).rejects.toMatchObject(
-      { code: 'unique_conflict', details: { recordId: id } },
-    );
     await expect(
-      upsertRecord(app, as(AGENT), 'person', {
+      createRecord(app, as(AGENT), 'patient', { emails: address }),
+    ).rejects.toMatchObject({ code: 'unique_conflict', details: { recordId: id } });
+    await expect(
+      upsertRecord(app, as(AGENT), 'patient', {
         match: { emails: address },
         values: { jobTitle: 'x' },
         ifMissing: 'create',
@@ -567,8 +586,8 @@ describe('deleted and merged records', () => {
   });
 
   it('resolves a merged record ID to the surviving record', async () => {
-    const survivor = await createRecord(app, as(AGENT), 'person', { emails: email() });
-    const merged = await createRecord(app, as(AGENT), 'person', { emails: email() });
+    const survivor = await createRecord(app, as(AGENT), 'patient', { emails: email() });
+    const merged = await createRecord(app, as(AGENT), 'patient', { emails: email() });
     // Set a merge's outcome directly to test resolution.
     await db.owner`update records set merged_into_id = ${survivor.id}, deleted_at = now()
       where id = ${merged.id}`;
@@ -597,10 +616,10 @@ describe('row-level security', () => {
 
 describe('schema checks against existing records (3)', () => {
   it('fails to make a field unique while records share values, listing them', async () => {
-    const a = await createRecord(app, as(AGENT), 'person', { emails: email(), jobTitle: 'Twin' });
-    const b = await createRecord(app, as(AGENT), 'person', { emails: email(), jobTitle: 'Twin' });
+    const a = await createRecord(app, as(AGENT), 'patient', { emails: email(), jobTitle: 'Twin' });
+    const b = await createRecord(app, as(AGENT), 'patient', { emails: email(), jobTitle: 'Twin' });
     const result = await schemaChange([
-      { op: 'update_field', object: 'person', field: 'jobTitle', isUnique: true },
+      { op: 'update_field', object: 'patient', field: 'jobTitle', isUnique: true },
     ]);
     expect(result.status).toBe('failed');
     // Other tests' records share titles too; these two must be among them.
@@ -664,12 +683,12 @@ describe('schema checks against existing records (3)', () => {
 
 describe('errors', () => {
   it('names the unknown object and lists the real ones', async () => {
-    await expect(createRecord(app, as(AGENT), 'patient', {})).rejects.toMatchObject({
+    await expect(createRecord(app, as(AGENT), 'lead', {})).rejects.toMatchObject({
       status: 404,
-      details: { objects: expect.arrayContaining(['person', 'appointment']) },
+      details: { objects: expect.arrayContaining(['patient', 'appointment']) },
     });
     await expect(
-      createRecord(app, as(AGENT), 'people', { emails: email() }),
+      createRecord(app, as(AGENT), 'patients', { emails: email() }),
     ).resolves.toBeDefined();
     expect(AppError).toBeDefined();
   });

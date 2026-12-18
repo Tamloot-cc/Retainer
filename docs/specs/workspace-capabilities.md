@@ -1,9 +1,9 @@
 # Workspace capabilities across MCP, SDK, and CLI
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
-Status: **proposed**, 2026-12-01.
+Status: **built**, 2026-12-01 (#273).
 
 ## 1. Outcome
 

@@ -1,4 +1,10 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Modules</title>
+<meta name="claude:search" content="A parked design for modules in Retainer: optional features that would live in their own folders inside the server, with a switch per workspace. No module exists or is planned. The page explains the four places a feature can live (configuration, extension, module, standalone app), how to choose between them, why Dashboards and Jobs are core, and how the module system would work.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -352,13 +358,15 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
 .btn.ghost { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
 .step.agent { background: var(--surface); border: 1.5px solid var(--line); } .step.agent .who { color: var(--muted); }
 </style>
+</head>
+<body>
 
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · parked design · docs/specs/modules.md</span>
     <h1>Modules</h1>
-    <p class="lead">A module is a feature we build <b>inside</b> Retainer's server, kept in its own folders, so each workspace can switch it on or off, and we can delete it cleanly if the experiment fails.</p>
-    <p class="parked"><b>Parked on 2026-11-27.</b> No module is planned. Dashboards, which was going to be the first module, is a core feature like views and Routines (section 5). The design waits here for the first real experiment.</p>
+    <p class="parked"><b>Parked since 2026-11-27. Nothing here is built.</b> No module exists and none is planned. Dashboards was going to be the first one, and is now a core feature like views and Jobs (section 5). The design waits for the first real experiment. Sections 2 to 6 are still useful today: they say where a new feature should live.</p>
+    <p class="lead">The idea: a module is a feature built <b>inside</b> Retainer's server, kept in its own folders, so each workspace can switch it on or off, and it can be deleted cleanly if the experiment fails.</p>
     <nav class="map" aria-label="Sections">
       <a href="#picture">1. The picture</a>
       <a href="#levels">2. Four places</a>
@@ -385,11 +393,11 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <div class="box core">
           <b>The core</b>
           <small>Records, events, search, merge, the REST API and the MCP server. Always there. Never calls a model.</small>
-          <div class="row"><span class="pill">Views</span><span class="pill">Routines</span><span class="pill">Dashboards</span></div>
+          <div class="row"><span class="pill">Views</span><span class="pill">Jobs</span><span class="pill">Dashboards</span><span class="pill">Recording</span></div>
         </div>
         <div class="box mod" style="background:var(--surface)">
           <b>Modules</b>
-          <small>Extra features plugged into the core. Each has its own switch. None exists yet.</small>
+          <small>Extra features plugged into the core, each with its own switch. None exists.</small>
           <div class="mods">
             <div class="box mod" style="border-style:dashed"><b>CSV import</b><span class="toggle off"><i></i>maybe later</span></div>
             <div class="box mod" style="border-style:dashed"><b>Goals</b><span class="toggle off"><i></i>maybe later</span></div>
@@ -402,7 +410,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <div class="box ext">
           <b>Extensions</b>
           <small>Run in a sandbox. Talk to other services and call models. Write to Retainer through its API, like an agent does.</small>
-          <div class="row"><span class="pill ext">Gmail</span><span class="pill ext">Granola</span><span class="pill ext">Enrichment</span></div>
+          <div class="row"><span class="pill ext">Gmail</span><span class="pill ext">Granola</span><span class="pill ext">Exa enrichment</span></div>
         </div>
         <div class="box app">
           <b>Standalone apps</b>
@@ -411,7 +419,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         </div>
       </div>
     </div>
-    <p class="note">Configuration (schema, views, Routines) sits on top of all of this as workspace data. It needs no code at all.</p>
+    <p class="note">Configuration (schema, views, job plans) sits on top of all of this as workspace data. It needs no release.</p>
   </section>
 
   <section id="levels">
@@ -421,7 +429,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="rung cfg">
         <span class="n">1 · cheapest</span>
         <h3>Configuration</h3>
-        <p>Fields, views, templates and Routines. A workspace sets it up, no release.</p>
+        <p>Fields, views, templates and Jobs. A workspace sets it up, no release.</p>
         <p class="ask">Pick it when the data model and a rule are enough.</p>
         <p class="eg">Tags, lead scoring, "when a deal moves, create a task".</p>
       </div>
@@ -430,7 +438,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <h3>Extension</h3>
         <p>A sandboxed function. Brings data in from other services, or uses a model to work on it.</p>
         <p class="ask">Pick it when the feature talks to the outside world or needs AI.</p>
-        <p class="eg">Gmail, Granola, WhatsApp, enrichment.</p>
+        <p class="eg">Gmail, Granola, WhatsApp, Exa enrichment.</p>
       </div>
       <div class="rung mod">
         <span class="n">3</span>
@@ -454,7 +462,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
     <h2>They solve opposite problems</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="Inside Retainer's server, a module such as Dashboards reads and writes the database directly, in the same transaction as the core, and may not call outside services or models. Outside the server, an extension runs in a sandbox, calls outside services and the model proxy, and writes to Retainer through the REST API, which checks the access the workspace approved.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="Inside Retainer's server, a module such as Goals reads and writes the database directly, in the same transaction as the core, and may not call outside services or models. Outside the server, an extension runs in a sandbox, calls outside services and the model proxy, and writes to Retainer through the REST API, with the key it got when an admin installed it.">
         <defs>
           <marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="avm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-mod"/></marker>
@@ -496,7 +504,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <text x="692" y="288" text-anchor="middle" class="small">speech-to-text</text>
         <rect x="785" y="222" width="145" height="84" rx="10" class="b-iface"/>
         <text x="857" y="252" text-anchor="middle" class="bold">Model proxy</text>
-        <text x="857" y="272" text-anchor="middle" class="small">calls Claude for it,</text>
+        <text x="857" y="272" text-anchor="middle" class="small">calls a model for it,</text>
         <text x="857" y="288" text-anchor="middle" class="small">with a budget</text>
         <line x1="692" y1="182" x2="692" y2="220" class="arrow-ext" marker-end="url(#ave)"/>
         <line x1="857" y1="182" x2="857" y2="220" class="arrow-ext" marker-end="url(#ave)"/>
@@ -509,7 +517,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <span><i class="sw" style="background:var(--ext)"></i>Extension</span>
         <span><i class="sw" style="background:var(--core)"></i>Core</span>
       </div>
-      <figcaption>A module is trusted code inside the house. An extension is a guest that knocks on the API's door, and only gets in where the workspace approved it.</figcaption>
+      <figcaption>A module is trusted code inside the house. An extension is a guest that comes in through the API's door, after an admin installed it.</figcaption>
     </figure>
     <div class="motto">
       <div class="m"><b>Module</b>Retainer grows a new room: new screens, new data, new tools, inside the house.</div>
@@ -520,13 +528,13 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <thead><tr><th></th><th class="m">Module</th><th class="e">Extension</th></tr></thead>
         <tbody>
           <tr><th>Where it runs</th><td>Inside the server, with full access to the database</td><td>In a sandbox, out of the server</td></tr>
-          <tr><th>How it touches data</th><td>Directly, in the same database transaction as the core</td><td>Through the API, with only the access the workspace approved</td></tr>
+          <tr><th>How it touches data</th><td>Directly, in the same database transaction as the core</td><td>Through the API. Installing it opens the workspace's data to it</td></tr>
           <tr><th>Its own screens in the web app</th><td><span class="y">Yes</span>: pages, a sidebar item, blocks in the chat</td><td><span class="x">No</span>: settings and record buttons only</td></tr>
           <tr><th>Its own database tables</th><td><span class="y">Yes</span></td><td><span class="x">No</span>: it writes fields and records</td></tr>
           <tr><th>Tools for agents</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
           <tr><th>Talks to other services</th><td><span class="x">No</span></td><td><span class="y">Yes</span>, that's its main job</td></tr>
-          <tr><th>Calls a model</th><td><span class="x">No</span>. It hands that step to an extension or a Routine. Handing a task to the workspace agent is a plug point not built yet</td><td><span class="y">Yes</span>, through the model proxy</td></tr>
-          <tr><th>Who turns it on</th><td>The instance offers it, then a workspace admin switches it on</td><td>A workspace installs it and approves what it may do</td></tr>
+          <tr><th>Calls a model</th><td><span class="x">No</span>. It hands that step to an extension or a Job</td><td><span class="y">Yes</span>, through the model proxy</td></tr>
+          <tr><th>Who turns it on</th><td>The instance offers it, then a workspace admin switches it on</td><td>A workspace admin installs it in one click, after seeing whether it uses AI</td></tr>
           <tr><th>If it has a bug</th><td>It can hurt the whole server, so it gets the core's reviews and tests</td><td>Only its own run fails</td></tr>
           <tr><th>Removing it</th><td>Delete its folders. Its tables go; records it wrote stay</td><td>Uninstall. Records it wrote stay</td></tr>
         </tbody>
@@ -567,7 +575,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <span class="n">5</span>
         <div class="q"><b>It needs to be in the server at all.</b><small>Why: server code costs more to review and keep.</small></div>
         <span class="arr">no<br>→</span>
-        <div class="out"><b>Configuration</b><small>Tags, lead scoring, Routines</small></div>
+        <div class="out"><b>Configuration</b><small>Tags, lead scoring, follow-ups as Jobs</small></div>
       </div>
       <div class="pass">All five hold → a module.</div>
     </div>
@@ -576,14 +584,14 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="panel core">
         <h3>Knowledge goes in records <span class="tag core">core</span></h3>
         <p class="sub">What a module learns about a person, a company or a meeting is written as records, events and facts, through the core write path.</p>
-        <div class="chiplist core"><span>search</span><span><code>get_context</code></span><span>merge</span><span>delete</span><span>change feed</span><span>Routines</span></div>
+        <div class="chiplist core"><span>search</span><span><code>get_context</code></span><span>merge</span><span>delete</span><span>change feed</span><span>Jobs</span></div>
         <p class="sub">All of these work with no module code, and the knowledge stays if the module is removed.</p>
       </div>
       <div class="panel mod">
         <h3>Feature state goes in module tables <span class="tag mod">module</span></h3>
-        <p class="sub">A module's own tables hold display settings, job state and pointers. Nothing else.</p>
-        <div class="chiplist mod"><span>display settings</span><span>job state</span><span>pointers</span></div>
-        <p class="sub">Example, Recording: audio goes with the core's files, the transcript becomes the event's full text, and recording tables track upload parts, job state and their link to the event.</p>
+        <p class="sub">A module's own tables hold display settings, progress and pointers. Nothing else.</p>
+        <div class="chiplist mod"><span>display settings</span><span>progress</span><span>pointers</span></div>
+        <p class="sub">Example, Recording: audio goes with the core's files, the transcript becomes the event's full text, and recording tables track upload parts, progress and their link to the event.</p>
       </div>
     </div>
   </section>
@@ -593,7 +601,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
     <h2>Passing the tests means it can be a module, not that it should</h2>
     <div class="matrix">
       <table>
-        <thead><tr><th></th><th>Dashboards</th><th>Views</th><th>Routines</th></tr></thead>
+        <thead><tr><th></th><th>Dashboards</th><th>Views</th><th>Jobs</th></tr></thead>
         <tbody>
           <tr><th>It adds, doesn't change</th><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
           <tr><th>No outside calls or models</th><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td></tr>
@@ -607,7 +615,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       </table>
     </div>
     <h3 style="margin-top:8px">The piece all three share: describe it, see it, keep it</h3>
-    <p class="prose muted">All three are built in the chat today. The flow below comes from <code>docs/specs/chat-builds.md</code>. Each feature page's <b>New</b> button opens a chat that suggests what to build.</p>
+    <p class="prose muted">All three are built in the chat today. The flow below comes from <code>docs/specs/feature-builds.md</code>. Each feature page's <b>New</b> button opens a chat that explains the steps.</p>
     <div class="flow">
       <div class="step agent">
         <span class="who">Person</span>
@@ -623,27 +631,27 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="arr" aria-hidden="true">→</div>
       <div class="step core">
         <span class="who">In the chat</span>
-        <h3>3. See it live</h3>
-        <ul><li>Real rows, real numbers</li><li>"Change X" revises it in place</li><li>Nothing is saved yet</li></ul>
+        <h3>3. See the draft</h3>
+        <ul><li>Real rows and numbers, or what a job may do</li><li>"Change X" revises it in place</li><li>Nothing is kept yet</li></ul>
       </div>
     </div>
     <div class="keep">
       <div class="box core"><b>A view</b><small>Only reads, and it's yours.</small><span class="btn">Save</span></div>
       <div class="box core"><b>A dashboard</b><small>Only reads, can be shared.</small><span class="btn">Pin</span></div>
-      <div class="box core"><b>A routine</b><small>Writes data and runs on its own, so an admin approves it after a dry run.</small><span class="btn ghost">Propose → Approve</span></div>
+      <div class="box core"><b>A shared automation</b><small>Writes, sends and runs by itself, so an editor or admin reviews it first.</small><span class="btn ghost">Review → Publish</span></div>
     </div>
-    <p class="note">These shared pieces must be in the core, because views and Routines are core and the core never imports a module. As a module, Dashboards would hold half of a feature whose other half is core. And a module system with one module is mostly overhead. The shared design is written (<code>docs/specs/chat-builds.md</code>), and dashboards, views and Routines are all built in the chat.</p>
+    <p class="note">These shared pieces must be in the core, because views and Jobs are core and the core would never import a module. As a module, Dashboards would hold half of a feature whose other half is core. And a module system with one module is mostly overhead.</p>
   </section>
 
   <section id="recording">
     <span class="eyebrow">6 · Example: Recording</span>
     <h2>Native recording turns audio into an event</h2>
-    <p class="prose">Recording shipped as a built-in feature. The web app and the recording worker share the file, event and permission rules already used by Retainer.</p>
+    <p class="prose">Recording is a built-in feature, not a module or an extension. It uses the file, event and permission rules Retainer already has.</p>
     <div class="flow">
       <div class="step core">
-        <span class="who">Browser</span>
+        <span class="who">Browser or desktop recorder</span>
         <h3>1. Record or upload</h3>
-        <p class="why">With recording enabled, a member captures audio or selects a file. The browser uploads numbered parts to file storage.</p>
+        <p class="why">With recording enabled, a member captures audio or selects a file. It goes to file storage in numbered parts.</p>
       </div>
       <div class="arr" aria-hidden="true">→</div>
       <div class="step core">
@@ -655,7 +663,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="step core">
         <span class="who">Event</span>
         <h3>3. Save and read</h3>
-        <p class="why">The worker logs an event as the recording owner. Its full text holds the transcript for search and agents. Audio playback follows workspace retention.</p>
+        <p class="why">The worker logs an event as the recording owner. Its full text holds the transcript for search and agents. AI notes can be added to it. Audio playback follows workspace retention.</p>
       </div>
     </div>
     <p class="note">An external recorder can still supply its own transcript through a source extension. Granola is an example. See <code>docs/specs/recording.md</code> for the native pipeline.</p>
@@ -664,7 +672,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
   <section id="anatomy">
     <span class="eyebrow">7 · What it's made of</span>
     <h2>Up to three folders, all named after the module</h2>
-    <p class="note">Sections 7 to 12 use Dashboards as the example module, as the spec does, because that example is complete. Read it as "the first module, whichever it is".</p>
+    <p class="note"><b>From here on, everything is a proposal.</b> There is no registry, no <code>RETAINER_MODULES</code> setting and no Experiments page today. Sections 7 to 12 use Dashboards as the example, because that example is complete. Read it as "the first module, whichever it is".</p>
     <div class="folders">
       <div class="folder">
         <div class="top"><span class="lic">SERVER · AGPL · always</span><code>packages/server/src/modules/dashboards/</code></div>
@@ -716,7 +724,7 @@ data-tools.ts  tool descriptions</code></pre>
         <text x="24" y="32" class="zlabel">INTERFACES</text>
         <rect x="28" y="48" width="164" height="46" rx="8" class="b-iface"/><text x="110" y="70" text-anchor="middle">REST API</text><text x="110" y="86" text-anchor="middle" class="small">api/app.ts</text>
         <rect x="28" y="104" width="164" height="46" rx="8" class="b-iface"/><text x="110" y="126" text-anchor="middle">MCP server</text><text x="110" y="142" text-anchor="middle" class="small">mcp/server.ts</text>
-        <rect x="28" y="160" width="164" height="46" rx="8" class="b-iface"/><text x="110" y="182" text-anchor="middle">Worker</text><text x="110" y="198" text-anchor="middle" class="small">jobs, later</text>
+        <rect x="28" y="160" width="164" height="46" rx="8" class="b-iface"/><text x="110" y="182" text-anchor="middle">Worker</text><text x="110" y="198" text-anchor="middle" class="small">module work, later</text>
         <rect x="28" y="216" width="164" height="66" rx="8" class="b-iface"/><text x="110" y="238" text-anchor="middle">Web app</text><text x="110" y="254" text-anchor="middle" class="small">routes · sidebar</text><text x="110" y="270" text-anchor="middle" class="small">chat blocks</text>
 
         <rect x="290" y="80" width="200" height="160" rx="12" class="b-swfill"/>
@@ -737,7 +745,7 @@ data-tools.ts  tool descriptions</code></pre>
         <rect x="596" y="136" width="174" height="24" rx="6" class="b-mod"/><text x="683" y="152" text-anchor="middle" class="small">routes · /v1/dashboards</text>
         <rect x="596" y="166" width="174" height="24" rx="6" class="b-mod"/><text x="683" y="182" text-anchor="middle" class="small">tool · check_dashboard</text>
         <rect x="596" y="196" width="174" height="24" rx="6" class="b-mod"/><text x="683" y="212" text-anchor="middle" class="small">guide · chat context line</text>
-        <rect x="596" y="226" width="174" height="24" rx="6" class="b-mod"/><text x="683" y="242" text-anchor="middle" class="small">screens · sidebar · renderer</text>
+        <rect x="596" y="226" width="174" height="24" rx="6" class="b-mod"/><text x="683" y="242" text-anchor="middle" class="small">screens · sidebar · card</text>
         <text x="683" y="270" text-anchor="middle" class="small">server · web · shared</text>
 
         <rect x="804" y="48" width="130" height="70" rx="10" class="b-maybe"/>
@@ -766,7 +774,7 @@ data-tools.ts  tool descriptions</code></pre>
         <text x="498" y="150" class="small">calls modules</text>
         <text x="498" y="176" class="small">that are on</text>
         <line x1="683" y1="284" x2="683" y2="338" class="arrow-mod" marker-end="url(#a1m)"/>
-        <text x="692" y="316" class="small" style="fill:var(--mod-ink)">uses the core: writes records the normal way</text>
+        <text x="692" y="316" class="small" style="fill:var(--mod-ink)">writes records the normal way</text>
         <path d="M440,338 L440,300 Q440,290 450,290 L558,290" class="arrow-bad" marker-end="url(#a1b)"/>
         <text x="448" y="324" class="small badink">✕ never imports</text>
       </svg>
@@ -789,7 +797,7 @@ data-tools.ts  tool descriptions</code></pre>
         <rect x="20" y="40" width="170" height="80" rx="10" class="b-mod"/>
         <text x="105" y="66" text-anchor="middle" class="mono">modules/index.ts</text>
         <text x="105" y="86" text-anchor="middle" class="small">[dashboards]</text>
-        <text x="105" y="104" text-anchor="middle" class="small">the only import of a module</text>
+        <text x="105" y="104" text-anchor="middle" class="small">the only module import</text>
         <rect x="20" y="150" width="170" height="64" rx="10" class="b-maybe"/>
         <text x="105" y="176" text-anchor="middle">Tests</text>
         <text x="105" y="196" text-anchor="middle" class="small">a fixture module, or none</text>
@@ -807,13 +815,13 @@ data-tools.ts  tool descriptions</code></pre>
 
         <rect x="540" y="20" width="400" height="60" rx="10" class="b-iface"/>
         <text x="556" y="44" class="mono">api/app.ts</text>
-        <text x="556" y="64" class="small">mounts declared routes once · auth, scope, switch, restricted mode</text>
+        <text x="556" y="64" class="small">mounts routes once · checks auth, scope and switch</text>
         <rect x="540" y="92" width="400" height="60" rx="10" class="b-iface"/>
         <text x="556" y="116" class="mono">mcp/server.ts</text>
-        <text x="556" y="136" class="small">registry.tools(caller) after the core tools · one server per caller</text>
+        <text x="556" y="136" class="small">registry.tools(caller), after the core tools</text>
         <rect x="540" y="164" width="400" height="60" rx="10" class="b-iface"/>
         <text x="556" y="188" class="mono">worker</text>
-        <text x="556" y="208" class="small">takes the registry as an option · runs module jobs, later</text>
+        <text x="556" y="208" class="small">takes the registry as an option · runs module work, later</text>
 
         <path d="M460,100 C500,100 500,50 538,50" class="arrow-sw" marker-end="url(#a4s)"/>
         <line x1="460" y1="122" x2="538" y2="122" class="arrow-sw" marker-end="url(#a4s)"/>
@@ -836,7 +844,7 @@ data-tools.ts  tool descriptions</code></pre>
     <h2>Modules sit between the core and the interfaces</h2>
     <div class="two">
       <figure class="figure">
-        <svg viewBox="0 0 440 340" role="img" aria-label="Layer stack, top to bottom: interfaces (API, MCP, worker), modules (new), admin (schema engine, workspaces), features, core. Modules import the layers below them. Interfaces reach modules only through the registry. A module never imports another module or an interface.">
+        <svg viewBox="0 0 440 340" role="img" aria-label="Layer stack, top to bottom: interfaces (API, MCP, worker), modules (proposed), admin (schema engine, workspaces), features, core. Modules import the layers below them. Interfaces reach modules only through the registry. A module never imports another module or an interface.">
           <defs>
             <marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-mod"/></marker>
             <marker id="a5s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-sw"/></marker>
@@ -844,7 +852,7 @@ data-tools.ts  tool descriptions</code></pre>
           <rect x="20" y="14" width="300" height="50" rx="8" class="b-iface"/>
           <text x="36" y="36" class="bold">interfaces</text><text x="36" y="54" class="small">API, MCP, worker</text>
           <rect x="20" y="84" width="300" height="70" rx="8" class="b-modfill"/>
-          <text x="36" y="106" class="modink">modules</text><text x="270" y="106" text-anchor="end" class="tag" style="font-size:10px;fill:var(--mod-ink)">NEW</text>
+          <text x="36" y="106" class="modink">modules</text><text x="270" y="106" text-anchor="end" class="tag" style="font-size:10px;fill:var(--mod-ink)">PROPOSED</text>
           <rect x="36" y="116" width="120" height="26" rx="6" class="b-mod"/><text x="96" y="133" text-anchor="middle" class="small">dashboards/</text>
           <rect x="166" y="116" width="120" height="26" rx="6" class="b-maybe"/><text x="226" y="133" text-anchor="middle" class="small">next/</text>
           <rect x="20" y="174" width="300" height="44" rx="8" class="b-core"/>
@@ -863,7 +871,7 @@ data-tools.ts  tool descriptions</code></pre>
           <text x="364" y="228" class="small" style="fill:var(--mod-ink)">below</text>
           <text x="160" y="160" text-anchor="middle" class="small badink">✕ module → module</text>
         </svg>
-        <figcaption><code>pnpm lint</code> checks these rules on every change.</figcaption>
+        <figcaption><code>pnpm lint</code> checks the layers that exist today, and would check this one too.</figcaption>
       </figure>
       <div class="panel">
         <h3>Three import rules</h3>
@@ -971,8 +979,8 @@ data-tools.ts  tool descriptions</code></pre>
 
         <rect x="530" y="14" width="410" height="80" rx="10" class="b-good"/>
         <text x="546" y="38" class="goodink">Graduate · alwaysOn: true</text>
-        <text x="546" y="58" class="small">On in every workspace that has what it requires; leaves Experiments.</text>
-        <text x="546" y="74" class="small">Folders stay. Routes join the API promise, the SDK, rest-api.md;</text>
+        <text x="546" y="58" class="small">On in every workspace; leaves Experiments.</text>
+        <text x="546" y="74" class="small">Folders stay. Routes join the stable API and the SDK;</text>
         <text x="546" y="88" class="small">ARCHITECTURE.md and FRONTEND.md describe it.</text>
 
         <rect x="530" y="130" width="190" height="96" rx="10" class="b-sw"/>
@@ -1013,7 +1021,7 @@ data-tools.ts  tool descriptions</code></pre>
         <text x="24" y="32" class="zlabel">CORE · STAYS IF REMOVED</text>
         <rect x="28" y="48" width="264" height="60" rx="8" class="b-core"/>
         <text x="42" y="72" class="mono">aggregate_records</text>
-        <text x="42" y="92" class="small">MCP tool; joins the agent's fixed read tools</text>
+        <text x="42" y="92" class="small">an MCP tool every agent has</text>
         <rect x="28" y="118" width="264" height="60" rx="8" class="b-core"/>
         <text x="42" y="142">Group by date and relation</text>
         <text x="42" y="162" class="small">serves views and every agent</text>
@@ -1067,13 +1075,16 @@ data-tools.ts  tool descriptions</code></pre>
       </div>
       <div class="panel">
         <h3>Built later, by the module that needs it</h3>
-        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders</small></span><span style="border-style:dashed">Background jobs <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Routines</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
+        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders</small></span><span style="border-style:dashed">Background work <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Jobs</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
         <p class="sub">Each one is added in its own reviewed PR, and goes away again with the last module that uses it.</p>
       </div>
     </div>
   </section>
 
   <footer>
-    <span>Full design, with code shapes, decisions and tests: <code>docs/specs/modules.md</code>. Dashboards: <code>docs/specs/dashboards.md</code>. Building in the chat: <code>docs/specs/chat-builds.md</code>. The four places: <code>docs/research/extension-levels.md</code>.</span>
+    <span>Full design, with code shapes, decisions and tests: <code>docs/specs/modules.md</code>. Dashboards: <code>docs/specs/dashboards.md</code>. Building in the chat: <code>docs/specs/feature-builds.md</code>. The four places: <code>docs/research/extension-levels.md</code>.</span>
+    <span>Checked against the code on main on 2026-12-17.</span>
   </footer>
 </main>
+</body>
+</html>

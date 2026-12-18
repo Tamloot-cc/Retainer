@@ -98,15 +98,24 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await expect(page.getByRole('dialog').getByText('Search', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(accountButton).toBeFocused();
-  await accountButton.click();
-  await menu.getByRole('menuitem', { name: /Workspace settings.*Ana Sales/ }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL(/\/settings/);
-  const settingsSections = page.getByRole('navigation', { name: 'Sections' });
+  const settingsSections = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
     'aria-current',
     'page',
   );
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).toBeVisible();
+  const title = page.getByRole('heading', { name: 'Settings', exact: true });
+  const tabsPosition = await settingsSections.boundingBox();
+  for (const name of ['Schema', 'Extensions', 'Workspace']) {
+    const tab = settingsSections.getByRole('button', { name, exact: true });
+    await tab.press('Enter');
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    await expect(tab).toBeFocused();
+    await expect(title).toBeVisible();
+    expect(await settingsSections.boundingBox()).toEqual(tabsPosition);
+  }
   await expect(settingsSections.getByRole('button', { name: 'Organization' })).not.toBeVisible();
   await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
   const workspaceName = page.getByLabel('Workspace name');
@@ -170,7 +179,7 @@ test('an invited person accepts with the link and gets the role they were given'
 
   // The old Members link still opens the member list for editors.
   await ben.goto(`${workspaceUrl}settings?tab=members`);
-  const settingsSections = ben.getByRole('navigation', { name: 'Sections' });
+  const settingsSections = ben.getByRole('navigation', { name: 'Settings sections' });
   await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -182,10 +191,19 @@ test('an invited person accepts with the link and gets the role they were given'
   // The owner downgrades Ben; it applies at his next request.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Organization', exact: true })).toBeVisible();
-  const ownerSections = page.getByRole('navigation', { name: 'Sections' });
+  const ownerSections = page.getByRole('navigation', { name: 'Settings sections' });
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 900 });
-  await expect(ownerSections.getByRole('button')).toHaveCount(5);
+  for (const name of [
+    'Workspace',
+    'Memory',
+    'Connections',
+    'Recording',
+    'Schema',
+    'Extensions',
+    'Organization',
+  ])
+    await expect(ownerSections.getByRole('button', { name, exact: true })).toBeVisible();
   await expect
     .poll(() => ownerSections.evaluate((nav) => nav.scrollWidth - nav.clientWidth))
     .toBe(0);

@@ -1,16 +1,16 @@
 # Extension tools: spec
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
-Status: **proposal**, 2026-11-19. Not accepted and not built. Extracted from
-the routines spec (routines.md (retired), §8 there), which is its first
-caller. The rules for how a routine calls a tool stay in that spec.
+Status: **built**, 2026-11-20 (#128). Chat, Jobs and voice agents call these
+tools today. It was extracted from the routines spec (retired), its first
+caller; [jobs.md](jobs.md) §9 and §10 say how a job calls one.
 
 Builds on the extension platform in [extensions.md](extensions.md), model calls
-in [extensions-model-calls.md](extensions-model-calls.md) and the two-step
-install in [extensions-configure.md](extensions-configure.md). If accepted it
-amends `extensions.md`:
+in [extensions-model-calls.md](extensions-model-calls.md) and suggestions
+in [extensions-configure.md](extensions-configure.md). It
+amended `extensions.md`:
 
 - §5: a new `tool` trigger. §5 already reserves it as "a new capability, not
   an unknown kind silently accepted today".

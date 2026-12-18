@@ -1,5 +1,6 @@
 import type { JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { requestHash } from '../idempotency.js';
 import { jobClock } from './state.js';
 import {
   type JobAuthority,
@@ -160,6 +161,31 @@ export async function planPrevious(
 export function movedAuthority(old: JobAuthority, version: JobVersion): JobAuthority | null {
   const grant = version.grant_ceiling;
   const named = grant.triggerMember;
+  if (old.trigger && named?.userId !== old.principalUserId) return null;
+  if (
+    !old.trigger &&
+    version.approved_by?.id !== old.principalUserId &&
+    ((old.fence &&
+      (!grant.fence ||
+        grant.fence.family.some((key) => !old.fence?.family.includes(key)) ||
+        (grant.fence.calendarEntryField !== undefined &&
+          grant.fence.calendarEntryField !== old.fence.calendarEntryField))) ||
+      (grant.model && !old.model) ||
+      (grant.calendar && !old.calendar) ||
+      (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||
+      (grant.messages && requestHash(grant.messages) !== requestHash(old.messages ?? null)) ||
+      grant.records.some(
+        (op) =>
+          !old.records.some(
+            (before) =>
+              before.objectTypeId === op.objectTypeId && before.operation === op.operation,
+          ),
+      ) ||
+      grant.tools.some(
+        (tool) => !old.tools.some((before) => requestHash(tool) === requestHash(before)),
+      ))
+  )
+    return null;
   const accounts =
     old.trigger && named?.userId === old.principalUserId
       ? named.accounts
@@ -168,10 +194,11 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  const { calendar: _calendar, calls: _calls, messages: _messages, ...kept } = old;
+  const { calendar: _calendar, calls: _calls, messages: _messages, fence: _fence, ...kept } = old;
   return {
     ...kept,
     records: grant.records,
+    ...(grant.fence ? { fence: grant.fence } : {}),
     model: grant.model,
     ...(grant.calendar ? { calendar: true as const } : {}),
     ...(grant.calls ? { calls: grant.calls } : {}),

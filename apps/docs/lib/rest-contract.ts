@@ -1367,6 +1367,10 @@ endpoint({
       enum: ['all', 'attention', 'active', 'completed', 'setups'],
       default: 'all',
     }),
+    query('view', 'Select a workspace list view. This takes precedence over filter.', {
+      type: 'string',
+      enum: ['active', 'attention', 'completed', 'paused', 'archived', 'off'],
+    }),
     query(
       'q',
       'Literal, case-insensitive search over visible titles, descriptions and record labels.',
@@ -1409,7 +1413,8 @@ endpoint({
     'Returns the permitted component details and revision for an edit. The Voice usage list accepts a cursor.',
   parameters: [
     query('cursor', 'Continue reading Voice dependencies.', text),
-    query('limit', 'Maximum Voice uses per page.', bound(1, 100, 30)),
+    query('historyCursor', 'Continue reading changes prepared by this member.', text),
+    query('limit', 'Maximum items per page.', bound(1, 100, 30)),
   ],
   response: { schema: ref('AutomationDetail') },
 });
@@ -1430,12 +1435,48 @@ endpoint({
   method: 'post',
   path: '/v1/automations/prepare',
   operationId: 'prepare-automation',
-  summary: 'Prepare an exact automation review',
+  summary: 'Prepare or apply an automation',
   security: jobAuthorSecurity,
   access: 'write',
   description:
-    'Creates or continues a durable typed request. Retry a lost response using the original idempotencyKey and identical body. A browser review controls customer-facing activation.',
+    'Creates or continues a typed request. No-new-power changes apply after validation. New power needs the returned decision. Retry with the original idempotencyKey and identical body.',
   response: { status: 202, schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/changes',
+  operationId: 'request-automation-change',
+  summary: 'Apply a scoped automation change',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Reversible changes apply immediately and return an undo reference when available. Permanent deletion and discarding captured work require an exact decision.',
+  response: { status: 202, schema: ref('AutomationStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/decision',
+  operationId: 'decide-automation-change',
+  summary: 'Decide an exact automation change',
+  security: jobBrowserSecurity,
+  access: 'write',
+  description:
+    'Requires a signed-in member in the browser and the exact reviewed impact and choices. An identical retry returns its durable receipt.',
+  response: { schema: ref('AutomationChangeReceipt') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/undo',
+  operationId: 'undo-automation-change',
+  summary: 'Undo an applied automation change',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Restores the preceding version or configuration when still current. Completed effects remain. An identical retry is safe.',
+  response: { schema: ref('AutomationUndoResult') },
 });
 endpoint({
   tag: 'Jobs',
@@ -1506,13 +1547,48 @@ endpoint({
 endpoint({
   tag: 'Jobs',
   method: 'post',
-  path: '/v1/job-drafts/{draftId}/approve',
-  operationId: 'approve-job-draft',
-  summary: 'Approve the exact shared Job version',
-  access: 'admin',
+  path: '/v1/job-drafts/{draftId}/publish',
+  operationId: 'publish-job-draft',
+  summary: 'Publish the exact shared Job and its reviewed rules',
+  access: 'write',
   security: jobBrowserSecurity,
   description:
-    'Requires current admin authority in a browser session and any named member’s consent.',
+    'An Editor or Admin publishes a validated draft. An account owner can confirm their own access using the review digest. A routing replacement needs a decision about pending work.',
+  request: { example: {} },
+  response: { schema: object({ versionId: id }) },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/access',
+  operationId: 'decide-job-draft-access',
+  summary: 'Request access or decline a request',
+  access: 'write',
+  security: jobBrowserSecurity,
+  request: { example: { action: 'request' } },
+  response: { schema: object({ status: { type: 'string', enum: ['requested', 'declined'] } }) },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-plans/{planId}/versions/{versionId}/restore',
+  operationId: 'restore-job-plan-version',
+  summary: 'Prepare a previous shared version for publication',
+  access: 'write',
+  security: jobBrowserSecurity,
+  parameters: [idempotency],
+  request: { example: { baseVersionId: '123e4567-e89b-12d3-a456-426614174000' } },
+  response: { status: 202, schema: ref('JobDraftReference') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/approve',
+  operationId: 'approve-job-draft',
+  summary: 'Approve a shared Job through an existing review',
+  access: 'write',
+  security: jobBrowserSecurity,
+  description: 'Existing review path. Use Publish for a draft and its start rules in one decision.',
   request: { example: {} },
   response: { schema: object({ versionId: id }) },
   additionalResponses: {

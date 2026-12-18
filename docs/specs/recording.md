@@ -1,8 +1,8 @@
 # Recording and transcription: spec
 
-Status: **built** in the first pull request (§16.3), 2026-12-02, apart
-from sign-in for private clients (§10.2), the hand-over from Recall (§14)
-and text during the meeting (§6.4). §18 lists what the build changed or
+Status: **built**. The first pull request (§16.3) shipped on 2026-12-02
+(#280), and sign-in for private clients (§10.2) and the hand-over from Recall
+(§14) on 2026-12-05 (#311). Text during the meeting (§6.4) is not built. §18 lists what the build changed or
 added. The live run against ElevenLabs on the hosted service is still to do.
 Section 2 lists what the product owner decided and what this spec proposed.
 Revised the same day after a comparison
@@ -23,7 +23,7 @@ provider is saved before it is sent (§6.2), the player takes its length from
 the recording (§12), and the open questions on seeking and on routines are
 narrower (§17).
 
-If accepted, these documents change:
+It changed these documents:
 
 - `ARCHITECTURE.md`:
   - 1.3, memory: two new tables, and the event a recording becomes (here §4
@@ -587,8 +587,8 @@ A calendar entry is a meeting that is planned; the event is the meeting that
 happened. A recording of a scheduled meeting names its entry, at the start
 or when it is sealed. The web recorder and the private clients offer the
 entries the member takes part in that are on now.
-The offer includes first meetings with guests unknown to Retainer. Private
-events, solo items and busy-only sources offer no entry or meeting details.
+The offer includes first meetings with guests unknown to Retainer. Busy-only
+sources offer no entry or meeting details.
 Companion uses its consented member schedule and sends the entry's ID.
 
 

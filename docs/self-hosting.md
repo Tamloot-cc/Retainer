@@ -9,7 +9,7 @@ git clone https://github.com/Tamloot-cc/Retainer.git
 cd Retainer
 docker compose -f docker/compose.yml up --build -d
 curl localhost:8787/health
-# {"status":"ok","version":"0.1.0","database":"ok"}
+# {"status":"ok","version":"…","database":"ok"}
 ```
 
 On startup, Retainer applies pending migrations, then starts the server. On first boot it creates `Default` and prints its admin API key once.
@@ -121,7 +121,7 @@ Add `docker/compose.voice.yml` alongside `docker/compose.yml` and
 | `RETAINER_VOICE_RUNTIME_SECRET`  | A shared secret of at least 32 characters        |
 | `RETAINER_VOICE_PUBLIC_ORIGIN`   | Public HTTPS origin for the voice service       |
 | `RETAINER_VOICE_ALLOWED_ORIGINS` | Comma-separated API/web origins for previews    |
-| `RETAINER_VOICE_MODEL`           | `openai/gpt-live-1.1`                           |
+| `RETAINER_VOICE_MODEL`           | `openai/gpt-live-1.2`                           |
 | `OPENAI_API_KEY`                 | Key used by the voice container                 |
 | `RETAINER_TWILIO_ACCOUNT_SID`     | SID of the Twilio account that holds the number |
 | `RETAINER_TWILIO_AUTH_TOKEN`      | Auth Token for that account                    |
@@ -130,7 +130,7 @@ On the public voice origin, proxy `/browser` and `/twilio` to the voice
 container. Preserve the WebSocket upgrade and forward `X-Twilio-Signature`
 on `/twilio`. The incoming call webhook goes to the API origin.
 
-Once a workspace admin publishes a voice agent, use Twilio Console to
+Once a workspace editor or admin publishes a voice agent, use Twilio Console to
 select a voice-capable number in your account and set **A call comes in**
 to **Webhook**, **HTTP POST**, and
 `https://retainer.example/voice-agents/hooks/twilio/call`. Substitute

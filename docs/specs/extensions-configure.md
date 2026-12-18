@@ -20,7 +20,7 @@ checked when the manifest is validated:
 - Its `scopes` must be `['read']`, and the release must include `read`.
   It cannot declare mapped writes or use connection-level secrets. Declared
   installation secrets are allowed. A configure handler that declares
-  `uses: ['model']` can call the model when workspace AI is on.
+  `uses: ['model']` can call the model when its installation grants it.
 - Its timeout follows §9.1 (120 s default, 300 s maximum). The admin is waiting,
   so a bundle should aim for well under a minute.
 - A release with a `configure` function must declare at least one thing it can
@@ -111,4 +111,4 @@ advances the revision and queues setup for a workspace extension. Dismissing a
 destination preserves existing workspace data.
 
 See the [extension access spec](extensions-simple-access.md) for lifecycle,
-workspace AI consent and concurrency rules.
+AI access disclosure and upgrade review rules.

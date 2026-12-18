@@ -1,4 +1,10 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Dashboards</title>
+<meta name="claude:search" content="A visual explainer of dashboards in Retainer. A person asks the agent in plain words, sees a live draft and pins it. The page shows the short program behind a dashboard, where it runs, the parts it can use, the two reads that feed it, how renames and sharing work, the draft card shared with views and automations, and the limits.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -173,9 +179,6 @@ svg .glyph-line { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; 
 .slot { display: flex; flex-direction: column; gap: 8px; }
 .slot .rowx { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .slot .rowx b { font-size: 0.9rem; }
-.when { font-size: 0.68rem; font-weight: 700; border-radius: 999px; padding: 0 8px; border: 1.5px solid; margin-left: 6px; white-space: nowrap; }
-.when.now { color: var(--good); border-color: var(--good); }
-.when.later { color: var(--muted); border-color: var(--line); }
 
 /* limits */
 .limits { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
@@ -203,14 +206,16 @@ svg .glyph-line { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; 
 footer { font-size: 0.82rem; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
 </style>
+</head>
+<body>
 
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · dashboards · docs/specs/dashboards.md</span>
     <h1>Dashboards</h1>
-    <p class="lead">Ask the agent for a dashboard in plain words. It draws one live in the chat, and you pin it to keep it. A core feature, beside views and Routines.</p>
-    <p class="lead"><b>New dashboard</b> on the Dashboards page, and <b>Open chat</b> on its empty state, open a starter chat (<code>/chat?new=dashboard</code>). It says how building works and offers one prompt: “Suggest a few dashboards I could build from this workspace’s data.”</p>
-    <span class="status">Shipped in #212 · live since 2026-11-27</span>
+    <p class="lead">Ask the agent for a dashboard in plain words. It draws one live in the chat, and you pin it to keep it. A core feature, beside views and automations.</p>
+    <p class="lead"><b>New dashboard</b> opens a chat that explains the steps and creates nothing yet. Describe what you want, or ask for ideas. An agent connected over MCP can draft one too, and gives you a link to review it.</p>
+    <span class="status">Built · matches the code on main, 2026-12-17</span>
     <nav class="map" aria-label="Sections">
       <a href="#glance">1. At a glance</a>
       <a href="#program">2. A short program</a>
@@ -232,7 +237,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>The agent writes it once. After that, no model is involved.</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 260" role="img" aria-label="A person asks for a dashboard in plain words. The agent reads the guide, tries its queries, checks its program and answers with a short program. The chat draws the program live, and a follow-up message changes it in place. Pin saves the program, never the numbers. When the dashboard is opened later, its queries run in the browser and no model is called.">
+      <svg viewBox="0 0 960 260" role="img" aria-label="A person asks for a dashboard in plain words. The agent reads the guide, tries its queries, and prepares a checked draft. The chat draws the draft with live data, and a follow-up message changes it in place. Pin saves the program, never the numbers. When the dashboard is opened later, its queries run in the browser and no model is called.">
         <defs>
           <marker id="ad1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -245,11 +250,11 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="301" y="118" text-anchor="middle" class="small">writes a short program</text>
         <text x="301" y="164" text-anchor="middle" class="small">reads the guide</text>
         <text x="301" y="180" text-anchor="middle" class="small">tries its queries</text>
-        <text x="301" y="196" text-anchor="middle" class="small">checks the program</text>
+        <text x="301" y="196" text-anchor="middle" class="small">prepares a checked draft</text>
 
         <rect x="446" y="64" width="170" height="76" rx="10" class="b-ext"/>
         <text x="531" y="98" text-anchor="middle">Chat</text>
-        <text x="531" y="118" text-anchor="middle" class="small">draws it live</text>
+        <text x="531" y="118" text-anchor="middle" class="small">draws it with live data</text>
         <text x="531" y="164" text-anchor="middle" class="small">“show the amount instead”</text>
         <text x="531" y="180" text-anchor="middle" class="small">changes it in place</text>
 
@@ -264,7 +269,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <line x1="158" y1="102" x2="214" y2="102" class="arrow" marker-end="url(#ad1)"/>
         <text x="186" y="50" text-anchor="middle" class="small">“deals by stage…”</text>
         <line x1="388" y1="102" x2="444" y2="102" class="arrow" marker-end="url(#ad1)"/>
-        <text x="416" y="50" text-anchor="middle" class="small">program</text>
+        <text x="416" y="50" text-anchor="middle" class="small">draft</text>
         <line x1="618" y1="102" x2="674" y2="102" class="arrow" marker-end="url(#ad1)"/>
         <text x="646" y="50" text-anchor="middle" class="small">Pin</text>
         <line x1="810" y1="142" x2="810" y2="180" class="arrow" marker-end="url(#ad1)"/>
@@ -356,55 +361,53 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- 3 -->
   <section id="runs">
     <span class="eyebrow">3 · Where it runs</span>
-    <h2>The agent writes, the browser draws, the API checks and stores</h2>
+    <h2>The agent writes, the API checks and stores, the browser draws</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 380" role="img" aria-label="Three places. The agent runtime writes the program, tries its queries through the API as the person, and checks the program with check_dashboard before answering; it never saves. The viewer's browser draws the program as it streams, runs each query through the API as the viewer, and saves through the API on Pin or Update. Retainer's API serves the reads, checks a program, and on save checks it again and stores it by field key.">
+      <svg viewBox="0 0 960 300" role="img" aria-label="Three places. The agent runtime tries its queries through the API as the person, then sends its program to prepare_build, which checks it and stores a draft; the agent never saves a dashboard. The viewer's browser draws the draft, runs each query through the API as the viewer, and saves through the API on Pin or Update. On save, Retainer's API checks the program again and stores it by field key.">
         <defs>
           <marker id="ad3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
-        <rect x="16" y="16" width="280" height="348" rx="12" class="z-key"/>
+        <rect x="16" y="16" width="280" height="268" rx="12" class="z-key"/>
         <text x="30" y="40" class="zlabel">AGENT RUNTIME</text>
-        <rect x="340" y="16" width="280" height="348" rx="12" class="z-trusted"/>
+        <rect x="340" y="16" width="280" height="268" rx="12" class="z-trusted"/>
         <text x="354" y="40" class="zlabel">RETAINER'S API</text>
-        <rect x="664" y="16" width="280" height="348" rx="12" class="z-ext"/>
+        <rect x="664" y="16" width="280" height="268" rx="12" class="z-ext"/>
         <text x="678" y="40" class="zlabel">THE VIEWER'S BROWSER</text>
 
         <rect x="36" y="58" width="240" height="50" rx="8" class="b-key"/>
-        <text x="156" y="88" text-anchor="middle">Writes the program</text>
+        <text x="156" y="88" text-anchor="middle">Tries its queries</text>
+        <rect x="360" y="58" width="240" height="50" rx="8" class="b-trusted"/>
+        <text x="480" y="88" text-anchor="middle">Reads: query · aggregate</text>
         <rect x="684" y="58" width="240" height="50" rx="8" class="b-ext"/>
-        <text x="804" y="88" text-anchor="middle">Draws it as it streams</text>
-        <line x1="278" y1="83" x2="682" y2="83" class="arrow" marker-end="url(#ad3)"/>
-        <text x="480" y="74" text-anchor="middle" class="small">the program, streamed into the chat</text>
+        <text x="804" y="88" text-anchor="middle">Runs each query</text>
+        <line x1="278" y1="83" x2="358" y2="83" class="arrow" marker-end="url(#ad3)"/>
+        <text x="318" y="74" text-anchor="middle" class="small">as the person</text>
+        <line x1="682" y1="83" x2="602" y2="83" class="arrow" marker-end="url(#ad3)"/>
+        <text x="642" y="74" text-anchor="middle" class="small">as the viewer</text>
 
         <rect x="36" y="138" width="240" height="50" rx="8" class="b-key"/>
-        <text x="156" y="168" text-anchor="middle">Tries its queries</text>
+        <text x="156" y="168" text-anchor="middle">Writes the program</text>
         <rect x="360" y="138" width="240" height="50" rx="8" class="b-trusted"/>
-        <text x="480" y="168" text-anchor="middle">Reads: query · aggregate</text>
+        <text x="480" y="160" text-anchor="middle" class="monot">prepare_build</text>
+        <text x="480" y="177" text-anchor="middle" class="small">checks it, stores a draft</text>
         <rect x="684" y="138" width="240" height="50" rx="8" class="b-ext"/>
-        <text x="804" y="168" text-anchor="middle">Runs each query</text>
-        <line x1="278" y1="163" x2="358" y2="163" class="arrow" marker-end="url(#ad3)"/>
-        <text x="318" y="154" text-anchor="middle" class="small">as the person</text>
-        <line x1="682" y1="163" x2="602" y2="163" class="arrow" marker-end="url(#ad3)"/>
-        <text x="642" y="154" text-anchor="middle" class="small">as the viewer</text>
+        <text x="804" y="168" text-anchor="middle">Draws the draft</text>
+        <line x1="278" y1="163" x2="358" y2="163" class="arrow" marker-end="url(#ad3)" marker-start="url(#ad3)"/>
+        <text x="318" y="154" text-anchor="middle" class="small">problems</text>
+        <line x1="602" y1="163" x2="682" y2="163" class="arrow" marker-end="url(#ad3)"/>
+        <text x="642" y="154" text-anchor="middle" class="small">the draft</text>
 
-        <rect x="36" y="218" width="240" height="50" rx="8" class="b-key"/>
-        <text x="156" y="248" text-anchor="middle">Checks before answering</text>
+        <text x="156" y="248" text-anchor="middle" class="small">never saves a dashboard</text>
         <rect x="360" y="218" width="240" height="50" rx="8" class="b-trusted"/>
-        <text x="480" y="248" text-anchor="middle" class="monot">check_dashboard</text>
-        <line x1="278" y1="243" x2="358" y2="243" class="arrow" marker-end="url(#ad3)" marker-start="url(#ad3)"/>
-        <text x="318" y="234" text-anchor="middle" class="small">problems</text>
-
-        <text x="156" y="328" text-anchor="middle" class="small">never saves a dashboard</text>
-        <rect x="360" y="298" width="240" height="50" rx="8" class="b-trusted"/>
-        <text x="480" y="328" text-anchor="middle">Save: checks, stores by key</text>
-        <rect x="684" y="298" width="240" height="50" rx="8" class="b-ext"/>
-        <text x="804" y="328" text-anchor="middle">Pin · Update</text>
-        <line x1="682" y1="323" x2="602" y2="323" class="arrow" marker-end="url(#ad3)"/>
-        <text x="642" y="314" text-anchor="middle" class="small">saves</text>
+        <text x="480" y="248" text-anchor="middle">Save: checks, stores by key</text>
+        <rect x="684" y="218" width="240" height="50" rx="8" class="b-ext"/>
+        <text x="804" y="248" text-anchor="middle">Pin · Update</text>
+        <line x1="682" y1="243" x2="602" y2="243" class="arrow" marker-end="url(#ad3)"/>
+        <text x="642" y="234" text-anchor="middle" class="small">saves</text>
       </svg>
       </div>
-      <figcaption>Retainer's core still never calls a model. The model call happens in the agent, once, when the dashboard is written.</figcaption>
+      <figcaption>Retainer's core never calls a model. The model works only while the dashboard is being written.</figcaption>
     </figure>
   </section>
 
@@ -413,8 +416,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <span class="eyebrow">4 · The agent</span>
     <h2>It learns the language only when asked, and checks its work before answering</h2>
     <ol class="track">
-      <li class="z-t"><span class="n">1</span><h3>Told once</h3><p>In a web chat, one line in the first message says dashboards can be shown here.</p></li>
-      <li class="z-k"><span class="n">2</span><h3>Reads the guide</h3><p><code>get_guide("dashboards")</code>, about 4,000 tokens, only when a dashboard is asked for.</p></li>
+      <li class="z-t"><span class="n">1</span><h3>Told once</h3><p>In a web chat, one line in the first message says the chat can show dashboards, views and voice agents.</p></li>
+      <li class="z-k"><span class="n">2</span><h3>Reads the guide</h3><p><code>get_guide("dashboards")</code>, only when a dashboard is asked for.</p></li>
       <li class="z-k"><span class="n">3</span><h3>Learns, then tries</h3><p><code>describe_schema</code>, then the real queries with <code>aggregate_records</code>.</p></li>
       <li class="z-t"><span class="n">4</span><h3>Prepares</h3><p><code>prepare_build</code> validates and stores the draft. The checks flag counts over a partial page and filters that use an option’s display label.</p></li>
       <li class="z-e"><span class="n">5</span><h3>Answers</h3><p>The chat renders the prepared draft for the person to review and keep.</p></li>
@@ -428,7 +431,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <span class="arr">→</span>
       <div class="node e"><b>Review and update</b><small>Retainer checks the saved revision before applying the edit</small></div>
     </div>
-    <p class="note">When <code>prepare_build</code> is unavailable, validate the complete merged program with <code>check_dashboard</code>. The chat can merge a fenced edit containing only changed and new statements.</p>
+    <p class="note">Chats started before 2026-11-29 have no <code>prepare_build</code>. There the agent checks its program with <code>check_dashboard</code> and answers with the program itself, which the chat draws.</p>
   </section>
 
   <!-- 5 -->
@@ -512,7 +515,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>A dashboard can be shared. A chat never is.</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 262" role="img" aria-label="Dana asks for a dashboard in her chat and pins it, then shares it with the workspace. The dashboard remembers Dana's chat. When Dana clicks Edit with the agent, she goes back to her own chat. When Omar clicks it, he gets a new chat that starts from the dashboard's program. Nobody opens another person's chat. After Omar saves, the dashboard remembers Omar's chat.">
+      <svg viewBox="0 0 960 262" role="img" aria-label="Dana asks for a dashboard in her chat and pins it, then shares it with the workspace. The dashboard remembers Dana's chat, and only Dana can open it from there. When anyone clicks Edit with agent, they get a new chat of their own that starts from the dashboard's program. Nobody opens another person's chat. After Omar saves, the dashboard remembers Omar's chat.">
         <defs>
           <marker id="ad8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="ad8b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-bad"/></marker>
@@ -537,7 +540,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <line x1="272" y1="90" x2="358" y2="90" class="arrow" marker-end="url(#ad8)"/>
         <text x="315" y="82" text-anchor="middle" class="small">Pin</text>
         <line x1="358" y1="128" x2="272" y2="128" class="arrow" marker-end="url(#ad8)"/>
-        <text x="315" y="146" text-anchor="middle" class="small">Edit: her chat</text>
+        <text x="315" y="146" text-anchor="middle" class="small">source chat</text>
         <line x1="602" y1="108" x2="688" y2="108" class="arrow" marker-end="url(#ad8)"/>
         <text x="645" y="100" text-anchor="middle" class="small">Edit: new chat</text>
 
@@ -546,14 +549,14 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="480" y="240" text-anchor="middle" class="small">After Omar saves, the dashboard remembers Omar's chat instead.</text>
       </svg>
       </div>
-      <figcaption>A new dashboard is private. <b>Share with workspace</b> shows it to everyone, and each viewer still sees only the records they can read.</figcaption>
+      <figcaption>A new dashboard is private. <b>Share with workspace</b> shows it to everyone, and each viewer still sees only the records they can read. <b>Edit with agent</b> always opens a new chat. <b>Open source chat</b> shows only for the person who owns that chat.</figcaption>
     </figure>
   </section>
 
   <!-- 9 -->
   <section id="card">
     <span class="eyebrow">9 · In the chat</span>
-    <h2>Dashboards, views and Routines are all built in the chat, in one shared draft card</h2>
+    <h2>Dashboards, views and automations all start in the chat, and a person keeps them there</h2>
     <div class="anat">
       <div class="card-frame">
         <span class="zone-lab">The draft card · shared</span>
@@ -568,22 +571,22 @@ footer { font-size: 0.82rem; color: var(--muted); }
         </div>
       </div>
       <div class="slot">
-        <div class="rowx"><b>Dashboard</b><div class="btns"><span class="btn">Pin</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span><span class="when now">now</span></div></div>
-        <div class="rowx"><b>View</b><div class="btns"><span class="btn">Save view</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span><span class="when now">now</span></div></div>
-        <div class="rowx"><b>Routine</b><div class="btns"><span class="btn">Propose</span><span class="when now">now</span></div></div>
+        <div class="rowx"><b>Dashboard</b><div class="btns"><span class="btn">Pin</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span></div></div>
+        <div class="rowx"><b>View</b><div class="btns"><span class="btn">Save view</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span></div></div>
+        <div class="rowx"><b>Automation</b><div class="btns"><span class="btn">Publish</span><span class="btn ghost">Start job</span></div></div>
         <div class="chain">
-          <div class="node k"><b><code>prepare_build</code></b><small>a checked draft, also available through a browser review link</small></div>
+          <div class="node k"><b><code>prepare_build</code></b><small>dashboards and views. Over MCP the draft opens from a review link</small></div>
           <span class="arr">→</span>
-          <div class="node e"><b>Dashboard, view or routine renderer</b><small>loaded only when needed</small></div>
+          <div class="node e"><b>The feature's own renderer</b><small>loaded only when needed</small></div>
         </div>
         <div class="chain">
-          <div class="node k"><b>Any other block</b><small>a language the chat doesn't know</small></div>
+          <div class="node k"><b><code>prepare_automation</code></b><small>jobs and voice agents</small></div>
           <span class="arr">→</span>
-          <div class="node o"><b>Shown as code</b><small>as today</small></div>
+          <div class="node e"><b>A review card</b><small>what it does, who acts, accounts, limits</small></div>
         </div>
       </div>
     </div>
-    <p class="note">All three work the same way: describe it, see it live, keep it. Only the last button changes with the risk: a routine is only proposed, and an admin approves it on the Routines page. Views came to the chat in #218 and Routines in #222. The shared design is <code>docs/specs/chat-builds.md</code> (decided).</p>
+    <p class="note">All three work the same way: describe it, see it, keep it. Only the last button changes with the risk. A dashboard or a view is saved for you alone. A shared automation is published by an editor or an admin after one review. See <code>docs/specs/feature-builds.md</code> and <code>docs/specs/automation-publishing.md</code>.</p>
   </section>
 
   <!-- 10 -->
@@ -618,14 +621,14 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- 11 -->
   <section id="delivery">
     <span class="eyebrow">11 · Delivery</span>
-    <h2>Shipped in one PR, #212, in four parts</h2>
+    <h2>Shipped in #212, then given shared drafts in #248</h2>
     <div class="decide">
-      <div class="dcard"><span class="q">Beyond dashboards</span><h3>Useful to every agent</h3><p><code>aggregate_records</code>, grouping by date and relation, and the chat's blocks and draft card.</p></div>
+      <div class="dcard"><span class="q">Beyond dashboards</span><h3>Useful to every agent</h3><p><code>aggregate_records</code>, grouping by date and relation, and the chat's draft card.</p></div>
       <div class="dcard"><span class="q">Shared</span><h3>One list of parts</h3><p>The components and the data tool descriptions.</p></div>
-      <div class="dcard"><span class="q">Server</span><h3>Store and check</h3><p>The <code>dashboards</code> table, routes, the save check, the guide and <code>check_dashboard</code>.</p></div>
-      <div class="dcard"><span class="q">Web</span><h3>Draw and keep</h3><p>The chat block, Pin and Update, the Dashboards page and the charts.</p></div>
+      <div class="dcard"><span class="q">Server</span><h3>Store and check</h3><p>The <code>dashboards</code> table, its routes, the save check, the guide, <code>check_dashboard</code>, and the stored drafts of <code>prepare_build</code>.</p></div>
+      <div class="dcard"><span class="q">Web</span><h3>Draw and keep</h3><p>The preview card, Pin and Update, the Dashboards page and the charts.</p></div>
     </div>
-    <h3>Open questions, as the spec has them now</h3>
+    <h3>Choices, and what waits</h3>
     <div class="decide">
       <div class="dcard"><span class="q">Who can save</span><p>Only people who can write, as with views.</p><span class="pill keep">keep</span></div>
       <div class="dcard"><span class="q">Filters on a dashboard</span><p>A date range or an owner picker.</p><span class="pill later">later</span></div>
@@ -635,5 +638,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     </div>
   </section>
 
-  <footer>Source: <code>docs/specs/dashboards.md</code> (shipped) and <code>docs/specs/chat-builds.md</code>. Updated 2026-12-03. Shipped in #212 (<code>8c9a270b</code>), live 2026-11-27; follow-ups in #214, #218, #222 and #225. Before the build, a spike proved the approach end to end: 6 of 6 eval turns passed.</footer>
+  <footer>Sources: <code>docs/specs/dashboards.md</code>, <code>docs/specs/feature-builds.md</code> and <code>docs/specs/chat-builds.md</code>. Checked against the code on main on 2026-12-17. Shipped 2026-11-27 in #212, with starters in #225 and shared drafts in #248.</footer>
 </main>
+</body>
+</html>

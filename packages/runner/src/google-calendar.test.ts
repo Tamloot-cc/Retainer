@@ -127,80 +127,93 @@ it.each([
   expect(peak).toBeLessThanOrEqual(2);
 });
 
-it('reuses the event ID after a duplicate create and resolves record guests before invitations', async () => {
-  const job = 'agent-calendar:stable-operation';
-  const eventId = googleEventId(job);
-  const called: string[] = [];
-  const clients = new RetainerClient({
-    baseUrl: 'https://retainer.test',
-    fetch: async (raw, init) => {
-      const path = new URL(String(raw)).pathname;
-      if (path.endsWith('/guest-emails')) {
-        called.push('resolve');
-        expect(JSON.parse(String(init?.body))).toEqual({ records: [person] });
-        return Response.json({ emails: ['dana@example.test'] });
-      }
-      if (path.endsWith('/observations')) {
-        called.push('observe');
-        expect(JSON.parse(String(init?.body))).toEqual({ calendar, generation: 1 });
-        return Response.json({ generation: 1, token: 8 });
-      }
-      if (path.endsWith('/copies')) {
-        called.push('publish');
-        expect(JSON.parse(String(init?.body))).toMatchObject({
-          token: 8,
-          copies: [{ sourceItemId: eventId, change: 'entry' }],
-        });
-        return Response.json({ accepted: 1, entries: { [eventId]: entry } });
-      }
-      throw new Error('unexpected call');
-    },
-  });
-  const output = await scheduleGoogleEvent(
-    clients,
-    async (url, init) => {
-      if (init?.method === 'POST') {
-        called.push('invite');
-        expect(url.searchParams.get('sendUpdates')).toBe('all');
-        expect(JSON.parse(String(init.body))).toMatchObject({
-          id: eventId,
-          attendees: [{ email: 'dana@example.test' }],
-          conferenceData: { createRequest: { requestId: eventId } },
-        });
-        return { ok: false, status: 409, body: null };
-      }
-      called.push('read-existing');
-      expect(url.pathname.endsWith(eventId)).toBe(true);
-      return {
-        ok: true,
-        status: 200,
-        body: {
-          id: eventId,
-          iCalUID: 'synthetic@example.test',
-          summary: 'Planning call',
-          start: { dateTime: '2030-01-02T09:00:00Z' },
-          end: { dateTime: '2030-01-02T10:00:00Z' },
-          organizer: { email: 'calendar@example.test', self: true },
-          attendees: [{ email: 'dana@example.test' }],
-          htmlLink: 'https://calendar.google.com/calendar/event?event=fixture',
-        },
-      };
-    },
-    { calendar, generation: 1, timeZone: 'UTC' },
-    GOOGLE_CALENDAR.create,
-    job,
-    {
-      title: 'Planning call',
-      start: '2030-01-02T09:00:00Z',
-      end: '2030-01-02T10:00:00Z',
-      timeZone: 'UTC',
-      guests: [{ person }],
-    },
-  );
-  expect(output).toMatchObject({ entry, eventId });
-  expect(eventId).toMatch(/^[0-9a-v]{52}$/);
-  expect(called).toEqual(['resolve', 'observe', 'invite', 'read-existing', 'publish']);
-});
+it.each([
+  { guests: [{ person }], attendees: [{ email: 'dana@example.test' }], notify: 'all' },
+  { guests: [], attendees: [], notify: 'none' },
+] as const)(
+  'reuses the event ID after a duplicate create with notify=$notify',
+  async ({ guests, attendees, notify }) => {
+    const job = 'agent-calendar:stable-operation';
+    const eventId = googleEventId(job);
+    const called: string[] = [];
+    const clients = new RetainerClient({
+      baseUrl: 'https://retainer.test',
+      fetch: async (raw, init) => {
+        const path = new URL(String(raw)).pathname;
+        if (path.endsWith('/guest-emails')) {
+          called.push('resolve');
+          expect(JSON.parse(String(init?.body))).toEqual({ records: [person] });
+          return Response.json({ emails: ['dana@example.test'] });
+        }
+        if (path.endsWith('/observations')) {
+          called.push('observe');
+          expect(JSON.parse(String(init?.body))).toEqual({ calendar, generation: 1 });
+          return Response.json({ generation: 1, token: 8 });
+        }
+        if (path.endsWith('/copies')) {
+          called.push('publish');
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            token: 8,
+            copies: [{ sourceItemId: eventId, change: 'entry' }],
+          });
+          return Response.json({ accepted: 1, entries: { [eventId]: entry } });
+        }
+        throw new Error('unexpected call');
+      },
+    });
+    const output = await scheduleGoogleEvent(
+      clients,
+      async (url, init) => {
+        if (init?.method === 'POST') {
+          called.push('invite');
+          expect(url.searchParams.get('sendUpdates')).toBe(notify);
+          expect(JSON.parse(String(init.body))).toMatchObject({
+            id: eventId,
+            attendees,
+            conferenceData: { createRequest: { requestId: eventId } },
+          });
+          return { ok: false, status: 409, body: null };
+        }
+        called.push('read-existing');
+        expect(url.pathname.endsWith(eventId)).toBe(true);
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            id: eventId,
+            iCalUID: 'synthetic@example.test',
+            summary: 'Planning call',
+            start: { dateTime: '2030-01-02T09:00:00Z' },
+            end: { dateTime: '2030-01-02T10:00:00Z' },
+            organizer: { email: 'calendar@example.test', self: true },
+            attendees,
+            htmlLink: 'https://calendar.google.com/calendar/event?event=fixture',
+          },
+        };
+      },
+      { calendar, generation: 1, timeZone: 'UTC' },
+      GOOGLE_CALENDAR.create,
+      job,
+      {
+        title: 'Planning call',
+        start: '2030-01-02T09:00:00Z',
+        end: '2030-01-02T10:00:00Z',
+        timeZone: 'UTC',
+        guests,
+        notify,
+      },
+    );
+    expect(output).toMatchObject({ entry, eventId });
+    expect(eventId).toMatch(/^[0-9a-v]{52}$/);
+    expect(called).toEqual([
+      ...(guests.length ? ['resolve'] : []),
+      'observe',
+      'invite',
+      'read-existing',
+      'publish',
+    ]);
+  },
+);
 
 it('finishes a resumed incremental sync and still reconciles the full window', async () => {
   const window = { from: '2030-01-01T00:00:00Z', to: '2031-01-01T00:00:00Z' };
@@ -345,3 +358,66 @@ it('reads the choices again when they change before the observation opens', asyn
   expect(result).toEqual({ status: 'succeeded' });
   expect(opened).toEqual([2, 3]);
 });
+
+it.each([true, false])(
+  'checks the live guests immediately before moving a fenced booking (outside guest: %s)',
+  async (outside) => {
+    const clients = new RetainerClient({
+      baseUrl: 'https://retainer.test',
+      apiKey: 'fixture',
+      fetch: async (raw) => {
+        const path = new URL(String(raw)).pathname;
+        if (path.endsWith('/copy'))
+          return Response.json({
+            calendar,
+            sourceItemId: 'provider-entry',
+            generation: 1,
+            familyEmails: ['patient@example.test'],
+          });
+        if (path.endsWith('/observations')) return Response.json({ token: 1, generation: 1 });
+        if (path.endsWith('/copies'))
+          return Response.json({ accepted: 1, entries: { 'provider-entry': entry } });
+        throw Error('unexpected call');
+      },
+    });
+    const methods: string[] = [];
+    const move = scheduleGoogleEvent(
+      clients,
+      async (_url, init) => {
+        methods.push(init?.method ?? 'GET');
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            id: 'provider-entry',
+            iCalUID: 'fixture@example.test',
+            organizer: { email: 'calendar@example.test', self: true },
+            attendees: [
+              { email: 'calendar@example.test', organizer: true },
+              { email: outside ? 'outside@example.test' : 'patient@example.test' },
+            ],
+            start: { dateTime: '2030-01-02T09:00:00Z' },
+            end: { dateTime: '2030-01-02T10:00:00Z' },
+          },
+        };
+      },
+      { calendar, generation: 1, timeZone: 'UTC' },
+      GOOGLE_CALENDAR.update,
+      'move',
+      {
+        entry,
+        start: '2030-01-02T10:00:00Z',
+        end: '2030-01-02T11:00:00Z',
+        timeZone: 'UTC',
+        notify: 'all',
+      },
+    );
+    if (outside) {
+      await expect(move).rejects.toMatchObject({ code: 'job_family_fence' });
+      expect(methods).toEqual(['GET']);
+    } else {
+      await expect(move).resolves.toMatchObject({ entry });
+      expect(methods).toEqual(['GET', 'PATCH']);
+    }
+  },
+);

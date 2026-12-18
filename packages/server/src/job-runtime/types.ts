@@ -5,9 +5,11 @@ import {
   type JOB_SDK_VERSION,
   type JOB_WHATSAPP_OPERATION,
   type JobDeliveryKind,
+  type JobFence,
   type JobPlanRules,
   type JobRecordActionConfig,
   type JobStartAt,
+  jobFenceSchema,
   jobTriggerSource,
   reviewAnswerOptionSchema,
 } from '@retainer/shared';
@@ -56,6 +58,7 @@ export const toolSchema = z.strictObject({
 });
 const recordGrant = z.strictObject({ operation: z.string().min(1), objectTypeId: z.uuid() });
 export const ceilingSchema = z.strictObject({
+  fence: jobFenceSchema.optional(),
   records: z.array(recordGrant).max(100),
   model: z.boolean(),
   /** Calendar availability, as the acting member could read it. Absent in versions that never granted it. */
@@ -75,6 +78,7 @@ export const ceilingSchema = z.strictObject({
 export type JobGrantCeiling = z.infer<typeof ceilingSchema>;
 export type JobAuthority = {
   basis: 'member' | 'shared_plan';
+  fence?: JobFence;
   principalUserId: string;
   questionRecipientUserId: string;
   trigger: boolean;
@@ -301,6 +305,7 @@ export const SEND_REFUSALS = [
   'send_gap',
   'calls_busy',
   'call_too_soon',
+  'call_prompt_too_long',
   'call_no_number',
   'call_number_ambiguous',
   'call_agent_unavailable',
@@ -412,7 +417,12 @@ export type JobVersion = {
   validation: JobValidation;
   consented_by: string | null;
   consent_digest: string | null;
+  consent_scope?: { use: string; limits: JobLimits; rules: string[]; zone?: string | null } | null;
+  consent_source_id?: string | null;
+  consent_requested_by?: Actor | null;
+  consent_declined_at?: Date | null;
   consent_withdrawn_at: Date | null;
   approved_at: Date | null;
+  approved_by?: Actor | null;
   withdrawn_at: Date | null;
 };

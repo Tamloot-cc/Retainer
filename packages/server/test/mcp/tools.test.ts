@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
 import {
   AUTOMATION_TOOLS,
+  automationControlAction,
   CUSTOMER_UNANSWERED,
+  customerAction,
   FIELD_TYPES,
   FIELD_VALUE_FORMATS,
 } from '@retainer/shared';
@@ -410,8 +412,10 @@ describe('the discover_schema guide', () => {
         ...cardinalities,
         'this_quarter',
         'voice_agent',
-        'find_times',
-        ...(name === 'automations' ? ['inbound_call', 'one_off', 'voice_agent'] : []),
+        ...customerAction.options.map((action) => action.shape.kind.value),
+        ...(name === 'automations'
+          ? ['inbound_call', 'one_off', 'voice_agent', ...automationControlAction.options]
+          : []),
         ...(name === 'jobs'
           ? [
               ...JOB_GUIDE_TOOLS,
@@ -426,6 +430,7 @@ describe('the discover_schema guide', () => {
               ...CUSTOMER_UNANSWERED,
               'calls_busy',
               'call_too_soon',
+              'call_prompt_too_long',
               'call_no_number',
               'call_number_ambiguous',
               // The first-party tool operations its worked example grants.
@@ -443,6 +448,7 @@ describe('the discover_schema guide', () => {
           'get_automation_status',
           'prepare_automation',
           'preview_automation',
+          'request_automation_change',
           'inbound_call',
         ],
         dashboards: ['check_dashboard'],
@@ -592,7 +598,6 @@ describe('describe_schema, list_templates and apply_template', () => {
     const realEstate = list.body.templates.find((x: { name: string }) => x.name === 'real_estate');
     expect(realEstate).toMatchObject({ applied: false });
     expect(realEstate.adds.objects.map((o: { name: string }) => o.name).sort()).toEqual([
-      'company',
       'conversation',
       'person',
       'property',
@@ -600,7 +605,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(5);
+    expect(realEstate.version).toBe(6);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');

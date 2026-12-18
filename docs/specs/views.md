@@ -4,7 +4,7 @@
 for new Retainer web chats and MCP. The earlier chat flow below applies to
 chats pinned before that rollout where it describes draft handoffs.
 
-Status: **decided**, 2026-11-28 (proposed 2026-11-27). Written after
+Status: **built**, 2026-11-28 (#218). Proposed 2026-11-27. Written after
 Dashboards shipped (#212), so it builds on the chat pieces that work made to share: chat blocks, the
 draft card, guides read on demand and a check before answering
 ([dashboards.md](dashboards.md) §5, §8.1). The pattern it shares with
@@ -363,8 +363,8 @@ queries at once.
 
 ### 6.2 The settings summary
 
-Under the toolbar, every view shows one line of its settings in plain
-words, built from the view, not written by the agent:
+**Show view settings** on the active tab reveals the settings under the
+toolbar. The app builds this summary from the view.
 
 > Grouped by Company · Sorted by Amount, largest first · Close date is this
 > quarter · Stage is Lead, Qualified or Proposal · Matching "renewal"
@@ -376,10 +376,10 @@ words, built from the view, not written by the agent:
   part and goes whole.
 - **Filters** that fit the chips stay chips. Anything else (an `or`, a
   `not`, `within`) shows as a sentence in the summary: "Stage is Lead or
-  Owner is empty". The filter menu says "This view has a filter the menu
+  Owner is empty". The filter menu lists all active conditions, supports
+  removing a condition or clearing all, and says "This view has a filter the menu
   can't edit" and offers **Edit with the agent**.
-- **The description** shows under the view's name in the switcher and as
-  the summary's tooltip.
+- **The description** appears in the tab tooltip.
 - **Edit with the agent** on the view menu opens a new chat whose first
   message, written by the web app, carries the view as a `retainer-view`
   fence and any `issues` ("Change my view 'Hot leads'"), as for a

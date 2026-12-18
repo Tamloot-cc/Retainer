@@ -93,7 +93,6 @@ export type WorkspaceBindingsReview = {
 };
 
 export type WorkspaceSettings = {
-  aiConsent?: { enabled: boolean; at: string; by: Actor };
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold?: number;
   /** An IANA time zone; job schedules are read in it. UTC when unset. */
@@ -920,6 +919,23 @@ export const schemaChanges = pgTable(
 // Records
 // ---------------------------------------------------------------------------
 
+// Job requests set these transaction-local values from their admitted run.
+// Normal credentials and internal workspace work leave the fence disabled.
+// A scalar subquery lets Postgres parse the transaction's ID list once per query.
+const jobFenceIds = sql`(select string_to_array(current_setting('app.job_fence_ids', true), ',')::uuid[])::uuid[]`;
+const jobFencePolicy = (condition: ReturnType<typeof sql>) => {
+  const rule = sql`coalesce(current_setting('app.job_fence_active', true), '') <> '1' or (${condition})`;
+  return pgPolicy('job_family_fence', {
+    as: 'restrictive',
+    for: 'all',
+    to: 'retainer_app',
+    using: rule,
+    withCheck: rule,
+  });
+};
+const jobFenceRecord = (column: AnyPgColumn) =>
+  jobFencePolicy(sql`${column} = any(${jobFenceIds})`);
+
 export const records = pgTable(
   'records',
   {
@@ -950,6 +966,7 @@ export const records = pgTable(
     privateToUser: uuid('private_to_user').references(() => users.id, { onDelete: 'cascade' }),
   },
   (t) => [
+    jobFenceRecord(t.id),
     unique('records_workspace_id_uq').on(t.workspaceId, t.id),
     tenantFk(
       'records_object_type_fk',
@@ -1002,6 +1019,9 @@ export const recordLinks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    jobFencePolicy(
+      sql`${t.sourceRecordId} = any(${jobFenceIds}) and ${t.targetRecordId} = any(${jobFenceIds})`,
+    ),
     tenantFk('record_links_field_fk', [t.workspaceId, t.fieldId], [fields.workspaceId, fields.id]),
     tenantFk(
       'record_links_source_fk',
@@ -1060,6 +1080,7 @@ export const recordIdentifiers = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    jobFenceRecord(t.recordId),
     tenantFk(
       'record_identifiers_record_fk',
       [t.workspaceId, t.recordId],
@@ -1109,6 +1130,7 @@ export const eventRecords = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
+    jobFenceRecord(t.recordId),
     primaryKey({ name: 'event_records_pk', columns: [t.recordId] }),
     unique('event_records_workspace_record_uq').on(t.workspaceId, t.recordId),
     tenantFk(
@@ -1168,6 +1190,7 @@ export const eventLinks = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
+    jobFenceRecord(t.eventId),
     tenantFk('event_links_event_fk', [t.workspaceId, t.eventId], [records.workspaceId, records.id]),
     index('event_links_event_idx').on(t.eventId, t.position),
     index('event_links_record_idx').on(t.workspaceId, t.recordId, t.link),
@@ -1254,6 +1277,14 @@ export const fieldAssertions = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
+    jobFencePolicy(sql`${t.recordId} = any(${jobFenceIds}) and (
+      not exists (select 1 from fields where fields.id = ${t.fieldId} and fields.type = 'relation')
+      or not exists (
+        select 1 from jsonb_array_elements_text(case when jsonb_typeof(${t.value}) = 'array'
+          then ${t.value} else jsonb_build_array(${t.value}) end) as target(id)
+        where target.id is not null and not (target.id = any((select string_to_array(current_setting('app.job_fence_ids', true), ','))::text[]))
+      )
+    )`),
     unique('field_assertions_ws_id_uq').on(t.workspaceId, t.id),
     tenantFk(
       'field_assertions_record_fk',
@@ -1315,6 +1346,7 @@ export const facts = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
+    jobFenceRecord(t.recordId),
     unique('facts_workspace_id_uq').on(t.workspaceId, t.id),
     tenantFk('facts_record_fk', [t.workspaceId, t.recordId], [records.workspaceId, records.id]),
     // Every fact of a record, for merges and record deletion (4.2, 2.1).
@@ -1348,6 +1380,9 @@ export const factSources = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
+    jobFencePolicy(
+      sql`exists (select 1 from facts where facts.id = ${t.factId}) and (${t.sourceRecordId} is null or ${t.sourceRecordId} = any(${jobFenceIds})) and (${t.premiseFactId} is null or exists (select 1 from facts where facts.id = ${t.premiseFactId}))`,
+    ),
     tenantFk('fact_sources_fact_fk', [t.workspaceId, t.factId], [facts.workspaceId, facts.id]),
     tenantFk(
       'fact_sources_premise_fk',
@@ -2691,6 +2726,7 @@ export const eventBodies = pgTable(
     search: tsvector('search').notNull(),
   },
   (t) => [
+    jobFenceRecord(t.eventId),
     unique('event_bodies_ws_id_uq').on(t.workspaceId, t.eventId),
     tenantFk(
       'event_bodies_event_fk',
@@ -3404,6 +3440,8 @@ export const agentSessions = pgTable(
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
     personId: uuid('person_id'),
+    automationPlanIds: uuid('automation_plan_ids').array().notNull().default([]),
+    automationVoiceIds: uuid('automation_voice_ids').array().notNull().default([]),
     title: text('title').notNull().default(''),
     status: text('status').notNull().default('open'),
     /** The pinned tool definitions, in order, as the runtime builds them. */
@@ -3716,6 +3754,7 @@ export const calendarEntries = pgTable(
     showAs: text('show_as').notNull(),
   },
   (t) => [
+    jobFenceRecord(t.recordId),
     unique('calendar_entries_tenant_uq').on(t.workspaceId, t.recordId),
     tenantFk(
       'calendar_entries_record_fk',
@@ -3909,6 +3948,7 @@ export const calendarEntryCalendars = pgTable(
     response: text('response'),
   },
   (t) => [
+    jobFenceRecord(t.recordId),
     primaryKey({ columns: [t.calendarId, t.recordId] }),
     tenantFk(
       'calendar_entry_calendars_calendar_fk',
@@ -4533,6 +4573,7 @@ export const voiceAgents = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
     name: text('name').notNull(),
     activeVersionId: uuid('active_version_id'),
     pauseReason: text('pause_reason'),
@@ -4562,6 +4603,7 @@ export const voiceAgentVersions = pgTable(
     workspaceId: workspaceId(),
     agentId: uuid('agent_id').notNull(),
     definition: jsonb('definition').notNull(),
+    note: text('note'),
     contracts: jsonb('contracts').notNull().default({}),
     publishedBy: jsonb('published_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
@@ -4590,6 +4632,8 @@ export const voiceAgentProposals = pgTable(
     publishedVersionId: uuid('published_version_id'),
     withdrawnAt: timestamptz('withdrawn_at'),
     expectedImpact: text('expected_impact'),
+    accessRequestedBy: jsonb('access_requested_by').$type<Actor>(),
+    accountDecisions: jsonb('account_decisions').notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5048,6 +5092,7 @@ export const jobPlans = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
     kind: text('kind').notNull(),
     status: text('status').notNull().default('draft'),
     ownerUserId: uuid('owner_user_id'),
@@ -5062,6 +5107,7 @@ export const jobPlans = pgTable(
       .default([]),
     /** Why a paused plan is paused: 'admin' or 'failures'. */
     pausedReason: text('paused_reason'),
+    stopOnRetirement: boolean('stop_on_retirement').notNull().default(false),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -5092,6 +5138,7 @@ export const jobPlans = pgTable(
       sql`${t.pausedReason} is null or ${t.pausedReason} in ('admin','failures')`,
     ),
     check('job_plans_failed_streak', sql`${t.failedStreak}>=0`),
+    check('job_plans_retirement_stop', sql`not ${t.stopOnRetirement} or ${t.status}='archived'`),
     tenantPolicy('job_plans_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5118,8 +5165,13 @@ export const jobPlanVersions = pgTable(
     /** `stopWhen` and `sendGapHours` (jobs-upgrade §10). */
     rules: jsonb('rules').$type<JobPlanRules>(),
     validation: jsonb('validation').notNull().default({ status: 'pending' }),
+    note: text('note'),
     consentedBy: uuid('consented_by'),
     consentDigest: text('consent_digest'),
+    consentScope: jsonb('consent_scope'),
+    consentSourceId: uuid('consent_source_id'),
+    consentRequestedBy: jsonb('consent_requested_by').$type<Actor>(),
+    consentDeclinedAt: timestamptz('consent_declined_at'),
     consentedAt: timestamptz('consented_at'),
     consentWithdrawnAt: timestamptz('consent_withdrawn_at'),
     approvedBy: jsonb('approved_by').$type<Actor>(),
@@ -5235,6 +5287,14 @@ export const automationRequests = pgTable(
     revision: uuid('revision').notNull(),
     target: jsonb('target'),
     expectedRevision: text('expected_revision'),
+    control: jsonb('control'),
+    note: text('note'),
+    undo: jsonb('undo'),
+    unattendedWindowId: uuid('unattended_window_id'),
+    journey: boolean('journey').notNull().default(false),
+    undoneAt: timestamptz('undone_at'),
+    chatId: uuid('chat_id'),
+    controlPlanId: uuid('control_plan_id'),
     jobSetup: jsonb('job_setup'),
     voiceDraftId: uuid('voice_draft_id'),
     voiceReceipt: jsonb('voice_receipt'),

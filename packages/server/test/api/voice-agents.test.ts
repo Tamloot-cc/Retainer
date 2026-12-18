@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { InputSchema } from '@retainer/extension';
-import { type VoiceAgentDefinition, voiceAgentDefinition } from '@retainer/shared';
+import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  type VoiceAgentDefinition,
+  voiceAgentDefinition,
+} from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { resolveFamilyScope } from '../../src/job-runtime/family-fence.js';
 import { runCli } from '../../src/operator/commands.js';
 import {
   assignCustomerNumber,
   listCustomerNumbers,
+  setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
+import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -63,7 +70,9 @@ async function fixture(
     clinic,
     catalog = new ExtensionCatalog(),
     ...options
-  }: Partial<Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits'>> & {
+  }: Partial<
+    Pick<ConstructorParameters<typeof VoiceAgents>[1], 'voice' | 'limits' | 'templateSender'>
+  > & {
     catalog?: ExtensionCatalog;
     clinic?: boolean;
   } = {},
@@ -80,6 +89,8 @@ async function fixture(
     {
       admin: { actor: adminActor, scopes: ['admin'] },
       editor: { actor: { type: 'user', id: 'editor' }, scopes: ['read', 'write'] },
+      viewer: { actor: { type: 'user', id: 'viewer' }, scopes: ['read'] },
+      agent: { actor: { type: 'agent', id: 'agent' }, scopes: ['read', 'write'] },
     },
   );
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
@@ -107,7 +118,8 @@ async function fixture(
       },
     };
   };
-  const person = object('person');
+  const contactName = clinic ? 'patient' : 'person';
+  const person = object(contactName);
   const task = object('task');
   const base = {
     name: 'Callbacks',
@@ -162,7 +174,7 @@ async function fixture(
     return { id: proposal.id, versionId };
   };
   const addPerson = async (name: string, number: string) => {
-    const response = await t.request('/v1/objects/person/records', {
+    const response = await t.request(`/v1/objects/${contactName}/records`, {
       key: keys.admin,
       body: { values: { name: { first: name }, phones: { primary: { number } } } },
     });
@@ -184,7 +196,144 @@ async function fixture(
   };
 }
 
-it('prepares the fourth build kind, keeps it in a browser, and requires a person with admin to publish', async () => {
+it('sends one approved WhatsApp confirmation after booking with the inbound contact’s consent', async () => {
+  const content = {
+    name: 'booking_confirmed',
+    language: 'en',
+    body: 'Confirmed: {{1}} at {{2}} for {{3}}',
+    variables: ['1', '2', '3'],
+    buttons: [],
+  };
+  const templateSender = {
+    lookup: vi.fn(async () => content),
+    send: vi.fn(async () => ({ messageSid: `SM${'a'.repeat(32)}`, status: 'queued' })),
+  };
+  const f = await fixture(undefined, { clinic: true, templateSender });
+  const capability = await f.agents.capabilities(f.admin);
+  const patient = capability.objects.find(({ name }) => name === 'patient');
+  const appointment = capability.objects.find(({ name }) => name === 'appointment');
+  if (!patient || !appointment) throw new Error('Clinic test objects not found');
+  const field = (name: string) => {
+    const match = appointment.fields.find((candidate) => candidate.name === name);
+    if (!match) throw new Error(`Appointment field missing: ${name}`);
+    return match.id;
+  };
+  const consent = randomUUID();
+  await inWorkspace(f.sql, f.workspace.id, (tx) =>
+    runSchemaChange(tx, {
+      ...f.admin,
+      operations: [
+        {
+          op: 'create_field',
+          object: patient.id,
+          field: {
+            universalId: consent,
+            name: 'whatsappConsent',
+            label: 'WhatsApp consent',
+            type: 'boolean',
+          },
+        },
+      ],
+    }),
+  );
+  const sid = `HX${'a'.repeat(32)}`;
+  const registration = await changeWhatsAppTemplate(db.owner, f.workspace.id, {
+    add: sid,
+    provider: templateSender,
+  });
+  const { id } = await f.publish(
+    voiceAgentDefinition.parse({
+      ...f.draft,
+      records: {
+        ...f.draft.records,
+        links: [patient.fields.find(({ name }) => name === 'appointments')!.id],
+      },
+      actions: [
+        ...f.draft.actions,
+        {
+          kind: 'whatsapp_template',
+          name: 'send_confirmation',
+          description: 'Send the confirmed booking on WhatsApp.',
+          channels: ['voice', 'text'],
+          template: registration.template,
+          bookingContact: field('patient'),
+          bookingStatus: field('status'),
+          confirmedValue: 'confirmed',
+          consent,
+          variables: {
+            1: { field: field('title') },
+            2: { field: field('startsAt'), format: 'time' },
+            3: { contactName: true },
+          },
+        },
+      ],
+    }),
+  );
+  const number = '+12025550991';
+  await assignCustomerNumber(db.owner, {
+    workspace: f.workspace.id,
+    confirmWorkspace: f.workspace.id,
+    agent: id,
+    number,
+    providerId: `PN${'f'.repeat(32)}`,
+  });
+  await setCustomerNumberWhatsApp(db.owner, number, true);
+  const [line] = await db.owner<
+    { id: string }[]
+  >`select id from voice_agent_lines where agent_id=${id}`;
+  if (!line) throw new Error('Assigned line missing');
+  const caller = '+12025550144';
+  const recipient = await f.addPerson('Dana', caller);
+  const { status, body } = await f.request('/v1/objects/appointment/records', {
+    key: f.keys.admin,
+    body: {
+      values: {
+        title: 'First consultation',
+        patient: recipient,
+        status: 'scheduled',
+        startsAt: '2030-01-02T09:00:00Z',
+      },
+    },
+  });
+  expect(status, JSON.stringify(body)).toBe(201);
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', caller, line.id);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const send = (key: string) =>
+    f.actions.run(open.id, claim.token, 'send_confirmation', key, { booking: 'r2' });
+  expect(await send('before-confirm')).toMatchObject({
+    outcome: 'refused',
+    reason: 'Confirm the booking before sending a message',
+  });
+  const patch = (record: string, values: object) =>
+    f.request(`/v1/records/${record}`, {
+      key: f.keys.admin,
+      method: 'PATCH',
+      body: { values },
+    });
+  expect((await patch(body.id, { status: 'confirmed' })).status).toBe(200);
+  expect(await send('before-consent')).toMatchObject({
+    outcome: 'refused',
+    reason: 'WhatsApp consent is not recorded or the contact opted out',
+  });
+  expect((await patch(recipient, { whatsappConsent: true })).status).toBe(200);
+  templateSender.lookup.mockImplementationOnce(async () => {
+    expect((await patch(recipient, { whatsappConsent: false })).status).toBe(200);
+    return content;
+  });
+  expect(await send('consent-revoked-during-lookup')).toMatchObject({ outcome: 'refused' });
+  expect(templateSender.send).not.toHaveBeenCalled();
+  expect((await patch(recipient, { whatsappConsent: true })).status).toBe(200);
+  const outcomes = await Promise.all([send('first'), send('second')]);
+  expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused']);
+  expect(templateSender.send).toHaveBeenCalledExactlyOnceWith({
+    from: number,
+    to: caller,
+    sid,
+    variables: { 1: 'First consultation', 2: '09:00', 3: 'Dana' },
+  });
+});
+
+it('lets an Editor publish and edit a Voice in the same browser review, with paused work preserved', async () => {
   const f = await fixture();
   const prepared = await f.request('/v1/builds', {
     key: f.keys.editor,
@@ -193,22 +342,40 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
   expect(prepared.body).toMatchObject({ ok: true, feature: 'voice_agent' });
   const headers = { cookie: `retainer_session=${f.keys.editor}`, 'x-retainer-client': 'web' };
   const path = `/v1/builds/${prepared.body.draftId}`;
-  const browser = await f.request('/auth/session', { body: { key: f.keys.editor } });
-  const cookie = browser.headers.get('set-cookie')?.split(';')[0] ?? headers.cookie;
-  const keep = await f.request(`${path}/keep`, {
-    headers: { ...headers, cookie },
-    body: { action: 'propose' },
+  const keep = () => f.request(`${path}/keep`, { headers, body: { action: 'publish' } });
+  const results = await Promise.all([keep(), keep()]);
+  expect(results.map(({ status }) => status)).toEqual([200, 200]);
+  const saved = results[0]?.body;
+  expect(results[1]?.body).toEqual(saved);
+  const live = (await f.agents.read(f.admin, saved.savedId)).agent.active_version_id;
+  expect(live).toBeTruthy();
+  const pause = `/v1/voice-agents/${saved.savedId}/pause`;
+  expect((await f.request(pause, { key: f.keys.editor, body: { paused: true } })).status).toBe(200);
+  const edit = await f.request('/v1/builds', {
+    key: f.keys.editor,
+    body: {
+      feature: 'voice_agent',
+      target: { id: saved.savedId, expectedVersionId: live },
+      definition: { ...f.draft, voice: { ...f.draft.voice, greeting: 'Clinic reception' } },
+    },
   });
-  expect(keep.status, JSON.stringify(keep.body)).toBe(200);
-  const publish = `/v1/voice-agents/${keep.body.savedId}/publish`;
+  const next = await f.request(`/v1/builds/${edit.body.draftId}/keep`, {
+    headers,
+    body: { action: 'publish' },
+  });
+  expect(next.status, JSON.stringify(next.body)).toBe(200);
+  const after = await f.agents.read(f.admin, saved.savedId);
+  expect(after.agent.active_version_id).not.toBe(live);
+  expect(after.agent.pause_reason).toBe('admin');
+  const directPublish = `/v1/voice-agents/${saved.savedId}/publish`;
+  for (const key of [f.keys.viewer, f.keys.agent])
+    expect(
+      (await f.request(directPublish, { key, body: { proposalId: next.body.revision } })).status,
+    ).toBe(403);
   expect(
-    (await f.request(publish, { key: f.keys.editor, body: { proposalId: keep.body.revision } }))
+    (await f.request(`/v1/voice-agents/${saved.savedId}/lines`, { key: f.keys.editor, body: {} }))
       .status,
   ).toBe(403);
-  expect(
-    (await f.request(publish, { key: f.keys.admin, body: { proposalId: keep.body.revision } }))
-      .status,
-  ).toBe(200);
 });
 
 it('keeps a published legacy agent available while requiring bindings for the next version', async () => {
@@ -373,6 +540,9 @@ async function bookingDraft(f: Awaited<ReturnType<typeof fixture>>) {
 it('creates a patient once, scopes the handle to the call, and links the appointment and event', async () => {
   const f = await fixture(undefined, { clinic: true, limits: { creates: 2, writes: 3 } });
   const { create, book, rename, draft } = await bookingDraft(f);
+  const callback = draft.actions.find(({ name }) => name === 'callback');
+  if (!callback) throw new Error('Missing callback action');
+  draft.actions.push({ ...callback, name: 'alternate_callback' });
   const mcp = await f.mcpClient(f.keys.admin);
   try {
     expect((await mcp.call('check_voice_agent', { draft })).body).toMatchObject({
@@ -441,6 +611,13 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
     reason: 'The conversation has reached its write limit',
   });
 
+  const messages = await Promise.all(
+    ['callback', 'alternate_callback', 'callback'].map((name, index) =>
+      run(name, `message-${index}`, { task: 'Please call back' }),
+    ),
+  );
+  expect(messages.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused', 'refused']);
+
   const other = await f.conversations.admitPublished(f.workspace.id, agent.id, 'voice');
   const otherClaim = await f.conversations.claim(other.id, other.admission, secret);
   const otherPerson = await f.actions.run(other.id, otherClaim.token, create.name, 'first', input);
@@ -455,7 +632,11 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
 
   const [saved] = await db.owner<{ scope: { id: string; handle: string }[] }[]>`
     select scope from customer_conversations where id = ${open.id}`;
-  expect(saved?.scope.map(({ handle }) => handle)).toEqual([record, appointment.output?.record]);
+  expect(saved?.scope.map(({ handle }) => handle)).toEqual([
+    record,
+    appointment.output?.record,
+    messages.find(({ outcome }) => outcome === 'done')?.output?.record,
+  ]);
   const patientId = saved?.scope[0]?.id as string;
   const appointmentId = saved?.scope[1]?.id as string;
   expect(
@@ -486,7 +667,7 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
   expect(event.body.event.participants.matched).toMatchObject([
     { handle: callerNumber, role: 'customer', recordId: patientId },
   ]);
-  expect(event.body.event.about).toEqual([appointmentId]);
+  expect(event.body.event.about).toEqual([appointmentId, saved?.scope[2]?.id]);
 });
 
 it.each(['voice', 'text'] as const)(
@@ -719,12 +900,12 @@ async function familyClinic() {
       operations: [
         {
           op: 'create_field',
-          object: 'person',
+          object: 'patient',
           field: {
             name: 'parent',
             label: 'Parent',
             type: 'relation',
-            settings: { targetObject: 'person', inverseField: 'children' },
+            settings: { targetObject: 'patient', inverseField: 'children' },
           },
         },
       ],
@@ -755,7 +936,7 @@ async function familyClinic() {
     ],
     records: {
       ...f.draft.records,
-      links: [field('person', 'children'), field('person', 'appointments')],
+      links: [field('patient', 'children'), field('patient', 'appointments')],
       brief: [...f.draft.records.brief, field('appointment', 'title')],
     },
   };
@@ -767,11 +948,88 @@ async function familyClinic() {
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     return made.body.id as string;
   };
-  const child = (first: string, parent: string) => create('person', { name: { first }, parent });
+  const child = (first: string, parent: string) => create('patient', { name: { first }, parent });
   const appointment = (title: string, person: string) =>
-    create('appointment', { title, person, startsAt: '2026-12-20T09:00:00Z' });
+    create('appointment', { title, patient: person, startsAt: '2026-12-20T09:00:00Z' });
   return { ...f, draft, create, child, appointment };
 }
+
+it('uses a durable reception booking receipt to authorize a linked guestless appointment', async () => {
+  const f = await familyClinic();
+  const changed = await f.request('/v1/schema/changes', {
+    key: f.keys.admin,
+    body: {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'appointment',
+          field: { name: 'calendarEntryId', label: 'Calendar entry', type: 'text' },
+        },
+      ],
+    },
+  });
+  expect(changed.status).toBe(200);
+  const schema = await inWorkspace(f.sql, f.workspace.id, (tx) => getSchema(tx, f.workspace.id));
+  const object = schema.objectsByName.get('appointment');
+  const field = object?.fieldsByName.get('calendarEntryId');
+  if (!object || !field?.id) throw new Error('Missing appointment field');
+  const calendarEntryField = field.id;
+  const number = '+12025550151';
+  const patient = await f.addPerson('Alex', number);
+  await f.appointment('Visit', patient);
+  const entry = await f.create('calendarEntry', {
+    title: 'Visit',
+    startsAt: '2031-01-01T10:00:00Z',
+    endsAt: '2031-01-01T11:00:00Z',
+  });
+  const { id, versionId } = await f.publish({
+    ...f.draft,
+    actions: [
+      ...f.draft.actions,
+      {
+        name: 'save_entry',
+        kind: 'update',
+        description: 'Save booking ID',
+        channels: ['voice'],
+        object: object.id,
+        values: { [field.id]: { source: 'caller', argument: 'entry', type: 'string' } },
+      },
+    ],
+  });
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const [row] = await db.owner<
+    { scope: CustomerScope }[]
+  >`select scope from customer_conversations where id=${open.id}`;
+  const appointment = row?.scope.find((item) => item.object === object.id);
+  expect(
+    await f.actions.run(open.id, claim.token, 'save_entry', 'save', {
+      record: appointment?.handle,
+      entry,
+    }),
+  ).toMatchObject({ outcome: 'done' });
+  const bookings = () =>
+    inWorkspace(
+      f.sql,
+      f.workspace.id,
+      async (tx) =>
+        (await resolveFamilyScope(tx, f.workspace.id, patient, { family: [], calendarEntryField }))
+          .calendarBookings,
+    );
+  expect(await bookings()).toEqual([]);
+  // Seed the retained, server-authored receipt of a successful provider
+  // action. No extension job remains after normal job-history retention.
+  await db.owner`update voice_agent_versions set
+    definition=jsonb_set(definition,'{actions}',(definition->'actions') || '[{"kind":"tool","name":"book","tool":"google_calendar_create_event"}]'::jsonb),
+    contracts=jsonb_set(contracts,'{tools}',jsonb_build_object('book',jsonb_build_object('registrationId',${GOOGLE_CALENDAR_REGISTRATION_ID}::text)))
+    where id=${versionId}`;
+  await db.owner`insert into customer_action_calls(workspace_id,conversation_id,key,name,input,effect,result)
+    values(${f.workspace.id},${open.id},'receipt','book','{}','write',${db.owner.json({ outcome: 'done', output: { entry } })})`;
+  expect(await bookings()).toEqual([entry]);
+  await db.owner`update customer_action_calls set result='{"outcome":"unknown"}'
+    where conversation_id=${open.id} and key='receipt'`;
+  expect(await bookings()).toEqual([]);
+});
 
 type BriefEntry = {
   record?: string;
@@ -2032,4 +2290,31 @@ describe('inbound phone calls', () => {
     expect(twiml.filter((response) => response.includes('<Stream'))).toHaveLength(6);
     expect(await (await dial(f)).text()).toContain('<Stream');
   });
+});
+
+it('refuses to publish a reviewed Voice edit after its unchanged version gets another line', async () => {
+  const f = await fixture();
+  const active = await f.publish();
+  const { body: draft } = await f.request('/v1/builds', {
+    key: f.keys.editor,
+    body: {
+      feature: 'voice_agent',
+      target: { id: active.id, expectedVersionId: active.versionId },
+      definition: { ...f.draft, instructions: 'Ask for a callback time.' },
+    },
+  });
+  expect(draft.ok).toBe(true);
+  await assignCustomerNumber(db.owner, {
+    workspace: f.workspace.id,
+    confirmWorkspace: f.workspace.id,
+    agent: active.id,
+    number: '+12025550149',
+    providerId: `PN${'b'.repeat(32)}`,
+  });
+  const response = await f.request(`/v1/builds/${draft.draftId}/keep`, {
+    headers: { cookie: `retainer_session=${f.keys.editor}`, 'x-retainer-client': 'web' },
+    body: { action: 'publish' },
+  });
+  expect(response.status, JSON.stringify(response.body)).toBe(409);
+  expect((await f.agents.read(f.admin, active.id)).agent.active_version_id).toBe(active.versionId);
 });

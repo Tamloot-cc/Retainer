@@ -1,17 +1,18 @@
 # Companion app: spec
 
-Status: **proposed**, 2026-12-05. Nothing here is built. Section 2 lists what
-the product owner decided and what this spec proposes; section 15 lists what
-is still open.
+Status: **built**. The macOS app ships from the private `retainer-companion`
+repository, and the server side is in this one (recorder sign-in and Recall
+intake #311, notes #312, schedule #313). Written 2026-12-05 as a proposal, so
+the text below reads as one. Section 2 lists what the product owner decided;
+section 15 lists what was open then. The Windows release is deferred.
 
 The companion is a small desktop app for macOS and Windows. It records the
 member's meetings into Retainer, and shows their meeting schedule and the
 notes of each meeting. It builds on [recording.md](recording.md), which
 already describes the server side of a desktop recording (its §14, the
-hand-over from Recall) and how private clients sign in (its §10.2). Neither
-is built yet.
+hand-over from Recall) and how private clients sign in (its §10.2).
 
-If accepted, these documents change:
+It changed these documents:
 
 - `recording.md`:
   - §2: the desktop app is no longer deferred, and it is built with
@@ -613,8 +614,8 @@ shares, and can link a capture using that entry's ID. The recording
 inherits the entry title and participant handles when the client omits
 them. Meetings with coworkers and personal guests are shared too.
 
-A private event, solo item, or item from a calendar set to block booking
-times only can appear as Busy. It exposes no title, guests or join link
+Solo and private events are shared the same way. An item from a calendar
+set to block booking times only appears as Busy. It exposes no title, guests or join link
 for Companion to use.
 
 ### 8.3 A meeting's page

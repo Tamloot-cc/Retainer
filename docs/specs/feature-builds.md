@@ -1,7 +1,7 @@
 # Building with agents in chat and over MCP
 
-> Historical design note. [Jobs](jobs.md) replaced Routines. The original
-> Routine APIs, enrollments and runner described below have been removed.
+> [Jobs](jobs.md) replaced Routines on December 13, 2026. Where this spec
+> mentions routines, enrollments or their runner, those parts are gone.
 
 Status: **implemented**, 2026-11-29. This contract covers new web chats
 and eligible MCP connections. The [workspace capabilities contract](workspace-capabilities.md)

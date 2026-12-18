@@ -202,7 +202,7 @@ family, so the two groups are told apart at a glance.
 The workspace landing page now combines events, new records and grouped
 entity writes. The former `/app/activity` route redirects here. Review
 moves to `/app/review`. The current design and endpoint contract are in
-[FRONTEND.md 5.3c](../../FRONTEND.md#53c-home--app).
+[FRONTEND.md 5.3c](../../FRONTEND.md#53c-activity--app).
 
 The feed orders by added time, distinguishes occurrence dates, and keeps
 filters in the URL. It uses `POST /v1/feed/query`; `POST /v1/events/query`

@@ -24,7 +24,7 @@ const changes = {
 };
 export const calendarCreateInput = z.strictObject({
   ...changes,
-  guests: z.array(guest).min(1).max(50),
+  guests: z.array(guest).max(50),
   addMeet: z.boolean().default(true),
   notify,
 });
@@ -121,7 +121,9 @@ export async function scheduleGoogleEvent(
   retainReceipt = false,
 ) {
   if (functionId === GOOGLE_CALENDAR.create) {
-    const create = calendarCreateInput.parse(input);
+    const parsed = calendarCreateInput.safeParse(input);
+    if (!parsed.success) throw new CalendarProviderError('invalid_input');
+    const create = parsed.data;
     checkTimes(create.start, create.end, create.timeZone);
     const emails = await resolveGuests(sdk, create.guests);
     const clock = await sdk.beginCalendarObservation({
@@ -184,6 +186,16 @@ export async function scheduleGoogleEvent(
   ]);
   const existing = resultEvent(await request(url), retainReceipt);
   if (!existing.organizer?.self) throw new CalendarProviderError('not_organizer');
+  // The provider may have newer guests than Retainer's last calendar sync.
+  if (
+    own.familyEmails &&
+    (existing.attendees ?? []).some(
+      (person) =>
+        !person.organizer &&
+        (!person.email || !own.familyEmails?.includes(normalizeEmail(person.email))),
+    )
+  )
+    throw new CalendarProviderError('job_family_fence');
   const changed: Record<string, unknown> = {};
   const fields = [
     ['summary', update.title],

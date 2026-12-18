@@ -2,6 +2,7 @@ import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
+import { SettingsFrame, useSettingsNavigation } from '../../accounts/settings-navigation.js';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -10,7 +11,6 @@ import {
   Loading,
   Muted,
   Notice,
-  Page,
   Row,
   Section,
   Stack,
@@ -19,14 +19,7 @@ import { QueryError } from '../state.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { navigation } from './connect-return.js';
 import { BindingDecisions } from './decisions.js';
-import {
-  installedRelease,
-  sharingNote,
-  status,
-  useExtensionAi,
-  useExtensions,
-  usesExtensionAi,
-} from './model.js';
+import { installedRelease, sharingNote, status, useExtensions } from './model.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own
@@ -34,8 +27,8 @@ import {
  */
 export function ExtensionsPage() {
   const { session } = useWorkspace();
+  const { tabs } = useSettingsNavigation();
   const { data, error, retry, fetching, verified } = useExtensions();
-  const ai = useExtensionAi(data?.installed.some(usesExtensionAi) ?? false);
   const admin = canMutate(session, 'admin');
   const returningFromWhatsApp =
     new URLSearchParams(window.location.search).get('whatsapp') === 'refresh';
@@ -54,12 +47,9 @@ export function ExtensionsPage() {
     navigation.replace(`${listPath}/${destination}?whatsapp=refresh`);
   }, [returningFromWhatsApp, canReturnToWhatsApp, whatsAppInstallation]);
   const page = (children: React.ReactNode) => (
-    <Page
-      title="Extensions"
-      description="Manage the services that bring data into this workspace or keep records up to date."
-    >
+    <SettingsFrame tabs={tabs} current="extensions">
       {children}
-    </Page>
+    </SettingsFrame>
   );
   const failure = error ? (
     <QueryError
@@ -125,12 +115,13 @@ export function ExtensionsPage() {
                     />
                     <Row>
                       <Badge tone={tone}>{label}</Badge>
-                      {usesExtensionAi(installation) && ai.data && ai.data.enabled !== true ? (
-                        <Badge>AI is off</Badge>
-                      ) : null}
                       {upgrade ? (
                         <Badge>
-                          {upgrade.reason === 'input_required' ? 'Needs input' : 'Update paused'}
+                          {upgrade.reason === 'ai_review_required'
+                            ? 'Update needs review'
+                            : upgrade.reason === 'input_required'
+                              ? 'Needs input'
+                              : 'Update paused'}
                         </Badge>
                       ) : null}
                       {installation.versionChangedAt &&

@@ -16,7 +16,7 @@ it('filters before paging the mixed record feed without putting comments in evid
     expect(result.status, JSON.stringify(result.body)).toBeLessThan(300);
     return result.body;
   };
-  const { id } = await post('/objects/person/records', {
+  const { id } = await post('/objects/patient/records', {
     values: { name: 'Dana', jobTitle: 'Designer' },
   });
   const url = `/v1/records/${id}`;

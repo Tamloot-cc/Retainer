@@ -1,6 +1,12 @@
 # Authoring and managing Automations
 
-**Status** · Approved for implementation, 2026-12-14. Two PRs.
+**Status** · Built in two PRs, #419 (2026-12-14) and #420 (2026-12-15).
+
+[Simpler automation publishing](automation-publishing.md) (#425) then changed
+Editor permissions, account consent and the publication flow described here.
+Where the two differ, that spec wins.
+[A lighter automation journey](automation-journey.md) (proposed
+2026-12-18) relaxes both again and wins over each.
 
 Start with [PR 1 — Build, resume and edit across clients](#pr-1--build-resume-and-edit-across-clients).
 [PR 2 — Manage, retire and release](#pr-2--manage-retire-and-release)
@@ -158,9 +164,9 @@ operations. Changing clients never grants authority.
 - Keep the existing filters, search, visibility and keyset pagination.
   Add `filter: "setups"` for the member's unfinished requests, including
   unpublished drafts. Return request IDs, safe titles, next steps and
-  references where available. Surface these in **Continue setup** and
-  link visible incomplete work from its normal row. Avoid duplicate live
-  rows. A second plan on another line is a distinct follow-up.
+  references where available. In the workspace list, merge these into
+  **Needs attention**, attaching each saved setup to a visible parent
+  when it has one. A second plan on another line is a distinct follow-up.
 - Detail returns the component tree, current revisions, start conditions,
   visible dependencies and **Used by**, approvals, enabled or blocked
   rules, pending decisions, last outcome, affected live and held work,
@@ -234,9 +240,9 @@ Read queued results through status. A revision invalidates prior previews.
 
 Web Chat renders the same reviews inline. CLI Chat, MCP, SDK and CLI get
 trusted links or workspace-relative paths. A link opens a read-only review
-until a person acts. Keep separate decisions for proposing and publishing a
-Voice, assigning a number, member consent, approving a shared version,
-enabling a rule and confirming a Start. Reuse existing browser routes and
+until a person acts. Open a single publication review for a Voice or shared Job. The account
+owner authorizes new private account use. Number assignment and private
+Starts keep their separate controls. Reuse existing browser routes and
 add a browser decision for scoped changes. A request carries no approval.
 
 A review shows the exact request revision, pending decision and consequences.
@@ -366,7 +372,7 @@ For a timing, code or instruction change with the same eligible callers,
 keep the old approved behavior running during drafting, validation, consent
 and review. Explain the continuity in the confirmation. Approval of the
 new version explicitly covers continuing the displayed unchanged rule.
-A new rule or changed routing still needs its own activation decision.
+The publication review shows and enables reviewed new rules and confirms routing replacements.
 If the acting member or accounts change, require fresh consent, show the
 impact on live work, and require explicit confirmation of continued
 routing. Never switch an existing job to a different principal.
@@ -485,8 +491,9 @@ restarts, retries, concurrent edits and interrupted sessions.
   approvals, setup state and test Voices. Discard incompatible Chat tool
   sessions. No converters, compatibility aliases, dual writes, backfills
   of old authoring state, mixed-version serving or rollout flags.
-- Use the [cutover procedure](automation-v1-cutover.md) and test the reset against a populated test workspace. Scope
-  it to test automations and owned artifacts. Preserve unrelated records,
+- The reset was built as an operator script (#419) but not used: plans made
+  before v1 still ran after it shipped, so the script was removed. Its design
+  was to scope it to test automations and owned artifacts. Preserve unrelated records,
   accounts, credentials, workspaces and purchased numbers. Explicitly
   detach obsolete assignments. If retained history needs an old Voice
   row, keep an inert reference. Never make every future installation
@@ -523,9 +530,9 @@ serve different roles.
   Authorize through the request and linked step. Keep
   unrelated private drafts and original Chat history inaccessible. Preserve per-client
   actor attribution even when two clients continue the same request.
-- An eligible editor can propose new work. Only an admin edits a live shared
-  plan. The named member consents to exact grants. An admin approves shared
-  work, publication, routing, shared controls and permanent deletion.
+- Editors can prepare, publish and operate shared Jobs and Voice agents.
+  The named member authorizes private account use. Admins manage shared
+  connections, phone assignments and permanent deletion.
   Owners confirm private Starts and control their own jobs under existing
   rules. No agent can confirm its own pending review. Keep existing explicit
   CLI decision paths within their current authority. Do not add an

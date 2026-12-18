@@ -6,12 +6,16 @@ test('approves a schema proposal and refreshes the schema', async ({ page, retai
     operations: [{ op: 'update_field', object: 'person', field: 'jobTitle', isUnique: true }],
   });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await page.getByRole('button', { name: /Structure changes/ }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText('No structure changes to review')).toBeVisible();
+  await expect(page.getByText("You're all caught up")).toBeVisible();
   await openWorkspacePage(page, 'Schema');
-  await expect(page.getByRole('heading', { name: 'Schema', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Schema', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   // Pick an object, filter its fields and open one in the side sheet.
   await page
     .getByRole('navigation', { name: 'Records' })
@@ -190,8 +194,8 @@ test('shows why a schema approval failed, with the records in the way', async ({
     await r.request('/objects/person/records', { values: { name, jobTitle: 'CTO' } });
   }
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
-  await page.getByRole('button', { name: /Structure changes/ }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
+  await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText(/^The structure change could not be applied: .+/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Twin One' })).toBeVisible();
@@ -213,7 +217,7 @@ test('lists facts as a built-in and event types beside objects, and shows what a
     about: [acme.id],
   });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Review inbox' }).click();
+  await page.getByRole('link', { name: /^Needs review/ }).click();
   await page.goto(`${r.url}/app/schema`);
   await page
     .getByRole('navigation', { name: 'Built-in' })
@@ -368,7 +372,7 @@ test.describe('Schema on touch screens', () => {
       operations: [{ op: 'update_field', object: 'person', field: 'jobTitle', isUnique: true }],
     });
     await signIn(page, r.url, r.keys.user);
-    const tabs = page.getByRole('navigation', { name: 'Sections' });
+    const tabs = page.getByRole('navigation', { name: 'Sections', exact: true });
     const objectPicker = page.getByRole('combobox', { name: 'Schema object' });
     for (const viewport of [
       { width: 320, height: 568 },

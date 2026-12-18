@@ -5,10 +5,12 @@ import {
   type AssertionView,
   type AttachedEventPage,
   actorSchema,
+  automationChangeReceipt,
   automationDetail,
   automationPage,
   automationPreviewResult,
   automationStatus,
+  automationUndoResult,
   type BulkDeleteImpact,
   type CalendarEntryReference,
   type CalendarResult,
@@ -781,6 +783,7 @@ const jobVersion = jobPlanVersionInput.extend({
   permissions: z.array(text),
   access: z.array(text),
   approvalDigest: text,
+  reviewDraftId: id.optional(),
   consent: z
     .object({
       bindingDigest: text,
@@ -791,12 +794,16 @@ const jobVersion = jobPlanVersionInput.extend({
     })
     .optional(),
   approvedAt: timestamp.nullable(),
+  approvedBy: text.nullable().optional(),
+  note: text.nullable().optional(),
   withdrawnAt: timestamp.nullable(),
 });
 const responses = {
   AutomationPage: automationPage,
+  AutomationChangeReceipt: automationChangeReceipt,
   AutomationDetail: automationDetail,
   AutomationStatus: automationStatus,
+  AutomationUndoResult: automationUndoResult,
   AutomationPreviewResult: automationPreviewResult,
   AutomationCapabilities: z.object({
     authoring: z.object({ available: z.boolean(), write: z.boolean(), reason: text.optional() }),
@@ -847,7 +854,13 @@ const responses = {
       canActivate: z.boolean(),
       canPreview: z.boolean(),
       liveJobs: z.int().optional(),
+      changes: z.array(text).optional(),
+      publisherBlocker: text.optional(),
       separateDecisions: z.boolean().optional(),
+      reusableConsent: z.boolean().optional(),
+      automationRequestId: id.optional(),
+      newPower: z.array(text).optional(),
+      consentRequest: z.enum(['requested', 'declined']).nullable().optional(),
       routing: z
         .object({
           kind: z.enum(['preserve', 'replace']),

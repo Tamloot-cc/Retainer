@@ -126,6 +126,10 @@ function hostedVoiceAgents(config: Config) {
     ...(config.RETAINER_AGENT_FUNCTION && {
       textPreview: lambdaCustomerPreview(config.RETAINER_AGENT_FUNCTION),
     }),
-    ...(egress && { lineSender: egress.send, dialer: egress.dialer }),
+    ...(egress && {
+      lineSender: egress.send,
+      dialer: egress.dialer,
+      templateSender: egress.templates,
+    }),
   };
 }

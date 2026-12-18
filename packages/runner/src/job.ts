@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ExecutionResult } from '@retainer/extension';
+import { type ExecutionResult, executionResultSchema } from '@retainer/extension';
 import {
   JOB_RUNTIME_LIMITS,
   JOB_RUNTIME_PREFIX,
@@ -33,7 +33,8 @@ import { startSandbox } from './sandbox-process.js';
 export type { JobSdkDescription } from './job-types.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const MAX_IPC_BYTES = 1_048_576;
+// Allow the IPC message envelope around a maximum-size runtime request.
+const MAX_IPC_BYTES = JOB_RUNTIME_LIMITS.requestBytes + 4096;
 const MAX_LOGS = 50;
 const MAX_LOG_LENGTH = 500;
 
@@ -45,7 +46,9 @@ export async function checkJobPlan(
 ): Promise<{ problems: JobSdkProblem[]; artifact?: JobRunnerArtifact }> {
   if (Buffer.byteLength(source) > JOB_RUNTIME_LIMITS.sourceBytes)
     return {
-      problems: [{ part: 'code', code: 'source_too_large', message: 'plan source exceeds 64 KiB' }],
+      problems: [
+        { part: 'code', code: 'source_too_large', message: 'plan source exceeds 512 KiB' },
+      ],
     };
   const types = jobSdkDeclarations(description);
   const checked = await typeCheck(types, source, true, signal, 'JobContext', 'Promise<JobReport>');
@@ -75,7 +78,7 @@ export async function checkJobPlan(
     if (Buffer.byteLength(artifact.javascript) > JOB_RUNTIME_LIMITS.compiledBytes)
       return {
         problems: [
-          { part: 'code', code: 'compiled_too_large', message: 'compiled plan exceeds 128 KiB' },
+          { part: 'code', code: 'compiled_too_large', message: 'compiled plan exceeds 640 KiB' },
         ],
       };
     return { problems: [], artifact };
@@ -102,13 +105,16 @@ class JobRuntimeApi {
   }
 
   async request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+    const serialized = body === undefined ? undefined : JSON.stringify(body);
+    if (serialized && Buffer.byteLength(serialized) > JOB_RUNTIME_LIMITS.requestBytes)
+      throw new ApiError(413, 'quota_exceeded', 'job runtime request exceeds 2 MiB');
     const response = await this.transport(new URL(JOB_RUNTIME_PREFIX + path, this.origin), {
       method,
       headers: {
         authorization: `Bearer ${this.invocation.runToken}`,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(serialized === undefined ? {} : { body: serialized }),
       signal: this.signal,
       redirect: 'error',
     });
@@ -169,7 +175,11 @@ const sandboxMessageSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('validate-ending'), id: callId, ending: jobEndingSchema }),
   z.object({ kind: z.literal('log'), text: z.string() }),
   z.object({ kind: z.literal('done'), result: z.unknown() }),
-  z.object({ kind: z.literal('error') }),
+  z.object({
+    kind: z.literal('error'),
+    code: z.unknown().optional(),
+    message: z.string().optional(),
+  }),
 ]);
 type SandboxMessage = z.infer<typeof sandboxMessageSchema>;
 type SandboxCall = Extract<SandboxMessage, { id: number }>;
@@ -217,7 +227,8 @@ export async function runJobSandbox(
     finished = true;
     resolve(result);
   };
-  const fail = (code: string) => end({ status: 'failed', code });
+  const fail = (code: string, message?: string) =>
+    end({ status: 'failed', code, ...(message ? { message: message.slice(0, 1000) } : {}) });
   const onAbort = () => fail('execution_timeout');
   const reply = (message: unknown) => {
     if (!finished && !child.stdin.destroyed) child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -231,7 +242,10 @@ export async function runJobSandbox(
     } else if (message.kind === 'done' || message.kind === 'error') {
       terminalMessage = true;
       void pending.then(() => {
-        if (message.kind === 'error') return fail('job_code_error');
+        if (message.kind === 'error') {
+          const code = executionResultSchema.shape.code.safeParse(message.code);
+          return fail(code.success && code.data ? code.data : 'job_code_error', message.message);
+        }
         const report = jobReportSchema.safeParse(message.result);
         if (!report.success) return fail('invalid_job_report');
         if (Buffer.byteLength(JSON.stringify(report.data)) > JOB_RUNTIME_LIMITS.resultBytes)
@@ -260,7 +274,8 @@ export async function runJobSandbox(
   child.stdout.on('data', (chunk: string) => {
     if (finished) return;
     buffer += chunk;
-    if (Buffer.byteLength(buffer) > MAX_IPC_BYTES) return fail('job_output_too_large');
+    if (Buffer.byteLength(buffer) > MAX_IPC_BYTES)
+      return fail('job_output_too_large', 'job runtime message exceeds 2 MiB');
     for (let index = buffer.indexOf('\n'); index >= 0; index = buffer.indexOf('\n')) {
       const line = buffer.slice(0, index);
       buffer = buffer.slice(index + 1);

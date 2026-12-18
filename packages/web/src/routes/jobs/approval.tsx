@@ -6,7 +6,6 @@ import type {
   PreparedJobBatch,
 } from '@retainer/shared';
 import { Fragment, type ReactNode } from 'react';
-import { api } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
 import { Instructions, ReviewFields } from '../agent/automation.js';
 import { DraftCard } from '../agent/draft-card.js';
@@ -69,22 +68,6 @@ export const canGrantConsent = (
   grant: JobPlanVersion['consent'],
 ): grant is NonNullable<JobPlanVersion['consent']> & { canGrant: true; granted: false } =>
   !!grant?.canGrant && !grant.granted;
-
-/** Grants the reviewer's own account consent when it is still missing, then approves. */
-export async function approveWithConsent<T>(
-  planId: string,
-  version: Pick<JobPlanVersion, 'id' | 'consent'>,
-  approve: () => Promise<T>,
-) {
-  const grant = version.consent;
-  if (canGrantConsent(grant))
-    await api.consentJobPlanVersion(planId, version.id, grant.bindingDigest);
-  return approve();
-}
-
-/** The approve button's label, naming the consent it also grants. */
-export const approveLabel = (withConsent: boolean) =>
-  withConsent ? 'Allow account access and approve' : 'Approve version';
 
 /** The accounts that the Access list does not already name as a sender. */
 export function otherAccounts(accounts: readonly string[] = [], access: readonly string[]) {
@@ -205,13 +188,15 @@ export function JobApproval({
         {!concise && rules}
         <dt>Limits</dt>
         <dd>{limitsText(details.limits, details.sendNoun)}</dd>
-        {details.liveJobs ? (
+        {details.liveJobs !== undefined ? (
           <>
             <dt>Live jobs</dt>
             <dd>
-              {details.liveJobs === 1
-                ? '1 live job continues on this version at its next run.'
-                : `${details.liveJobs} live jobs continue on this version at their next run.`}
+              {details.liveJobs === 0
+                ? 'No live jobs will adopt this change.'
+                : details.liveJobs === 1
+                  ? '1 live job continues on this version at its next run.'
+                  : `${details.liveJobs} live jobs continue on this version at their next run.`}
             </dd>
           </>
         ) : null}

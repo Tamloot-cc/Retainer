@@ -1,15 +1,19 @@
 # Jobs: spec
 
-Status: **proposed** 2026-12-08, **built in part** by 2026-12-09. The engine,
-the agent call, the REST and SDK surface, the web screens, the CLI and MCP
-controls, Calendar and extension tools, and drafting in chat have merged
-(#346 to #353, §16). This
-spec stays design-level. It fixes the parts and how work moves between them.
+Status: **built** and live. Jobs shipped 2026-12-09 (#346 to #354) and
+replaced Routines on 2026-12-13 (#413). Later specs extend this one and win
+where they differ: [jobs-upgrade.md](jobs-upgrade.md) (one job per record at
+scale), [automations.md](automations.md) (the screen people see, one-off
+scheduling, follow-up after calls),
+[automation-publishing.md](automation-publishing.md) (who publishes and
+consents), [voice-agents-outbound.md](voice-agents-outbound.md) and
+[whatsapp-templates.md](whatsapp-templates.md) (calls and templates), and
+[jobs-agent-fence.md](jobs-agent-fence.md) (an agent that does the work).
+This spec stays design-level. It fixes the parts and how work moves between them.
 The columns, routes and sandbox SDK are in
 [jobs-contract.md](jobs-contract.md). The lifecycle is model-checked in
 [`docs/tla/jobs`](../tla/jobs/README.md). Authoring across Chat, MCP and CLI
-is proposed in [jobs-authoring.md](jobs-authoring.md), and the legacy cutover
-is in jobs-legacy-cutover.md (retired).
+is in [jobs-authoring.md](jobs-authoring.md).
 
 Revised the same day after a critical review of the first draft. It found
 five gaps. Their fixes are in §4.1 (a one-off job), §5 (three routing rules
@@ -265,8 +269,9 @@ The same shape covers other requests:
 
 ## 5. Deliveries and routing
 
-There are five kinds of delivery from the design, and the engine adds three
-more for a person's note, an authorized resend and the time limit:
+There are five kinds of delivery from the design. The engine adds a person's
+note, an authorized resend, the time limit, a call's result and a WhatsApp
+message that failed:
 
 | Kind   | Comes from                                                                | Goes to                    |
 | ------ | ------------------------------------------------------------------------- | -------------------------- |
@@ -278,6 +283,8 @@ more for a person's note, an authorized resend and the time limit:
 | Note   | A person telling a live job something new (§5.2)                          | The job                    |
 | Resend | An authorized replacement of a send whose outcome is Unknown (§10)        | The job                    |
 | Expiry | The job reaching its time limit, once, to start its last run (§8)         | The job                    |
+| Call   | A call the job placed has ended ([outbound calls](voice-agents-outbound.md)) | The job                 |
+| Message | A WhatsApp template the job sent was not delivered ([templates](whatsapp-templates.md)) | The job     |
 
 A reply, an event, an answer, a note, a resend, a person's Start and a start
 by an event come from a person or from outside. They are **prompting**
@@ -773,7 +780,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
   there. It reads as the member the job acts for (the member who started it,
   or the one a shared plan names): their calendar by default, and any member
   or resource calendar by name, since any member can read those (calendars
-  §6). Private and solo meetings come back as busy time only, and
+  §6). Busy-only calendars come back as busy time only, and
   `details` is not offered. Each call checks the grant, the member's access
   and role again, so a member who lost access stops the job with
   `job_authority_lost`. A time is free only when `availability` says
@@ -919,7 +926,7 @@ rule allows it. The run goes on, and its code or agent sees the refusal.
 
 ## 11. Storage and the engine
 
-The design named six stores. The build has fourteen tables, because Postgres
+The design named six stores. The build has fifteen tables, because Postgres
 can enforce an identity only when it has its own relation. The columns are in
 [jobs-contract.md](jobs-contract.md) §1.
 
@@ -939,6 +946,7 @@ can enforce an identity only when it has its own relation. The columns are in
 | `job_questions`           | The open question a job has asked a member                                       |
 | `job_previews`            | Sandbox dry runs of a version, private to who asked                              |
 | `job_bulk_reviews`        | A staged Start for up to 50 records, confirmed in the browser                    |
+| `job_drafts`              | A draft from Chat, MCP or the CLI, until a person starts or publishes it         |
 
 No new service is added. The queue is Postgres itself, as it is today
 (`ARCHITECTURE.md`).
@@ -1073,23 +1081,18 @@ The other questions were answered on 2026-12-09 (§2).
 
 ## 15. Later
 
-- **Voice agents,** on calls and in WhatsApp messages. A conversation fits as a job
-  and a message as a delivery. Its authority differs, since nobody trusted
-  stands behind a customer's message.
-- **Phone calls a job places,** through a voice agent, with the result as
-  a delivery. Proposed in
-  [voice-agents-outbound.md](voice-agents-outbound.md).
 - **Privacy and hidden instructions.**
-- **Authoring from MCP and the CLI,** and a review that every surface
-  shares. The chat builds drafts, shows their validation before Start and
-  links to the browser review. [jobs-authoring.md](jobs-authoring.md)
-  proposes the rest, including editing a shared plan from any surface.
-- **Saving a one-off as a shared plan** (§4.1).
 - **A webhook or an API call as a trigger.** Today an extension turns a
   webhook into a record, and a trigger can match that record.
 
+Built since, and once listed here: calls a job places
+([voice-agents-outbound.md](voice-agents-outbound.md)), authoring from MCP and
+the CLI ([jobs-authoring.md](jobs-authoring.md)), and saving a one-off as a
+shared plan ([automations.md](automations.md)). Voice agents answer customers
+in a runtime of their own ([voice-agents.md](voice-agents.md)), not as jobs.
+
 Moving live jobs to a new plan version and fan-out over many records were
-listed here. The upgrade built the first (§10) and replaced child jobs with
+also listed here. The upgrade built the first (§10) and replaced child jobs with
 the sweep (§5.3). What it leaves out on purpose is in
 [jobs-upgrade.md §19](jobs-upgrade.md#19-left-out-on-purpose).
 
@@ -1129,8 +1132,7 @@ rules, live jobs that follow the active version, the failing-plan pause, the
 two plan controls, replies first, `RETAINER_JOBS_CONCURRENCY` and the TLA+
 model's two new claim transitions. Its migrations are `0241_jobs_upgrade`
 and `0242_jobs_upgrade_access`. The second holds the screens of
-[jobs-upgrade.md §14](jobs-upgrade.md#14-what-the-screens-need) and is not
-built.
+[jobs-upgrade.md §14](jobs-upgrade.md#14-what-the-screens-need) (#363).
 
 Done before the first PR: the next level of this spec
 ([jobs-contract.md](jobs-contract.md): columns, routes and the SDK) and a
@@ -1140,7 +1142,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 
 | Area             | Designed                                 | Built                                                                         |
 | ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
-| Deliveries       | Five kinds                               | Eight: add a note, an authorized resend and expiry (§5)                       |
+| Deliveries       | Five kinds                               | Ten: add a note, a resend, expiry, a call's result and a failed message (§5)  |
 | Plan state       | Active or archived                       | Also paused, by an admin or after five failed runs in a row (§4)              |
 | Failed run       | A fault, then Stuck after two            | Three attempts per run, a five-minute wait, then Stuck after two runs (§6)    |
 | Ask with no time | A fallback timer                         | Five minutes, "check for an answer" (§7)                                      |
@@ -1148,7 +1150,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 | Concurrency      | Needs a workspace cap                    | `RETAINER_JOBS_CONCURRENCY` live runs per workspace, 4 by default (§6)        |
 | Claim order      | Not in the design                        | Jobs with a prompting delivery first, then the oldest due (§6)                |
 | Schedule jitter  | A random delay                           | A fixed offset of up to a minute from the trigger and tick (§5.3)             |
-| Tables           | Six                                      | Fourteen (§11)                                                                |
+| Tables           | Six                                      | Fifteen (§11)                                                                 |
 | Record button    | Not in the design                        | A version can add a button on a record type that starts the job (§4)          |
 | Bulk Start       | Not in the design                        | Up to 50 records, confirmed once in the browser                               |
 | Fan-out          | Child jobs, later                        | A sweep starts one job per matching record (§5.3)                             |
@@ -1160,9 +1162,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 | Tools            | Calendar and Gmail named in the examples | Gmail send, Calendar and installed extension tools, each pinned to an account |
 | Plan name        | The goal was the plan's only text        | Each version also has a name (at most 60 characters) and a description (§4.1) |
 
-Not built: saving a one-off as a shared plan, authoring from MCP and the CLI
-(one-off drafts need the web chat), webhook triggers, voice agents, the
-streak display, and the upgrade's screens.
+Not built: webhook triggers and the streak display.
 
 Where the upgrade's build differs from [jobs-upgrade.md](jobs-upgrade.md)
 §7 to §12. Its §22 lists the same choices from the upgrade's side:

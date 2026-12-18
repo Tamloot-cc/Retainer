@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CustomerAction } from '@retainer/shared';
+import { z } from 'zod';
 import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
@@ -8,16 +9,28 @@ import type { Slot } from './conversation.js';
 
 type FindTimes = Extract<CustomerAction, { kind: 'find_times' }>;
 
+export const timePreference = z
+  .strictObject({
+    fromDate: z.iso.date().optional(),
+    toDate: z.iso.date().optional(),
+    timeOfDay: z.enum(['morning', 'afternoon', 'evening']).optional(),
+  })
+  .refine(({ fromDate, toDate }) => !fromDate || !toDate || fromDate <= toDate);
+
+type TimePreference = z.infer<typeof timePreference>;
+
 export async function findCustomerTimes(
   tx: Tx,
   schema: CompiledSchema,
   caller: Caller,
   settings: FindTimes,
+  preference: TimePreference,
+  timeZone: string,
 ) {
   const now = Date.now();
   const start = now + settings.noticeMinutes * 60_000;
   const until = now + settings.daysAhead * 86_400_000;
-  if (start >= until) return {};
+  if (start >= until) return { slots: {}, status: 'no_available_times' };
   const result = await queryCalendarInTransaction(tx, schema, caller, {
     members: [settings.accountOwner],
     from: new Date(start).toISOString(),
@@ -25,17 +38,45 @@ export async function findCustomerTimes(
     busyOnly: true,
   });
   if (result.availability.some(({ coverage }) => coverage !== 'complete')) return null;
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  return selectCustomerTimes(
+    settings,
+    preference,
+    timeZone,
+    start,
+    until,
+    result.calendars.flatMap(({ busy }) => busy),
+  );
+}
+
+export function selectCustomerTimes(
+  settings: FindTimes,
+  preference: TimePreference,
+  timeZone: string,
+  start: number,
+  until: number,
+  busy: { start: string; end: string }[],
+  formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: settings.timeZone,
     hourCycle: 'h23',
     weekday: 'short',
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
     hour: 'numeric',
     minute: 'numeric',
+  }),
+) {
+  const customerFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
   });
-  const busy = result.calendars.flatMap(({ busy }) => busy);
+  const days = new Map<string, Slot[]>();
+  let anyFree = false;
+  const intervals = busy.map(({ start, end }) => ({
+    start: Date.parse(start),
+    end: Date.parse(end),
+  }));
   const duration = settings.durationMinutes * 60_000;
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const slots: Record<string, Slot> = {};
@@ -57,18 +98,47 @@ export async function findCustomerTimes(
     )
       continue;
     const end = time + duration;
+    if (intervals.some((interval) => interval.start < end && interval.end > time)) continue;
+    anyFree = true;
+    const customer = Object.fromEntries(
+      customerFormatter.formatToParts(time).map(({ type, value }) => [type, value]),
+    );
+    const date = `${customer.year}-${customer.month}-${customer.day}`;
+    const hour = Number(customer.hour);
+    const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
     if (
-      busy.some((interval) => Date.parse(interval.start) < end && Date.parse(interval.end) > time)
+      (preference.fromDate && date < preference.fromDate) ||
+      (preference.toDate && date > preference.toDate) ||
+      (preference.timeOfDay && part !== preference.timeOfDay)
     )
       continue;
-    slots[randomUUID()] = {
+    const day = days.get(date) ?? [];
+    if (day.length >= 5) continue;
+    day.push({
       start: new Date(time).toISOString(),
       end: new Date(end).toISOString(),
       accountOwner: settings.accountOwner,
-    };
+    });
+    days.set(date, day);
+    if (days.size === 5) break;
+  }
+  // Offer one time per day first, then fill the remaining choices.
+  for (let i = 0; i < 5; i++) {
+    for (const day of days.values()) {
+      const slot = day[i];
+      if (slot) slots[randomUUID()] = slot;
+      if (Object.keys(slots).length === 5) break;
+    }
     if (Object.keys(slots).length === 5) break;
   }
-  return slots;
+  return {
+    slots,
+    status: Object.keys(slots).length
+      ? 'available'
+      : anyFree
+        ? 'no_matching_times'
+        : 'no_available_times',
+  };
 }
 
 export async function slotStillFree(tx: Tx, schema: CompiledSchema, caller: Caller, slot: Slot) {

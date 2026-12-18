@@ -2,8 +2,17 @@
 
 Retainer is an open-source memory layer for AI agents that work with customer
 relationships. Agents and apps use it through a REST API and an MCP server.
-An optional web app in `packages/web` gives people review, records and
-provenance screens; see `FRONTEND.md` for its scope.
+An optional web app in `packages/web` gives people review, records,
+provenance, chat, calendar, dashboard and automation screens; see
+`FRONTEND.md` for its scope.
+
+On top of that memory sit the parts that act: [extensions](#45-extension-runtime-availability)
+bring data in and offer tools, [Jobs](#49-jobs) run work over time,
+[voice agents](docs/specs/voice-agents.md) answer and place calls, and a
+[workspace agent](docs/specs/agent.md) chats with members. Each reads and
+writes through the same rules as any other caller. This document describes
+the current design. The [specs](docs/README.md#specs) record why each feature
+works the way it does.
 
 It combines two ideas:
 
@@ -19,15 +28,15 @@ It combines two ideas:
 
 Retainer's core stays deterministic and calls no language model. Agents decide what to remember;
 Retainer validates it, resolves conflicts, keeps its history and makes it
-searchable. Conversations can stay with the agent or be retained as authorized
-file attachments; transcript bytes never enter record JSON or search indexes.
+searchable. Conversations can stay with the agent, or be retained as an event's
+full text, which is searchable, or as authorized file attachments, which are not
+(1.3). Neither enters record JSON.
 
 ---
 
 ## 1. Data model
 
-Three layers, all in one Postgres database. This document describes the
-design as of the first release (0.1.0).
+Three layers, all in one Postgres database.
 
 ### 1.1 Schema (metadata)
 
@@ -262,7 +271,7 @@ install can add them later as an opt-in.
 updates. It does not participate in assertion ranking. It is null for writes
 before the Home migration, whose grouping cannot be reconstructed reliably.
 The feed is a read projection, not a new stored event type; see
-[FRONTEND.md 5.3c](FRONTEND.md#53c-home--app).
+[FRONTEND.md 5.3c](FRONTEND.md#53c-activity--app).
 
 `field_assertions.observed_at` and `facts.valid_from` come from the source
 (rules 2.2 and 2.6), or the write time when nothing is cited; `valid_from`
@@ -277,10 +286,11 @@ in it what the workspace should not keep.
 
 `voice_agents` points to an active immutable definition in
 `voice_agent_versions`. A kept build creates a row in
-`voice_agent_proposals` for an admin to publish.
+`voice_agent_proposals` for an editor or admin to publish.
 `customer_conversations` pins the version and stores the channel, scope,
-limits, the brief the agent was given, and the result with a call's trace. `customer_action_calls` stores each action's idempotency
-key and its outcome against that conversation. Published conversations use
+limits, the brief the agent was given, and the result with a call's trace.
+`customer_action_calls` stores each action's idempotency key and its outcome
+against that conversation. Published conversations use
 the `voice_agent` event channel and the conversation ID as the external
 identity. Previews log no event and simulate writes and extension tools.
 `customer_numbers` and `voice_agent_lines` bind an operator's Twilio
@@ -294,8 +304,8 @@ A job can also have an agent call someone. That is a `job_actions` row of kind
 `call` and a conversation with `direction` `outbound`, stored together and
 dialed once, after they commit. The conversation is locked before the job.
 When the call ends, its event and a `call` delivery to the job commit together.
-See [Outbound calls](docs/specs/voice-agents-outbound.md).
-See [Voice agents](docs/specs/voice-agents.md).
+See [Voice agents](docs/specs/voice-agents.md) and
+[Outbound calls](docs/specs/voice-agents-outbound.md).
 
 #### Events
 
@@ -641,11 +651,11 @@ validate the resulting interval and maintain the `calendar_entries` projection
 in the same transaction. Entry participants and about links use `event_links`.
 
 Providers use workspace-scoped calendars, observations and copies. Core
-reconciles qualifying copies by organizer, iCalendar UID and occurrence.
-Member meetings with another guest contribute entries, including first
+reconciles copies by organizer, iCalendar UID and occurrence. Every member
+event contributes an entry, including solo and private events and first
 meetings with no CRM match. A shared unique email claim links an unresolved
-managed participant in the same transaction. Solo items, private items and
-busy-only sources retain intervals and sync ordering metadata. Availability
+managed participant in the same transaction. Busy-only sources retain
+intervals and sync ordering metadata. Availability
 is complete only when every requested schedule has fresh coverage of the range.
 The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
 and the REST and MCP contracts.
@@ -752,8 +762,6 @@ Rules:
 Deleting a view removes its row; there is nothing to retract. Deleting an
 object deletes its views with it.
 
----
-
 **Dashboards** are display settings that can query several objects. The
 `dashboards` table holds an OpenUI Lang program, name, visibility, position,
 creator and updater, timestamps, and an optional source chat. Query arguments
@@ -762,6 +770,8 @@ Workspace dashboards follow view visibility. The API only returns the source
 chat to its owner, and deleting a chat clears the link. A dashboard opens by
 running its reads with the viewer's credential in the browser. See the
 [dashboards spec](docs/specs/dashboards.md).
+
+---
 
 ## 2. Write rules
 
@@ -999,7 +1009,8 @@ Visible schema comes from the workspace's own design, an approved extension
 plan, or a template. The `starter` template defines Person, Company, Task and
 Conversation, with its Medium, Notes and Transcript fields and both workspace bindings. `sales`, `services`,
 `clinic`, `real_estate` and `recruiting` each extend Starter with
-industry-specific objects and fields.
+industry-specific objects and fields. `clinic` and `real_estate` leave out
+Company and the fields that link to it, and `clinic` calls Person Patient.
 
 A template is a one-time copy into an empty workspace. A person or operator
 can choose one when creating a workspace, when it applies in the creation
@@ -1026,12 +1037,17 @@ template definitions as examples for `propose_schema_change`.
                           Workers ─────────────────────▲
                           ├─ consolidator (scheduled)
                           ├─ extension executor ──► sandbox (runner)
+                          ├─ Jobs executor ───────► sandbox (runner)
                           ├─ change dispatch and retention
                           ├─ file storage maintenance
                           └─ recording maintenance
+
+ Optional processes, each reaching data only through the API:
+   agent   the workspace agent: web chat, WhatsApp, tasks and customer text
+   voice   live customer calls, from a browser or Twilio
 ```
 
-One Docker image, started with a role: `api` (REST, MCP and the web app),
+One server image, started with a role: `api` (REST, MCP and the web app),
 `worker` (the background work below), `control` (accounts mode, 7.3:
 `/account` only), `extensions` (the extension control API and secret broker
 on their own), `files` (the worker's loops, including file storage
@@ -1060,11 +1076,14 @@ infrastructure lives outside this repo. `api` serves the Hono app behind API Gat
 migrations and the operator CLI. What the container does on start
 (migrations, the first-boot key, the search rebuild) the deploy does once
 through `ops`, with the API stopped, so a cold start never migrates and no
-key is printed to the logs. `executor` claims and runs extension jobs (4.5); `changes` runs change dispatch, and maintenance; `files` runs file storage maintenance; the scheduled `recordings`
-function processes recording jobs and provider cleanup. Recording maintenance
-logs failed and overdue work for hosted alarms. `extensions` serves the
+key is printed to the logs. `executor` claims and
+runs extension jobs (4.5), and `jobs` does the same for Jobs (4.9) in its own
+claim window; `changes` runs change dispatch and maintenance; `files` runs
+file storage maintenance; the scheduled `recordings` function processes
+recording jobs and provider cleanup. Recording maintenance logs failed and
+overdue work for hosted alarms. `extensions` serves the
 extension control API and secret broker; `model` is the model proxy, outside
-the database's VPC, the only function holding the Anthropic key; and
+the database's VPC, the only way extension and job code reaches Anthropic; and
 `maintenance` answers "Retainer is updating" during a deploy, with no
 database. In accounts mode a `control` function serves
 `/account` (7.3), and an hourly scheduled run of it removes workspaces whose
@@ -1073,6 +1092,14 @@ process does that. With `RETAINER_EDGE_SECRET` set, `api` and `control`
 expect CloudFront in front of API Gateway: they refuse requests without that
 secret in `x-retainer-edge-secret`, so none bypass the edge's per-client
 limits, and take the caller's address from `CloudFront-Viewer-Address`.
+
+`agent` runs the workspace agent and streams chat through its function URL.
+Functions inside the database's VPC have no route out, so small functions
+callable only through IAM make single provider requests for them:
+`customer-egress` (Twilio and Turnstile), `kapso` and `agent-whatsapp`
+(WhatsApp), and `recall-upload` (Recall). The event never chooses the host or
+the account. The `apiReader` and `controlReader` handlers in `restricted`
+serve compatible reads while a deploy blocks writes.
 
 The optional `voice` container holds a WebSocket for customer calls. The
 workspace `agent` runtime also runs customer text replies. Both claim a
@@ -1267,16 +1294,9 @@ model proxy over HTTP with a speech token; the core folders never import it.
 A Retainer without a speech key still records, stores and plays audio, and
 logs the event without a transcript.
 
----
-
 Voice agents call their models from the external voice and agent
 runtimes. Core assembles instructions and tools from stored definitions and
 data and enforces actions through the normal write rules.
-
-### 4.4 Deterministic extension projections
-
-None today. The Last Contact extension and its release-pinned derivation
-capability were removed (migrations 0181 and 0182).
 
 ### 4.5 Extension runtime availability
 
@@ -1320,7 +1340,6 @@ Standalone extensions read their binding plan with their installation
 credential. Their writes carry the binding revision and the stable object and
 field IDs corresponding to the names in the request. The admitted transaction
 checks both against the current plan and schema.
-
 
 `extension_credentials` binds hash-stored key-mode keys (and installation OAuth
 grant records) to a workspace, installation, approved scope subset and generation.
@@ -1411,6 +1430,12 @@ signed approval bound to that session and the exact review.
   rules together. For an unchanged inbound rule, dispatch resolves the
   current version and locks its authority before consuming the occurrence.
   The feed position, trigger ID and original cutoff remain in place.
+  A scoped retirement commits rule disablement, pending-start disposition
+  and the member’s decision under that configuration lock. An archived
+  plan may finish previously started jobs. Stop-on-retirement fences
+  claims, settlements and fresh admissions immediately; the existing Jobs
+  worker closes remaining jobs in bounded transactions. A provider outcome
+  can still settle through its admitted dispatch receipt.
 - **Execution.** Postgres stores the inbox, timer, run fence and action
   ledger. The worker claims a stable batch and starts a fresh sandbox. A
   settlement commits its ending, notes, timer and handled deliveries
@@ -1438,6 +1463,8 @@ changing the request or its linked drafts. The browser decides through
 the existing domain review routes, which bind consent and activation to
 the reviewed version. Status reads the domain rows to distinguish a decision
 receipt from live operation. See [Automation authoring](docs/specs/automation-authoring.md).
+
+---
 
 ## 5. Read paths
 
@@ -1641,6 +1668,16 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/search`                                 | Keyword search (5.1)                                                                                                                    |
 | `POST /v1/feed/query`                             | The workspace's Home feed, a read projection of recent changes (FRONTEND.md 5.3c)                                                       |
 | `GET /v1/changes` · `/:position`                  | The change feed: committed changes in order, for extensions, jobs and outside agents (extensions spec §9.4)                         |
+| `GET /v1/automations` · `/:kind/:id`              | Jobs and calling as one list (5), with their setups, changes and decisions under `/v1/automations/*` ([spec](docs/specs/automations.md)) |
+| `/v1/job-plans/*` · `/v1/job-drafts/*` · `/v1/jobs/*` | Draft, approve, trigger, start, follow and stop Jobs (4.9, [contract](docs/specs/jobs-contract.md)) |
+| `POST /v1/builds` · `GET /v1/builds/:id` · `POST …/keep` | Prepared dashboards, views and voice agents, and keeping one ([spec](docs/specs/feature-builds.md)) |
+| `/v1/agent/chats/*`                               | The caller's private chats with the workspace agent ([spec](docs/specs/agent.md)) |
+| `POST /v1/calendar/query` · `/v1/calendar/sources` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
+| `/v1/deletion-requests/*`                         | Ask a person to delete records, and their decision |
+| `/v1/record-actions/*`                            | Preview a merge or delete, then confirm it as a person |
+| `POST /v1/events/:id/correction`                  | Correct a synced event's title or summary; a user with `admin` |
+| `POST /v1/feed/:id/revert`                        | Retract the field writes of one Home card |
+| `GET /v1/agent-briefing`                          | What agents are told: instructions, tools and guides (6.2) |
 | `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by job schedules (`admin`)                                                             |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
@@ -1679,11 +1716,23 @@ workspace's pinned address (accounts spec 4.7).
 Tools are generic, not one per object. Custom objects would otherwise grow
 the tool list without limit and break clients' tool caching.
 
-`describe_schema`, `list_templates`, `apply_template`, `get_guide`,
-`query_records`, `aggregate_records`, `list_views`, `check_view`, `get_record`, `list_comments`, `search`, `get_context`, `get_timeline`, `upsert_record`, `upsert_records`,
-`log_event`, `remember`, `propose_schema_change`, `move_events`. Events are listed with
-`query_records` on their type, or on `event` for every type at once, so no
-tool is needed per event type.
+| For | Tools |
+| --- | --- |
+| Setup and schema | `describe_schema`, `list_workspaces`, `list_templates`, `apply_template`, `get_guide`, `propose_schema_change`, `move_events` |
+| Reading | `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
+| Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers` |
+| Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
+| Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `prepare_build`, `get_build_status` |
+| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status` |
+| Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
+| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension` |
+
+Which tools a connection sees depends on the server's features, the surface
+and the caller's permissions
+([workspace capabilities](docs/specs/workspace-capabilities.md)). Events are
+listed with `query_records` on their type, or on `event` for every type at
+once, so no tool is needed per event type. A tool that prepares something
+consequential returns a review link, and a person decides in their browser.
 
 Pass a saved view ID as `view` to `query_records` or `aggregate_records`
 to run its filter and search. Additional filter and search conditions also
@@ -1691,22 +1740,6 @@ have to match. View display settings such as hidden groups do not exclude
 records from those reads. Results include outstanding view issues. Use
 `get_guide("views")` to learn the draft format and `check_view` before
 returning a draft to the person.
-
-Beside these core tools: `list_workspaces` lists the workspaces the
-connection's person can reach, with each one's pinned address; `list_changes` and `get_change` read the change
-feed; `create_file_upload`, `finalize_file`, `get_file` and `download_file`
-handle files (docs/files.md); `list_extensions`, `get_extension`,
-`list_extension_connections`, `list_extension_runs` and `preview_extension`
-inspect extensions; `get_event_content` reads the full text behind an event
-(1.3); `check_dashboard` checks a dashboard program and runs its queries
-without saving it (1.4).
-
-The external workspace MCP surface also exposes `get_view`, `list_facts`,
-`preview_record_action`, and `preview_bulk_delete`. Build-capable surfaces
-offer `list_dashboards`, `get_dashboard`, `prepare_build`, and
-`get_build_status` for validated drafts and saved revisions. Available tools
-and actions depend on the surface, feature configuration, and caller
-permissions. See [workspace capabilities](docs/specs/workspace-capabilities.md).
 
 `remember`, `get_context` and `get_timeline` also take `workspace` and `me`
 for workspace and personal memory (1.3). `describe_schema` lists them as the
@@ -1745,11 +1778,10 @@ Each reserved object name carries its reason, so an object named
 `interaction`, `event` or `fact` fails with the feature to use instead
 (`log_event`, or an event type; `remember`).
 
-In v1 an agent is connected to exactly one workspace through one API key.
-Every call acts on that workspace, so no tool takes a workspace parameter.
-`describe_schema` still returns the workspace's ID and name for logs and
-for the agent's own context. Agents that work across several workspaces,
-and any search or query across workspaces, are out of scope for v1.
+A connection works in exactly one workspace, so no tool takes a workspace
+parameter. `describe_schema` returns the workspace's ID and name for logs and
+for the agent's own context. An agent that works in several workspaces holds
+one connection for each. Search and queries never cross workspaces.
 
 Inputs are validated at runtime against the workspace schema, and validation
 errors name the field and the allowed values, or a composite field's
@@ -2157,11 +2189,7 @@ enforcement. Until then, new code keeps that path open:
 People log in, create workspaces, invite colleagues and connect agents, with no
 operator.
 
-**What is built.** All of it: signing in with Google, Microsoft or a passkey, organizations,
-roles, self-serve workspaces, invitations, agent keys in the web app, the settings
-pages, the `control` function with its NAT gateway on AWS, MCP OAuth with a
-workspace picker and connected apps, scheduled workspace deletion, and the limits
-below. The reasons, deviations and test results are in
+The reasons, deviations and test results are in
 [docs/specs/accounts-and-access.md](docs/specs/accounts-and-access.md). The workspace
 stays the security boundary: RLS stays keyed on `workspace_id`, records get no
 organization column, and a `Caller` still has exactly one workspace.
@@ -2175,8 +2203,9 @@ both modes.
 **Signing in.** [Better Auth](https://www.better-auth.com), an MIT library, runs in
 our process and keeps its tables in our Postgres. People sign in with Google,
 Microsoft (work, school and personal accounts) or a passkey. There are no passwords,
-and no email sign-in, so Retainer stores no password and needs no email provider. A
-person is identified by the provider account they first signed in with, by the
+and no email sign-in, so Retainer stores no password. Mail is optional
+(`RETAINER_SMTP_URL` and `RETAINER_MAIL_FROM`) and only carries CLI approval links
+and notices. A person is identified by the provider account they first signed in with, by the
 provider's own ID, never by email, and adds passkeys after that first sign-in. A
 second provider joins the same person only when it verified the same address; for a
 Microsoft work account that takes the `xms_edov` claim, the organization's proof that
@@ -2251,6 +2280,16 @@ ID made from the client and the person, so the human-only rules still apply.
 Removing a person from a workspace or organization deletes their person-bound MCP consents there,
 and a consent is the connection people see and disconnect in Settings.
 
+**The CLI, the recorder and staff.** The `retainer` CLI signs in through the browser
+and acts with the person's role. Consequential commands need an elevation the person
+approves in the browser, or from an emailed link
+([CLI](docs/specs/cli.md), [remote approval](docs/specs/cli-upgrade.md)). The desktop
+Companion gets its own OAuth grant, limited to the recorder routes
+([recording spec](docs/specs/recording.md) §10.2). On the hosted service, a person an
+operator granted platform admin can enter any active workspace without becoming a
+member. They never reach members' private memory, chats or connections, and entries
+are audited ([platform admin](docs/specs/platform-admin.md)).
+
 **Personal memory.** A caller has a person when its credential names one: a
 session, a person-bound MCP OAuth token (the person who connected the app), or an API key
 created with "This agent works for me" (`api_keys.acts_for_user`, which
@@ -2290,6 +2329,8 @@ a pool of its own.
 | `plugins/retainer`   | MIT      | Claude Code plugin: the MCP server and a Stop hook that logs from chats  |
 | `docker/`            | AGPL-3.0 | Dockerfile and Compose file                                              |
 | `docs/`              | AGPL-3.0 | Guides, plus design records in `specs/` and `research/`                  |
+| `apps/docs/`         | AGPL-3.0 | The published docs site, built from `docs/` ([guide](apps/docs/README.md)) |
+| `artifacts/`         |          | Illustrated explainer pages of the main designs ([index](artifacts/README.md)) |
 
 ### Server layers
 
@@ -2351,9 +2392,9 @@ per-record conflicts.
 
 ## 10. Scope
 
-Voice agents can be prepared in chat, tried by voice or text, and
-published by an admin. Inbound phone calls use manually assigned Twilio
-numbers. WhatsApp and public browser lines follow.
+Voice agents answer phone and WhatsApp calls, WhatsApp messages and public
+browser links, and Jobs can have them call someone. Phone numbers are Twilio
+numbers an operator assigns by hand.
 
 Not planned: embeddings and semantic search, and any language model in
 Retainer's core (server-side extraction, generated summaries). Extensions,
@@ -2365,13 +2406,13 @@ hand tasks to the workspace agent, which runs in its own process
 Search is Postgres full-text only. A BM25 backend may come later as an
 option (5.1).
 
-Left out of the first release: phone-based participant matching, typed SQL
+Not built: phone-based participant matching, typed SQL
 views, per-field index automation, field type changes, inferred facts,
 automatic record merges, stale-field flags, exact historical belief
-snapshots, versioned re-logging of edited sources, and agents connected to
-more than one workspace.
+snapshots, versioned re-logging of edited sources, and search or queries
+across workspaces.
 
-Erasure is not in v1: there is no hard delete for privacy requests, and
+Erasure is not built: there is no hard delete for privacy requests, and
 the operator handles one by hand in the database. It returns only for a
 real request, designed from what that request needs
 ([remove-forget.md](docs/specs/remove-forget.md) §12). What the first

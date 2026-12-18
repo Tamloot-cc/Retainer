@@ -31,8 +31,9 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
       active_version_id: string | null;
       pause_reason: string | null;
       definition: VoiceAgentDefinition | null;
+      stamp: string;
     }[]
-  >`select a.name,a.active_version_id,a.pause_reason,v.definition from voice_agents a
+  >`select a.name,a.active_version_id,a.pause_reason,v.definition,a.updated_at::text as stamp from voice_agents a
     left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
     where a.workspace_id=${workspaceId} and a.id=${id}`;
   if (!voice) throw notFound('voice automation');
@@ -73,9 +74,11 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
     ...voice,
     lines,
     bindings,
+    outbound: outbound?.digest ?? '',
     revision: requestHash([
       voice.active_version_id,
       voice.pause_reason,
+      voice.stamp,
       lines,
       bindings,
       outbound?.digest,

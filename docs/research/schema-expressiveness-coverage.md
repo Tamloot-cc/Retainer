@@ -126,7 +126,7 @@ Implementation evidence:
 [schema validation](../../packages/server/src/schema-engine/validate.ts),
 [value normalization](../../packages/shared/src/values.ts),
 [base objects](../../packages/server/src/templates/base.ts),
-[blank template](../../packages/server/src/templates/blank.ts), and
+blank template (since removed), and
 [fixed built-ins](../../packages/server/src/schema-engine/built-ins.ts).
 
 ## Coverage across the ten researched CRMs

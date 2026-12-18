@@ -34,19 +34,22 @@ export async function currentRouting(tx: Tx, workspaceId: string, planId: string
 export const staleRouting = () =>
   new AppError(409, 'job_routing_changed', 'Read the current rule and prepare a fresh review.');
 
-export async function routingWork(tx: Tx, workspaceId: string, planId: string) {
+export async function routingWork(tx: Tx, workspaceId: string, planId: string, triggerId?: string) {
   const [row] = await tx<
     { captured: number; sweeps: number; lateCalls: number; unread: boolean }[]
   >`
     select
       (select count(*)::int from job_trigger_occurrences o
-        where o.workspace_id=p.workspace_id and o.plan_id=p.id and o.routed_at is null) as captured,
+        where o.workspace_id=p.workspace_id and o.plan_id=p.id and o.routed_at is null
+          and (${triggerId ?? null}::uuid is null or o.trigger_id=${triggerId ?? null})) as captured,
       (select count(*)::int from job_sweeps s
-        where s.workspace_id=p.workspace_id and s.plan_id=p.id and s.finished_at is null) as sweeps,
+        where s.workspace_id=p.workspace_id and s.plan_id=p.id and s.finished_at is null
+          and (${triggerId ?? null}::uuid is null or s.trigger_id=${triggerId ?? null})) as sweeps,
       (select count(*)::int from customer_conversations c join job_triggers t
         on t.workspace_id=c.workspace_id and t.plan_id=p.id and t.source_kind='inbound_call' and t.status='enabled'
           and t.source_spec->>'lineId'=c.line_id::text and t.source_spec->>'agentId'=c.agent_id::text
         where c.workspace_id=p.workspace_id and c.created_at>t.created_at and c.preview_by is null
+          and (${triggerId ?? null}::uuid is null or t.id=${triggerId ?? null})
           and c.direction='inbound' and c.channel='voice' and not c.settled_for_jobs
           and (c.status in ('waiting','ringing','open') or
             (c.status='ended' and c.event_id is null and c.outcome='answered'))) as "lateCalls",
@@ -56,6 +59,7 @@ export async function routingWork(tx: Tx, workspaceId: string, planId: string) {
           and c.object_type_id::text=t.source_spec->>'objectTypeId'
           and c.position>t.after_position
         where c.workspace_id=p.workspace_id and c.position>p.feed_position and c.operation='create'
+          and (${triggerId ?? null}::uuid is null or t.id=${triggerId ?? null})
           and (t.source_kind='record_event' or exists(select 1 from customer_conversations v
             where v.workspace_id=c.workspace_id and v.event_id=c.record_id and v.outcome='answered'
             and v.line_id::text=t.source_spec->>'lineId' and v.created_at>t.created_at))) as unread

@@ -20,13 +20,6 @@ import { idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 
 export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMode = true) {
-  app.get('/workspace/extension-ai', requireScope('read'), async (c) =>
-    c.json(await extensions.aiConsent(c.get('caller'))),
-  );
-  app.put('/workspace/extension-ai', requireScope('admin'), async (c) => {
-    const { enabled } = await readBody(c, z.strictObject({ enabled: z.boolean() }));
-    return c.json(await extensions.aiConsent(c.get('caller'), enabled));
-  });
   app.get('/extensions/:id/bindings', async (c) => {
     const caller = c.get('caller');
     // Standalone writes need the revision and stable IDs in their own plan.

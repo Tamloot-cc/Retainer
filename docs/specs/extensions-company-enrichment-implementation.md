@@ -1,7 +1,9 @@
 # Company enrichment: implementation spec
 
-Status: in progress, 2026-11-12. §7 steps 1–5 are implemented on
-`feat/company-enrichment`; step 6 (staging with a real Exa key) is open. Implements the product
+Status: **built** and live, November 2026. It describes v1. The bundle has
+since gained people, more company details and model-suggested destinations
+([extensions-company-enrichment.md](extensions-company-enrichment.md) §7), and is
+named Exa enrichment. Implements the product
 requirements in [extensions-company-enrichment.md](extensions-company-enrichment.md)
 (the PRD) on the platform in [extensions.md](extensions.md) and
 [extensions-lambda.md](extensions-lambda.md). Line references are to `main`

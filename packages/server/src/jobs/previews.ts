@@ -17,6 +17,7 @@ import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { resolveFamilyScope, restrictFamily } from '../job-runtime/family-fence.js';
 import { type JobInput, type JobVersion, jsonSchema } from '../job-runtime/types.js';
 import { keyed } from '../records/plan-data.js';
 import { getRecord } from '../records/read.js';
@@ -203,6 +204,11 @@ async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: Job
     history: { items: [], nextCursor: null },
   };
   if (!focus) return { context };
+  if (version.grant_ceiling.fence)
+    await restrictFamily(
+      tx,
+      await resolveFamilyScope(tx, workspaceId, focus, version.grant_ceiling.fence),
+    );
   const schema = await getSchema(tx, workspaceId);
   const record = await getRecord(tx, workspaceId, schema, focus);
   const object = schema.objectsByName.get(record.object);
@@ -283,7 +289,11 @@ export async function processJobPreview(
         preview: await sample(tx, workspaceId, row, version),
       } satisfies Claim;
     } catch (error) {
-      if (!(error instanceof AppError) || ![404, 409].includes(error.status)) throw error;
+      if (
+        !(error instanceof AppError) ||
+        (![404, 409].includes(error.status) && error.code !== 'job_family_fence')
+      )
+        throw error;
       await finish(tx, workspaceId, row.id, row.attempt_id, previewFailure(error.code));
       return;
     }

@@ -225,6 +225,7 @@ export const WorkspaceContext = createContext<{
   session: Session;
   schema: SchemaDescription;
   staff?: boolean;
+  accounts?: boolean;
 } | null>(null);
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);

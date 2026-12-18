@@ -1,5 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>Retainer Architecture</title>
+<meta name="claude:search" content="Illustrated overview of the whole Retainer system, drawn from ARCHITECTURE.md. Covers the data model, write rules, events, schema engine, reads, deletion, background work, sign-in and code layers. Also shows what acts on the memory: extensions, Jobs, the workspace agent, voice agents, recordings, the calendar and dashboards.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -67,6 +68,7 @@ a { color: var(--accent); }
 .scroll { overflow-x: auto; }
 .figure svg { display: block; width: 100%; height: auto; }
 .scroll svg { min-width: 760px; }
+footer code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
 .caption { font-size: 0.85rem; color: var(--muted); }
 svg text { font-family: var(--sans); fill: var(--fg); font-size: 13px; }
 svg .small { font-size: 11px; fill: var(--muted); }
@@ -180,6 +182,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
 .gapnote a { color: var(--key); font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
 </style>
+</head>
+<body>
 
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
@@ -189,16 +193,17 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <nav class="map" aria-label="Sections">
       <a href="#idea">1. The idea</a>
       <a href="#system">2. System</a>
-      <a href="#data">3. Data model</a>
-      <a href="#write">4. A write</a>
-      <a href="#rules">5. Write rules</a>
-      <a href="#events">6. Events</a>
-      <a href="#schema">7. Schema engine</a>
-      <a href="#read">8. Reads</a>
-      <a href="#privacy">9. Deletion</a>
-      <a href="#runtime">10. Runtime</a>
-      <a href="#auth">11. Tenancy and auth</a>
-      <a href="#code">12. Code layout</a>
+      <a href="#acts">3. What acts on it</a>
+      <a href="#data">4. Data model</a>
+      <a href="#write">5. A write</a>
+      <a href="#rules">6. Write rules</a>
+      <a href="#events">7. Events</a>
+      <a href="#schema">8. Schema engine</a>
+      <a href="#read">9. Reads</a>
+      <a href="#privacy">10. Deletion</a>
+      <a href="#runtime">11. Runtime</a>
+      <a href="#auth">12. Tenancy and auth</a>
+      <a href="#code">13. Code layout</a>
     </nav>
   </header>
 
@@ -207,7 +212,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <span class="eyebrow">1 · The idea</span>
     <div class="zoom"><span class="on">Concept</span><span>System</span><span>Data</span><span>Rules</span><span>Code</span></div>
     <h2>Memory for agents that work with CRM data</h2>
-    <p class="prose">Agents read conversations with their own model and decide what to keep. Retainer validates it, resolves conflicts, keeps its history and makes it searchable. It never calls a model itself.</p>
+    <p class="prose">Agents read conversations with their own model and decide what to keep. Retainer validates it, resolves conflicts, keeps its history and makes it searchable. Extensions, Jobs, voice agents and a workspace agent then work on that memory, under the same rules.</p>
     <div class="three">
       <div class="card">
         <span class="q">Idea 1 · from Twenty</span>
@@ -217,12 +222,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="card">
         <span class="q">Idea 2 · after Honcho</span>
         <h3>Memory with provenance</h3>
-        <p>Every value records who wrote it and which event it came from. Values are claims; the current value is computed from them.</p>
+        <p>Every value records who wrote it and, when there is one, the event it came from. Values are claims; the current value is computed from them.</p>
       </div>
       <div class="card">
         <span class="q">Rule · no model in the core</span>
         <h3>Deterministic</h3>
-        <p>Writes, conflicts, search and consolidation never call a language model. Extensions, routines and the recording worker can call the model proxy. The workspace agent runs in a separate process.</p>
+        <p>Writes, conflicts, search and consolidation never call a language model. Extensions, Jobs and recordings can call one through the model proxy. The workspace agent and voice agents run in processes of their own.</p>
       </div>
     </div>
   </section>
@@ -231,108 +236,121 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
   <section id="system">
     <span class="eyebrow">2 · System</span>
     <div class="zoom"><span>Concept</span><span class="on">System</span><span>Data</span><span>Rules</span><span>Code</span></div>
-    <h2>Four ways in, one server, one Postgres</h2>
-    <p class="prose">Everything goes through the API server, which enforces the write rules. Postgres is the only dependency: data, jobs and tenant isolation all live there.</p>
+    <h2>Many ways in, one API, one Postgres</h2>
+    <p class="prose">Everything goes through the API server, which enforces the write rules. Postgres is the only required dependency: data, work queues and tenant isolation all live there. File storage, model keys and phone numbers are optional.</p>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 470" role="img" aria-label="AI agents connect over MCP, apps and the SDK over REST, people through the web app, and standalone apps over REST with an installation token. All reach the API server. The API server and background workers read and write one Postgres database. Workers run extension functions and routines in a sandbox, which calls the API back and calls a model only through the model proxy. The workspace agent runs in its own function: it uses Retainer through the API with a turn token, calls Anthropic directly, and reaches only the mastra schema in Postgres.">
+      <svg viewBox="0 0 960 520" role="img" aria-label="AI agents connect over MCP, apps and the SDK over REST, people through the web app, the CLI and the recorder app, and standalone apps over REST with an installation token. Customers reach voice agents by phone, WhatsApp or the web. All reach the API server. The API server and background workers read and write one Postgres database. Workers run extension functions and job plan code in a sandbox, which calls the API back. Extension functions and recording jobs call models through the model proxy. The workspace agent and the voice service run in processes of their own: they use Retainer through the API with a token bound to one turn or one conversation, and call their model providers directly.">
         <defs>
           <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="a2k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-key"/></marker>
         </defs>
-        <rect x="10" y="12" width="190" height="446" rx="12" class="z-out"/>
+        <rect x="10" y="12" width="190" height="496" rx="12" class="z-out"/>
         <text x="24" y="34" class="zlabel">WHO USES IT</text>
-        <rect x="220" y="12" width="470" height="446" rx="12" class="z-trusted"/>
+        <rect x="220" y="12" width="470" height="496" rx="12" class="z-trusted"/>
         <text x="236" y="34" class="zlabel">RETAINER · TRUSTED</text>
-        <rect x="710" y="12" width="240" height="150" rx="12" class="z-trusted"/>
-        <text x="724" y="34" class="zlabel">AGENT · OWN FUNCTION</text>
-        <rect x="710" y="172" width="240" height="286" rx="12" class="z-ext"/>
-        <text x="724" y="194" class="zlabel">SANDBOX · ONE INSTALLATION</text>
+        <rect x="710" y="12" width="240" height="192" rx="12" class="z-trusted"/>
+        <text x="724" y="34" class="zlabel">OWN PROCESSES</text>
+        <rect x="710" y="214" width="240" height="158" rx="12" class="z-ext"/>
+        <text x="724" y="234" class="zlabel">SANDBOX · FRESH PER RUN</text>
+        <rect x="710" y="382" width="240" height="126" rx="12" class="z-out"/>
+        <text x="724" y="402" class="zlabel">MODEL PROVIDERS</text>
 
-        <rect x="730" y="44" width="200" height="110" rx="8" class="b-trusted"/>
-        <text x="830" y="64" text-anchor="middle" style="font-weight:600">Workspace agent</text>
-        <text x="830" y="82" text-anchor="middle" class="small">Mastra loop · chats and tasks</text>
-        <text x="830" y="100" text-anchor="middle" class="small">drafts views, dashboards, routines</text>
-        <text x="830" y="118" text-anchor="middle" class="small">calls Anthropic directly</text>
-        <text x="830" y="136" text-anchor="middle" class="small">DB: mastra schema only</text>
+        <rect x="730" y="44" width="200" height="82" rx="8" class="b-trusted"/>
+        <text x="830" y="63" text-anchor="middle" style="font-weight:600">Workspace agent</text>
+        <text x="830" y="81" text-anchor="middle" class="small">chat, tasks, customer text</text>
+        <text x="830" y="98" text-anchor="middle" class="small">calls Anthropic directly</text>
+        <text x="830" y="115" text-anchor="middle" class="small">DB: mastra schema only</text>
+        <rect x="730" y="134" width="200" height="62" rx="8" class="b-trusted"/>
+        <text x="830" y="153" text-anchor="middle" style="font-weight:600">Voice</text>
+        <text x="830" y="170" text-anchor="middle" class="small">live calls: phone, browser</text>
+        <text x="830" y="187" text-anchor="middle" class="small">calls OpenAI directly, no DB</text>
 
-        <rect x="26" y="54" width="158" height="56" rx="8" class="b-out"/>
-        <text x="105" y="78" text-anchor="middle">AI agents</text>
-        <text x="105" y="96" text-anchor="middle" class="small">MCP · /mcp</text>
-        <rect x="26" y="126" width="158" height="56" rx="8" class="b-out"/>
-        <text x="105" y="150" text-anchor="middle">Apps and SDK</text>
-        <text x="105" y="168" text-anchor="middle" class="small">REST · /v1</text>
-        <rect x="26" y="198" width="158" height="56" rx="8" class="b-out"/>
-        <text x="105" y="222" text-anchor="middle">People</text>
-        <text x="105" y="240" text-anchor="middle" class="small">web app · /app</text>
-        <rect x="26" y="270" width="158" height="56" rx="8" class="b-out"/>
-        <text x="105" y="294" text-anchor="middle">Standalone apps</text>
-        <text x="105" y="312" text-anchor="middle" class="small">REST · installation token</text>
-        <rect x="26" y="380" width="158" height="56" rx="8" class="b-out"/>
-        <text x="105" y="404" text-anchor="middle">Providers</text>
-        <text x="105" y="422" text-anchor="middle" class="small">Gmail, Granola, Tamloot</text>
+        <rect x="26" y="46" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="67" text-anchor="middle">AI agents</text>
+        <text x="105" y="85" text-anchor="middle" class="small">MCP · /mcp</text>
+        <rect x="26" y="106" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="127" text-anchor="middle">Apps and SDK</text>
+        <text x="105" y="145" text-anchor="middle" class="small">REST · /v1</text>
+        <rect x="26" y="166" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="187" text-anchor="middle">People</text>
+        <text x="105" y="205" text-anchor="middle" class="small">web, CLI, recorder app</text>
+        <rect x="26" y="226" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="247" text-anchor="middle">Standalone apps</text>
+        <text x="105" y="265" text-anchor="middle" class="small">installation token</text>
+        <rect x="26" y="286" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="307" text-anchor="middle">Customers</text>
+        <text x="105" y="325" text-anchor="middle" class="small">phone, WhatsApp, web</text>
+        <rect x="26" y="390" width="158" height="50" rx="8" class="b-out"/>
+        <text x="105" y="411" text-anchor="middle">Providers</text>
+        <text x="105" y="429" text-anchor="middle" class="small">Gmail, Granola, Exa</text>
 
-        <rect x="240" y="54" width="200" height="128" rx="8" class="b-trusted"/>
+        <rect x="240" y="54" width="200" height="136" rx="8" class="b-trusted"/>
         <text x="340" y="80" text-anchor="middle" style="font-weight:600">API server</text>
-        <text x="340" y="100" text-anchor="middle" class="small">Hono · REST, MCP, web sign-in</text>
+        <text x="340" y="100" text-anchor="middle" class="small">Hono · REST, MCP, web app</text>
         <text x="340" y="118" text-anchor="middle" class="small">authenticates → Caller</text>
         <text x="340" y="136" text-anchor="middle" class="small">validates, applies write rules</text>
-        <text x="340" y="160" text-anchor="middle" class="small">/account (control, accounts mode)</text>
+        <text x="340" y="154" text-anchor="middle" class="small">receives signed webhooks</text>
+        <text x="340" y="176" text-anchor="middle" class="small">/account (accounts mode)</text>
 
-        <rect x="240" y="300" width="200" height="136" rx="8" class="b-db"/>
-        <text x="340" y="326" text-anchor="middle" style="font-weight:600">Postgres</text>
-        <text x="340" y="346" text-anchor="middle" class="small">schema · records · memory</text>
-        <text x="340" y="364" text-anchor="middle" class="small">jobs · views · dashboards · comments</text>
-        <text x="340" y="382" text-anchor="middle" class="small">row-level security per workspace</text>
-        <text x="340" y="400" text-anchor="middle" class="small">full-text search</text>
-        <text x="340" y="420" text-anchor="middle" class="small">the only dependency</text>
+        <rect x="240" y="336" width="200" height="146" rx="8" class="b-db"/>
+        <text x="340" y="362" text-anchor="middle" style="font-weight:600">Postgres</text>
+        <text x="340" y="382" text-anchor="middle" class="small">schema · records · memory</text>
+        <text x="340" y="400" text-anchor="middle" class="small">jobs · calendar · recordings</text>
+        <text x="340" y="418" text-anchor="middle" class="small">views · dashboards · queues</text>
+        <text x="340" y="436" text-anchor="middle" class="small">row-level security</text>
+        <text x="340" y="454" text-anchor="middle" class="small">full-text search</text>
 
-        <rect x="470" y="200" width="200" height="110" rx="8" class="b-trusted"/>
-        <text x="570" y="226" text-anchor="middle" style="font-weight:600">Workers</text>
-        <text x="570" y="246" text-anchor="middle" class="small">consolidator (hourly)</text>
-        <text x="570" y="264" text-anchor="middle" class="small">extension + routine jobs</text>
-        <text x="570" y="282" text-anchor="middle" class="small">change feed, files, purge</text>
-        <text x="570" y="300" text-anchor="middle" class="small">recording jobs</text>
+        <rect x="470" y="250" width="200" height="112" rx="8" class="b-trusted"/>
+        <text x="570" y="276" text-anchor="middle" style="font-weight:600">Workers</text>
+        <text x="570" y="296" text-anchor="middle" class="small">consolidator (hourly)</text>
+        <text x="570" y="314" text-anchor="middle" class="small">extension and Job runs</text>
+        <text x="570" y="332" text-anchor="middle" class="small">recordings and notes</text>
+        <text x="570" y="350" text-anchor="middle" class="small">change feed, files</text>
 
-        <rect x="470" y="356" width="200" height="56" rx="8" class="b-key"/>
-        <text x="570" y="380" text-anchor="middle">Model proxy</text>
-        <text x="570" y="398" text-anchor="middle" class="small">model and speech routes</text>
+        <rect x="470" y="412" width="200" height="54" rx="8" class="b-key"/>
+        <text x="570" y="435" text-anchor="middle">Model proxy</text>
+        <text x="570" y="453" text-anchor="middle" class="small">model and speech routes</text>
 
-        <rect x="730" y="206" width="200" height="120" rx="8" class="b-ext"/>
-        <text x="830" y="230" text-anchor="middle" style="font-weight:600">Extension functions</text>
-        <text x="830" y="248" text-anchor="middle" class="small">and routine code</text>
-        <text x="830" y="268" text-anchor="middle" class="small">Lambda (hosted)</text>
-        <text x="830" y="286" text-anchor="middle" class="small">fresh container (Compose)</text>
-        <text x="830" y="306" text-anchor="middle" class="small">short-lived run token</text>
+        <rect x="730" y="244" width="200" height="118" rx="8" class="b-ext"/>
+        <text x="830" y="266" text-anchor="middle" style="font-weight:600">Extension functions</text>
+        <text x="830" y="284" text-anchor="middle" style="font-weight:600">Job plan code</text>
+        <text x="830" y="306" text-anchor="middle" class="small">Lambda (hosted)</text>
+        <text x="830" y="324" text-anchor="middle" class="small">fresh container (Compose)</text>
+        <text x="830" y="342" text-anchor="middle" class="small">short-lived run token</text>
 
-        <rect x="730" y="370" width="200" height="56" rx="8" class="b-out"/>
-        <text x="830" y="394" text-anchor="middle">Anthropic</text>
-        <text x="830" y="412" text-anchor="middle" class="small">via the proxy, or the agent</text>
+        <rect x="730" y="414" width="200" height="78" rx="8" class="b-out"/>
+        <text x="830" y="438" text-anchor="middle">Outside APIs</text>
+        <text x="830" y="458" text-anchor="middle" class="small">language models</text>
+        <text x="830" y="476" text-anchor="middle" class="small">speech to text</text>
 
-        <line x1="186" y1="82" x2="238" y2="96" class="arrow" marker-end="url(#a2)"/>
-        <line x1="186" y1="154" x2="238" y2="130" class="arrow" marker-end="url(#a2)"/>
-        <line x1="186" y1="226" x2="238" y2="160" class="arrow" marker-end="url(#a2)"/>
-        <line x1="186" y1="298" x2="238" y2="172" class="arrow" marker-end="url(#a2)"/>
-        <line x1="340" y1="184" x2="340" y2="298" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
-        <line x1="468" y1="270" x2="442" y2="320" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
-        <line x1="672" y1="262" x2="728" y2="262" class="arrow" marker-end="url(#a2)"/>
-        <text x="676" y="254" class="small">invoke</text>
-        <line x1="728" y1="206" x2="442" y2="164" class="arrow" marker-end="url(#a2)"/>
-        <text x="500" y="160" class="small">read, write through the API</text>
-        <line x1="728" y1="90" x2="442" y2="90" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
-        <text x="470" y="80" class="small">turn token: tools, as the caller</text>
-        <line x1="570" y1="312" x2="570" y2="354" class="arrow-key" marker-end="url(#a2k)"/>
-        <text x="582" y="340" class="small">speech</text>
-        <line x1="760" y1="328" x2="672" y2="378" class="arrow-key" marker-end="url(#a2k)"/>
-        <line x1="672" y1="398" x2="728" y2="398" class="arrow-key" marker-end="url(#a2k)"/>
-        <path d="M730,318 C700,446 680,446 640,446 L230,446 C200,446 188,436 186,414" class="arrow" marker-end="url(#a2)"/>
-        <text x="470" y="438" class="small">fetch from providers</text>
+        <line x1="186" y1="71" x2="238" y2="84" class="arrow" marker-end="url(#a2)"/>
+        <line x1="186" y1="131" x2="238" y2="112" class="arrow" marker-end="url(#a2)"/>
+        <line x1="186" y1="191" x2="238" y2="138" class="arrow" marker-end="url(#a2)"/>
+        <line x1="186" y1="251" x2="238" y2="162" class="arrow" marker-end="url(#a2)"/>
+        <line x1="186" y1="311" x2="242" y2="194" class="arrow" marker-end="url(#a2)"/>
+        <line x1="340" y1="192" x2="340" y2="334" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
+        <line x1="468" y1="324" x2="442" y2="358" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
+        <line x1="672" y1="306" x2="728" y2="306" class="arrow" marker-end="url(#a2)"/>
+        <text x="678" y="298" class="small">run</text>
+        <line x1="728" y1="256" x2="442" y2="176" class="arrow" marker-end="url(#a2)"/>
+        <text x="520" y="186" class="small">read, write through the API</text>
+        <line x1="728" y1="84" x2="442" y2="84" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
+        <text x="470" y="76" class="small">turn token: tools, as the caller</text>
+        <line x1="728" y1="158" x2="442" y2="130" class="arrow" marker-end="url(#a2)" marker-start="url(#a2)"/>
+        <text x="470" y="123" class="small">token for one conversation</text>
+        <line x1="570" y1="364" x2="570" y2="410" class="arrow-key" marker-end="url(#a2k)"/>
+        <text x="582" y="392" class="small">speech, notes</text>
+        <line x1="760" y1="364" x2="672" y2="422" class="arrow-key" marker-end="url(#a2k)"/>
+        <line x1="672" y1="448" x2="728" y2="448" class="arrow-key" marker-end="url(#a2k)"/>
+        <path d="M730,350 C690,498 690,498 640,498 L230,498 C200,498 190,480 186,442" class="arrow" marker-end="url(#a2)"/>
+        <text x="470" y="489" class="small">extensions fetch from providers</text>
       </svg>
       </div>
       <div class="legend">
         <span><i class="sw" style="background:var(--outside)"></i>Outside Retainer</span>
         <span><i class="sw" style="background:var(--trusted)"></i>Retainer code</span>
-        <span><i class="sw" style="background:var(--ext)"></i>Sandboxed code, one installation per run</span>
+        <span><i class="sw" style="background:var(--ext)"></i>Sandboxed code, one run at a time</span>
         <span><i class="sw" style="background:var(--key-bg);border:1px dashed var(--key)"></i>Model calls</span>
       </div>
     </div>
@@ -345,8 +363,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <div class="node t"><code>control</code><small>accounts, sign-in</small></div>
           <div class="node t"><code>all</code><small>everything in one</small></div>
         </div>
-        <p class="sub">Docker Compose only. Extension code runs in fresh runner containers behind an egress proxy.</p>
-        <p class="note">More roles split work out: <code>extensions</code> (the extension control API and secret broker), <code>files</code> (the worker loops, with file storage maintenance) and <code>agent</code> (the workspace agent, its own container from <code>compose.agent.yml</code>, with only the <code>retainer_mastra</code> database role).</p>
+        <p class="sub">Docker Compose only. Extension and Job code runs in fresh runner containers. Extensions reach their providers through an egress proxy; Job code reaches only the API.</p>
+        <p class="note">More roles split work out: <code>extensions</code> (the extension control API and secret broker), <code>files</code> (the worker loops, with file storage maintenance) and <code>agent</code> (the workspace agent, from <code>compose.agent.yml</code>, with only the <code>retainer_mastra</code> database role). Voice agents need one more container, <code>voice</code>, with an image of its own and no database access.</p>
       </div>
       <div class="panel">
         <h3>Hosted: the same code as Lambda functions</h3>
@@ -356,14 +374,47 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <div class="node t"><code>ops</code><small>migrations, CLI</small></div>
           <div class="node t"><code>control</code><small>sign-in, has internet</small></div>
         </div>
-        <p class="sub">Infrastructure lives in the private <code>retainer-cloud</code> repo; the entry points live here in <code>packages/server/src/lambda/</code>.</p>
-        <p class="note">Also: <code>executor</code> (extension jobs and routine runs), <code>changes</code> (change dispatch, routine matching), <code>files</code>, <code>recordings</code> (scheduled recording jobs and provider cleanup), <code>extensions</code>, <code>maintenance</code> (the "updating" page during a deploy), <code>model</code>, the model proxy, outside the database's network, and <code>agent</code>, the workspace agent, streaming chats through its function URL.</p>
+        <p class="sub">The infrastructure lives outside this repo. The entry points live here, in <code>packages/server/src/lambda/</code>.</p>
+        <p class="note">Also: <code>executor</code> (extension jobs), <code>jobs</code> (Job runs), <code>changes</code> (change dispatch), <code>files</code>, <code>recordings</code>, <code>extensions</code> (control API and secret broker), <code>model</code> (the model proxy, outside the database's network), <code>agent</code> (the workspace agent, streaming chats through its function URL) and <code>maintenance</code> (the "updating" page during a deploy). Functions next to the database have no internet, so four small ones each make single provider requests for them: <code>customer-egress</code>, <code>kapso</code>, <code>agent-whatsapp</code> and <code>recall-upload</code>.</p>
         <p class="note">Writer admission: every hosted process tags its Postgres connections with its build ID, and a statement trigger lets only builds enrolled in the active deployment generation write, so a deploy can close writes before a migration.</p>
       </div>
     </div>
-    <h3>The workspace agent</h3>
+  </section>
+
+  <!-- 3 -->
+  <section id="acts">
+    <span class="eyebrow">3 · What acts on the memory</span>
+    <div class="zoom"><span>Concept</span><span class="on">System</span><span>Data</span><span>Rules</span><span>Code</span></div>
+    <h2>Eight parts built on the same rules</h2>
+    <p class="prose">Each one reads and writes as a named actor, under the write rules in section 6. None of them can skip those rules.</p>
+    <div class="three">
+      <div class="card"><span class="q">Extensions</span><h3>Bring data in, offer tools</h3><p>Gmail, Google Calendar, Granola, Tamloot, WhatsApp, Resend Inbox, Exa enrichment and treg. An admin installs one in a click, and that grants access to the workspace.</p></div>
+      <div class="card"><span class="q">Jobs</span><h3>Work that lasts</h3><p>Follow up until someone answers, or act on each new lead. A job lives for minutes or months and works in short runs.</p></div>
+      <div class="card"><span class="q">Workspace agent</span><h3>Chats with members</h3><p>In the web app, the CLI or WhatsApp. It answers from the memory, and prepares dashboards, views and automations for a person to accept.</p></div>
+      <div class="card"><span class="q">Voice agents</span><h3>Talk with customers</h3><p>Phone and WhatsApp calls, WhatsApp messages and web links. The customer's number limits which records a conversation can reach. A job can have one place a call.</p></div>
+      <div class="card"><span class="q">Automations</span><h3>One screen for Jobs and voice</h3><p>An agent can prepare an automation. A person with the Editor or Admin role publishes it after one review. Using someone's own account needs that person's consent.</p></div>
+      <div class="card"><span class="q">Recording</span><h3>Meetings become events</h3><p>Record in the browser or the desktop app, or upload a file. Transcription and AI notes are optional and need a key.</p></div>
+      <div class="card"><span class="q">Calendar</span><h3>What is scheduled</h3><p>Members connect calendars, and core keeps one entry per meeting. Agents read schedules and free time with <code>get_calendar</code>.</p></div>
+      <div class="card"><span class="q">Views and dashboards</span><h3>Ways to look</h3><p>A view saves one object as a table, board or calendar. A dashboard can query several objects. Both are display settings, never data.</p></div>
+    </div>
+
+    <h3>How a job works</h3>
+    <div class="chain" aria-label="Job flow">
+      <div class="node t">Plan<small>code plus permissions and limits, versioned; reviewed by a person</small></div>
+      <span class="arr">→</span>
+      <div class="node o">Trigger or Start<small>a record change, an event, an answered call, a schedule, or a person</small></div>
+      <span class="arr">→</span>
+      <div class="node t">Job<small>one piece of work: notes, inbox, timer, often about one record</small></div>
+      <span class="arr">→</span>
+      <div class="node e">Run<small>plan code in a fresh sandbox; it may call the workspace agent</small></div>
+      <span class="arr">→</span>
+      <div class="node t">Wait, ask or finish<small>a reply, an answer or the timer wakes the next run</small></div>
+    </div>
+    <p class="note">Every send, call and write goes through a checked action and is logged before it happens, so a retry can't repeat it. A plan can add a fence: the agent may then do the work itself, but it reaches only one record's family and their records. Postgres row-level security enforces that for reads and writes.</p>
+
+    <h3>How the workspace agent works</h3>
     <div class="chain" aria-label="Workspace agent flow">
-      <div class="node o">Caller<small>a person's chat, or a task from a routine (<code>retainer.ai.agent</code>) or an extension (<code>agentClient</code>)</small></div>
+      <div class="node o">Caller<small>a person's chat, a job (<code>retainer.agent()</code>) or an extension (<code>agentClient</code>)</small></div>
       <span class="arr">→</span>
       <div class="node t">Retainer API<small>opens the session, mints a turn token bound to one turn</small></div>
       <span class="arr">→</span>
@@ -371,13 +422,25 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node e">Tools via the API<small>the caller's access, never more; writes as an <code>agent</code> acting for the caller</small></div>
     </div>
-    <p class="note">Callers talk to Retainer, never to the agent. A task's run suspends while the agent works and resumes with its typed answer. The model proxy is unchanged; the agent holds its own Anthropic key.</p>
-    <p class="note">In a web chat the agent also builds things for the person: it drafts and checks views and dashboards, and drafts, checks and dry-runs routines. The person saves or approves the result. There is no separate routine builder any more.</p>
+    <p class="note">Callers talk to Retainer, never to the agent. The agent holds its own Anthropic key and doesn't use the model proxy.</p>
+
+    <h3>How a recording becomes memory</h3>
+    <div class="chain" aria-label="Native recording flow">
+      <div class="node o">Recording or upload<small>browser, desktop app or file; numbered parts in file storage</small></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node t">Recording worker<small>joins the audio, measures its length</small></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node k">Speech route<small>optional transcription</small></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node t">Event<small>logged as its owner, transcript as full text</small></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node k">AI notes<small>optional: notes on the event, facts that cite it, and who each speaker is</small></div>
+    </div>
   </section>
 
-  <!-- 3 -->
+  <!-- 4 -->
   <section id="data">
-    <span class="eyebrow">3 · Data model</span>
+    <span class="eyebrow">4 · Data model</span>
     <div class="zoom"><span>Concept</span><span>System</span><span class="on">Data</span><span>Rules</span><span>Code</span></div>
     <h2>Three layers in one database</h2>
     <p class="prose">Metadata describes the shape. Records hold the current values. Memory holds the claims and evidence the values come from. <strong>Record values are a cache</strong>: they can always be rebuilt from the claims.</p>
@@ -388,18 +451,18 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
       <div class="layer l-rec">
         <div class="name">Records<small>Current state, derived</small></div>
-        <div class="tags"><span class="tag">records.data (jsonb)</span><span class="tag">record_links</span><span class="tag">record_identifiers</span><span class="tag">comments</span></div>
+        <div class="tags"><span class="tag">records.data (jsonb)</span><span class="tag">record_links</span><span class="tag">record_identifiers</span><span class="tag">calendar_entries</span><span class="tag">comments</span></div>
       </div>
       <div class="layer l-mem">
-        <div class="name">Memory<small>Claims and evidence, kept forever</small></div>
+        <div class="name">Memory<small>Claims and evidence, with their history</small></div>
         <div class="tags"><span class="tag">field_assertions</span><span class="tag">facts</span><span class="tag">fact_sources</span><span class="tag">event_records</span><span class="tag">event_links</span><span class="tag">event_moves</span><span class="tag">event_bodies</span></div>
       </div>
     </div>
-    <p class="note">Views and dashboards are display settings, not data. A dashboard is a stored OpenUI Lang program that can query several objects. When someone opens it, the browser runs its queries with that viewer's own credential, so each person sees only what they can read. It lives at <code>/v1/dashboards</code>; agents learn the language from the <code>dashboards</code> guide and test a program with <code>check_dashboard</code>.</p>
+    <p class="note">Views and dashboards are display settings, not data. A dashboard is a stored OpenUI Lang program that can query several objects. When someone opens it, the browser runs its queries with that viewer's own credential, so each person sees only what they can read. Agents learn the language from the <code>dashboards</code> guide and test a program with <code>check_dashboard</code>. Jobs, extensions, recordings, calendars, voice agents and accounts keep tables of their own beside these three layers.</p>
 
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="Field assertions are claims. The winner per field is computed and written to records.data, record_links for relations, and record_identifiers for emails, phones, domains and unique values. Facts are plain-language claims citing events.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="Field assertions are claims. The winner per field is computed and written to records.data, record_links for relations, and record_identifiers for emails, phones, domains and unique values. Facts are plain-language claims that cite events or rest on who wrote them.">
         <defs>
           <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-acc"/></marker>
           <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
@@ -417,7 +480,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
 
         <rect x="390" y="80" width="100" height="60" rx="30" class="b-key"/>
         <text x="440" y="106" text-anchor="middle" style="font-weight:600">winner</text>
-        <text x="440" y="124" text-anchor="middle" class="small">rules §5</text>
+        <text x="440" y="124" text-anchor="middle" class="small">rules §6</text>
 
         <rect x="520" y="40" width="200" height="58" rx="8" class="b-db"/>
         <text x="620" y="64" text-anchor="middle">records.data</text>
@@ -445,14 +508,14 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <rect x="20" y="206" width="330" height="110" rx="10" class="b-ext"/>
         <text x="36" y="230" style="font-weight:600">facts · fact_sources</text>
         <text x="36" y="254" class="small">"Needs SSO before agreeing to a pilot"</text>
-        <text x="36" y="272" class="small">kind stated · valid_from = the event's time</text>
+        <text x="36" y="272" class="small">valid_from = the event's time, or the write time</text>
         <text x="36" y="290" class="small">never deleted by the system, only superseded</text>
-        <text x="36" y="308" class="small">every fact cites an event</text>
+        <text x="36" y="308" class="small">cites events, or rests on who wrote it</text>
         <text x="520" y="278" class="small">Keys in records.data are field keys, never names: a rename never touches data.</text>
         <text x="520" y="298" class="small">One records table for every object in every workspace (not a table per object).</text>
       </svg>
       </div>
-      <p class="caption">The highlighted claim wins: a person's value outranks newer agent claims (section 5).</p>
+      <p class="caption">The highlighted claim wins: a person's value outranks newer agent claims (section 6).</p>
     </div>
 
     <div class="two">
@@ -475,27 +538,18 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
   </section>
 
-  <!-- 4 -->
+  <!-- 5 -->
   <section id="write">
-    <span class="eyebrow">4 · A write, end to end</span>
+    <span class="eyebrow">5 · A write, end to end</span>
     <div class="zoom"><span>Concept</span><span>System</span><span class="on">Data</span><span>Rules</span><span>Code</span></div>
     <h2>After a meeting, an agent makes four calls</h2>
-    <p class="prose">Each call is its own short transaction, so an agent that stops halfway leaves consistent data and can resume. Retainer never creates records on its own.</p>
+    <p class="prose">Each call is its own short transaction, so an agent that stops halfway leaves consistent data and can resume. Logging an event never creates the people in it.</p>
     <ol class="track" style="--n:4">
       <li class="t"><span class="n">1 · log_event</span><h3>Log the event</h3><p>Type, channel, external ID, time, title, summary, participants (emails, phones or IDs), <code>about</code> records.</p></li>
       <li class="t"><span class="n">2 · upsert_record</span><h3>Update records</h3><p>Cite the event as <code>source</code>, so values carry its date and an older email can't overwrite a newer claim.</p></li>
-      <li class="t"><span class="n">3 · remember</span><h3>Store facts</h3><p>Plain-language facts citing the same event, with an optional quote.</p></li>
+      <li class="t"><span class="n">3 · remember</span><h3>Store facts</h3><p>Plain-language facts that fit no field, citing the same event, with an optional quote.</p></li>
       <li class="t"><span class="n">4 · upsert_record</span><h3>Create tasks</h3><p>Commitments someone made, as task records, where the workspace tracks tasks.</p></li>
     </ol>
-    <div class="chain" aria-label="Native recording flow">
-      <div class="node t">Browser recording or upload<small>numbered parts in file storage</small></div>
-      <span class="arr" aria-hidden="true">→</span>
-      <div class="node t">Recording worker<small>joins audio, measures duration where possible</small></div>
-      <span class="arr" aria-hidden="true">→</span>
-      <div class="node k">Speech proxy<small>optional transcription</small></div>
-      <span class="arr" aria-hidden="true">→</span>
-      <div class="node e">Event<small>owner’s actor, transcript as full text</small></div>
-    </div>
     <div class="figure">
       <div class="scroll">
       <svg viewBox="0 0 960 300" role="img" aria-label="Inside one upsert_record call: authenticate the caller, take the workspace schema lock in shared mode, lock the record row, insert assertions, recompute the touched fields, then update data, links, identifiers and search, and commit.">
@@ -564,16 +618,16 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <p class="note">Several records at once: <code>upsert_records</code> (<code>POST /v1/records/upsert</code>) takes 1–50 items and returns one result or error per item, in order. Each item runs in its own short transaction, so locks are released between items; give each create its own <code>idempotencyKey</code>.</p>
   </section>
 
-  <!-- 5 -->
+  <!-- 6 -->
   <section id="rules">
-    <span class="eyebrow">5 · Write rules</span>
+    <span class="eyebrow">6 · Write rules</span>
     <div class="zoom"><span>Concept</span><span>System</span><span>Data</span><span class="on">Rules</span><span>Code</span></div>
     <h2>Who wins a field</h2>
     <p class="prose">First by who wrote it, then by when it was true at the source. The server sets that time: the cited event's time, or the write time.</p>
     <div class="ladder" aria-label="Precedence: user, then integration, then agent, then system">
       <div class="rung r1"><b>user</b><small>a person</small></div><span class="gt">&gt;</span>
-      <div class="rung r2"><b>integration</b><small>a sync or standalone app</small></div><span class="gt">&gt;</span>
-      <div class="rung"><b>agent</b><small>an AI agent's key</small></div><span class="gt">&gt;</span>
+      <div class="rung r2"><b>integration</b><small>a source sync or standalone app</small></div><span class="gt">&gt;</span>
+      <div class="rung"><b>agent</b><small>AI agents, Jobs, voice</small></div><span class="gt">&gt;</span>
       <div class="rung"><b>system</b><small>seeds, templates</small></div>
     </div>
     <p class="note">Ties at the same rank: latest <code>observed_at</code>, then <code>created_at</code>, then assertion ID. The actor always comes from the credential, never the payload.</p>
@@ -618,20 +672,20 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
 
     <div class="two">
-      <div class="card"><span class="q">Rule 1</span><h3>Actor and source</h3><p>Every write has an actor. Every fact cites an event; without one, <code>remember</code> logs a hidden internal note to cite.</p></div>
-      <div class="card"><span class="q">Rule 4</span><h3>Always recomputable</h3><p>Pending and rejected claims never count. Deleting an event retracts what cites it and recomputes the fields it was winning.</p></div>
+      <div class="card"><span class="q">Rule 1</span><h3>Actor and source</h3><p>Every write has an actor. A field value or a fact can cite an event as its source. Without one, it rests on its actor.</p></div>
+      <div class="card"><span class="q">Rule 4</span><h3>Always recomputable</h3><p>Pending and rejected claims never count. Deleting an event retracts the field values that cite it and recomputes the fields they were winning.</p></div>
       <div class="card"><span class="q">Rule 5</span><h3>Serialized per record</h3><p>A row lock around insert + recompute, so two agents never lose each other's values. Deadlocks retry up to three times. <code>updatedAt</code> has microsecond precision, so a stale-write check can't pass twice.</p></div>
       <div class="card"><span class="q">Rule 7</span><h3>Installation-owned fields</h3><p>A binding can mark a field the app controls, such as an order's status. Anyone else, a person included, gets <code>403 installation_owned</code>; others see it <code>readOnly</code>. Only the app deletes or merges its own records.</p></div>
     </div>
   </section>
 
-  <!-- 6 -->
+  <!-- 7 -->
   <section id="events">
-    <span class="eyebrow">6 · Events</span>
+    <span class="eyebrow">7 · Events</span>
     <div class="zoom"><span>Concept</span><span>System</span><span class="on">Data</span><span>Rules</span><span>Code</span></div>
     <h2>Things that happened are records too</h2>
-    <p class="prose">An object type is an <code>entity</code> (it has state people change) or an <code>event</code> (it happened and is cited as evidence). Only <code>log_event</code> creates events. No event type is built in: the Starter template adds <code>conversation</code>, with a <code>medium</code> (meeting, call, email, message) and a <code>transcript</code>. Every event has a <code>channel</code>, the source system or account, which is part of its identity.</p>
-    <p class="note">Every new workspace starts with only the hidden types. A person picks a template at creation, or its first agent designs the schema with the <code>discover_schema</code> guide.</p>
+    <p class="prose">An object type is an <code>entity</code> (it has state people change) or an <code>event</code> (it happened and is cited as evidence). A third class, <code>calendar</code>, has one type: the built-in calendar entry, for what is scheduled. Events are only ever logged, never created as plain records. Every event has a <code>channel</code>, the source system or account, which is part of its identity.</p>
+    <p class="note">The workspace names its own event types. The Starter template adds <code>conversation</code>, with a <code>medium</code> (meeting, call, email, message), notes and a transcript file.</p>
     <div class="figure">
       <div class="scroll">
       <svg viewBox="0 0 960 300" role="img" aria-label="An event attaches to records in three ways: participant, about, and through one of its relation fields. A rollup then shows it one hop further on records those records point to, such as a company seeing calls about its deals.">
@@ -680,11 +734,11 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         </ul>
       </div>
       <div class="panel">
-        <h3>Hidden built-in types</h3>
+        <h3>Built-in types</h3>
         <ul class="ticks dot">
-          <li><span><strong>Internal note</strong>: what <code>remember</code> cites when no event is given.</span></li>
-          <li><span><strong>Workspace profile</strong> (<code>workspace</code>): how the business works.</span></li>
-          <li><span><strong>Member profile</strong> (<code>me</code>): private to one person, enforced by RLS.</span></li>
+          <li><span><strong>Workspace profile</strong> (<code>workspace</code>): hidden. Facts on how the business works.</span></li>
+          <li><span><strong>Member profile</strong> (<code>me</code>): hidden. Private to one person, enforced by RLS.</span></li>
+          <li><span><strong>Calendar entry</strong>: visible. Its fields are fixed, and providers keep it in sync.</span></li>
         </ul>
       </div>
       <div class="panel">
@@ -698,16 +752,16 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
   </section>
 
-  <!-- 7 -->
+  <!-- 8 -->
   <section id="schema">
-    <span class="eyebrow">7 · Schema engine</span>
+    <span class="eyebrow">8 · Schema engine</span>
     <div class="zoom"><span>Concept</span><span>System</span><span>Data</span><span class="on">Rules</span><span>Code</span></div>
     <h2>One entry point for every schema change</h2>
-    <p class="prose">Seeds, upgrades, templates, people and agents all go through the same pipeline, under the workspace's exclusive schema lock.</p>
+    <p class="prose">Seeds, upgrades, templates, extensions, people and agents all go through the same pipeline, under the workspace's exclusive schema lock.</p>
     <ol class="track" style="--n:6">
       <li class="t"><span class="n">1</span><h3>Load</h3><p>Current schema, exclusive lock.</p></li>
       <li class="t"><span class="n">2</span><h3>Apply</h3><p>Operations in memory.</p></li>
-      <li class="t"><span class="n">3</span><h3>Validate</h3><p>Names, reserved words, targets, options.</p></li>
+      <li class="t"><span class="n">3</span><h3>Validate</h3><p>Names, targets, options, and the contact and conversation bindings.</p></li>
       <li class="t"><span class="n">4</span><h3>Diff</h3><p>Current vs desired → operations.</p></li>
       <li class="k"><span class="n">5</span><h3>Classify</h3><p>Additive or destructive.</p></li>
       <li class="e"><span class="n">6</span><h3>Apply or propose</h3><p><code>schema_version + 1</code>.</p></li>
@@ -717,7 +771,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <thead><tr><th>Change</th><th>By a person with <code>admin</code></th><th>By anyone else, including an agent with an admin key</th></tr></thead>
         <tbody>
           <tr><th>Additive: new object, optional field, new option, label</th><td>Applied</td><td>Applied</td></tr>
-          <tr><th>Destructive: rename, delete, required or unique, remove option</th><td>Applied: the request is the approval</td><td>Stored as <code>proposed</code> until a person approves</td></tr>
+          <tr><th>Destructive: rename, delete, required or unique, remove option, replace a binding</th><td>Applied: the request is the approval</td><td>Stored as <code>proposed</code> until a person approves</td></tr>
           <tr><th>Change a field's type</th><td colspan="2">Not supported: create a new field instead</td></tr>
         </tbody>
       </table>
@@ -725,31 +779,33 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <div class="two">
       <div class="panel">
         <h3>Protected elements</h3>
-        <p class="sub">Server code depends only on the hidden types (internal note, workspace and member profiles) and every event type's <code>title</code> and <code>summary</code>. They can be renamed, never deleted or reshaped. No visible object is built in or protected: person, company and task belong to the workspace.</p>
+        <p class="sub">Server code depends only on the hidden profiles, the calendar entry, and every event type's <code>title</code> and <code>summary</code>. They can be relabelled, never deleted or reshaped. Person, company and task are ordinary objects of the workspace.</p>
+        <p class="sub">The first business schema must say which object holds contacts and which event type holds conversations. Recording, notes and voice agents use those two bindings.</p>
       </div>
       <div class="panel">
         <h3>Templates</h3>
         <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="tag">starter</span><span class="tag">sales</span><span class="tag">services</span><span class="tag">clinic</span><span class="tag">real_estate</span><span class="tag">recruiting</span></div>
-        <p class="sub">A one-time copy into an empty workspace. Starter has Person, Company, Task and Conversation; the others extend it. Chosen at creation, it applies at once. An agent's <code>apply_template</code> is a proposal, refused with <code>409 workspace_not_empty</code> once the workspace has visible schema.</p>
-        <p class="sub">Release upgrades only add missing hidden elements. They never extend a workspace's visible schema.</p>
+        <p class="sub">A one-time copy into an empty workspace. Starter has Person, Company, Task and Conversation; the others extend it, and Clinic and Real estate leave out Company. Chosen at creation, it applies at once. An agent's <code>apply_template</code> is a proposal, refused with <code>409 workspace_not_empty</code> once the workspace has visible schema.</p>
+        <p class="sub">Release upgrades only touch built-in types. They never change the objects a workspace designed.</p>
       </div>
     </div>
   </section>
 
-  <!-- 8 -->
+  <!-- 9 -->
   <section id="read">
-    <span class="eyebrow">8 · Reads</span>
+    <span class="eyebrow">9 · Reads</span>
     <div class="zoom"><span>Concept</span><span>System</span><span class="on">Data</span><span>Rules</span><span>Code</span></div>
-    <h2>Seven ways to read, all assembled by rules</h2>
+    <h2>Eight ways to read, all assembled by rules</h2>
     <p class="prose">No read is summarized by a model: summarizing is the agent's job. There is no <code>ask</code> endpoint.</p>
     <div class="three">
-      <div class="card"><span class="q">describe_schema</span><p>Objects, fields, built-ins, value formats, whether the workspace is initialized.</p></div>
+      <div class="card"><span class="q">describe_schema</span><p>Objects, fields, built-ins, value formats, and whether the workspace is initialized.</p></div>
       <div class="card"><span class="q">query_records</span><p>Filter, sort, page one object; <code>event</code> for every event type at once.</p></div>
       <div class="card"><span class="q">aggregate_records</span><p>Count matches and compute totals, grouped by a select, a date or a single relation.</p></div>
       <div class="card"><span class="q">get_record</span><p>One record with links; an event with participants and <code>about</code>; newest comments.</p></div>
       <div class="card"><span class="q">search</span><p>Keywords across records, events (with their full text) and facts. Postgres full-text only.</p></div>
       <div class="card"><span class="q">get_context</span><p>A pack fitted to a token budget: fields, linked records, facts, recent events.</p></div>
       <div class="card"><span class="q">get_timeline</span><p>How a record got here: events, field changes and facts, newest first.</p></div>
+      <div class="card"><span class="q">list_automations</span><p>The Jobs and calling automations the caller may see, in one list.</p></div>
     </div>
 
     <h3>How a search runs</h3>
@@ -764,8 +820,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node k">No record hits?<small>trigram on labels: "Dana Levy" finds "Dana Levi"</small></div>
     </div>
-    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these seven, MCP has tools for workspaces, templates and guides, writes, comments, saved views, dashboards, the change feed, event full text, files, extensions and routines: 41 tools in all (33 when routines are off).</p>
-    <p class="note">Date filters take <code>within</code> for named or rolling periods (this week, the last 30 days) and relative days. They resolve when read, in the workspace's time zone (UTC by default), with weeks starting Monday. Dashboards and routine filters use the same rules.</p>
+    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these eight, MCP has tools for setup, writes, event full text, the calendar, views, dashboards, voice agents, Jobs, files, the change feed and extensions: 70 in all. A connection sees fewer when a feature is off or its caller may not use it.</p>
+    <p class="note">Date filters take <code>within</code> for named or rolling periods (this week, the last 30 days) and relative days. They resolve when read, in the workspace's time zone (UTC by default), with weeks starting Monday. Dashboards and Job filters use the same rules.</p>
     <p class="note">To see exactly what an agent is told, <code>GET /v1/agent-briefing</code> returns the server instructions, the tool list and every guide. It is read only.</p>
     <p class="note">No embeddings and no BM25: plain Postgres with <code>pg_trgm</code>, <code>btree_gin</code> and <code>unaccent</code>. Every index leads with <code>workspace_id</code>.</p>
 
@@ -781,15 +837,15 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
   </section>
 
-  <!-- 9 -->
+  <!-- 10 -->
   <section id="privacy">
-    <span class="eyebrow">9 · Deletion</span>
+    <span class="eyebrow">10 · Deletion</span>
     <div class="zoom"><span>Concept</span><span>System</span><span>Data</span><span class="on">Rules</span><span>Code</span></div>
     <h2>Delete hides, the workspace purge removes</h2>
-    <p class="prose">Retainer has no hard delete in v1. Deleting hides a record and retracts what its events supported. Deleting the workspace removes everything.</p>
+    <p class="prose">A single record is never erased. Deleting hides a record and retracts what its events supported. Deleting the workspace removes everything.</p>
     <ol class="track" style="--n:3">
-      <li class="k"><span class="n">1</span><h3>Delete a record</h3><p>Hidden, its rows kept. It keeps its unique emails, so writes can't silently recreate it.</p></li>
-      <li class="k"><span class="n">2</span><h3>Delete an event</h3><p>Retracts the claims that cite it. Logging its identity again answers <code>event_retracted</code>.</p></li>
+      <li class="k"><span class="n">1</span><h3>Delete a record</h3><p>Hidden, its rows kept. It keeps its unique emails, so writes can't silently recreate it. Over MCP an agent asks with <code>request_deletion</code>, and a person decides.</p></li>
+      <li class="k"><span class="n">2</span><h3>Delete an event</h3><p>Retracts the field values that cite it, and hides facts with no other live source. Logging its identity again answers <code>event_retracted</code>.</p></li>
       <li class="t"><span class="n">3</span><h3>Delete the workspace</h3><p>Hidden at once, purged for good 7 days later, agent chats included.</p></li>
     </ol>
     <p class="note">Deleting a recorded event queues its audio for erasure. Workspace purge also preserves outstanding speech-provider deletion references so the recording worker can finish cleanup after the workspace is gone.</p>
@@ -805,7 +861,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="panel">
         <h3>What it does not promise</h3>
         <ul class="ticks no">
-          <li><span>Erasing one person for a privacy request: the operator does it by hand in the database until the feature returns</span></li>
+          <li><span>Erasing one person for a privacy request: the operator does it by hand in the database</span></li>
           <li><span>Agent chats: a chat's history goes only when its person deletes it (tasks after 7 days, everything with the workspace)</span></li>
           <li><span>Backups: the operator's responsibility</span></li>
         </ul>
@@ -813,18 +869,18 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
   </section>
 
-  <!-- 10 -->
+  <!-- 11 -->
   <section id="runtime">
-    <span class="eyebrow">10 · Background work</span>
+    <span class="eyebrow">11 · Background work</span>
     <div class="zoom"><span>Concept</span><span class="on">System</span><span>Data</span><span>Rules</span><span>Code</span></div>
-    <h2>The consolidator and the job queue</h2>
-    <p class="prose">The queue is Postgres itself. Every minute a worker asks which workspaces are due and runs each under a per-workspace try-lock, so two workers never run the same one.</p>
+    <h2>The consolidator and the work queues</h2>
+    <p class="prose">Postgres is the queue. For the consolidator, every minute a worker asks which workspaces are due and runs each under a per-workspace try-lock, so two workers never run the same one.</p>
     <div class="two">
       <div class="panel">
         <h3>The consolidator does</h3>
         <ul class="ticks yes">
           <li><span>Supersede exact duplicate facts (same record, text and validity)</span></li>
-          <li><span>Suggest merges: shared email, phone or URL, or labels with trigram similarity ≥ 0.6</span></li>
+          <li><span>Suggest merges: shared email, phone or URL, or labels with trigram similarity ≥ 0.6, unless a relation tells them apart</span></li>
           <li><span>At most 500 new suggestions per kind per run</span></li>
         </ul>
       </div>
@@ -846,53 +902,55 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node e">B soft-deleted<small><code>merged_into_id = A</code>; reads of B return A</small></div>
     </div>
-    <p class="note">Workers also run the extension and routine executors, change dispatch, file maintenance and recording jobs. Recording maintenance logs failed and overdue work. Routine code runs in the same closed sandbox, with a run token of agent rank (ARCHITECTURE.md 4.7). Routines and extensions can hand a task to the workspace agent and wait for its answer (section 2).</p>
+    <p class="note">Workers also run extension functions and Jobs, dispatch the change feed, maintain file storage and process recordings. Each kind of work has its own tables, leases and fences, so a worker that dies loses no work and a late one can't overwrite a newer run. A run that needs judgment can hand a task to the workspace agent and use its typed answer (section 3).</p>
   </section>
 
-  <!-- 11 -->
+  <!-- 12 -->
   <section id="auth">
-    <span class="eyebrow">11 · Tenancy and auth</span>
+    <span class="eyebrow">12 · Tenancy and auth</span>
     <div class="zoom"><span>Concept</span><span class="on">System</span><span>Data</span><span>Rules</span><span>Code</span></div>
     <h2>Every credential becomes one Caller in one workspace</h2>
     <p class="prose">The workspace is the security boundary. The application checks access, and Postgres row-level security checks it again on every query.</p>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 340" role="img" aria-label="Six credentials, an API key, a web session cookie, an MCP OAuth token, an installation OAuth token or key, a run token and an agent turn token, are authenticated into one Caller with a workspace, actor, scopes and optional person. The Caller sets app.workspace_id and app.user_id, which row-level security uses.">
+      <svg viewBox="0 0 960 360" role="img" aria-label="Seven credentials, an API key, a web session cookie, an MCP OAuth token, a CLI or recorder login, an installation token or key, a run token and an agent turn token, are authenticated into one Caller with a workspace, actor, scopes and optional person. The Caller sets app.workspace_id and app.user_id, which row-level security uses.">
         <defs>
           <marker id="a11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
         <text x="20" y="22" class="zlabel">CREDENTIAL</text>
         <text x="420" y="22" class="zlabel">CALLER</text>
         <text x="700" y="22" class="zlabel">DATABASE</text>
-        <rect x="20" y="34" width="300" height="40" rx="8" class="b-out"/><text x="34" y="59">API key <tspan class="small">· agents, both modes</tspan></text>
-        <rect x="20" y="84" width="300" height="40" rx="8" class="b-out"/><text x="34" y="109">Session cookie <tspan class="small">· people in the web app</tspan></text>
-        <rect x="20" y="134" width="300" height="40" rx="8" class="b-out"/><text x="34" y="159">MCP OAuth token <tspan class="small">· /mcp, actor agent</tspan></text>
-        <rect x="20" y="184" width="300" height="40" rx="8" class="b-out"/><text x="34" y="209">Installation token or key <tspan class="small">· /v1</tspan></text>
-        <rect x="20" y="234" width="300" height="40" rx="8" class="b-ext"/><text x="34" y="259">Run token <tspan class="small">· one extension or routine run</tspan></text>
-        <rect x="20" y="284" width="300" height="40" rx="8" class="b-trusted"/><text x="34" y="309">Agent turn token <tspan class="small">· one turn, the caller's access</tspan></text>
+        <rect x="20" y="34" width="300" height="38" rx="8" class="b-out"/><text x="34" y="58">API key <tspan class="small">· agents, both modes</tspan></text>
+        <rect x="20" y="80" width="300" height="38" rx="8" class="b-out"/><text x="34" y="104">Session cookie <tspan class="small">· people in the web app</tspan></text>
+        <rect x="20" y="126" width="300" height="38" rx="8" class="b-out"/><text x="34" y="150">MCP OAuth token <tspan class="small">· /mcp, actor agent</tspan></text>
+        <rect x="20" y="172" width="300" height="38" rx="8" class="b-out"/><text x="34" y="196">CLI or recorder login <tspan class="small">· acts for a person</tspan></text>
+        <rect x="20" y="218" width="300" height="38" rx="8" class="b-out"/><text x="34" y="242">Installation token or key <tspan class="small">· /v1</tspan></text>
+        <rect x="20" y="264" width="300" height="38" rx="8" class="b-ext"/><text x="34" y="288">Run token <tspan class="small">· one extension or Job run</tspan></text>
+        <rect x="20" y="310" width="300" height="38" rx="8" class="b-trusted"/><text x="34" y="334">Agent turn token <tspan class="small">· one turn, caller's access</tspan></text>
 
-        <rect x="400" y="94" width="220" height="120" rx="10" class="b-trusted"/>
-        <text x="510" y="122" text-anchor="middle" style="font-weight:600">Caller</text>
-        <text x="510" y="144" text-anchor="middle" class="small">exactly one workspace</text>
-        <text x="510" y="162" text-anchor="middle" class="small">actor: user · agent · integration · system</text>
-        <text x="510" y="180" text-anchor="middle" class="small">scopes: read · write · schema:write · admin</text>
-        <text x="510" y="198" text-anchor="middle" class="small">person, if the credential names one</text>
+        <rect x="400" y="131" width="220" height="120" rx="10" class="b-trusted"/>
+        <text x="510" y="159" text-anchor="middle" style="font-weight:600">Caller</text>
+        <text x="510" y="181" text-anchor="middle" class="small">exactly one workspace</text>
+        <text x="510" y="199" text-anchor="middle" class="small">actor: user, agent, integration…</text>
+        <text x="510" y="217" text-anchor="middle" class="small">scopes: read, write, admin…</text>
+        <text x="510" y="235" text-anchor="middle" class="small">person, if it names one</text>
 
-        <rect x="700" y="94" width="240" height="120" rx="10" class="b-db"/>
-        <text x="820" y="122" text-anchor="middle" style="font-weight:600">Row-level security</text>
-        <text x="820" y="144" text-anchor="middle" class="small">app.workspace_id on every row</text>
-        <text x="820" y="162" text-anchor="middle" class="small">app.user_id for private memory</text>
-        <text x="820" y="180" text-anchor="middle" class="small">runtime role: no owner, no BYPASSRLS</text>
-        <text x="820" y="198" text-anchor="middle" class="small">narrow SECURITY DEFINER lookups</text>
+        <rect x="700" y="131" width="240" height="120" rx="10" class="b-db"/>
+        <text x="820" y="159" text-anchor="middle" style="font-weight:600">Row-level security</text>
+        <text x="820" y="181" text-anchor="middle" class="small">app.workspace_id on every row</text>
+        <text x="820" y="199" text-anchor="middle" class="small">app.user_id for private memory</text>
+        <text x="820" y="217" text-anchor="middle" class="small">role: no owner, no BYPASSRLS</text>
+        <text x="820" y="235" text-anchor="middle" class="small">narrow SECURITY DEFINER lookups</text>
 
-        <line x1="322" y1="54" x2="398" y2="120" class="arrow" marker-end="url(#a11)"/>
-        <line x1="322" y1="104" x2="398" y2="134" class="arrow" marker-end="url(#a11)"/>
-        <line x1="322" y1="154" x2="398" y2="154" class="arrow" marker-end="url(#a11)"/>
-        <line x1="322" y1="204" x2="398" y2="174" class="arrow" marker-end="url(#a11)"/>
-        <line x1="322" y1="254" x2="398" y2="190" class="arrow" marker-end="url(#a11)"/>
-        <line x1="322" y1="304" x2="398" y2="206" class="arrow" marker-end="url(#a11)"/>
-        <line x1="622" y1="154" x2="698" y2="154" class="arrow" marker-end="url(#a11)"/>
-        <text x="630" y="146" class="small">inWorkspace</text>
+        <line x1="322" y1="53" x2="398" y2="143" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="99" x2="398" y2="159" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="145" x2="398" y2="175" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="191" x2="398" y2="191" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="237" x2="398" y2="207" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="283" x2="398" y2="223" class="arrow" marker-end="url(#a11)"/>
+        <line x1="322" y1="329" x2="398" y2="239" class="arrow" marker-end="url(#a11)"/>
+        <line x1="622" y1="191" x2="698" y2="191" class="arrow" marker-end="url(#a11)"/>
+        <text x="628" y="183" class="small">inWorkspace</text>
       </svg>
       </div>
     </div>
@@ -903,17 +961,18 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
       <div class="panel">
         <h3>Accounts mode</h3>
-        <p class="sub">Better Auth in-process: Google, Microsoft or a passkey, no passwords. Organizations, invitations, roles, MCP OAuth for Claude's web app. Roles are bundles of scopes.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="tag">viewer = read</span><span class="tag">editor = read, write</span><span class="tag">admin = all four</span></div>
+        <p class="sub">Better Auth in-process: Google, Microsoft or a passkey, no passwords. Organizations, invitations, roles, and OAuth for MCP clients, the CLI and the recorder app. Roles are bundles of scopes.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:5px"><span class="tag">viewer = read</span><span class="tag">editor = read, write</span><span class="tag">admin = read, write, schema:write, admin</span></div>
       </div>
     </div>
+    <p class="note">A voice agent's conversation has a token of its own, bound to one conversation and the records in its scope. Its runtime never gets a workspace credential.</p>
     <p class="note">An MCP connection works in one workspace: picked when connecting to <code>/mcp</code>, or pinned by <code>/mcp/w/&lt;workspace ID&gt;</code>. <code>list_workspaces</code> gives each workspace's pinned address.</p>
-    <p class="note">Human-only actions check the actor, not the scope: destructive schema changes, merges, accepting review items and moving events all need a <code>user</code>. An agent with an admin key still can't do them.</p>
+    <p class="note">Human-only actions check the actor, not the scope: destructive schema changes, merges, accepting review items and moving events all need a <code>user</code>. An agent with an admin key still can't do them. Publishing an automation needs a signed-in person too.</p>
   </section>
 
-  <!-- 12 -->
+  <!-- 13 -->
   <section id="code">
-    <span class="eyebrow">12 · Code layout</span>
+    <span class="eyebrow">13 · Code layout</span>
     <div class="zoom"><span>Concept</span><span>System</span><span>Data</span><span>Rules</span><span class="on">Code</span></div>
     <h2>Packages, then the server's six layers</h2>
     <p class="prose">Server code is AGPL; everything a client imports is MIT. Inside the server, a folder imports only its own layer and those below. <code>pnpm lint</code> enforces both.</p>
@@ -928,22 +987,25 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <tr><th><code>cli</code></th><td>MIT</td><td><code>retainer</code>: browser-authenticated CLI for workspace administration</td></tr>
           <tr><th><code>mcp</code></th><td>MIT</td><td>stdio bridge to the hosted MCP endpoint</td></tr>
           <tr><th><code>extension</code></th><td>MIT</td><td>SDK for writing extension functions</td></tr>
-          <tr><th><code>runner</code></th><td>MIT</td><td>First-party extension and routine code that runs in the sandbox</td></tr>
-          <tr><th><code>agent</code></th><td>MIT</td><td>The workspace agent: Mastra's loop, its store, tools and the chat stream</td></tr>
+          <tr><th><code>runner</code></th><td>MIT</td><td>Runs first-party extension functions and Job plans in the sandbox</td></tr>
+          <tr><th><code>agent</code></th><td>MIT</td><td>The workspace agent: Mastra's loop, its store, tools and the chat stream. Also voice agents' text replies</td></tr>
+          <tr><th><code>voice</code></th><td>MIT</td><td>Live customer calls: the voice loop, browser audio and Twilio streams</td></tr>
         </tbody>
       </table>
     </div>
     <div class="stack" aria-label="Server layers from top to bottom">
       <div class="layer"><div class="name">Entry<small>start the server, CLI, Lambda</small></div><div class="tags"><span class="tag">index</span><span class="tag">cli</span><span class="tag">migrate</span><span class="tag">lambda</span><span class="tag">egress-proxy</span><span class="tag">extension-launcher</span><span class="tag">file-server</span></div></div>
       <div class="layer"><div class="name">Interfaces<small>the ways in</small></div><div class="tags"><span class="tag">api</span><span class="tag">mcp</span><span class="tag">worker</span><span class="tag">operator</span><span class="tag">auth</span><span class="tag">http</span><span class="tag">accounts</span><span class="tag">egress</span><span class="tag">model</span><span class="tag">launcher</span><span class="tag">extension-control</span><span class="tag">webhooks</span></div></div>
-      <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, agent sessions</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">routines</span><span class="tag">agent-sessions</span><span class="tag">builds</span></div></div>
+      <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, Jobs, agents</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">jobs</span><span class="tag">agent-sessions</span><span class="tag">voice-agents</span><span class="tag">builds</span><span class="tag">automations</span></div></div>
       <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">dashboards</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
       <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">calendars</span><span class="tag">recordings</span><span class="tag">records</span><span class="tag">memory</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span></div></div>
-      <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">routine-runtime</span><span class="tag">agent-runtime</span><span class="tag">file-storage</span></div></div>
+      <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">job-runtime</span><span class="tag">agent-runtime</span><span class="tag">voice-agent-runtime</span><span class="tag">file-storage</span></div></div>
     </div>
     <p class="note">Imports point down only. Core folders may import each other (events are records); nothing else may form a cycle. Only <code>api</code>, <code>extension-control</code>, <code>operator</code> and <code>lambda</code> may import <code>model</code>. The core never imports <code>agent-sessions</code> or <code>agent-runtime</code>.</p>
   </section>
 
+  <footer class="caption">Source: <code>ARCHITECTURE.md</code>, checked against the code. Updated 2026-12-17.</footer>
 </main>
 
-</body></html>
+</body>
+</html>

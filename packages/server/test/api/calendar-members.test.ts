@@ -127,7 +127,7 @@ async function memberCalendar(
   return { connection, token, calendar, generation };
 }
 
-it('admits only the signed connection, imports known attendees, and freezes copies on disconnect', async () => {
+it('admits only the signed connection, imports unknown attendees, and freezes copies on disconnect', async () => {
   const owner = randomUUID();
   const { workspace, keys } = await app.setupWorkspace(
     { name: 'Member calendar tests' },
@@ -183,11 +183,9 @@ it('admits only the signed connection, imports known attendees, and freezes copi
     app.request('/v1/calendar/copies', { key: token, body: { ...clock, copies: [copy] } });
   const initial = await observe(true);
   expect(initial.status, JSON.stringify(initial.body)).toBe(200);
-  expect((await send(initial.body)).body.entries).toEqual({});
+  // Dana is not in the workspace yet; the event is imported all the same.
+  expect((await send(initial.body)).body.entries).toHaveProperty('appointment-1');
   expect((await query()).body.calendars[0].busy).toHaveLength(1);
-  const [unshared] =
-    await db.owner`select meeting_key, details from calendar_copies where calendar_id=${calendar}`;
-  expect(unshared).toEqual({ meeting_key: null, details: null });
   await app.request(`/v1/calendar/calendars/${calendar}/synced`, {
     key: token,
     body: initial.body,
@@ -420,6 +418,66 @@ it('serializes two member copies and scrubs the redacted copy from the surviving
   expect(soloPrivacy.status).toBe(200);
   expect((await read()).status).toBe(404);
   expect(await changeRelatedIds()).toEqual(new Set([annotation.body.id]));
+});
+
+it('turns an event stored as busy time into an entry when a later scan sends it unchanged', async () => {
+  const owner = randomUUID();
+  const { workspace, keys } = await app.setupWorkspace(
+    { name: 'Stored busy time' },
+    { admin: { actor: { type: 'user', id: owner }, scopes: ['admin'] } },
+  );
+  const { installation, queue } = await installCalendar(
+    workspace.id,
+    keys.admin,
+    guestsRelease.version,
+  );
+  const organizer = 'owner@example.test';
+  const member = await memberCalendar(workspace.id, installation, queue, owner, organizer);
+  const window = { from: '2030-04-01T00:00:00Z', to: '2030-05-01T00:00:00Z' };
+  const identity = {
+    calendar: member.calendar,
+    sourceItemId: 'booking',
+    updated: '2030-04-01T09:00:00Z',
+  };
+  const timing = { startsAt: '2030-04-03T10:00:00Z', endsAt: '2030-04-03T11:00:00Z' };
+  async function scan(copy: object) {
+    const clock = await app.request('/v1/calendar/scans', {
+      key: member.token,
+      body: { calendar: member.calendar, generation: member.generation, ...window },
+    });
+    expect(clock.status, JSON.stringify(clock.body)).toBe(200);
+    const sent = await app.request('/v1/calendar/copies', {
+      key: member.token,
+      body: { ...clock.body, copies: [{ ...identity, ...copy }] },
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    return sent.body.entries as Record<string, string>;
+  }
+  const busyBlocks = async () => {
+    const [row] = await db.owner`
+      select count(*)::int as n from calendar_busy where calendar_id=${member.calendar}`;
+    return row?.n;
+  };
+
+  // What an earlier release sent for a private event.
+  expect(await scan({ change: 'busy_only', ...timing, showAs: 'busy' })).toEqual({});
+  expect(await busyBlocks()).toBe(1);
+
+  const entries = await scan({
+    change: 'entry',
+    self: { organizer: true },
+    key: { organizer, uid: 'booking' },
+    entry: {
+      ...timing,
+      title: 'First consultation',
+      allDay: false,
+      status: 'confirmed',
+      showAs: 'busy',
+      participants: [{ email: organizer, role: 'organizer' }],
+    },
+  });
+  expect(entries).toHaveProperty('booking');
+  expect(await busyBlocks()).toBe(0);
 });
 
 it('blocks a private restoration without losing the prior cancellation fence', async () => {

@@ -239,7 +239,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
       };
     },
     settle: (lease, report) => engine.settle(lease, report),
-    fail: (lease, code) => engine.fail(lease, code),
+    fail: (lease, code, message) => engine.fail(lease, code, message),
     concurrency: Math.min(config.RETAINER_JOBS_CONCURRENCY, config.RETAINER_EXECUTOR_CONCURRENCY),
     tokens,
     runActions: async (claim, signal) => {

@@ -1,6 +1,6 @@
-# First-party extension execution (development preview)
+# Running first-party extensions
 
-The default catalog is empty. The fixture tests execution without a provider account. The platform supports [file storage](files.md), staged uploads, source identities and revisions, durable deletion, commit-ordered change feeds, verified webhooks, and reviewed reconnects and grant changes. Granola and typed sync progress work locally. Standalone OAuth is still in development. Test an adapter’s source prerequisites before enabling it. Hosted deployment is managed in `retainer-cloud`.
+A self-hosted server starts with an empty catalog: you build and enable the extensions you want. The fixture tests execution without a provider account. The platform supports [file storage](files.md), staged uploads, source identities and revisions, durable deletion, commit-ordered change feeds, verified webhooks, and reviewed reconnects and grant changes. Test an adapter’s source prerequisites before enabling it. Hosted deployment is managed in `retainer-cloud`.
 
 ## Local verification
 
@@ -316,7 +316,7 @@ must offer a current-state catch-up path: disable it to fence old jobs, then
 re-enable with setup that queues the catch-up scan before normal processing.
 The platform does not claim that restarting an arbitrary handler repairs lost
 history. Runtime readiness is granted only after the adapter's scan/replay and
-delete/retraction behavior is verified. The default catalog is still empty.
+delete/retraction behavior is verified.
 
 The regular worker runs bounded dispatch/retention passes. The dedicated hosted
 entry point accepts only `{"task":"dispatch-record-changes"}` and holds the shared

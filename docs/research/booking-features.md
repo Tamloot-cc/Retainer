@@ -132,7 +132,7 @@ assertion rules. [Standalone installation identity](../standalone-apps.md),
 - Routines can react to committed record changes, run on a schedule, or add a
   button to a record. They can call installed tools and write CRM records as
   agents. A relative trigger such as “24 hours before start” is deferred.
-  [Routines implementation notes](../specs/routines.md#114-as-built)
+  Routines implementation notes (retired; see [Jobs](../specs/jobs.md))
 
 ## Feature inventory
 

@@ -16,7 +16,12 @@ import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey } from '../voice-agents/preview.js';
+import {
+  CustomerPreview,
+  missingVoiceOwners,
+  VoiceDefinition,
+  voiceAgentsKey,
+} from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, string> = {
   pin: 'Pin',
@@ -24,6 +29,8 @@ const labels: Record<FeatureBuildAction, string> = {
   update: 'Update',
   save_as_new: 'Save as new',
   propose: 'Propose',
+  publish: 'Publish',
+  request_access: 'Request access',
 };
 
 export function BuildProblems({
@@ -74,11 +81,11 @@ function KeptBuild({
   function statusText() {
     if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
     if (receipt.action === 'pin') return 'Pinned';
-    if (receipt.action !== 'propose') return 'Saved';
-    if (feature !== 'voice_agent') return 'Proposed for admin approval.';
-    if (publication?.state === 'changed') return 'Voice proposal changed';
+    if (feature !== 'voice_agent') return 'Saved';
+    if (publication?.state === 'changed') return 'Voice review changed';
     if (publication?.state === 'published') return 'Voice published';
-    return 'Proposal saved';
+    if (receipt.action === 'request_access') return 'Access requested';
+    return 'Ready for review';
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -93,8 +100,11 @@ function KeptBuild({
           className="inline-flex items-center underline pointer-coarse:min-h-11"
           to="/voice-agents/$id"
           params={{ id: savedId }}
+          search={
+            publication?.state === 'awaiting_publication' ? { proposal: receipt.revision } : {}
+          }
         >
-          Open voice settings
+          {publication?.state === 'awaiting_publication' ? 'Details' : 'Open voice settings'}
         </Link>
       )}
       {savedId && view.data && (
@@ -113,6 +123,8 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
+  journey = false,
+  onPublished,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -120,6 +132,8 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
+  journey?: boolean;
+  onPublished?: (id: string) => void;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -134,21 +148,16 @@ export function BuildPreview({
     retry: false,
   });
   const keep = useMutation({
-    mutationFn: async (action: FeatureBuildAction | 'publish') => {
-      if (action !== 'publish') return api.keepFeatureBuild(draftId, action);
-      // Publish exactly the proposal made from the draft the admin reviewed.
-      const receipt = await api.keepFeatureBuild(draftId, 'propose');
-      if (
-        receipt.draftId !== draftId ||
-        !receipt.savedId ||
-        !receipt.revision ||
-        receipt.action !== 'propose'
-      )
-        throw new Error('Open the saved proposal to publish it.');
-      await api.publishVoiceAgent(receipt.savedId, receipt.revision);
-      return receipt;
-    },
-    onSuccess: async () => {
+    mutationFn: (action: FeatureBuildAction) =>
+      api.keepFeatureBuild(
+        draftId,
+        action,
+        (action === 'publish' || action === 'request_access') && ownAccess
+          ? (review?.accessDigest ?? undefined)
+          : undefined,
+        review?.impactDigest ?? undefined,
+      ),
+    onSuccess: async (receipt, action) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
@@ -156,6 +165,7 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
       ]);
+      if (action === 'publish' && receipt.savedId) onPublished?.(receipt.savedId);
     },
     onError: (_, action) => {
       void query.refetch();
@@ -173,17 +183,14 @@ export function BuildPreview({
   const view = data?.view;
   const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
+  const review = data?.publicationReview;
+  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
   const canPublish =
-    !data?.separatePublication &&
-    data?.feature === 'voice_agent' &&
-    !!data.voiceAgent &&
-    !!data.disclosure &&
-    data.status === 'pending' &&
-    !data.target &&
-    !query.error &&
-    !data.problems?.length &&
-    actions.includes('propose') &&
-    canMutate(session, 'admin');
+    actions.includes('publish') &&
+    canMutate(session) &&
+    (review?.canPublish ?? false) &&
+    !review?.declinedOwners.length;
+  const voiceAction = otherOwners.length ? 'request_access' : 'publish';
   const sharesWithWorkspace =
     staff && actions.some((action) => ['pin', 'save_view', 'save_as_new'].includes(action));
   const audience = useId();
@@ -194,10 +201,28 @@ export function BuildPreview({
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
       actionDetails={
         <>
-          {data?.feature === 'voice_agent' && data.status === 'pending' && data.target && (
-            <Muted small>
-              Review the affected lines and automations in Voice settings before publishing.
-            </Muted>
+          {data?.feature === 'voice_agent' && data.status === 'pending' && review && (
+            <>
+              {review.blocker && <Notice error>{review.blocker}</Notice>}
+              {ownAccess && <Muted small>Uses your connected account.</Muted>}
+              {otherOwners.length > 0 && (
+                <Muted small>
+                  Request access from {otherOwners.map(({ name }) => name).join(', ')}.
+                </Muted>
+              )}
+              {data.target && (
+                <Muted small>
+                  {review.lines.length ? (
+                    <>
+                      Affected phone lines · <bdi>{review.lines.join(', ')}</bdi>.{' '}
+                    </>
+                  ) : (
+                    'No phone line assigned. '
+                  )}
+                  {review.followUps} linked follow-ups · {review.outbound} outbound plans.
+                </Muted>
+              )}
+            </>
           )}
           {sharesWithWorkspace && (
             <p id={audience}>
@@ -213,6 +238,7 @@ export function BuildPreview({
       }
       actions={
         enabled &&
+        !(standalone && data?.automationRequestId) &&
         data?.status !== 'kept' &&
         !(data?.feature === 'voice_agent' && query.error) &&
         (actions.length > 0 || openable) && (
@@ -226,61 +252,56 @@ export function BuildPreview({
                 Open
               </Link>
             )}
-            {data?.feature === 'voice_agent' ? (
-              <>
-                {actions.includes('propose') && (
+            {data?.feature === 'voice_agent'
+              ? canPublish && (
                   <Button
-                    variant={canPublish ? 'outline' : 'primary'}
-                    disabled={keep.isPending}
-                    aria-describedby={heading}
-                    onClick={() => keep.mutate('propose')}
-                  >
-                    {keep.isPending && keep.variables === 'propose'
-                      ? 'Saving…'
-                      : canPublish
-                        ? 'Save proposal'
-                        : 'Propose for approval'}
-                  </Button>
-                )}
-                {canPublish && (
-                  <Button
+                    touch
                     variant="primary"
                     disabled={keep.isPending}
                     aria-describedby={heading}
-                    onClick={() => keep.mutate('publish')}
+                    onClick={() => keep.mutate(voiceAction)}
                   >
-                    {keep.isPending && keep.variables === 'publish'
-                      ? 'Publishing…'
-                      : 'Publish agent'}
+                    {keep.isPending
+                      ? 'Saving…'
+                      : journey
+                        ? otherOwners.length
+                          ? `Ask ${otherOwners.map((owner) => owner.name).join(', ')} for access`
+                          : data.target
+                            ? 'Apply changes'
+                            : 'Turn on'
+                        : otherOwners.length
+                          ? 'Request access'
+                          : ownAccess
+                            ? 'Allow access and publish'
+                            : data.target
+                              ? 'Publish changes'
+                              : 'Publish'}
                   </Button>
-                )}
-              </>
-            ) : (
-              actions.map((action) => (
-                <Button
-                  key={action}
-                  size="small"
-                  variant={action === 'save_as_new' ? 'outline' : 'primary'}
-                  disabled={keep.isPending}
-                  aria-describedby={[
-                    heading,
-                    sharesWithWorkspace ? audience : null,
-                    action === 'update' && targetName ? target : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  onClick={() => keep.mutate(action)}
-                >
-                  {action === 'update' && targetName
-                    ? data?.feature === 'dashboard'
-                      ? 'Update dashboard'
-                      : 'Update view'
-                    : action === 'propose' && data?.target
-                      ? 'Propose new version'
-                      : labels[action]}
-                </Button>
-              ))
-            )}
+                )
+              : actions.map((action) => (
+                  <Button
+                    key={action}
+                    size="small"
+                    variant={action === 'save_as_new' ? 'outline' : 'primary'}
+                    disabled={keep.isPending}
+                    aria-describedby={[
+                      heading,
+                      sharesWithWorkspace ? audience : null,
+                      action === 'update' && targetName ? target : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={() => keep.mutate(action)}
+                  >
+                    {action === 'update' && targetName
+                      ? data?.feature === 'dashboard'
+                        ? 'Update dashboard'
+                        : 'Update view'
+                      : action === 'propose' && data?.target
+                        ? 'Propose new version'
+                        : labels[action]}
+                  </Button>
+                ))}
           </>
         )
       }
@@ -342,28 +363,53 @@ export function BuildPreview({
           {data.program && <DashboardView program={data.program} />}
           {!data.voiceAgent && <BuildProblems warning problems={data.warnings ?? []} />}
           {view && openable && <ViewBuildPreview {...view} />}
-          {data.voiceAgent && (
-            <>
-              <VoiceDefinition
-                definition={data.voiceAgent}
-                disclosure={data.disclosure}
-                warnings={data.warnings}
-              />
-              {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
-                <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
-              )}
-            </>
-          )}
+          {data.voiceAgent &&
+            (journey ? (
+              <div className="space-y-2 text-sm">
+                <p dir="auto">{data.voiceAgent.instructions}</p>
+                <p className="text-muted-foreground">
+                  {data.voiceAgent.actions.map((action) => action.description).join(' · ')}
+                </p>
+                <p>Calls last up to {data.voiceAgent.voice.maxSeconds} seconds.</p>
+                <Link
+                  className="underline"
+                  to="/builds/$workspaceId/$draftId"
+                  params={{ workspaceId: session.workspace.id, draftId }}
+                >
+                  Details
+                </Link>
+              </div>
+            ) : (
+              <>
+                <VoiceDefinition
+                  definition={data.voiceAgent}
+                  disclosure={data.disclosure}
+                  warnings={data.warnings}
+                />
+                {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
+                  <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
+                )}
+                {standalone && data.automationRequestId && (
+                  <Link
+                    className="underline"
+                    to="/automations/decide/$requestId"
+                    params={{ requestId: data.automationRequestId }}
+                  >
+                    Decision
+                  </Link>
+                )}
+              </>
+            ))}
         </>
       )}
     </DraftCard>
   );
   return standalone ? (
     <Page
-      title="Review draft"
+      title={data?.automationRequestId ? 'Details' : 'Review draft'}
       breadcrumbs={
         data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs current="Review draft" />
+          <AutomationBreadcrumbs current={data.title ?? 'Review draft'} />
         ) : undefined
       }
     >

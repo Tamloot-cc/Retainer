@@ -1,0 +1,63 @@
+{
+  "pkg": "@retainer/web-ui",
+  "globalName": "RetainerUI",
+  "shape": "package",
+  "buildCmd": "node .design-sync/build.mjs",
+  "cssEntry": "dist/styles.css",
+  "docsDir": "docs",
+  "extraEntries": ["./dist/icons.js"],
+  "guidelinesGlob": [],
+  "overrides": {
+    "Dialog": {
+      "cardMode": "single",
+      "viewport": "720x600"
+    },
+    "Popover": {
+      "cardMode": "single",
+      "viewport": "360x320"
+    },
+    "Menu": {
+      "cardMode": "single",
+      "viewport": "320x280"
+    },
+    "SelectMenu": {
+      "cardMode": "single",
+      "viewport": "320x260"
+    },
+    "Tooltip": {
+      "cardMode": "single",
+      "viewport": "360x160"
+    },
+    "Table": {
+      "cardMode": "column"
+    },
+    "Entry": {
+      "cardMode": "column"
+    },
+    "Empty": {
+      "cardMode": "column"
+    },
+    "Tabs": {
+      "cardMode": "column"
+    },
+    "EntityHeader": {
+      "cardMode": "column"
+    },
+    "Command": {
+      "cardMode": "single",
+      "viewport": "720x520"
+    },
+    "Sheet": {
+      "cardMode": "single",
+      "viewport": "900x420"
+    },
+    "BottomSheet": {
+      "cardMode": "single",
+      "viewport": "480x360"
+    },
+    "SplitView": {
+      "cardMode": "column"
+    }
+  },
+  "readmeHeader": ".design-sync/conventions.md"
+}

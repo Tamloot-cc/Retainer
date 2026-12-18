@@ -240,6 +240,15 @@ export function agentChatRoutes(
     );
     return c.json(await need().createChat(c.get('caller'), client), 201);
   });
+  app.post('/agent/automation-chats/:id', async (c) =>
+    c.json(await need().automationChat(c.get('caller'), param(c, 'id'))),
+  );
+  app.post('/agent/automation-request-chats/:id', async (c) =>
+    c.json(await need().automationChat(c.get('caller'), param(c, 'id'), 'request')),
+  );
+  app.post('/agent/voice-automation-chats/:id', async (c) =>
+    c.json(await need().automationChat(c.get('caller'), param(c, 'id'), 'voice_agent')),
+  );
   app.get('/agent/chats', async (c) => c.json(await need().listChats(c.get('caller'))));
   app.get('/agent/chats/:id', async (c) =>
     c.json(await need().getChat(c.get('caller'), param(c, 'id'))),

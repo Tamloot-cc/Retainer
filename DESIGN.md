@@ -10,6 +10,8 @@
 - Make it clear where users are and how to return.
 - Label actions with their target and consequence.
 - Combine redundant steps. Keep independent decisions separate.
+- If a trusted Editor can manually perform an action, they should generally
+  be able to automate it within the same permissions and limits.
 
 ## Steps and disclosure
 
@@ -45,6 +47,21 @@
   moving a control under the pointer.
 - Make ongoing work and its outcome easy to find after navigation.
   Distinguish pending changes from confirmed results.
+
+## Layout stability
+
+- Preserve spatial continuity during interaction. At a given viewport size,
+  controls that remain available should keep their position and hit area as
+  users change state. A second click in the same place should still reach
+  the same target.
+- Reserve space for state indicators, optional actions and loading feedback.
+  Open transient controls in free space or an overlay. Keep the surrounding
+  layout anchored when tabs, toolbars or selection states change.
+- When content must move, keep the initiating control in place and limit
+  reflow to the region the user explicitly expanded or changed. Scroll only
+  as far as needed to reveal an offscreen target.
+- Check this on desktop and touch. Compare the bounding boxes of persistent
+  controls and the content edge before and after each interaction.
 
 ## Buttons and actions
 

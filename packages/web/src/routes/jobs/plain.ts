@@ -7,10 +7,13 @@ import {
   type JobGrantCeiling,
   type JobLimits,
   type JobPlanRules,
+  type JobPlanStats,
+  type JobPlanVersion,
   type JobRecordFilter,
   type JobReenter,
   type JobRunView,
   type JobTriggerSource,
+  type JobView,
   type ObjectView,
   type SchemaDescription,
 } from '@retainer/shared';
@@ -376,6 +379,7 @@ const errorWords: Record<string, string> = {
   stop_rule: 'Not sent: the record matches the stop rule',
   calls_busy: 'Not called: too many calls right now, or the day’s minutes are used up',
   call_too_soon: 'Not called: this person is on a call, or did not answer within the last hour',
+  call_prompt_too_long: 'Not called: shorten the opening, goal or voice instructions',
   call_no_number: 'Not called: the record has no such phone number',
   call_number_ambiguous: 'Not called: the record has several phone numbers',
   call_agent_unavailable:
@@ -457,4 +461,371 @@ export function stateReasonText(job: { state: string; stateReason: string | null
       ? 'Its runs failed twice in a row. Retry it once the cause is fixed.'
       : null)
   );
+}
+
+// ---------------------------------------------------------------------------
+// The one-automation page: every sentence below is made from plan data alone.
+
+/** "messages", "messages or calls": a send noun in the plural. */
+export const plural = (noun: string) =>
+  noun
+    .split(' or ')
+    .map((word) => `${word}s`)
+    .join(' or ');
+
+/** The words for the records a plan's jobs are about: "patient", "patients", "Patients". */
+export type FocusWords = { one: string; many: string; title: string };
+
+/**
+ * The object each of a plan's jobs is about: its record action's, else the
+ * focus its triggers name, else its stop rule's. Undefined when nothing says.
+ */
+export function planFocus(
+  version: Pick<JobPlanVersion, 'recordAction' | 'rules'> | undefined,
+  triggers: readonly { source: JobTriggerSource }[],
+  objects: JobObjects,
+): string | undefined {
+  if (version?.recordAction) return version.recordAction.objectTypeId;
+  for (const { source } of triggers) {
+    if (source.kind === 'record_event' && source.focus) return source.focus.objectTypeId;
+    if (source.kind === 'record_change') return source.objectTypeId;
+    if (source.kind === 'schedule' && source.records) {
+      const { objectTypeId, focusField } = source.records;
+      if (!focusField) return objectTypeId;
+      const target = fieldOf(objects, objectTypeId, focusField)?.settings.targetObject;
+      const found = [...objects.entries()].find(([, { view }]) => view.nameSingular === target);
+      if (found) return found[0];
+    }
+  }
+  return version?.rules?.stopWhen?.objectTypeId;
+}
+
+/** The plan's focus object in words, falling back to "record". */
+export function focusWords(objects: JobObjects, objectTypeId: string | undefined): FocusWords {
+  const view = objectTypeId ? objects.get(objectTypeId)?.view : undefined;
+  const title = view?.labelPlural ?? 'Records';
+  return { one: noun(view), many: title.toLowerCase(), title };
+}
+
+/** "1 patient", "4 patients". */
+export const countFocus = (words: FocusWords, value: number) =>
+  `${value} ${value === 1 ? words.one : words.many}`;
+
+const dayKey = (at: Date, timeZone?: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(at);
+
+/** "today", "tomorrow", "yesterday" or "Dec 19" ("Dec 19, 2025" in another year). */
+export function dayText(at: Date | string, now: Date, timeZone?: string) {
+  const when = new Date(at);
+  const [a, b] = [dayKey(when, timeZone), dayKey(now, timeZone)].map((key) => {
+    const [y = 0, m = 1, d = 1] = key.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) / 86_400_000;
+  });
+  const diff = (a ?? 0) - (b ?? 0);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  if (diff === -1) return 'yesterday';
+  const sameYear = dayKey(when, timeZone).slice(0, 4) === dayKey(now, timeZone).slice(0, 4);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+    ...(timeZone ? { timeZone } : {}),
+  }).format(when);
+}
+
+const timeText = (at: Date | string, timeZone?: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(new Date(at));
+
+/**
+ * The plan page's facts line, after its status badge. An active plan says
+ * when it last sent and how much in 30 days; a paused one says what is held.
+ */
+export function planFacts({
+  status,
+  stats,
+  noun,
+  focus,
+  now,
+  timeZone,
+}: {
+  status: 'draft' | 'active' | 'paused' | 'archived';
+  stats: Pick<JobPlanStats, 'live' | 'sendsLast30Days' | 'lastSendAt'> | undefined;
+  noun: string | null;
+  focus: FocusWords;
+  now: Date;
+  timeZone?: string;
+}): string[] {
+  if (!stats || status === 'draft') return [];
+  const live = Object.values(stats.live).reduce((sum, value) => sum + value, 0);
+  if (status === 'paused')
+    return [
+      noun ? `No ${plural(noun)} go out` : 'Nothing runs',
+      ...(live ? [`${countFocus(focus, live)} on hold`] : []),
+    ];
+  if (status === 'archived') return live ? [`${countFocus(focus, live)} still in progress`] : [];
+  if (!noun)
+    return [live ? `${countFocus(focus, live)} in progress` : `No ${focus.many} in progress`];
+  const facts: string[] = [];
+  if (stats.lastSendAt) {
+    const day = dayText(stats.lastSendAt, now, timeZone);
+    facts.push(
+      day === 'today' || day === 'yesterday'
+        ? `Last ${noun} ${day} at ${timeText(stats.lastSendAt, timeZone)}`
+        : `Last ${noun} ${day}`,
+    );
+  }
+  facts.push(
+    stats.sendsLast30Days
+      ? `${stats.sendsLast30Days === 1 ? `1 ${noun}` : `${stats.sendsLast30Days} ${plural(noun)}`} in the last 30 days`
+      : `No ${plural(noun)} in the last 30 days`,
+  );
+  return facts;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * What a draft version changes from the active one, in at most two sentences,
+ * then how many live jobs it applies to: "Waits 4 days between messages
+ * instead of 3 days. Applies to 4 patients in progress."
+ */
+export function versionChangeText(
+  active: JobPlanVersion,
+  draft: JobPlanVersion,
+  { noun, focus, live }: { noun: string | null; focus: FocusWords; live: number },
+): string {
+  const what = plural(noun ?? 'message');
+  const changes: string[] = [];
+  const [oldGap, newGap] = [active.rules?.sendGapHours, draft.rules?.sendGapHours];
+  if (oldGap !== newGap)
+    changes.push(
+      !newGap
+        ? `No longer waits between ${what}.`
+        : !oldGap
+          ? `Waits at least ${hours(newGap)} between ${what}.`
+          : `Waits ${hours(newGap)} between ${what} instead of ${hours(oldGap)}.`,
+    );
+  const limit = (key: 'maxSends' | 'maxRuns' | 'maxDays', word: string) => {
+    const [before, after] = [active.limits[key], draft.limits[key]];
+    if (before !== after)
+      changes.push(`Allows up to ${count(after, word)} per ${focus.one} instead of ${before}.`);
+  };
+  if (noun) limit('maxSends', noun);
+  limit('maxRuns', 'run');
+  limit('maxDays', 'day');
+  if (!same(active.rules?.stopWhen, draft.rules?.stopWhen))
+    changes.push('Changes when it stops early.');
+  if (active.completionCriteria !== draft.completionCriteria)
+    changes.push('Changes when it is done.');
+  if (active.goal !== draft.goal) changes.push('Changes its goal.');
+  if (!same(active.grantCeiling, draft.grantCeiling)) changes.push('Changes what it can do.');
+  if (!same(active.inputSchema, draft.inputSchema))
+    changes.push(`Changes what it asks for each ${focus.one}.`);
+  if (active.name !== draft.name) changes.push(`Renames it “${draft.name}”.`);
+  const shown = changes.slice(0, 2);
+  if (changes.length > 2)
+    shown.push(`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
+  if (!shown.length) shown.push('Changes how it works.');
+  if (live) shown.push(`Applies to ${countFocus(focus, live)} in progress.`);
+  return shown.join(' ');
+}
+
+/** The stop rule as "Stops early if the patient matches: Stage is Not now". */
+export function stopEarlyText(rules: JobPlanRules | null | undefined, objects: JobObjects) {
+  const stop = rules?.stopWhen;
+  if (!stop) return null;
+  const filter = filterText(objects, stop.objectTypeId, stop.filter);
+  const who = noun(objects.get(stop.objectTypeId)?.view);
+  return filter ? `Stops early if the ${who} matches: ${filter}` : `Stops early for every ${who}`;
+}
+
+/** What a plan asks for each job, from its input schema's property descriptions or names. */
+export function inputQuestions(inputSchema: unknown): string[] {
+  const properties =
+    inputSchema && typeof inputSchema === 'object' && 'properties' in inputSchema
+      ? (inputSchema as { properties?: Record<string, unknown> }).properties
+      : undefined;
+  if (!properties || typeof properties !== 'object') return [];
+  return Object.entries(properties).map(([key, value]) => {
+    const property = (value ?? {}) as { description?: unknown; title?: unknown };
+    const text =
+      typeof property.description === 'string' && property.description.trim()
+        ? property.description.trim()
+        : typeof property.title === 'string' && property.title.trim()
+          ? property.title.trim()
+          : key
+              .replace(/([a-z])([A-Z])/g, '$1 $2')
+              .replace(/[_-]+/g, ' ')
+              .toLowerCase();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  });
+}
+
+const isCalendar = (operation: string) => /calendar/i.test(operation);
+
+/** How a plan reaches people: one line per way, from its grant. */
+export function messageLines(
+  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>,
+  tools: readonly {
+    operation: string;
+    label: string;
+    account?: { provider: string } | null;
+  }[] = [],
+): string[] {
+  const lines = grant.tools
+    .filter(({ effectClass, operation }) => effectClass === 'send' && !isCalendar(operation))
+    .map(({ operation }) => {
+      if (operation === 'gmail_send_email') return 'Sends email from Gmail';
+      const label = tools.find((tool) => tool.operation === operation)?.label;
+      return label ? `${label.charAt(0).toUpperCase()}${label.slice(1)}` : 'Sends messages';
+    });
+  if (grant.messages)
+    lines.push(
+      `Sends ${count(grant.messages.templates.length, 'approved WhatsApp template').replace(/^1 /, 'one ')}`,
+    );
+  if (grant.calls) lines.push('Phones people with the voice agent');
+  return [...new Set(lines)];
+}
+
+/** What a plan may do in a calendar, or null when it has no calendar access. */
+export function calendarText(
+  grant: Pick<JobGrantCeiling, 'tools' | 'calendar'>,
+  member: string | undefined,
+) {
+  const operations = grant.tools.map(({ operation }) => operation).filter(isCalendar);
+  const books = operations.some((operation) => /create/i.test(operation));
+  const moves = operations.some((operation) => /update|move/i.test(operation));
+  const whose = member ? `${member}’s calendar` : 'the calendar';
+  if (books || moves)
+    return `${books && moves ? 'Books and moves' : books ? 'Books' : 'Moves'} appointments in ${whose}`;
+  if (operations.length) return `Uses ${whose}`;
+  if (grant.calendar) return `Checks free and busy times in ${whose}`;
+  return null;
+}
+
+const listWords = (words: string[]) => joinWords([...new Set(words)], 'and');
+
+/** What a plan may read and change in records, and the family fence, in two or three sentences. */
+export function recordsText(
+  grant: Pick<JobGrantCeiling, 'records' | 'fence'>,
+  objects: JobObjects,
+  focus: FocusWords,
+) {
+  const many = (id: string) => objects.get(id)?.view.labelPlural.toLowerCase() ?? 'records';
+  const of = (...operations: string[]) =>
+    grant.records
+      .filter(({ operation }) => operations.includes(operation))
+      .map(({ objectTypeId }) => many(objectTypeId));
+  const reads = of('records.get', 'records.query');
+  const updates = of('records.patch', 'records.upsert');
+  const remembers = grant.records.some(({ operation }) => operation === 'records.remember');
+  const sentences: string[] = [];
+  if (reads.length) sentences.push(`Reads ${listWords(reads)}.`);
+  if (updates.length)
+    sentences.push(`Updates ${listWords(updates)}${remembers ? ', and saves facts' : ''}.`);
+  else if (remembers) sentences.push('Saves facts.');
+  if (grant.fence)
+    sentences.push(
+      grant.fence.family.length
+        ? `Only the ${focus.one} and their family.`
+        : `Only the ${focus.one} and their own records.`,
+    );
+  return sentences.join(' ') || 'No records.';
+}
+
+/** A plan's limits for each job: "Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes." */
+export function perJobLimitsText(
+  limits: JobLimits,
+  rules: JobPlanRules | null | undefined,
+  noun: string | null,
+  focus: FocusWords,
+) {
+  const parts = [
+    ...(noun ? [limits.maxSends ? count(limits.maxSends, noun) : `no ${plural(noun)}`] : []),
+    count(limits.maxRuns, 'run'),
+    count(limits.maxDays, 'day'),
+  ];
+  const sentences = [`Per ${focus.one}: up to ${joinWords(parts, 'and')}.`];
+  if (limits.runSeconds)
+    sentences.push(
+      `Each run up to ${limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute') : count(limits.runSeconds, 'second')}.`,
+    );
+  if (rules?.sendGapHours)
+    sentences.push(
+      `At least ${hours(rules.sendGapHours)} between ${plural(noun ?? 'message')} it starts itself.`,
+    );
+  return sentences.join(' ');
+}
+
+/** "Version 11, approved Dec 17 by Maya Chen". */
+export function versionLine(
+  version: Pick<JobPlanVersion, 'number' | 'approvedAt' | 'approvedBy'>,
+  now: Date,
+  timeZone?: string,
+) {
+  if (!version.approvedAt) return `Version ${version.number}, not approved yet`;
+  const day = dayText(version.approvedAt, now, timeZone);
+  const by = version.approvedBy ? ` by ${version.approvedBy}` : '';
+  return `Version ${version.number}, approved ${day}${by}`;
+}
+
+/** A live job's row on the plan page: why it waits, in words. */
+export function liveJobText(
+  job: Pick<JobView, 'state' | 'stateReason' | 'timer' | 'startStatus'>,
+  planActive: boolean,
+) {
+  if (job.state === 'stuck') {
+    // A stored cause (such as lost access) says what to fix; otherwise two runs failed.
+    const cause = job.stateReason ? reasonWords[job.stateReason] : undefined;
+    if (cause) return cause;
+    return planActive
+      ? 'Two runs failed in a row. Retry once the cause is fixed.'
+      : 'Two runs failed in a row.';
+  }
+  if (job.state === 'needs_you') return 'Waits for your answer to its question';
+  if (job.startStatus === 'scheduled') return 'Starts at its scheduled time';
+  if (job.startStatus === 'queued') return 'Waits for its turn to start';
+  if (job.state === 'running') return 'Working on it now';
+  return job.timer?.reason ?? 'Waits for news';
+}
+
+/** "Continues tomorrow", or null for a job with no next look or on a paused plan. */
+export function continuesText(
+  job: Pick<JobView, 'state' | 'timer'>,
+  planActive: boolean,
+  now: Date,
+  timeZone?: string,
+) {
+  if (!planActive || job.state === 'stuck' || !job.timer) return null;
+  return `Continues ${dayText(job.timer.at, now, timeZone)}`;
+}
+
+/** How an ended job ended, and when: "All tasks are done", "Finished today". */
+export function endedJobText(
+  job: Pick<JobView, 'state' | 'stateReason' | 'outcome' | 'endedAt'>,
+  now: Date,
+  timeZone?: string,
+) {
+  const verb = job.state === 'done' ? 'Finished' : job.state === 'stopped' ? 'Stopped' : 'Expired';
+  const reason =
+    job.outcome ??
+    (job.state === 'stopped' && job.stateReason === 'stop_rule'
+      ? 'Matched a rule that stops the automation'
+      : stateReasonText(job)?.replace(/\.$/, '')) ??
+    (job.state === 'done'
+      ? 'Done'
+      : job.state === 'stopped'
+        ? 'Stopped'
+        : 'Reached its time limit');
+  return { reason, when: job.endedAt ? `${verb} ${dayText(job.endedAt, now, timeZone)}` : verb };
 }

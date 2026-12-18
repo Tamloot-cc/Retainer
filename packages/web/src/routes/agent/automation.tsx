@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { MessageSquarePlus, Sparkles } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { Button } from '../../ui/index.js';
 
@@ -27,7 +27,6 @@ export function NewAutomation({ origin }: { origin: AutomationsSearch }) {
 export function EditWithAgent({ pending, onEdit }: { pending: boolean; onEdit: () => void }) {
   return (
     <Button touch disabled={pending} onClick={onEdit}>
-      <Sparkles size={15} aria-hidden />
       {pending ? 'Opening chat…' : 'Edit with agent'}
     </Button>
   );

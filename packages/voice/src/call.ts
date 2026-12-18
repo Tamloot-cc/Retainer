@@ -528,7 +528,10 @@ export async function openCustomerCall({
               opening = setTimeout(openIfQuiet, PAUSE_MS);
               return;
             }
-            live.say('Nobody has spoken yet. Open the call now with these words.', greeting);
+            live.say(
+              'Nobody has spoken yet. Introduce the business and ask for the person now. Use only the parts of this greeting consistent with the identity and privacy rules above.',
+              greeting,
+            );
           };
           opening = setTimeout(openIfQuiet, timeout.openingMs ?? 2000);
           break;

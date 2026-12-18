@@ -62,6 +62,23 @@ export const customerAction = z.discriminatedUnion('kind', [
     outputs: z.array(z.string().min(1).max(100)).max(30).default([]),
     example: z.json(),
   }),
+  baseAction.extend({
+    kind: z.literal('whatsapp_template'),
+    template: z.uuid(),
+    bookingContact: z.uuid(),
+    bookingStatus: z.uuid(),
+    confirmedValue: z.string().min(1).max(100),
+    consent: z.uuid(),
+    optOut: z.uuid().optional(),
+    variables: z.record(
+      z.string().regex(/^[1-9][0-9]{0,2}$/),
+      z.union([
+        z.strictObject({ field: z.uuid(), format: z.enum(['date', 'time']).optional() }),
+        z.strictObject({ contactName: z.literal(true) }),
+        z.strictObject({ value: z.string().min(1).max(1024) }),
+      ]),
+    ),
+  }),
   baseAction.extend({ kind: z.literal('end'), channels: z.tuple([z.literal('voice')]) }),
 ]);
 export const voiceAgentDefinition = z.strictObject({
@@ -217,6 +234,25 @@ export type CustomerSession = {
   model: CustomerModel;
   recording: boolean;
 };
+// Admission and the voice runtime must count and send the same instructions.
+export function liveInstructions(session: Pick<CustomerSession, 'instructions' | 'tools'>) {
+  if (!session.tools.length) return session.instructions;
+  const end = session.tools.find((tool) => tool.end)?.name;
+  const voicemail = session.tools.find((tool) => tool.voicemail)?.name;
+  // The model only speaks and listens, so it must know what to hand over, and when.
+  const delegation = [
+    'Your actions run in the backend. Delegate to it only to run one of these:',
+    ...session.tools.map(({ name, description }) => `- ${name}: ${description}`),
+    'Never delegate to think or to look up what you already know. When you delegate, you may say a few words such as "one moment, I\'m checking" in that same turn. Only then: never say it when you are thinking or answering from what you know.',
+    'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call. For pending_review, say only that it was sent for review.',
+    end &&
+      `The line stays open until ${end} runs. As soon as the conversation is over, or the other person says goodbye, say one short goodbye and delegate ${end} in that same turn.`,
+    voicemail &&
+      `If what you hear is a mailbox, a recording, an automatic announcement or a beep, nobody is there: do not speak at all, not even a greeting or a goodbye, and delegate ${voicemail} at once.`,
+  ];
+  return [session.instructions, delegation.filter(Boolean).join('\n')].join('\n\n');
+}
+
 export const customerActionRequest = z.strictObject({
   key: z.string().min(1).max(250),
   input: z

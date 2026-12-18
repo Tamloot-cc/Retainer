@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import { Clock } from 'lucide-react';
 import { lazy, Suspense } from 'react';
+import { SettingsFrame, useSettingsNavigation } from '../../accounts/settings-navigation.js';
 import { useWorkspace } from '../../api/client.js';
-import { Button, Muted, Notice, Page, Tabs } from '../../ui/index.js';
+import { Button, Muted, Notice, Tabs } from '../../ui/index.js';
 import { useView } from '../state.js';
 import { HistoryTab } from './history-tab.js';
 import { ObjectsTab } from './objects-tab.js';
@@ -13,6 +14,7 @@ const DiagramTab = lazy(() => import('./diagram-tab.js').then((m) => ({ default:
 export function SchemaPage() {
   const { schema } = useWorkspace(),
     { search, setSearch } = useView();
+  const { tabs } = useSettingsNavigation();
   const tab = search.tab === 'history' || search.tab === 'diagram' ? search.tab : 'objects';
   const proposed = useSchemaChanges('proposed');
   const all = useSchemaChanges();
@@ -20,16 +22,9 @@ export function SchemaPage() {
   const templates = schema.workspace.templates.map((t) => t.name).join(', ');
   const bindings = schema.workspaceBindings?.current;
   return (
-    <Page
-      eyebrow="Workspace structure"
-      title="Schema"
-      description={[
-        `Version ${schema.workspace.schemaVersion}`,
-        templates ? `Template: ${templates}` : null,
-        'Agents propose changes; people approve them.',
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+    <SettingsFrame
+      tabs={tabs}
+      current="schema"
       actions={
         pending ? (
           <Button size="small" className="pointer-coarse:min-h-11" asChild>
@@ -41,14 +36,6 @@ export function SchemaPage() {
         ) : null
       }
     >
-      {bindings && (
-        <Muted>
-          Workspace contact: {bindings.contact.object.name}.{' '}
-          {bindings.contact.linkedin && <>LinkedIn profile: {bindings.contact.linkedin.name}. </>}
-          Conversation: {bindings.conversation.object.name}. Notes:{' '}
-          {bindings.conversation.notes.name}.
-        </Muted>
-      )}
       <Tabs
         wrapLabels
         value={tab}
@@ -70,6 +57,24 @@ export function SchemaPage() {
       ) : (
         <HistoryTab />
       )}
-    </Page>
+      <details className="text-sm">
+        <summary className="cursor-pointer py-2 font-medium pointer-coarse:min-h-11">
+          Schema details
+        </summary>
+        <Muted>
+          Version {schema.workspace.schemaVersion}
+          {templates ? ` · Template: ${templates}` : ''}
+          {' · Agents propose changes; people approve them.'}
+        </Muted>
+        {bindings ? (
+          <Muted>
+            Workspace contact: {bindings.contact.object.name}.{' '}
+            {bindings.contact.linkedin && <>LinkedIn profile: {bindings.contact.linkedin.name}. </>}
+            Conversation: {bindings.conversation.object.name}. Notes:{' '}
+            {bindings.conversation.notes.name}.
+          </Muted>
+        ) : null}
+      </details>
+    </SettingsFrame>
   );
 }

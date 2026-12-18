@@ -7,6 +7,14 @@ export const staleLease = () =>
   new AppError(409, 'stale_lease', 'this job lease has ended or been replaced');
 export const terminalConflict = () => new AppError(409, 'job_closed', 'this job is closed');
 
+/** Check execution after locking configuration. Outcome handlers for work already admitted
+ * take the same locks but may still record evidence with their original dispatch nonce. */
+export async function assertJobPlanNotStopping(tx: Tx, workspaceId: string, planId: string) {
+  const [retiring] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
+    and id=${planId} and stop_on_retirement`;
+  if (retiring) throw staleLease();
+}
+
 export async function jobClock(tx: Tx) {
   const [row] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
   if (!row) throw new Error('database clock unavailable');
@@ -65,6 +73,18 @@ export async function closeJob(
     where job_id=${job.id} and status='pending' and dispatch_state='reserved'`;
   await tx`update jobs set state=${state},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
     timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null where id=${job.id}`;
+}
+
+/** The retirement fence stays set while the worker closes jobs in bounded transactions. */
+export async function stopRetiredJobs(tx: Tx, workspaceId: string, limit: number, planId?: string) {
+  const jobs = await tx<JobView[]>`select j.* from jobs j join job_plans p
+    on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    where j.workspace_id=${workspaceId} and p.stop_on_retirement
+      and (${planId ?? null}::uuid is null or p.id=${planId ?? null}::uuid)
+      and j.state=any(${[...liveJobStates]}::text[])
+    order by j.id limit ${limit} for update of j skip locked`;
+  for (const job of jobs) await closeJob(tx, job, 'stopped', 'plan_retired');
+  return jobs.length;
 }
 
 export async function stickJob(tx: Tx, job: JobView, reason: string) {

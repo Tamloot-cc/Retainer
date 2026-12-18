@@ -143,7 +143,7 @@ test('review reveals hidden decisions after load, scroll and resize before actin
   const card = page.getByRole('region', { name: 'Dana Levi' });
   const accept = card.getByRole('button', { name: 'Accept', exact: true });
   await expect(accept).toBeVisible();
-  await expect(accept).not.toBeInViewport();
+  await expect(accept).not.toBeInViewport({ ratio: 1 });
   await page.keyboard.press('a');
   await expect(accept).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Value accepted')).toHaveCount(0);
@@ -163,7 +163,7 @@ test('review reveals hidden decisions after load, scroll and resize before actin
   await toTop();
   await expect(accept).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 700, height: 520 });
-  await expect(accept).not.toBeInViewport();
+  await expect(accept).not.toBeInViewport({ ratio: 1 });
   await page.keyboard.press('a');
   await expect(accept).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Value accepted')).toHaveCount(0);
@@ -195,7 +195,7 @@ test('keyboard decisions work after revealing the controls of a long Review card
   const accept = card.getByRole('button', { name: 'Accept', exact: true });
   await expect(accept).toBeVisible();
   expect((await card.boundingBox())?.height).toBeGreaterThan(520);
-  await expect(accept).not.toBeInViewport();
+  await expect(accept).not.toBeInViewport({ ratio: 1 });
   await page.keyboard.press('x');
   await expect(accept).toBeInViewport({ ratio: 1 });
   const checkbox = card.getByRole('checkbox');
@@ -312,7 +312,6 @@ test('Back from a full record restores a filtered, sorted grid and revalidates s
     r.keys.user,
   );
   await refreshVisiblePage(page);
-  await page.getByRole('button', { name: 'View: All people' }).click();
   await page.getByText('All titles', { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`view=${newView.id}`));
   await page.goBack();
@@ -371,15 +370,8 @@ test.describe('touch and mixed direction', () => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/review`);
     const queues = page.getByRole('combobox', { name: 'Review queue' });
-    await expect(queues.locator('option')).toHaveText([
-      'Proposed updates (1)',
-      'Structure changes (0)',
-      'Possible duplicates (0)',
-      'Deletion requests (0)',
-      'Participant issues (0)',
-    ]);
-    await expect(queues.locator('option:checked')).toHaveText('Proposed updates (1)');
-    await expect(page.getByText('No other queues need attention.')).toBeVisible();
+    await expect(queues.locator('option')).toHaveText(['All (1)', 'Proposed updates (1)']);
+    await expect(queues).toHaveValue('all');
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
       await expect(page.getByText('Analyst', { exact: true })).toBeInViewport({ ratio: 1 });

@@ -71,11 +71,11 @@ test('a plan that calls people says who calls and from where, and a job shows ho
     values(${workspaceId},'+12025550137','twilio',${`PN${'c'.repeat(32)}`},${actor}) returning id`;
   const numberId = number?.id ?? '';
 
-  const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/patient/records', {
     values: { name: 'Dana Levi', phones: '+12025550123' },
   });
   const { objects } = await request<JobCapabilities>('/v1/jobs/capabilities');
-  const person = objects.find(({ name }) => name === 'person')?.id ?? '';
+  const person = objects.find(({ name }) => name === 'patient')?.id ?? '';
   const draft = await request<JobDraftReference>('/v1/job-drafts', {
     kind: 'shared',
     version: {
@@ -103,8 +103,8 @@ test('a plan that calls people says who calls and from where, and a job shows ho
     page.getByText('Call people as Clinic follow-up, from +12025550137').first(),
   ).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/plan-review.png`, fullPage: true });
-  await page.getByRole('button', { name: /approve/i }).click();
-  await expect(page.getByText('Version approved')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Published', { exact: true })).toBeVisible();
 
   const { jobId } = await request<JobStartReceipt>(
     `/v1/job-plans/${draft.planId}/jobs`,

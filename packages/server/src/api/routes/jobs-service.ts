@@ -106,10 +106,8 @@ export function createJobsApi(
     legacyDraftStatus: (caller, surface, planId, versionId) =>
       service.legacyDraftStatus(caller, surface, planId, versionId),
     reviewDraft: async (caller, id) => {
-      const { version, status, draft, currentRole, ...review } = await service.reviewDraft(
-        caller,
-        id,
-      );
+      const { version, status, draft, currentRole, consentReviewDigest, ...review } =
+        await service.reviewDraft(caller, id);
       const workspaceId = caller.workspaceId;
       const [accounts, presentation] = await Promise.all([
         // Another member's addresses show only to an admin, as on the plan page.
@@ -171,7 +169,15 @@ export function createJobsApi(
         ...status,
         ...review,
         accounts: labels,
-        version: { ...presented, source: version.source, validation: status.validation },
+        version: {
+          ...presented,
+          source: version.source,
+          validation: status.validation,
+          ...(presented.consent &&
+            consentReviewDigest && {
+              consent: { ...presented.consent, bindingDigest: consentReviewDigest },
+            }),
+        },
         baseVersionId: draft.base_version_id,
         startedJobId: draft.started_job_id,
         triggers: presentation.triggers,
@@ -182,6 +188,13 @@ export function createJobsApi(
       const version = await service.approveDraft(caller, id);
       return { versionId: version.id };
     },
+    publishDraft: async (caller, id, input) => {
+      const version = await service.publishDraft(caller, id, input);
+      return { versionId: version.id };
+    },
+    decideDraftAccess: (caller, id, action) => service.decideDraftAccess(caller, id, action),
+    restoreVersion: (caller, plan, version, base, key) =>
+      service.restoreVersion(caller, plan, version, base, key),
     activateDraftTrigger: (caller, id, index) => service.activateDraftTrigger(caller, id, index),
     listPlans: (caller, page) => reads.listPlans(caller, page),
     plan: (caller, id) => reads.plan(caller, id),

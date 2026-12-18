@@ -1,6 +1,6 @@
 # Company and people enrichment
 
-**Status** — Proposed. Builds on the [Retainer extensions platform](extensions.md) and its [hosted Lambda runtime](extensions-lambda.md).
+**Status** — Built: v1 November 14, 2026, v2 with people (§7) November 24 (#180), people picked by the model November 27 (#217). Builds on the [Retainer extensions platform](extensions.md) and its [hosted Lambda runtime](extensions-lambda.md).
 
 ## 1. Product goal
 

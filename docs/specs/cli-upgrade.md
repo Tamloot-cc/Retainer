@@ -1,6 +1,7 @@
 # CLI upgrade: remote approval and unattended mode
 
-Status: **accepted**, 2026-12-11. Nothing here is built. The product owner
+Status: **built**, 2026-12-11 (#372 remote approval and incident controls,
+#374 unattended mode). The product owner
 decided: an agent can ask its person for an approval by email and wait
 while the person approves from wherever they are (**remote approval**); an
 elevated CLI gets a `--dangerously-skip-permissions` mode in which the agent

@@ -1,6 +1,8 @@
 # Chat with the workspace agent on WhatsApp
 
-**Proposed v1.** A signed-in Retainer member can link their WhatsApp account and message one Retainer-owned business number. “What did we promise Acme last week?” uses the same Mastra agent, CRM tools and access rules as the member's web chat. “Log that I called them today” writes with the usual Retainer agent attribution. The member can open the conversation in Retainer.
+**Status:** built, 2026-12-04 (#292).
+
+A signed-in Retainer member can link their WhatsApp account and message one Retainer-owned business number. “What did we promise Acme last week?” uses the same Mastra agent, CRM tools and access rules as the member's web chat. “Log that I called them today” writes with the usual Retainer agent attribution. The member can open the conversation in Retainer.
 
 The [WhatsApp Coexistence extension](whatsapp-coexistence.md) connects a workspace's business number so staff can talk to customers. This feature is a personal chat client. Its number, credentials, webhook and conversations belong to the agent channel. Members' DMs stay in private chat history and do not enter customer timelines unless a member asks the agent to log something.
 

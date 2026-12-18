@@ -1,8 +1,11 @@
 import {
+  automationChangeDecision,
+  automationChangeInput,
   automationDetailInput,
   automationListInput,
   automationPrepareInput,
   automationPreviewInput,
+  JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { requireScope } from '../../auth/middleware.js';
@@ -22,6 +25,7 @@ export function automationRoutes(
     app.get(route, requireScope('read'), async (c) => {
       const input = automationListInput.safeParse({
         filter: c.req.query('filter'),
+        view: c.req.param('id') ? undefined : c.req.query('view'),
         q: c.req.query('q'),
         limit: limitParam(c, 30, 100),
         cursor: c.req.query('cursor'),
@@ -46,11 +50,24 @@ export function automationRoutes(
     c.header('Cache-Control', 'no-store');
     return c.json(await service.status(c.get('caller'), 'rest', idParam(c)));
   });
+  app.post('/automations/changes', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationChangeInput, 16 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.requestChange(c.get('caller'), 'rest', input), 202);
+  });
+  app.post('/automations/requests/:id/decision', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationChangeDecision, 16 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.decideChange(c.get('caller'), idParam(c), input));
+  });
   app.post('/automations/prepare', requireScope('write'), async (c) => {
-    const input = await readBody(c, automationPrepareInput, 256 * 1024);
+    const input = await readBody(c, automationPrepareInput, JOB_RUNTIME_LIMITS.planBodyBytes);
     c.header('Cache-Control', 'no-store');
     return c.json(await service.prepare(c.get('caller'), 'rest', input), 202);
   });
+  app.post('/automations/requests/:id/undo', requireScope('write'), async (c) =>
+    c.json(await service.undo(c.get('caller'), 'rest', idParam(c))),
+  );
   app.post('/automations/requests/:id/preview', requireScope('write'), async (c) => {
     const input = await readBody(c, automationPreviewInput, 64 * 1024);
     c.header('Cache-Control', 'no-store');
@@ -59,6 +76,7 @@ export function automationRoutes(
   app.get('/automations/:kind/:id', requireScope('read'), async (c) => {
     const input = automationDetailInput.safeParse({
       target: { kind: c.req.param('kind'), id: idParam(c) },
+      historyCursor: c.req.query('historyCursor'),
       limit: limitParam(c, 30, 100),
       cursor: c.req.query('cursor'),
     });

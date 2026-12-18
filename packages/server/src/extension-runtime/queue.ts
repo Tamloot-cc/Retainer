@@ -22,7 +22,6 @@ import {
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { extensionAiConsent } from '../db/extension-ai.js';
 import { memberCanWrite } from '../db/member-write.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -94,6 +93,7 @@ const calendarRefusals = new Set([
   'cannot_remove_organizer',
   'invalid_event_interval',
   'invalid_time_zone',
+  'job_family_fence',
   'not_organizer',
   'provider_calendar_rejected',
   'provider_event_changed',
@@ -1825,8 +1825,6 @@ export class ExtensionQueue {
           'agent_not_granted',
           "the function must declare uses: ['agent'] and the installation's grant must include it",
         );
-      if (!(await extensionAiConsent(tx, lease.workspaceId)))
-        throw new AppError(403, 'ai_consent_required', 'Extension AI is off for this workspace.');
       const granted = fn.agent.tools as string[];
       const extra = request.tools.filter((group) => !granted.includes(group));
       if (extra.length)

@@ -24,7 +24,9 @@ import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { authorityFor } from '../../src/jobs/sources.js';
 import { createRecord } from '../../src/records/service.js';
+import { getSchema } from '../../src/schema/compiled.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
+import { findCustomerTimes } from '../../src/voice-agents/slots.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -115,7 +117,13 @@ const busy = (workspaceId: string, calendarId: string, item: string, start: stri
 
 /** One plan, one started job and its claimed run, with or without the calendar grant. */
 async function calendarJob(
-  options: { calendar?: boolean; agent?: boolean; source?: string; world?: World } = {},
+  options: {
+    calendar?: boolean;
+    agent?: boolean;
+    source?: string;
+    world?: World;
+    focus?: string;
+  } = {},
 ) {
   const world = options.world ?? (await workspace());
   const { workspaceId, owner, sql } = world;
@@ -153,6 +161,7 @@ async function calendarJob(
     inputSchema,
     grantCeiling: {
       records: [],
+      ...(options.focus ? { fence: { family: [] } } : {}),
       model: agent,
       ...(options.calendar ? { calendar: true as const } : {}),
       tools: [],
@@ -181,7 +190,11 @@ async function calendarJob(
     sdkVersion: version.sdk_version,
     artifact,
   });
-  const input = { expectedVersionId: version.id, input: {} };
+  const input = {
+    expectedVersionId: version.id,
+    input: {},
+    ...(options.focus ? { focusRecordId: options.focus } : {}),
+  };
   const approval = await api.prepare(owner, plan.id, input);
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof: approval.approvalProof }, 'start'))
@@ -545,4 +558,57 @@ it('does not offer the job’s agent get_calendar when the plan lacks the grant'
     ok: false,
     error: { code: 'tool_not_available' },
   });
+});
+
+it('forces calendar availability to busy-only when a focused job has a family fence', async () => {
+  const world = await workspace();
+  const own = await memberCalendar(world, world.owner.userId);
+  await meetings(world, own);
+  const focus = await createRecord(world.sql, world.owner, 'person', { name: 'Fictional patient' });
+  const job = await calendarJob({ world, calendar: true, focus: focus.id });
+  const result = (await read(job, { busyOnly: false })) as Result;
+  expect(result.calendars[0]?.entries).toBeUndefined();
+  expect(result.calendars[0]?.busy).toHaveLength(2);
+  expect(result.availability[0]?.coverage).toBe('complete');
+  expect(JSON.stringify(result)).not.toContain('Planning with Dana');
+});
+
+it('searches real calendar coverage for preferred customer times', async () => {
+  const world = await workspace();
+  const calendar = await memberCalendar(world, world.owner.userId);
+  await db.owner`update calendars set covered_from=now()-interval '1 day',
+    covered_to=now()+interval '8 days' where id=${calendar}`;
+  const date = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  await busy(world.workspaceId, calendar, 'busy', `${date}T12:00:00Z`, `${date}T13:00:00Z`);
+  const settings = {
+    kind: 'find_times' as const,
+    name: 'times',
+    description: 'Available times',
+    channels: ['voice' as const],
+    accountOwner: world.owner.userId,
+    timeZone: 'UTC',
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 540, end: 1020 }],
+    durationMinutes: 30,
+    stepMinutes: 30,
+    noticeMinutes: 0,
+    daysAhead: 7,
+  };
+  const search = () =>
+    inWorkspace(world.sql, world.workspaceId, async (tx) =>
+      findCustomerTimes(
+        tx,
+        await getSchema(tx, world.workspaceId),
+        world.owner,
+        settings,
+        { fromDate: date, toDate: date, timeOfDay: 'afternoon' },
+        'UTC',
+      ),
+    );
+  const result = required(await search());
+  expect(result.status).toBe('available');
+  expect(Object.values(result.slots).map(({ start }) => start)).toEqual(
+    ['13:00', '13:30', '14:00', '14:30', '15:00'].map((time) => `${date}T${time}:00.000Z`),
+  );
+  await db.owner`update calendars set covered_to=now() where id=${calendar}`;
+  expect(await search()).toBeNull();
 });

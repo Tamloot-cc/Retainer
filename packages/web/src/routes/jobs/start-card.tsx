@@ -5,83 +5,8 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { JobApproval, preparedDetails } from './approval.js';
-import { jobsKey, useJobWords } from './model.js';
-import { sendNoun, triggerText } from './plain.js';
-
-export function JobDraftReview({ draft }: { draft: JobDraftCard }) {
-  if (draft.kind === 'job_plan') return <JobPlanCard draft={draft} />;
-  return <JobStartCard draft={draft} />;
-}
-
-function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan' }> }) {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const key = jobsKey(session.workspace.id);
-  const triggers = draft.triggers ?? [];
-  const admin = canMutate(session, 'admin');
-  const shouldReviewTriggers = triggers.length > 0 && admin;
-  const plan = useQuery({
-    queryKey: [...key, 'plan', draft.planId],
-    queryFn: ({ signal }) => api.jobPlan(draft.planId, signal),
-    enabled: shouldReviewTriggers,
-  });
-  const { objects } = useJobWords(triggers.length > 0);
-  const enable = useMutation({
-    mutationFn: async () => {
-      for (const trigger of triggers) {
-        await api.createJobTrigger(draft.planId, {
-          ...trigger,
-          expectedVersionId: draft.versionId,
-        });
-      }
-    },
-    onSettled: () => void client.invalidateQueries({ queryKey: key }),
-  });
-  const ready = shouldReviewTriggers && plan.data?.activeVersionId === draft.versionId;
-  return (
-    <DraftCard
-      actions={
-        <>
-          <Link
-            to="/jobs/plans/$planId"
-            params={{ planId: draft.planId }}
-            search={{ version: draft.versionId }}
-          >
-            Review plan
-          </Link>
-          {ready ? (
-            <Button disabled={enable.isPending || enable.isSuccess} onClick={() => enable.mutate()}>
-              {triggers.length === 1 ? 'Enable trigger' : 'Enable triggers'}
-            </Button>
-          ) : null}
-        </>
-      }
-      notice={
-        enable.error ? (
-          <Notice error>{enable.error.message}</Notice>
-        ) : enable.isSuccess ? (
-          <Notice>Triggers enabled</Notice>
-        ) : null
-      }
-    >
-      <h3 dir="auto" className="break-words font-semibold">
-        {draft.name ?? draft.goal}
-      </h3>
-      {triggers.length ? (
-        <div>
-          <h4 className="text-sm font-medium">Proposed triggers</h4>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-            {triggers.map((trigger) => (
-              <li key={JSON.stringify(trigger)}>
-                {triggerText(trigger.source, objects, trigger.mode, trigger.keyMode).join(' ')}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </DraftCard>
-  );
-}
+import { jobsKey } from './model.js';
+import { sendNoun } from './plain.js';
 
 function waitingMessage({
   unavailable,
@@ -100,7 +25,7 @@ function waitingMessage({
   return 'Preparing the job…';
 }
 
-function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
+export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -164,7 +89,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
       params={{ planId: draft.planId }}
       search={{ version: versionId }}
     >
-      Review plan
+      Details
     </Link>
   );
   const prepared = !unavailable && review.data;

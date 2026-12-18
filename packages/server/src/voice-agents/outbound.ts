@@ -28,6 +28,8 @@ import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { fitsOutboundPrompt } from './prompt-budget.js';
+import { sameVoiceAccountUse } from './publication-scope.js';
 import {
   type ConversationRow,
   conversationVersion,
@@ -44,6 +46,7 @@ import {
   loadCustomerVersion,
   type VoiceAgents,
 } from './service.js';
+import { compileCustomerSession } from './session.js';
 
 /** Twilio's terminal call statuses (spec §6). */
 export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
@@ -219,7 +222,7 @@ export class OutboundCalls {
     const record = await findLiveRecord(tx, lease.workspaceId, schema, input.id);
     if (record.object_type_id !== object.id)
       throw new AppError(404, 'not_found', `no ${object.name} has this ID`);
-    return { ...input, schema, grant, record };
+    return { ...input, schema, grant, record, principal: authority.principalUserId };
   }
 
   /**
@@ -245,6 +248,16 @@ export class OutboundCalls {
     if (!voice || !versionId) return 'call_agent_unavailable';
     const version = await loadCustomerVersion(tx, versionId);
     const { definition } = version;
+    if (Object.values(version.contracts.owners).some(({ id }) => id !== input.principal))
+      return 'call_agent_unavailable';
+    if (
+      Object.keys(version.contracts.owners).length &&
+      versionId !== grant.voiceVersionId &&
+      grant.voiceVersionId
+    ) {
+      const reviewed = await loadCustomerVersion(tx, grant.voiceVersionId);
+      if (!sameVoiceAccountUse(reviewed, version)) return 'call_agent_unavailable';
+    }
     if (
       !definition.voice.outboundGreeting ||
       (await this.agents.invalidVersion(tx, workspace, version))
@@ -258,6 +271,22 @@ export class OutboundCalls {
     if (matches.length > 1) return 'call_number_ambiguous';
     const [to] = matches;
     if (!to) return 'call_no_number';
+    // Check before charging a send or dialing. The CRM brief is fitted when the person answers.
+    const prompt = compileCustomerSession(
+      definition,
+      version.contracts.tools,
+      'voice',
+      { number: to, matches: 1 },
+      '[]',
+      [],
+      new Date(),
+      voiceModel(voice, definition),
+      false,
+      false,
+      'UTC',
+      { goal: input.goal, opening: input.opening, person: record.label },
+    );
+    if (!(await fitsOutboundPrompt(prompt))) return 'call_prompt_too_long';
     const [job] = await tx<{ focus: string | null }[]>`
       select focus_record_id as focus from jobs where id=${lease.jobId}`;
     const focus = job?.focus ?? null;
