@@ -385,7 +385,10 @@ it('names a waiting version’s changes and how many it applies to', async () =>
     }),
   );
   vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
-  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
+  vi.spyOn(api, 'jobs').mockResolvedValue({
+    items: [job('dana', { timer: { at: iso(12), reason: 'No answer to the first reminder' } })],
+    nextCursor: null,
+  });
   show(<JobPlanPage />);
   const strip = await screen.findByRole('region', { name: 'Changes to approve' });
   expect(
