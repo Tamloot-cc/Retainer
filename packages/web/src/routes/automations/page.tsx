@@ -504,7 +504,7 @@ function AttentionLineRow({
               to="/automations"
               search={{ ...origin, setup: line.setup.requestId }}
             >
-              {setupAction(line.setup, reviews)}
+              {copy.setupSteps[line.setup.step]}
             </Link>
           }
         />
@@ -903,13 +903,11 @@ function AutomationReviewLink({
   origin,
   target,
   label,
-  describedBy,
 }: {
   review: AutomationReview;
   origin: AutomationsSearch;
   target: AutomationRef;
   label: string;
-  describedBy?: string;
 }) {
   const state = {
     automationsSearch: origin,
@@ -922,7 +920,6 @@ function AutomationReviewLink({
         to="/jobs/drafts/$draftId"
         params={{ draftId: review.draftId }}
         state={state}
-        aria-describedby={describedBy}
       >
         {label}
       </Link>
@@ -950,51 +947,18 @@ function reviewLabel(review: AutomationReview, state: AutomationItem['state'], m
     : copy.reviewChanges;
 }
 
-function setupAction(setup: AutomationWorkspaceSetup, reviews: AutomationReview[]) {
-  const copy = automationCopy();
-  if (
-    reviews.some(
-      ({ kind }) =>
-        (kind === 'job' && setup.step === 'job') || (kind === 'voice' && setup.step === 'publish'),
-    )
-  )
-    return copy.setupDetails;
-  return copy.setupSteps[setup.step];
-}
-
-/** Month and day, the year only when it isn't this one, and the time unless `dateOnly`. */
-export function automationTimeFormat(
-  at: string,
-  zone: string,
-  dateOnly?: boolean,
-  now = new Date(),
-): Intl.DateTimeFormatOptions {
+/** Month and day (the year only when it isn't this one) and the time. */
+function AutomationTime({ at, zone, showZone }: { at: string; zone: string; showZone?: boolean }) {
   const year = (d: Date) =>
     new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: zone }).format(d);
-  return {
+  const formatted = new Intl.DateTimeFormat(automationLanguage(), {
     month: 'short',
     day: 'numeric',
-    ...(year(new Date(at)) === year(now) ? {} : { year: 'numeric' }),
-    ...(dateOnly ? {} : { hour: 'numeric', minute: '2-digit' }),
+    ...(year(new Date(at)) === year(new Date()) ? {} : { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
     timeZone: zone,
-  };
-}
-
-function AutomationTime({
-  at,
-  zone,
-  showZone,
-  dateOnly,
-}: {
-  at: string;
-  zone: string;
-  showZone?: boolean;
-  dateOnly?: boolean;
-}) {
-  const formatted = new Intl.DateTimeFormat(
-    automationLanguage(),
-    automationTimeFormat(at, zone, dateOnly),
-  ).format(new Date(at));
+  }).format(new Date(at));
   return (
     <bdi>
       <time dateTime={at}>{formatted}</time>

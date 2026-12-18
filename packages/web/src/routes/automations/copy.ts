@@ -39,7 +39,6 @@ const english = {
   reviewFollowUp: 'Review follow-up',
   reviewJob: 'Review Job changes',
   reviewVoice: 'Review Voice changes',
-  setupDetails: 'Setup details',
   setupSteps: {
     change: 'Open change request',
     start: 'Review start',
@@ -218,7 +217,6 @@ const hebrew: typeof english = {
   reviewFollowUp: 'סקירת המשך טיפול',
   reviewJob: 'סקירת שינויים במשימה',
   reviewVoice: 'סקירת שינויים בקול',
-  setupDetails: 'פרטי הגדרה',
   setupSteps: {
     change: 'פתיחת בקשת שינוי',
     start: 'סקירת התחלה',

@@ -46,7 +46,7 @@ import {
 } from './plain.js';
 import { usePlanControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
-import { liveTotal, PlanStatusBadge } from './state.js';
+import { endedTotal, liveTotal, PlanStatusBadge } from './state.js';
 import { TriggerMatches, useDisableTrigger } from './triggers.js';
 
 export type PlanTab = 'people' | 'how';
@@ -113,7 +113,22 @@ export function PlanOverview({
   });
   const canAskAgent =
     shared && plan.canEdit && plan.status !== 'archived' && session.agentAvailable;
-  const askAgent = (text: string) => edit.mutate(text);
+  const fixWithAgent = (prompt: string) => (
+    <Button variant="primary" touch disabled={edit.isPending} onClick={() => edit.mutate(prompt)}>
+      {edit.isPending ? 'Opening chat…' : 'Fix with agent'}
+    </Button>
+  );
+  const how = (
+    <PlanHow
+      plan={plan}
+      version={active}
+      focus={focus}
+      tools={tools}
+      objects={objects}
+      previous={previous}
+      now={now}
+    />
+  );
   const facts = planFacts({ status: plan.status, stats: stats.data, noun, focus, now });
   const blocked = plan.triggers.filter(({ status }) => status === 'blocked');
   const setTab = (next: PlanTab) =>
@@ -146,7 +161,7 @@ export function PlanOverview({
           <EditWithAgent
             pending={edit.isPending}
             onEdit={() =>
-              askAgent(
+              edit.mutate(
                 `Help me edit the Jobs plan ${plan.id}, based on active version ${active.id}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
               )
             }
@@ -174,20 +189,11 @@ export function PlanOverview({
               : 'Ask an editor to fix the plan, approve the fix, then resume.'
           }
         >
-          {canAskAgent ? (
-            <Button
-              variant="primary"
-              touch
-              disabled={edit.isPending}
-              onClick={() =>
-                askAgent(
-                  `The Jobs plan ${plan.id} paused itself after five failed runs. Read its recent failed runs and the editable plan, find the cause, and prepare a fix for me to approve. Don’t resume it.`,
-                )
-              }
-            >
-              {edit.isPending ? 'Opening chat…' : 'Fix with agent'}
-            </Button>
-          ) : null}
+          {canAskAgent
+            ? fixWithAgent(
+                `The Jobs plan ${plan.id} paused itself after five failed runs. Read its recent failed runs and the editable plan, find the cause, and prepare a fix for me to approve. Don’t resume it.`,
+              )
+            : null}
         </Strip>
       ) : null}
       {blocked.length ? (
@@ -199,20 +205,11 @@ export function PlanOverview({
           }
           text={blockedText(blocked[0]?.blockedCode)}
         >
-          {canAskAgent && !(plan.status === 'paused' && plan.pausedReason === 'failures') ? (
-            <Button
-              variant="primary"
-              touch
-              disabled={edit.isPending}
-              onClick={() =>
-                askAgent(
-                  `A start rule of the Jobs plan ${plan.id} is blocked (${blocked[0]?.blockedCode ?? 'blocked'}). Read the editable plan, find the cause, and prepare a fix for me to approve.`,
-                )
-              }
-            >
-              {edit.isPending ? 'Opening chat…' : 'Fix with agent'}
-            </Button>
-          ) : null}
+          {canAskAgent && !(plan.status === 'paused' && plan.pausedReason === 'failures')
+            ? fixWithAgent(
+                `A start rule of the Jobs plan ${plan.id} is blocked (${blocked[0]?.blockedCode ?? 'blocked'}). Read the editable plan, find the cause, and prepare a fix for me to approve.`,
+              )
+            : null}
         </Strip>
       ) : null}
       {draft ? (
@@ -269,27 +266,11 @@ export function PlanOverview({
           {tab === 'people' ? (
             <PlanPeople plan={plan} stats={stats.data} focus={focus} show={show} />
           ) : (
-            <PlanHow
-              plan={plan}
-              version={active}
-              focus={focus}
-              tools={tools}
-              objects={objects}
-              previous={previous}
-              now={now}
-            />
+            how
           )}
         </div>
       ) : (
-        <PlanHow
-          plan={plan}
-          version={active}
-          focus={focus}
-          tools={tools}
-          objects={objects}
-          previous={previous}
-          now={now}
-        />
+        how
       )}
     </Page>
   );
@@ -336,10 +317,12 @@ function PlanPeople({
       ? plan.activeVersionId
       : null;
   const [message, setMessage] = useState<string>();
+  // No stuck job to pin first when the counts say there are none.
+  const pinStuck = show === 'live' && (stats?.live.stuck ?? 1) > 0;
   const stuck = useQuery({
     queryKey: [...key, 'jobs', 'stuck', 50],
     queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, state: 'stuck', limit: 50 }),
-    enabled: show === 'live',
+    enabled: pinStuck,
   });
   const jobs = useInfiniteQuery({
     queryKey: [...key, 'jobs', show],
@@ -364,11 +347,11 @@ function PlanPeople({
       await refresh();
     },
   });
-  const pinned = show === 'live' ? (stuck.data?.items ?? []) : [];
+  const pinned = pinStuck ? (stuck.data?.items ?? []) : [];
   const rows = (jobs.data?.pages.flatMap(({ items }) => items) ?? []).filter(
     (job) => !pinned.some((pin) => pin.id === job.id),
   );
-  const ended = stats ? stats.ended.reduce((sum, { count: n }) => sum + n, 0) : undefined;
+  const ended = stats ? endedTotal(stats) : undefined;
   const live = stats ? liveTotal(stats) : undefined;
   const stuckCount = stats?.live.stuck ?? pinned.length;
   const setShow = (next: 'live' | 'ended') =>
@@ -439,17 +422,7 @@ function PlanPeople({
           aria-label={show === 'live' ? `${focus.title} in progress` : `${focus.title} that ended`}
           className="divide-y divide-border rounded-xl border border-border"
         >
-          {pinned.map((job) => (
-            <LiveRow
-              key={job.id}
-              job={job}
-              planActive={planActive}
-              control={!!control}
-              now={now}
-              onRetried={refresh}
-            />
-          ))}
-          {rows.map((job) =>
+          {(show === 'live' ? [...pinned, ...rows] : rows).map((job) =>
             show === 'live' ? (
               <LiveRow
                 key={job.id}
