@@ -282,7 +282,9 @@ test.describe('Calls and follow-up', () => {
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-publish.png`,
       });
     await publishWithAccess.click();
-    await expect(page.getByRole('heading', { name: 'Check the booking', level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Check the booking', level: 1 }).first(),
+    ).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Check the booking chat' })).toBeVisible();
     const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
     const binding = detail.voice?.followUps[0];
@@ -1029,17 +1031,24 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     expect(stored).toContain('Help me change the handoff plan.');
     expect(stored).not.toContain('export async function main');
 
-    const draft = await request<JobDraftReference>('/v1/job-drafts', {
-      kind: 'shared',
-      target: { planId: base.planId, expectedActiveVersionId: base.versionId },
-      version: {
-        ...version,
-        name: 'Check handoffs every day',
-        goal: 'Check handoffs every day',
-        recordAction: { objectTypeId: taskType, label: 'Check handoff' },
-        grantCeiling: {
-          ...version.grantCeiling,
-          triggerMember: { userId: memberId, accounts: [] },
+    const target = await request<AutomationDetail>(`/v1/automations/plan/${base.planId}`);
+    const prepared = await request<AutomationStatus>('/v1/automations/prepare', {
+      intent: 'edit',
+      target: target.ref,
+      component: { kind: 'plan' },
+      expectedRevision: target.revision,
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'shared',
+        version: {
+          ...version,
+          name: 'Check handoffs every day',
+          goal: 'Check handoffs every day',
+          recordAction: { objectTypeId: taskType, label: 'Check handoff' },
+          grantCeiling: {
+            ...version.grantCeiling,
+            triggerMember: { userId: memberId, accounts: [] },
+          },
         },
       },
       routing: {
@@ -1048,19 +1057,19 @@ test('requests an owner’s access and publishes changed start rules once', asyn
         triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
       },
     });
+    const step = prepared.steps.find(({ kind }) => kind === 'job');
+    if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing edit draft');
+    const draft = { draftId: step.draftId, versionId: step.revisionId, planId: step.ref.id };
     await accounts.checkJobDrafts(workspaceId);
-    await page.goto(new URL(draft.reviewPath, accounts.url).href);
+    const decisionPath = new URL(prepared.statusPath, accounts.url).href;
+    await page.goto(decisionPath);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByText('Based on an earlier version').click();
-    await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: 'Check handoffs every day', level: 1 }),
-    ).toBeVisible();
-    // The proposed schedule reads plainly once on the card.
+    await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
+    await expect(page.getByText('Dry run · No eligible records for a dry run.')).toBeVisible();
     await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
-    await expect(page.getByText('0 8 * * *')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Request access', exact: true }).click();
-    await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Ask Riley Chen for access', exact: true }).click();
+    await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
 
     const consent = await member.newPage();
     await consent.goto(`${accounts.url}/app/w/browser-jobs/automations`);
@@ -1070,38 +1079,36 @@ test('requests an owner’s access and publishes changed start rules once', asyn
       .filter({ has: consent.getByRole('heading', { name: 'Check this handoff' }) });
     await expect(approvalQueue).toHaveCount(1);
     await approvalQueue.getByRole('link', { name: 'Review access' }).click();
-    await expect(consent).toHaveURL(new URL(draft.reviewPath, accounts.url).href);
-    await expect(consent.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
+    await expect(consent).toHaveURL(decisionPath);
+    await expect(consent.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
-    await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toBeVisible();
+    await expect(consent.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
     if (reviewShots)
       await consent.screenshot({ path: `${reviewShots}/follow-up-allow-access.png` });
-    await consent.getByRole('button', { name: 'Allow access', exact: true }).click();
-    await expect(consent.getByRole('button', { name: 'Allow access', exact: true })).toHaveCount(0);
+    await consent.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(consent.getByRole('button', { name: 'Allow', exact: true })).toHaveCount(0);
     await page.reload();
-    const publish = page.getByRole('button', { name: 'Publish changes', exact: true });
-    await expect(publish).toBeDisabled();
-    await page.getByRole('radio', { name: 'Let pending starts finish' }).check();
-    if (reviewShots)
-      await page.screenshot({ path: `${reviewShots}/schedule-replacement-phone.png` });
-    await publish.click();
-    await expect(
-      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
-    ).toBeVisible();
-    await page.reload();
-    await expect(
-      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
-    ).toBeVisible();
-    await expect(publish).toHaveCount(0);
-    // This admin cannot edit the schedule owner's inputs. No empty form or repeated review.
-    await page.getByRole('link', { name: 'View plan' }).click();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toHaveCount(0);
+    expect(
+      await accounts.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: draft.versionId }]);
+    await page.goto(planPath);
     await page.getByRole('button', { name: 'Run now' }).click();
     await expect(page.getByRole('link', { name: 'Open job', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.goBack();
+    await page.goto(`${planPath}?tab=how`);
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
-    await expect(page.getByText('Off', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(/Every day at 08:00: starts one job each time\. \(Off\)/),
+    ).toBeVisible();
+    await page
+      .getByRole('region', { name: 'Automation change applied' })
+      .getByRole('button', { name: 'Undo' })
+      .click();
+    await expect(page.getByText('Undone', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn off', exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
       proposals: [{ triggerId: expect.any(String) }],
     });
