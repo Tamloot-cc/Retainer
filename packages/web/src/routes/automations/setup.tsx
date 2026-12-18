@@ -141,7 +141,7 @@ export function AutomationSetup({
           Details
         </a>
       )}
-      {!result.complete && !inline && (
+      {!result.complete && !inline && result.ownerId === session.actor.id && (
         <ContinueAutomation requestId={requestId}>Continue setup</ContinueAutomation>
       )}
     </section>

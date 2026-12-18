@@ -2487,6 +2487,46 @@ it('reenables a previously live start rule without a decision and asks before ex
   }
 });
 
+it('allows an admin to decide an Editor’s shared draft without exposing the Editor’s chat', async () => {
+  const f = await fixture();
+  const prepared = await json<AutomationStatus>(
+    f.browser(
+      '/v1/automations/prepare',
+      { intent: 'create', candidate: { kind: 'shared', version }, idempotencyKey: randomUUID() },
+      f.named.cookie,
+    ),
+    202,
+  );
+  const step = prepared.steps[0];
+  if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing draft');
+  const draft = {
+    draftId: step.draftId,
+    versionId: step.revisionId,
+    planId: step.ref.id,
+    reviewPath: '',
+    validation: { status: 'pending' },
+  } satisfies JobDraftReference;
+  const chat = await json<{ id: string }>(
+    f.browser(`/v1/agent/automation-request-chats/${prepared.requestId}`, {}, f.named.cookie),
+  );
+  await validate(f, draft);
+  const statusPath = `/v1/automations/requests/${prepared.requestId}/status`;
+  expect(
+    await json<AutomationStatus>(f.browser(statusPath, undefined, f.named.cookie)),
+  ).toMatchObject({ chatId: chat.id, needsDecision: { path: prepared.statusPath } });
+  const admin = await json<AutomationStatus>(f.browser(statusPath));
+  expect(admin.needsDecision?.path).toBe(prepared.statusPath);
+  expect(admin.chatId).toBeUndefined();
+  expect(admin.undo).toBeUndefined();
+  const details = await review(f, draft);
+  expect(details).toMatchObject({ canApprove: true, automationRequestId: prepared.requestId });
+  await json(f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {}));
+  expect(await json<AutomationStatus>(f.browser(statusPath))).toMatchObject({ applied: true });
+  expect(await db.owner`select active_version_id from job_plans where id=${draft.planId}`).toEqual([
+    { active_version_id: draft.versionId },
+  ]);
+});
+
 it('serializes parallel prepare calls in the same automation chat without a deadlock', async () => {
   const f = await fixture();
   const tool = await chat(f);

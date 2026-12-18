@@ -422,10 +422,14 @@ export class Automations {
       const identity = await this.access(tx, caller, surface);
       const [row] = await tx<RequestRow[]>`select a.* from automation_requests a
         left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+        left join job_plans plan on plan.workspace_id=d.workspace_id and plan.id=d.plan_id
         left join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
         left join voice_agent_proposals p on p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
         where a.workspace_id=${caller.workspaceId} and a.id=${id} and a.journey and
-          (a.owner_id=${userId} or (v.consent_requested_by is not null and v.grant_ceiling->'triggerMember'->>'userId'=${userId}) or (p.access_requested_by is not null and exists(select 1 from jsonb_array_elements(p.definition->'actions') action where action->>'accountOwner'=${userId})))`;
+          (a.owner_id=${userId}
+            or (${identity.role === 'admin'} and plan.kind='shared' and d.start_request_id is null)
+            or (v.consent_requested_by is not null and v.grant_ceiling->'triggerMember'->>'userId'=${userId})
+            or (p.access_requested_by is not null and exists(select 1 from jsonb_array_elements(p.definition->'actions') action where action->>'accountOwner'=${userId})))`;
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
       // Validation is asynchronous. The originating member's next status read advances a safe edit.
@@ -441,7 +445,13 @@ export class Automations {
         if (draft && jobDraftState(draft) === 'pending' && !draft.start_request_id)
           await this.advanceDraft(tx, caller, surface, row, draft);
       }
-      return requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
+      const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
+      if (row.owner_id !== userId) {
+        // Review access does not grant access to the author's private chat or Undo.
+        delete result.chatId;
+        delete result.undo;
+      }
+      return result;
     });
   }
 
