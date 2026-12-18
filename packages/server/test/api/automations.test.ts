@@ -388,7 +388,7 @@ it('binds destructive reviews to an exact inventory and keeps a minimal retry re
     };
   };
   const initial = await inspect();
-  const old = await admin.requestAutomationChange(initial);
+  const old = await admin.requestAutomationChange({ ...initial, note: 'Private deletion note' });
   expect(old.change?.impact.inventory).toMatchObject({ versions: 1 });
   await expect(client(editor).requestAutomationChange(initial)).rejects.toMatchObject({
     status: 403,
@@ -436,7 +436,12 @@ it('binds destructive reviews to an exact inventory and keeps a minimal retry re
     title: 'Deleted automation',
     complete: true,
   });
-  expect(await admin.requestAutomationChange(initial)).toMatchObject({
+  expect(
+    await db.owner`select note,undo,chat_id from automation_requests where id=${old.requestId}`,
+  ).toEqual([{ note: null, undo: null, chat_id: null }]);
+  expect(
+    await admin.requestAutomationChange({ ...initial, note: 'Private deletion note' }),
+  ).toMatchObject({
     title: 'Deleted automation',
     complete: true,
   });
@@ -692,14 +697,14 @@ it('pages a deduplicated attention queue and scopes saved setups to their owner'
   const linked = randomUUID();
   const standalone = randomUUID();
   const closed = randomUUID();
-  await db.owner`insert into automation_requests (id,workspace_id,owner_id,title,origin,intent,revision,target,control)
+  await db.owner`insert into automation_requests (id,workspace_id,owner_id,title,origin,intent,revision,target,control,journey)
     values
       (${linked},${ws},${editor.userId},'Private title linked to handoff',${db.owner.json(actor)},'change',${randomUUID()},
-        jsonb_build_object('kind','plan','id',${existing.id}::uuid),'{"role":"editor"}'),
+        jsonb_build_object('kind','plan','id',${existing.id}::uuid),'{"role":"editor"}',true),
       (${standalone},${ws},${editor.userId},'Unattached setup',${db.owner.json(actor)},'change',${randomUUID()},
-        null,'{"role":"editor"}'),
+        null,'{"role":"editor"}',true),
       (${closed},${ws},${editor.userId},'Closed setup',${db.owner.json(actor)},'change',${randomUUID()},
-        null,'{"role":"editor","receipt":{"decision":"approve"}}')`;
+        null,'{"role":"editor","receipt":{"decision":"approve"}}',true)`;
   const api = client(editor);
   const result: AutomationPage[] = [];
   let cursor: string | undefined;

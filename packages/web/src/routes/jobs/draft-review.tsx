@@ -3,7 +3,7 @@ import {
   type JobDraftReview,
   type JobTriggerSource,
 } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
@@ -12,7 +12,7 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { automationCopy } from '../automations/copy.js';
 import { QueryError } from '../state.js';
 import { canGrantConsent, JobApproval, preparedDetails } from './approval.js';
-import { jobsKey, useJobWords } from './model.js';
+import { jobsKey, useJobWords, useRefreshJobs } from './model.js';
 import { count, rulesText, scheduleText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
 import { jobTimingCopy } from './start-window.js';
@@ -20,8 +20,14 @@ import { JobTriggers, TriggerMatches } from './triggers.js';
 
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
+  const { session } = useWorkspace();
+  const query = useQuery({
+    queryKey: [...jobsKey(session.workspace.id), 'draft', draftId],
+    queryFn: ({ signal }) => api.jobDraftReview(draftId, signal),
+  });
+  const title = query.data?.version.name ?? 'Draft';
   return (
-    <Page title="Review draft" breadcrumbs={<AutomationBreadcrumbs current="Review draft" />}>
+    <Page title="Details" breadcrumbs={<AutomationBreadcrumbs current={title} />}>
       <Stack>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>
@@ -85,17 +91,6 @@ function reviewStatus(draft: JobDraftReview) {
       ? 'Ready for a workspace editor to review'
       : 'Waiting for the job owner';
   return undefined;
-}
-
-/** A decision changes the draft's Jobs data and the Automations that show it. */
-function useRefreshJobs() {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
 }
 
 type PendingWork = 'drain' | 'discard';
@@ -267,106 +262,119 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
         }
         error={error?.message}
         actions={
-          <>
-            {pending && draft.canPreview && !jobId ? (
-              <JobPreview key={version.id} version={version} />
-            ) : null}
-            {!standalone && !jobId && draft.state !== 'approved' ? (
+          draft.automationRequestId && draft.kind === 'shared' ? (
+            <>
+              {pending && draft.canPreview && <JobPreview key={version.id} version={version} />}
               <Link
-                className="inline-flex items-center underline pointer-coarse:min-h-11"
-                to="/jobs/drafts/$draftId"
-                params={{ draftId }}
+                className="underline"
+                to="/automations/decide/$requestId"
+                params={{ requestId: draft.automationRequestId }}
               >
-                Open review
+                Decision
               </Link>
-            ) : null}
-            {draft.state === 'approved' && <ApprovedPlanActions draft={draft} />}
-            {draft.successor ? (
-              <Link to="/jobs/drafts/$draftId" params={{ draftId: draft.successor.draftId }}>
-                Open revised draft
-              </Link>
-            ) : null}
-            {jobId ? (
-              <Link to="/jobs/$jobId" params={{ jobId }}>
-                Open job
-              </Link>
-            ) : null}
-            {currentProof ? (
-              <Button
-                touch
-                variant="primary"
-                disabled={confirm.isPending || prepared.isFetching}
-                onClick={() => confirm.mutate(currentProof.approvalProof)}
-              >
-                {confirm.isPending ? startingLabel : startLabel}
-              </Button>
-            ) : null}
-            {ownerDecision && grant && (
-              <>
-                {draft.consentRequest === 'requested' && (
-                  <Button
-                    touch
-                    disabled={decidingAccess}
-                    onClick={() => accountDecision.mutate('decline')}
-                  >
-                    Decline
-                  </Button>
-                )}
+            </>
+          ) : (
+            <>
+              {!standalone && !jobId && draft.state !== 'approved' && (
+                <Link
+                  className="underline"
+                  to="/jobs/drafts/$draftId"
+                  params={{ draftId: draftId }}
+                >
+                  Details
+                </Link>
+              )}
+              {pending && draft.canPreview && !jobId ? (
+                <JobPreview key={version.id} version={version} />
+              ) : null}
+              {draft.state === 'approved' && <ApprovedPlanActions draft={draft} />}
+              {draft.successor ? (
+                <Link to="/jobs/drafts/$draftId" params={{ draftId: draft.successor.draftId }}>
+                  Open revised draft
+                </Link>
+              ) : null}
+              {jobId ? (
+                <Link to="/jobs/$jobId" params={{ jobId }}>
+                  Open job
+                </Link>
+              ) : null}
+              {currentProof ? (
                 <Button
                   touch
                   variant="primary"
-                  disabled={decidingAccess}
-                  onClick={() => consent.mutate(grant.bindingDigest)}
+                  disabled={confirm.isPending || prepared.isFetching}
+                  onClick={() => confirm.mutate(currentProof.approvalProof)}
                 >
-                  Allow access
+                  {confirm.isPending ? startingLabel : startLabel}
                 </Button>
-              </>
-            )}
-            {draft.canApprove && needsAccess && !canConsent && !draft.consentRequest && (
-              <Button
-                touch
-                variant="primary"
-                disabled={accountDecision.isPending}
-                onClick={() => accountDecision.mutate('request')}
-              >
-                Request access
-              </Button>
-            )}
-            {draft.canApprove &&
-              !ownerDecision &&
-              (!needsAccess || canConsent) &&
-              draft.consentRequest !== 'declined' && (
+              ) : null}
+              {ownerDecision && grant && (
                 <>
-                  {replace && (
-                    <PendingStarts
-                      className="basis-full space-y-2"
-                      draftId={draftId}
-                      value={pendingWork}
-                      onChange={setPendingWork}
-                    />
-                  )}
-                  {noun && when.length > 0 && (
-                    <p className="basis-full text-sm text-muted-foreground">
-                      This can send {noun} to records that match the start rules shown above.
-                    </p>
+                  {draft.consentRequest === 'requested' && (
+                    <Button
+                      touch
+                      disabled={decidingAccess}
+                      onClick={() => accountDecision.mutate('decline')}
+                    >
+                      Decline
+                    </Button>
                   )}
                   <Button
                     touch
                     variant="primary"
-                    disabled={approve.isPending || approve.isSuccess || (replace && !pendingWork)}
-                    onClick={() => approve.mutate()}
+                    disabled={decidingAccess}
+                    onClick={() => consent.mutate(grant.bindingDigest)}
                   >
-                    {approve.isPending
-                      ? 'Publishing…'
-                      : canConsent
-                        ? 'Allow access and publish'
-                        : draft.baseVersionId
-                          ? 'Publish changes'
-                          : 'Publish'}
+                    Allow access
                   </Button>
                 </>
               )}
-          </>
+              {draft.canApprove && needsAccess && !canConsent && !draft.consentRequest && (
+                <Button
+                  touch
+                  variant="primary"
+                  disabled={accountDecision.isPending}
+                  onClick={() => accountDecision.mutate('request')}
+                >
+                  Request access
+                </Button>
+              )}
+              {draft.canApprove &&
+                !ownerDecision &&
+                (!needsAccess || canConsent) &&
+                draft.consentRequest !== 'declined' && (
+                  <>
+                    {replace && (
+                      <PendingStarts
+                        className="basis-full space-y-2"
+                        draftId={draftId}
+                        value={pendingWork}
+                        onChange={setPendingWork}
+                      />
+                    )}
+                    {noun && when.length > 0 && (
+                      <p className="basis-full text-sm text-muted-foreground">
+                        This can send {noun} to records that match the start rules shown above.
+                      </p>
+                    )}
+                    <Button
+                      touch
+                      variant="primary"
+                      disabled={approve.isPending || approve.isSuccess || (replace && !pendingWork)}
+                      onClick={() => approve.mutate()}
+                    >
+                      {approve.isPending
+                        ? 'Publishing…'
+                        : canConsent
+                          ? 'Allow access and publish'
+                          : draft.baseVersionId
+                            ? 'Publish changes'
+                            : 'Publish'}
+                    </Button>
+                  </>
+                )}
+            </>
+          )
         }
       />
       {draft.routing && (

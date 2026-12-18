@@ -41,6 +41,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -143,6 +144,7 @@ import {
   routingReviewStale,
 } from './drafts.js';
 import { currentRouting, type RoutingReview, routingWork, staleRouting } from './edit-routing.js';
+import { addsJobPower, jobPowerChanges, withinTriggerPower } from './power.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { checkJobFilter, jobFilterClause, jobFilterObject, jobRules } from './rules.js';
 import {
@@ -1034,7 +1036,13 @@ export class Jobs {
       const publicationRules = await jobPublicationRules(tx, workspaceId, plan.id, draft);
       const scope =
         named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
-      const reusable = !!(scope && (await reusableJobConsent(tx, workspaceId, version, scope)));
+      const [journey] = await tx<{ id: string; can_decide: boolean }[]>`select a.id,
+        ${automationDecisionAudience(tx, identity.userId, identity.admin)} as can_decide
+        from automation_requests a where a.workspace_id=${workspaceId}
+        and a.job_draft_id=${draft.id} and a.journey and a.cancelled_at is null`;
+      const reusable =
+        !(journey && named?.userId !== draft.member_id) &&
+        !!(scope && (await reusableJobConsent(tx, workspaceId, version, scope)));
       const publisherBlocker =
         plan.kind === 'shared' && ready
           ? await this.linkedVoiceBlocker(
@@ -1070,6 +1078,18 @@ export class Jobs {
         changes,
         ...(publisherBlocker && { publisherBlocker }),
         reusableConsent: reusable,
+        ...(journey?.can_decide && { automationRequestId: journey.id }),
+        ...(journey &&
+          previous && {
+            newPower: [
+              ...jobPowerChanges(previous, version),
+              ...(previous.consent_withdrawn_at ? ['Account access needs consent again'] : []),
+              ...(draft.routing_review?.kind === 'replace' &&
+              (await this.routingAddsPower(tx, workspaceId, draft, previous))
+                ? ['New or changed start rule audience or frequency']
+                : []),
+            ],
+          }),
         consentReviewDigest: scope ? scopedJobDigest(jobReviewDigest(version), scope) : null,
         consentRequest: version.consent_declined_at
           ? ('declined' as const)
@@ -1158,6 +1178,35 @@ export class Jobs {
       );
       return reference;
     });
+  }
+
+  async prepareAutomationRestore(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    versionId: string,
+    baseVersionId: string,
+  ) {
+    const previous = await this.version(tx, caller.workspaceId, planId, versionId);
+    if (!previous.approved_at || previous.withdrawn_at || versionId === baseVersionId)
+      throw notFound('previous published version');
+    const definition = jobAuthoringDefinition(previous);
+    if (definition.grantCeiling.calls) {
+      const { voiceVersionId: _historical, ...calls } = definition.grantCeiling.calls;
+      definition.grantCeiling.calls = calls;
+    }
+    return this.proposeDraftInTransaction(
+      tx,
+      caller,
+      surface,
+      {
+        kind: 'shared',
+        target: { planId, expectedActiveVersionId: baseVersionId },
+        version: definition,
+      },
+      { portable: true },
+    );
   }
 
   async recordValidation(
@@ -1291,6 +1340,10 @@ export class Jobs {
       if (!named || named.userId !== userId)
         throw forbidden('the named member must decide consent');
       if (!withdraw) {
+        const [publisher] = await tx<{ member_id: string }[]>`select d.member_id from job_drafts d
+          join automation_requests a on a.workspace_id=d.workspace_id and a.job_draft_id=d.id
+          where d.workspace_id=${caller.workspaceId} and d.version_id=${versionId} and a.journey and a.cancelled_at is null`;
+        if (publisher) await lockJobMember(tx, caller.workspaceId, publisher.member_id);
         const accountChanged = (provider: string) =>
           conflict(
             'job_account_changed',
@@ -1342,6 +1395,23 @@ export class Jobs {
         )
           throw staleVersion();
         await this.saveConsent(tx, caller.workspaceId, current, userId, scope, null);
+        if (review && current.consent_requested_by) {
+          const [journey] =
+            await tx`select id from automation_requests where workspace_id=${caller.workspaceId}
+            and job_draft_id=${review.id} and journey and cancelled_at is null`;
+          if (journey) {
+            const publisher = await liveJobMember(tx, caller.workspaceId, review.member_id);
+            if (!publisher || publisher.role === 'viewer')
+              throw forbidden('The publisher no longer has write access.');
+            await this.publishCandidateInTransaction(
+              tx,
+              caller,
+              { userId: review.member_id, admin: false },
+              { draftId: review.id },
+              { pendingWork: review.routing_review?.pending ?? 'drain' },
+            );
+          }
+        }
       }
       return this.version(tx, caller.workspaceId, planId, versionId);
     });
@@ -1436,148 +1506,400 @@ export class Jobs {
     },
   ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await this.human(tx, caller, 'write');
-      const { workspaceId } = caller;
-      await lockSchemaShared(tx, workspaceId);
-      const prior =
-        'draftId' in target
-          ? await findJobDraft(tx, workspaceId, { id: target.draftId })
-          : undefined;
-      const planId = 'planId' in target ? target.planId : prior?.plan_id;
-      const versionId = 'versionId' in target ? target.versionId : prior?.version_id;
-      if (!planId || !versionId) throw notFound('job draft');
-      await this.lockCandidateGrant(tx, workspaceId, planId, versionId);
-      await lockJobConfiguration(tx, workspaceId, true);
       const publisher = await this.human(tx, caller, 'write');
-      const review = await findJobDraft(tx, workspaceId, { versionId });
-      await lockPlanRouting(tx, workspaceId, planId);
-      const plan = await this.plan(tx, caller, planId, true);
-      let version = await this.version(tx, workspaceId, planId, versionId);
+      return this.publishCandidateInTransaction(tx, caller, publisher, target, publication);
+    });
+  }
+
+  /** Called with the authoring or human decision identity, never payload authority. */
+  private async publishCandidateInTransaction(
+    tx: Tx,
+    caller: Caller,
+    publisher: { userId: string; admin: boolean },
+    target:
+      | { draftId: string }
+      | { planId: string; versionId: string; expectedActiveVersionId: string | null },
+    publication?: {
+      allowAccess?: string | undefined;
+      pendingWork?: 'drain' | 'discard' | undefined;
+    },
+  ) {
+    const { workspaceId } = caller;
+    await lockSchemaShared(tx, workspaceId);
+    const prior =
+      'draftId' in target ? await findJobDraft(tx, workspaceId, { id: target.draftId }) : undefined;
+    const planId = 'planId' in target ? target.planId : prior?.plan_id;
+    const versionId = 'versionId' in target ? target.versionId : prior?.version_id;
+    if (!planId || !versionId) throw notFound('job draft');
+    await this.lockCandidateGrant(tx, workspaceId, planId, versionId);
+    await lockJobConfiguration(tx, workspaceId, true);
+
+    const review = await findJobDraft(tx, workspaceId, { versionId });
+    await lockPlanRouting(tx, workspaceId, planId);
+    const plan = await this.plan(tx, caller, planId, true);
+    let version = await this.version(tx, workspaceId, planId, versionId);
+    if (
+      plan.kind !== 'shared' ||
+      plan.status === 'archived' ||
+      review?.successor_id ||
+      review?.cancelled_at
+    )
+      throw staleVersion();
+    if (
+      !publisher.admin &&
+      (review
+        ? review.member_id !== publisher.userId
+        : !sameActor(caller.actor, version.created_by))
+    )
+      throw notFound('job review');
+    if (review && version.approved_at) {
+      const correctBase =
+        !('expectedActiveVersionId' in target) ||
+        target.expectedActiveVersionId === version.id ||
+        target.expectedActiveVersionId === review.base_version_id;
       if (
-        plan.kind !== 'shared' ||
-        plan.status === 'archived' ||
-        review?.successor_id ||
-        review?.cancelled_at
+        publication &&
+        review.proposed_triggers.every((_, index) => review.applied_triggers[index])
       )
-        throw staleVersion();
-      if (
-        !publisher.admin &&
-        (review
-          ? review.member_id !== publisher.userId
-          : !sameActor(caller.actor, version.created_by))
-      )
-        throw notFound('job review');
-      if (review && version.approved_at) {
-        const correctBase =
-          !('expectedActiveVersionId' in target) ||
-          target.expectedActiveVersionId === version.id ||
-          target.expectedActiveVersionId === review.base_version_id;
-        if (
-          publication &&
-          review.proposed_triggers.every((_, index) => review.applied_triggers[index])
-        )
-          return version;
-        if (!correctBase || !draftCanActivate(review, plan.active_version_id)) throw staleVersion();
-        if (publication) {
-          await this.publishDraftRules(tx, caller, review, publication.pendingWork);
-          return version;
-        }
+        return version;
+      if (!correctBase || !draftCanActivate(review, plan.active_version_id)) throw staleVersion();
+      if (publication) {
+        await this.publishDraftRules(tx, caller, review, publication.pendingWork);
         return version;
       }
-      if (review && review.base_version_id !== plan.active_version_id) throw staleEditBase();
-      if (
-        'expectedActiveVersionId' in target &&
-        target.expectedActiveVersionId !== plan.active_version_id
-      )
-        throw staleVersion();
-      const routing = await currentRouting(tx, workspaceId, planId);
-      const binding = review?.routing_review;
-      if (binding && routing.digest !== binding.digest) throw staleRouting();
-      const existingInbound = inboundSource(routing.triggers);
-      if (existingInbound && !binding)
-        throw new AppError(
-          409,
-          'job_routing_review_required',
-          'Open the plan draft review to decide routing.',
+      return version;
+    }
+    if (review && review.base_version_id !== plan.active_version_id) throw staleEditBase();
+    if (
+      'expectedActiveVersionId' in target &&
+      target.expectedActiveVersionId !== plan.active_version_id
+    )
+      throw staleVersion();
+    const routing = await currentRouting(tx, workspaceId, planId);
+    const binding = review?.routing_review;
+    if (binding && routing.digest !== binding.digest) throw staleRouting();
+    const existingInbound = inboundSource(routing.triggers);
+    if (existingInbound && !binding)
+      throw new AppError(
+        409,
+        'job_routing_review_required',
+        'Open the plan draft review to decide routing.',
+      );
+    this.requireValidated(version);
+    await requireReviewedVoice(tx, workspaceId, version);
+    const proposedInbound = inboundSource(review?.proposed_triggers);
+    if (proposedInbound) await requireInboundLine(tx, workspaceId, proposedInbound);
+    if (existingInbound && binding?.kind === 'preserve') {
+      if (routing.triggers.some((trigger) => trigger.status !== 'enabled'))
+        throw conflict(
+          'job_routing_blocked',
+          'Prepare an explicit replacement for the blocked rule.',
         );
-      this.requireValidated(version);
-      await requireReviewedVoice(tx, workspaceId, version);
-      const proposedInbound = inboundSource(review?.proposed_triggers);
-      if (proposedInbound) await requireInboundLine(tx, workspaceId, proposedInbound);
-      if (existingInbound && binding?.kind === 'preserve') {
-        if (routing.triggers.some((trigger) => trigger.status !== 'enabled'))
-          throw conflict(
-            'job_routing_blocked',
-            'Prepare an explicit replacement for the blocked rule.',
-          );
-        await requireInboundLine(tx, workspaceId, existingInbound, false);
-      }
-      const named = version.grant_ceiling.triggerMember;
-      const publicationRules = await jobPublicationRules(tx, workspaceId, planId, review);
-      if (!review && publicationRules.preserveSchedule && plan.active_version_id) {
-        const active = await this.version(tx, workspaceId, planId, plan.active_version_id);
-        if (active.consent_scope?.zone)
-          throw conflict(
-            'job_routing_review_required',
-            'Prepare a draft to review the existing schedule before publishing.',
-          );
-      }
-      if (named && review && !version.consent_withdrawn_at) {
-        const scope = await jobConsentScope(tx, workspaceId, version, publicationRules);
-        if (!version.consented_by) {
-          const existing = await reusableJobConsent(tx, workspaceId, version, scope);
-          if (
-            existing ||
-            (publication?.allowAccess === scopedJobDigest(jobReviewDigest(version), scope) &&
-              publisher.userId === named.userId)
-          ) {
-            await this.saveConsent(tx, workspaceId, version, named.userId, scope, existing ?? null);
-            version = await this.version(tx, workspaceId, planId, versionId);
-          }
+      await requireInboundLine(tx, workspaceId, existingInbound, false);
+    }
+    const named = version.grant_ceiling.triggerMember;
+    const publicationRules = await jobPublicationRules(tx, workspaceId, planId, review);
+    if (!review && publicationRules.preserveSchedule && plan.active_version_id) {
+      const active = await this.version(tx, workspaceId, planId, plan.active_version_id);
+      if (active.consent_scope?.zone)
+        throw conflict(
+          'job_routing_review_required',
+          'Prepare a draft to review the existing schedule before publishing.',
+        );
+    }
+    if (named && review && !version.consent_withdrawn_at) {
+      const scope = await jobConsentScope(tx, workspaceId, version, publicationRules);
+      if (!version.consented_by) {
+        const [journey] =
+          await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;
+        const existing =
+          journey && named.userId !== review.member_id
+            ? undefined
+            : await reusableJobConsent(tx, workspaceId, version, scope);
+        if (
+          existing ||
+          (publication?.allowAccess === scopedJobDigest(jobReviewDigest(version), scope) &&
+            publisher.userId === named.userId)
+        ) {
+          await this.saveConsent(tx, workspaceId, version, named.userId, scope, existing ?? null);
+          version = await this.version(tx, workspaceId, planId, versionId);
         }
-        if (version.consent_scope && !withinJobConsent(version.consent_scope, scope))
-          throw conflict(
-            'job_consent_required',
-            'The reviewed use changed. Ask the account owner to review it again.',
-          );
       }
-      if (
-        named &&
-        (version.consented_by !== named.userId ||
-          version.consent_digest !== jobReviewDigest(version) ||
-          version.consent_withdrawn_at)
-      )
+      if (version.consent_scope && !withinJobConsent(version.consent_scope, scope))
         throw conflict(
           'job_consent_required',
-          'the named member must consent to this exact version',
+          'The reviewed use changed. Ask the account owner to review it again.',
         );
-      if (named && !(await triggerAvailable(tx, workspaceId, version)))
-        throw conflict(
-          'job_account_changed',
-          'The acting member must reconnect their approved account.',
-        );
-      const blocker = await this.linkedVoiceBlocker(
-        tx,
-        workspaceId,
-        version,
-        named?.userId ?? publisher.userId,
+    }
+    if (
+      named &&
+      (version.consented_by !== named.userId ||
+        version.consent_digest !== jobReviewDigest(version) ||
+        version.consent_withdrawn_at)
+    )
+      throw conflict('job_consent_required', 'the named member must consent to this exact version');
+    if (named && !(await triggerAvailable(tx, workspaceId, version)))
+      throw conflict(
+        'job_account_changed',
+        'The acting member must reconnect their approved account.',
       );
-      if (blocker) throw forbidden(blocker);
-      if (publicationRules.rules.some((trigger) => trigger.mode === 'start')) {
-        validateInput(inputSchema.parse(version.input_schema), {});
-        if (!named)
-          throw conflict(
-            'job_consent_required',
-            'Start rules need the named member and approved accounts.',
-          );
-      }
-      await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
-        where workspace_id=${workspaceId} and id=${versionId}`;
-      if (binding?.kind !== 'replace') await this.selectVersion(tx, workspaceId, planId, versionId);
-      if (publication && review)
-        await this.publishDraftRules(tx, caller, review, publication.pendingWork);
-      return this.version(tx, caller.workspaceId, planId, versionId);
+    const blocker = await this.linkedVoiceBlocker(
+      tx,
+      workspaceId,
+      version,
+      named?.userId ?? publisher.userId,
+    );
+    if (blocker) throw forbidden(blocker);
+    if (publicationRules.rules.some((trigger) => trigger.mode === 'start')) {
+      validateInput(inputSchema.parse(version.input_schema), {});
+      if (!named)
+        throw conflict(
+          'job_consent_required',
+          'Start rules need the named member and approved accounts.',
+        );
+    }
+    await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
+      where workspace_id=${workspaceId} and id=${versionId}`;
+    if (binding?.kind !== 'replace') await this.selectVersion(tx, workspaceId, planId, versionId);
+    if (publication && review)
+      await this.publishDraftRules(tx, caller, review, publication.pendingWork);
+    return this.version(tx, caller.workspaceId, planId, versionId);
+  }
+
+  async automationPower(tx: Tx, workspace: string, draft: JobDraftRow) {
+    const candidate = await this.version(tx, workspace, draft.plan_id, draft.version_id);
+    const plan = await tx<
+      { active_version_id: string | null }[]
+    >`select active_version_id from job_plans
+      where workspace_id=${workspace} and id=${draft.plan_id}`;
+    const liveId = plan[0]?.active_version_id;
+    if (!liveId || liveId !== draft.base_version_id) return true;
+    const live = await this.version(tx, workspace, draft.plan_id, liveId);
+    return (
+      !!live.consent_withdrawn_at ||
+      addsJobPower(live, candidate) ||
+      this.routingAddsPower(tx, workspace, draft, live)
+    );
+  }
+
+  private async routingAddsPower(tx: Tx, workspace: string, draft: JobDraftRow, live: JobVersion) {
+    const rules = await jobPublicationRules(tx, workspace, draft.plan_id, draft);
+    if (new Set(rules.rules.map(ruleScope)).size !== rules.rules.length) return true;
+    // A disabled start rule may be re-enabled within the live version's approved scope.
+    // Each active or disabled rule can justify at most one candidate rule.
+    const disabled = await tx<
+      { id: string; mode: 'start' | 'wake'; source: JobTriggerSource; keyMode: KeyMode | null }[]
+    >`select id,mode,source_spec as source,key_mode as "keyMode" from job_triggers
+      where workspace_id=${workspace} and plan_id=${draft.plan_id} and status='disabled'`;
+    const current = await currentRouting(tx, workspace, draft.plan_id);
+    const approved = new Set(live.consent_scope?.rules ?? []);
+    const available = current.triggers.filter(({ status }) => status === 'enabled');
+    const used = new Set<string>();
+    const unmatched = rules.rules.filter((rule) => {
+      const exact = available.find(
+        (prior) => !used.has(prior.id) && ruleScope(prior) === ruleScope(rule),
+      );
+      if (!exact) return true;
+      used.add(exact.id);
+      return false;
     });
+    return unmatched.some((rule) => {
+      const previous =
+        available.find(
+          (prior) =>
+            !used.has(prior.id) &&
+            prior.mode === rule.mode &&
+            prior.keyMode === (rule.keyMode ?? prior.keyMode) &&
+            withinTriggerPower(prior.source, normalizeTrigger(rule)),
+        ) ??
+        disabled.find(
+          (prior) =>
+            !used.has(prior.id) &&
+            approved.has(ruleScope(rule)) &&
+            ruleScope(prior) === ruleScope(rule),
+        );
+      if (!previous) return true;
+      used.add(previous.id);
+      return false;
+    });
+  }
+
+  /** A no-new-power edit may be published by its member's admitted authoring credential. */
+  async applyAutomationDraft(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    draft: JobDraftRow,
+    origin: Actor = caller.actor,
+    unattended = false,
+  ) {
+    const access = await this.authoringAccess(tx, caller, surface, true);
+    if (draft.member_id !== access.userId || draft.start_request_id)
+      throw forbidden('The draft belongs to another member.');
+    const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
+    if (version.validation.status !== 'valid') return false;
+    const plan = await this.plan(tx, caller, draft.plan_id);
+    if (
+      draft.base_version_id !== plan.active_version_id ||
+      (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
+    )
+      return false;
+    if (!unattended && (await this.automationPower(tx, caller.workspaceId, draft))) return false;
+    if (draft.routing_review?.pending === 'discard') return false;
+    const named = version.grant_ceiling.triggerMember;
+    if (named && named.userId !== access.userId) {
+      if (unattended && !version.consent_requested_by && !version.consent_declined_at) {
+        const plan = await this.plan(tx, caller, draft.plan_id);
+        if (
+          draft.base_version_id !== plan.active_version_id ||
+          (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
+        )
+          throw staleEditBase();
+        await tx`update job_plan_versions set consent_requested_by=${tx.json(caller.actor)} where workspace_id=${caller.workspaceId} and id=${version.id}`;
+        await recheckCliDataWrite(tx, caller.workspaceId, access.cli, 'editor', {
+          kind: 'Requested automation access',
+          detail: version.name,
+        });
+      }
+      return false;
+    }
+    const scope = await jobConsentScope(
+      tx,
+      caller.workspaceId,
+      version,
+      await jobPublicationRules(tx, caller.workspaceId, draft.plan_id, draft),
+    );
+    await this.publishCandidateInTransaction(
+      tx,
+      { ...caller, actor: origin },
+      { userId: access.userId, admin: false },
+      { draftId: draft.id },
+      { allowAccess: scopedJobDigest(jobReviewDigest(version), scope), pendingWork: 'drain' },
+    );
+    return true;
+  }
+
+  async lockAutomationStart(tx: Tx, caller: Caller, planId: string, versionId: string) {
+    const version = await this.version(tx, caller.workspaceId, planId, versionId);
+    for (const id of [
+      ...new Set(version.grant_ceiling.tools.map((tool) => tool.registrationId)),
+    ].sort())
+      await lockExtension(tx, caller.workspaceId, id, true);
+  }
+
+  async startAutomationBatch(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    input: JobBulkPrepareInput,
+    key: string,
+  ) {
+    input = bulkInput(input);
+    const access = await this.authoringAccess(tx, caller, surface, true);
+    const identity = { userId: access.userId, credential: access.identity };
+    if (
+      input.recordIds.length + (await liveJobCount(tx, caller.workspaceId, planId)) >
+      JOB_PLAN_LIVE_JOBS_MAX
+    )
+      throw conflict(
+        'job_live_limit',
+        'Starting these jobs would exceed the plan’s live jobs limit.',
+      );
+    const prepared = await this.prepareRecordBatch(tx, caller, planId, input, identity, false);
+    return this.startRecordBatch(
+      tx,
+      caller,
+      identity,
+      planId,
+      { ...input, approvalProof: prepared.approvalProof },
+      key,
+      'review',
+      undefined,
+      true,
+    );
+  }
+
+  /** A version may go live again only while its approval, consent, Voice and account still hold. */
+  private async requireRestorable(tx: Tx, workspace: string, planId: string, versionId: string) {
+    const version = await this.version(tx, workspace, planId, versionId);
+    if (!version.approved_at || version.withdrawn_at || version.consent_withdrawn_at)
+      throw staleVersion();
+    this.requireValidated(version);
+    await requireReviewedVoice(tx, workspace, version);
+    if (version.grant_ceiling.triggerMember && !(await triggerAvailable(tx, workspace, version)))
+      throw conflict('job_account_changed', 'The approved account is unavailable.');
+  }
+
+  async undoAutomationVersion(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    expectedVersion: string,
+  ) {
+    const plan = await this.plan(tx, caller, planId);
+    if (plan.active_version_id !== expectedVersion || plan.status === 'archived')
+      throw staleVersion();
+    const live = await this.version(tx, caller.workspaceId, planId, expectedVersion);
+    if (live.consent_withdrawn_at) throw staleVersion();
+    await this.requireRestorable(tx, caller.workspaceId, planId, versionId);
+    await this.selectVersion(tx, caller.workspaceId, planId, versionId);
+  }
+
+  async restoreArchivedAutomation(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    ruleIds: string[],
+    status: 'active' | 'paused',
+  ) {
+    const workspace = caller.workspaceId;
+    await this.requireRestorable(tx, workspace, planId, versionId);
+    await tx`update job_plans set status=${status},stop_on_retirement=false,updated_at=clock_timestamp() where workspace_id=${workspace} and id=${planId}`;
+    await this.restoreAutomationRules(tx, caller, planId, versionId, ruleIds);
+  }
+
+  async restoreAutomationRules(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    ruleIds: string[],
+  ) {
+    const workspace = caller.workspaceId;
+    const rules = await tx<
+      {
+        id: string;
+        mode: 'start' | 'wake';
+        source: JobTriggerSource;
+        key_mode: KeyMode | null;
+        status: string;
+      }[]
+    >`
+      select id,mode,source_spec as source,key_mode,status from job_triggers where workspace_id=${workspace} and plan_id=${planId}`;
+    for (const rule of rules) {
+      if (!ruleIds.includes(rule.id) && rule.status === 'enabled') {
+        const work = await routingWork(tx, workspace, planId, rule.id);
+        if (work.captured || work.sweeps || work.lateCalls || work.unread)
+          throw conflict(
+            'job_routing_work_pending',
+            'Let the pending starts finish before undoing this change.',
+          );
+        await this.disableRule(tx, workspace, planId, rule.id);
+      }
+    }
+    for (const rule of rules.filter(
+      (rule) => ruleIds.includes(rule.id) && rule.status === 'disabled',
+    )) {
+      await this.insertTrigger(tx, caller, planId, {
+        mode: rule.mode,
+        source: rule.source,
+        ...(rule.key_mode && { keyMode: rule.key_mode }),
+        expectedVersionId: versionId,
+      });
+    }
   }
 
   private async publishDraftRules(
@@ -1613,6 +1935,12 @@ export class Jobs {
     await tx`update job_plans set active_version_id=${versionId},
       status=case when status='paused' then status else 'active' end,
       updated_at=clock_timestamp() where workspace_id=${workspaceId} and id=${planId}`;
+  }
+
+  async lockAutomationGrant(tx: Tx, workspace: string, draftId: string) {
+    const draft = await findJobDraft(tx, workspace, { id: draftId });
+    if (draft && jobDraftState(draft) === 'pending')
+      await this.lockCandidateGrant(tx, workspace, draft.plan_id, draft.version_id);
   }
 
   private async lockCandidateGrant(tx: Tx, workspaceId: string, planId: string, versionId: string) {
@@ -2512,28 +2840,19 @@ export class Jobs {
     });
   }
 
-  /** Portable callers already hold the configuration lock. The browser rechecks all accounts at Start. */
-  async stageBulkReviewInTransaction(
+  private async stageBulkReviewInTransaction(
     tx: Tx,
     caller: Caller,
     planId: string,
     input: JobBulkPrepareInput,
     userId: string,
-    portable = false,
   ) {
     const { workspaceId } = caller;
     input = bulkInput(input);
-    const review = await this.prepareRecordBatch(
-      tx,
-      caller,
-      planId,
-      input,
-      {
-        userId,
-        credential: 'proposal-only',
-      },
-      !portable,
-    );
+    const review = await this.prepareRecordBatch(tx, caller, planId, input, {
+      userId,
+      credential: 'proposal-only',
+    });
     if (review.voiceUnavailable) throw changedJobVoice();
     await lockPlanRouting(tx, workspaceId, planId);
     const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
@@ -2622,6 +2941,7 @@ export class Jobs {
     key: string,
     source: 'manual' | 'review',
     expiresAt?: Date,
+    portable = false,
   ): Promise<JobBulkStartReceipt> {
     const { workspaceId } = caller;
     const batch = bulkInput(input);
@@ -2655,7 +2975,7 @@ export class Jobs {
     };
     const accepted = await replay();
     if (accepted) return accepted;
-    const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity);
+    const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity, !portable);
     await lockPlanRouting(tx, workspaceId, planId);
     const concurrent = await replay();
     if (concurrent) return concurrent;
@@ -2683,16 +3003,17 @@ export class Jobs {
         recordId: existing.focus_record_id,
       });
     const version = prepared.version;
-    await recheckCliDataWrite(
-      tx,
-      workspaceId,
-      caller.cli,
-      'editor',
-      jobNotice(
-        version,
-        prepared.records.map((record) => record.label ?? record.id),
-      ),
-    );
+    if (!portable)
+      await recheckCliDataWrite(
+        tx,
+        workspaceId,
+        caller.cli,
+        'editor',
+        jobNotice(
+          version,
+          prepared.records.map((record) => record.label ?? record.id),
+        ),
+      );
     for (const recordId of batch.recordIds)
       if (await jobRules.stopMatches(tx, workspaceId, version.rules, recordId))
         throw stopRuleConflict(recordId);
@@ -3152,6 +3473,7 @@ export class Jobs {
     source: JobTriggerSource,
     userId: string,
     candidateId?: string,
+    eligibleSample = false,
   ): Promise<JobTriggerPreview> {
     const plan = await this.plan(tx, caller, planId, false, userId);
     const schema = await getSchema(tx, caller.workspaceId);
@@ -3189,18 +3511,21 @@ export class Jobs {
     }
     const reenter = spec.reenter;
     const days = typeof reenter === 'object' ? reenter.afterDays : 0;
-    const [counts] = await tx<{ matched: number; would_start: number }[]>`
-        with m as (select r.id,${query.focus} as focus from records r where ${query.where}),
-        f as (select distinct focus from m where focus is not null)
-        select (select count(*)::integer from m) as matched,
-          (select count(*)::integer from f where not exists (
-            select 1 from jobs j where j.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id}
-              and j.focus_record_id=f.focus and (j.state=any(${[...liveJobStates]}::text[])
-                or (${reenter !== 'always'} and j.ended_at is not null
-                  and (${reenter === 'never'} or j.ended_at>clock_timestamp()-${days}*interval '24 hours'))))
-            and not ${stopClause}) as would_start`;
-    const sample = await tx<{ id: string; label: string | null }[]>`
-        select r.id,r.label from records r where ${query.where} order by r.id limit 5`;
+    const eligible = tx`with m as (select r.id,${query.focus} as focus from records r where ${query.where}),
+      f as (select distinct focus from m where focus is not null), eligible as (select focus from f where not exists (
+        select 1 from jobs j where j.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id}
+          and j.focus_record_id=f.focus and (j.state=any(${[...liveJobStates]}::text[])
+            or (${reenter !== 'always'} and j.ended_at is not null
+              and (${reenter === 'never'} or j.ended_at>clock_timestamp()-${days}*interval '24 hours')))) and not ${stopClause})`;
+    const [counts] = await tx<{ matched: number; would_start: number }[]>`${eligible}
+      select (select count(*)::int from m) as matched,(select count(*)::int from eligible) as would_start`;
+    const sample = eligibleSample
+      ? await tx<{ id: string; label: string | null }[]>`${eligible}
+      select r.id,r.label from eligible e join records r on r.workspace_id=${caller.workspaceId} and r.id=e.focus
+      where r.deleted_at is null and r.merged_into_id is null and r.private_to_user is null order by r.id limit 3`
+      : await tx<
+          { id: string; label: string | null }[]
+        >`select r.id,r.label from records r where ${query.where} order by r.id limit 5`;
     const cap =
       source.kind === 'schedule'
         ? ((spec as { maxStarts?: number }).maxStarts ?? JOB_SWEEP_DEFAULT_STARTS)

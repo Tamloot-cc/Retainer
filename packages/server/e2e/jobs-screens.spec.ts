@@ -662,8 +662,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   }
   await more.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Stop all 4 patients…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Archive', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('menuitem', { name: 'Stop all 4 patients', exact: true }),
+  ).toBeVisible();
   await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
   const confirmDiscard = page.getByRole('dialog', { name: 'Discard held work' });
   await expect(
@@ -689,9 +691,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const pause = planActions.getByRole('button', { name: 'Pause', exact: true });
   const pauseBox = await pause.boundingBox();
   await pause.click();
-  const pauseReview = page.getByRole('region', { name: 'Pause', exact: true });
-  await pauseReview.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(pauseReview.getByRole('status')).toHaveText('Change applied.');
+  const applied = page.getByRole('region', { name: 'Automation change applied' });
+  await expect(applied.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(applied.getByRole('button', { name: 'Undo' })).toBeVisible();
   await expect(status.getByText('Paused', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
   // Pause and Resume share a place and a size, so a second click lands on the same control.
@@ -703,11 +705,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await planActions.getByRole('button', { name: 'Resume', exact: true }).click();
-  const resumeReview = page.getByRole('region', { name: 'Resume', exact: true });
-  await expect(resumeReview.getByRole('radio', { name: 'Run held work' })).toBeVisible();
-  await resumeReview.getByRole('radio', { name: 'Run held work' }).check();
-  await resumeReview.getByRole('button', { name: 'Resume', exact: true }).click();
-  await expect(resumeReview.getByRole('status')).toHaveText('Change applied.');
+  await expect(applied.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(applied.getByRole('button', { name: 'Undo' })).toBeVisible();
   await expect(status.getByText('Active', { exact: true })).toBeVisible();
 
   // Dana's job: one record's story.
@@ -758,11 +757,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   );
   await capture(page, '3-plan-changes');
   await page.goto(`${app}/jobs/plans/${planId}?version=${revision.versionId}`);
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v2');
-  await page.getByText('Instructions and rules').click();
+  await expect(page.getByRole('button', { name: /Dry run v2/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
   await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();
   await capture(page, '3-revision');
-  await page.getByRole('button', { name: 'Dry run v2' }).click();
   await page.getByRole('button', { name: /V2 · Draft/ }).click();
   await page.getByRole('option', { name: /V1 · Active/ }).click();
   await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');

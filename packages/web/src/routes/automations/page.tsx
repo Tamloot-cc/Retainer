@@ -1,9 +1,4 @@
-import type {
-  AutomationItem,
-  AutomationRef,
-  AutomationReview,
-  AutomationWorkspaceSetup,
-} from '@retainer/shared';
+import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { Phone, Search } from 'lucide-react';
@@ -18,7 +13,6 @@ import { byCursor, QueryError, ReadMore } from '../state.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
 import { automationCopy, automationLanguage } from './copy.js';
 import type { AutomationsSearch } from './search.js';
-import { AutomationSetup } from './setup.js';
 
 const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as const;
 /** Groups shown before "Show N more". */
@@ -119,7 +113,6 @@ export function AutomationsPage() {
       actions={canCreate && <NewAutomation origin={search} />}
     >
       <div className="flex flex-col gap-8 text-sm">
-        {search.setup && <AutomationSetup requestId={search.setup} />}
         <AttentionSection
           query={attention}
           data={attentionData}
@@ -197,15 +190,9 @@ export function AutomationsPage() {
                 {setups.map((setup) => (
                   <li key={setup.requestId} className={`px-3 py-3 md:px-4 ${columns}`}>
                     <div className="min-w-0">
-                      <Link
-                        className={nameLink}
-                        to="/automations"
-                        search={{ ...search, setup: setup.requestId }}
-                        aria-current={search.setup === setup.requestId ? 'true' : undefined}
-                      >
-                        <bdi className="wrap-anywhere">{setup.title}</bdi>
-                      </Link>
-                      <p className="text-muted-foreground">{copy.setupSteps[setup.step]}</p>
+                      <p className="font-medium wrap-anywhere">{setup.title}</p>
+                      <ContinueAutomation requestId={setup.requestId}>Continue</ContinueAutomation>
+                      <p className="text-muted-foreground">Draft · Continue</p>
                     </div>
                   </li>
                 ))}
@@ -223,6 +210,11 @@ export function AutomationsPage() {
           {query.isSuccess && !items.length && !setups.length && (
             <Empty
               title={search.q ? copy.noMatch : copy.empty[filter]}
+              action={
+                !search.q && canCreate && filter === 'active' ? (
+                  <NewAutomation origin={search} />
+                ) : undefined
+              }
               description={
                 search.q
                   ? copy.changeSearch
@@ -246,6 +238,29 @@ function PhoneLabel() {
       <Phone size={14} aria-hidden />
       {automationCopy().phone}
     </span>
+  );
+}
+
+/** Reopens the chat an automation request came from. */
+export function ContinueAutomation({
+  requestId,
+  children,
+}: {
+  requestId: string;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const open = useMutation({
+    mutationFn: () => api.automationRequestChat(requestId),
+    onSuccess: (chat) => navigate({ to: '/chat/$id', params: { id: chat.id } }),
+  });
+  return (
+    <>
+      <Button touch disabled={open.isPending} onClick={() => open.mutate()}>
+        {children}
+      </Button>
+      {open.error && <Notice error>{open.error.message}</Notice>}
+    </>
   );
 }
 
@@ -317,14 +332,9 @@ function AttentionSection({
                 title={copy.setupSteps[setup.step]}
                 text={copy.continueSetupText}
                 action={
-                  <Link
-                    className={actionClass}
-                    to="/automations"
-                    search={{ ...origin, setup: setup.requestId }}
-                    aria-current={origin.setup === setup.requestId ? 'true' : undefined}
-                  >
+                  <ContinueAutomation requestId={setup.requestId}>
                     {copy.continueSetup}
-                  </Link>
+                  </ContinueAutomation>
                 }
               />
             </li>
@@ -499,13 +509,9 @@ function AttentionLineRow({
           title={copy.setupSteps[line.setup.step]}
           text={copy.continueSetupText}
           action={
-            <Link
-              className={actionClass}
-              to="/automations"
-              search={{ ...origin, setup: line.setup.requestId }}
-            >
-              {copy.setupSteps[line.setup.step]}
-            </Link>
+            <ContinueAutomation requestId={line.setup.requestId}>
+              {copy.continueSetup}
+            </ContinueAutomation>
           }
         />
       );
@@ -913,6 +919,17 @@ function AutomationReviewLink({
     automationsSearch: origin,
     automationItem: `automation-${target.kind}-${target.id}`,
   };
+  if (review.requestId)
+    return (
+      <Link
+        className={actionClass}
+        to="/automations/decide/$requestId"
+        params={{ requestId: review.requestId }}
+        state={state}
+      >
+        {label}
+      </Link>
+    );
   if (review.kind === 'job') {
     return (
       <Link

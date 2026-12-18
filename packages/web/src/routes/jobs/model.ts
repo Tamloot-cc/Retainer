@@ -1,10 +1,25 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { jobObjects } from './plain.js';
 
 export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
+
+/** A decision changes the draft's Jobs data and the Automations that show it. */
+export function useRefreshJobs() {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const workspace = session.workspace.id;
+  return useCallback(
+    () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: jobsKey(workspace) }),
+        client.invalidateQueries({ queryKey: [workspace, 'automations'] }),
+      ]),
+    [client, workspace],
+  );
+}
 
 /** A read the caller may not make: counts and checks are for an admin or the plan's owner. */
 export const notAllowed = (error: unknown) =>

@@ -20,6 +20,7 @@ import {
   updateDashboardInTransaction,
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { currentCliRole } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
@@ -161,10 +162,13 @@ export async function prepareAccess(
     const keyActor = accounts ? undefined : (await requireKeyRead(tx, caller)).actor;
     if (caller.staff) await admitStaff(tx, caller);
     else if (accounts) await lockPerson(tx, caller);
+    // Claim, cancel and delete lock the session FOR UPDATE. KEY SHARE fences them
+    // while permitting parallel tools to update non-key chat associations after
+    // taking the configuration lock, without upgrading a shared row lock.
     const [chat] = await tx<{ owner: string; person_id: string | null; access_kind: string }[]>`
       select owner, person_id, access_kind from agent_sessions where id = ${binding.sessionId}
       and kind = 'chat' and (client = 'web' or (${accounts} and client in ('cli', 'whatsapp')))
-      and status = 'open' for share`;
+      and status = 'open' for key share`;
     await admitCaller(tx, caller);
     if (!chat) throw forbidden('Build tools need an open interactive chat');
     if (caller.staff) {
@@ -592,7 +596,16 @@ export class FeatureBuilds {
       await lockSchemaShared(tx, caller.workspaceId);
       await admitStaff(tx, caller, false);
       const draft = await visibleDraft(tx, id, scope, caller);
+      const [journey] =
+        draft.feature === 'voice_agent'
+          ? await tx<
+              { id: string }[]
+            >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
+              and a.voice_draft_id=${id} and a.cancelled_at is null
+              and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))}`
+          : [];
       const base = {
+        ...(journey && { automationRequestId: journey.id }),
         draftId: id,
         title: draft.title,
         feature: draft.feature,
@@ -770,20 +783,26 @@ export class FeatureBuilds {
           draft.definition,
           draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
         );
-        if (action === 'publish')
+        if (action === 'publish') {
+          const [journey] = await tx<
+            { note: string | null }[]
+          >`select note from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
           await this.customerService().publishInTransaction(
             tx,
             caller,
             saved.id,
             saved.updatedAt,
             allowAccess,
+            undefined,
+            journey?.note,
           );
-        else if (action === 'request_access')
+        } else if (action === 'request_access')
           await this.customerService().requestAccessInTransaction(
             tx,
             caller,
             saved.id,
             saved.updatedAt,
+            allowAccess,
           );
       } else if ('program' in draft.definition) {
         const { program, issues } = translateDashboard(
@@ -846,9 +865,13 @@ export class FeatureBuilds {
         keptAt: new Date().toISOString(),
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
-      if (draft.feature === 'voice_agent')
-        await tx`update automation_requests set voice_receipt=${tx.json(receipt)}
-          where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
+      if (draft.feature === 'voice_agent') {
+        await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
+        await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null`;
+        await tx`update agent_sessions s set automation_voice_ids=array_append(s.automation_voice_ids,${saved.id}::uuid)
+          from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null
+          and s.id=a.chat_id and not (${saved.id}::uuid=any(s.automation_voice_ids))`;
+      }
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);
     });
   }

@@ -1,11 +1,12 @@
 import type { AutomationControlOption, AutomationRef } from '@retainer/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, EntryTime, Notice } from '../../ui/index.js';
 import { changeLabels } from './change.js';
 import { automationCopy, automationLanguage } from './copy.js';
+import { AutomationSetup } from './setup.js';
 
 export function AutomationManagement({
   target,
@@ -18,6 +19,8 @@ export function AutomationManagement({
 }) {
   const { session, accounts, staff } = useWorkspace();
   const navigate = useNavigate();
+  const client = useQueryClient();
+  const [applied, setApplied] = useState<string>();
   const lang = automationLanguage() === 'he' ? 1 : 0;
   const copy = automationCopy();
   const request = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
@@ -40,7 +43,15 @@ export function AutomationManagement({
     },
     onSuccess: (result) => {
       request.current = undefined;
-      return navigate({ to: '/automations', search: { setup: result.requestId } });
+      if (result.applied) {
+        setApplied(result.requestId);
+        void client.invalidateQueries({ queryKey: [session.workspace.id] });
+        return;
+      }
+      return navigate({
+        to: '/automations/decide/$requestId',
+        params: { requestId: result.requestId },
+      });
     },
   });
   const details = query.data;
@@ -67,6 +78,7 @@ export function AutomationManagement({
   );
   return (
     <section className="space-y-3">
+      {applied && <AutomationSetup requestId={applied} />}
       {direct.length > 0 && (
         <fieldset className="flex flex-wrap gap-2">
           <legend className="sr-only">{['Automation actions', 'פעולות אוטומציה'][lang]}</legend>
@@ -130,15 +142,21 @@ export function AutomationManagement({
             {['Change history', 'היסטוריית שינויים'][lang]}
           </summary>
           <ul className="space-y-2">
-            {history?.items.map(({ id, action, receipt }) => (
+            {history?.items.map(({ id, action, receipt, note, canReadRequest }) => (
               <li key={id} className="flex flex-wrap items-center gap-2">
-                <Link
-                  to="/automations"
-                  search={{ setup: id }}
-                  className="inline-flex min-h-11 items-center underline"
-                >
-                  {changeLabels[action][lang]}
-                </Link>
+                {canReadRequest !== false ? (
+                  <Link
+                    to="/automations/decide/$requestId"
+                    params={{ requestId: id }}
+                    className="inline-flex min-h-11 items-center underline"
+                  >
+                    {changeLabels[action][lang]}
+                  </Link>
+                ) : (
+                  <span>{changeLabels[action][lang]}</span>
+                )}
+                {note && <span>{note}</span>}
+                {receipt.actor.name && <span>{receipt.actor.name}</span>}
                 <EntryTime at={receipt.at} />
                 {receipt.decision === 'decline' && ['Declined', 'נדחה'][lang]}
               </li>

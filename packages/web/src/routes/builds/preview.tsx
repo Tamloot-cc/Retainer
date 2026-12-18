@@ -104,7 +104,7 @@ function KeptBuild({
             publication?.state === 'awaiting_publication' ? { proposal: receipt.revision } : {}
           }
         >
-          {publication?.state === 'awaiting_publication' ? 'Open review' : 'Open voice settings'}
+          {publication?.state === 'awaiting_publication' ? 'Details' : 'Open voice settings'}
         </Link>
       )}
       {savedId && view.data && (
@@ -123,6 +123,8 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
+  journey = false,
+  onPublished,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -130,6 +132,8 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
+  journey?: boolean;
+  onPublished?: (id: string) => void;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -148,10 +152,12 @@ export function BuildPreview({
       api.keepFeatureBuild(
         draftId,
         action,
-        action === 'publish' && ownAccess ? (review?.accessDigest ?? undefined) : undefined,
+        (action === 'publish' || action === 'request_access') && ownAccess
+          ? (review?.accessDigest ?? undefined)
+          : undefined,
         review?.impactDigest ?? undefined,
       ),
-    onSuccess: async () => {
+    onSuccess: async (receipt, action) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
@@ -159,6 +165,7 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
       ]);
+      if (action === 'publish' && receipt.savedId) onPublished?.(receipt.savedId);
     },
     onError: (_, action) => {
       void query.refetch();
@@ -197,6 +204,7 @@ export function BuildPreview({
           {data?.feature === 'voice_agent' && data.status === 'pending' && review && (
             <>
               {review.blocker && <Notice error>{review.blocker}</Notice>}
+              {ownAccess && <Muted small>Uses your connected account.</Muted>}
               {otherOwners.length > 0 && (
                 <Muted small>
                   Request access from {otherOwners.map(({ name }) => name).join(', ')}.
@@ -230,6 +238,7 @@ export function BuildPreview({
       }
       actions={
         enabled &&
+        !(standalone && data?.automationRequestId) &&
         data?.status !== 'kept' &&
         !(data?.feature === 'voice_agent' && query.error) &&
         (actions.length > 0 || openable) && (
@@ -254,13 +263,19 @@ export function BuildPreview({
                   >
                     {keep.isPending
                       ? 'Saving…'
-                      : otherOwners.length
-                        ? 'Request access'
-                        : ownAccess
-                          ? 'Allow access and publish'
+                      : journey
+                        ? otherOwners.length
+                          ? `Ask ${otherOwners.map((owner) => owner.name).join(', ')} for access`
                           : data.target
-                            ? 'Publish changes'
-                            : 'Publish'}
+                            ? 'Apply changes'
+                            : 'Turn on'
+                        : otherOwners.length
+                          ? 'Request access'
+                          : ownAccess
+                            ? 'Allow access and publish'
+                            : data.target
+                              ? 'Publish changes'
+                              : 'Publish'}
                   </Button>
                 )
               : actions.map((action) => (
@@ -348,28 +363,53 @@ export function BuildPreview({
           {data.program && <DashboardView program={data.program} />}
           {!data.voiceAgent && <BuildProblems warning problems={data.warnings ?? []} />}
           {view && openable && <ViewBuildPreview {...view} />}
-          {data.voiceAgent && (
-            <>
-              <VoiceDefinition
-                definition={data.voiceAgent}
-                disclosure={data.disclosure}
-                warnings={data.warnings}
-              />
-              {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
-                <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
-              )}
-            </>
-          )}
+          {data.voiceAgent &&
+            (journey ? (
+              <div className="space-y-2 text-sm">
+                <p dir="auto">{data.voiceAgent.instructions}</p>
+                <p className="text-muted-foreground">
+                  {data.voiceAgent.actions.map((action) => action.description).join(' · ')}
+                </p>
+                <p>Calls last up to {data.voiceAgent.voice.maxSeconds} seconds.</p>
+                <Link
+                  className="underline"
+                  to="/builds/$workspaceId/$draftId"
+                  params={{ workspaceId: session.workspace.id, draftId }}
+                >
+                  Details
+                </Link>
+              </div>
+            ) : (
+              <>
+                <VoiceDefinition
+                  definition={data.voiceAgent}
+                  disclosure={data.disclosure}
+                  warnings={data.warnings}
+                />
+                {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
+                  <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
+                )}
+                {standalone && data.automationRequestId && (
+                  <Link
+                    className="underline"
+                    to="/automations/decide/$requestId"
+                    params={{ requestId: data.automationRequestId }}
+                  >
+                    Decision
+                  </Link>
+                )}
+              </>
+            ))}
         </>
       )}
     </DraftCard>
   );
   return standalone ? (
     <Page
-      title="Review draft"
+      title={data?.automationRequestId ? 'Details' : 'Review draft'}
       breadcrumbs={
         data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs current="Review draft" />
+          <AutomationBreadcrumbs current={data.title ?? 'Review draft'} />
         ) : undefined
       }
     >

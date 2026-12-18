@@ -9,9 +9,9 @@ import type { z } from 'zod';
 import { type BuildReceipt, buildPreviewLink } from '../builds/service.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import { liveJobMember } from '../job-runtime/authority.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { loadBulkReview } from '../jobs/bulk-reviews.js';
-import { jobConsentScope, jobPublicationRules, reusableJobConsent } from '../jobs/consent.js';
 import {
   draftCanActivate,
   findJobDraft,
@@ -26,6 +26,7 @@ import type { SavedControl } from './controls.js';
 export type RequestRow = {
   id: string;
   owner_id: string;
+  origin?: Actor;
   title: string;
   intent: string;
   revision: string;
@@ -38,12 +39,35 @@ export type RequestRow = {
   bulk_review_id: string | null;
   cancelled_at: Date | null;
   control?: SavedControl | null;
+  note?: string | null;
+  chat_id?: string | null;
+  unattended_window_id?: string | null;
+  journey?: boolean;
+  undo?:
+    | {
+        voiceId: string;
+        beforeVersion: string | null;
+        afterVersion: string | null;
+        beforeStatus: string;
+        expectedRevision: string;
+      }
+    | {
+        planId: string;
+        beforeVersion: string | null;
+        afterVersion: string | null;
+        beforeStatus: string;
+        expectedRevision: string;
+        rules?: string[];
+        jobs?: string[];
+      }
+    | null;
+  undone_at?: Date | null;
   control_plan_id?: string | null;
 };
 
 export async function loadRequest(tx: Tx, workspaceId: string, ownerId: string, id: string) {
   const [row] = await tx<RequestRow[]>`
-    select * from automation_requests where workspace_id=${workspaceId} and owner_id=${ownerId} and id=${id}`;
+    select * from automation_requests where workspace_id=${workspaceId} and owner_id=${ownerId} and id=${id} and journey`;
   if (!row) throw notFound('automation request');
   return row;
 }
@@ -94,6 +118,7 @@ export async function requestStatus(
   let target = row.target;
   let next = 'Setup complete.';
   let complete = true;
+  let voiceWaiting: { userId: string; name: string } | undefined;
   const requireStep = (message: string) => {
     if (complete) next = message;
     complete = false;
@@ -103,6 +128,7 @@ export async function requestStatus(
     role: AutomationStatus['decisions'][number]['role'],
     path: string,
   ) => {
+    if (kind !== 'start') path = `${base}/automations/decide/${row.id}`;
     decisions.push({
       kind,
       role,
@@ -163,7 +189,18 @@ export async function requestStatus(
       );
     } else if (kept && ref) {
       state = 'waiting_for_publication';
-      requireStep('Review and publish the Voice draft or decide the outstanding access request.');
+      const [pending] = await tx<
+        { owner_id: string }[]
+      >`select action->>'accountOwner' as owner_id from voice_agent_proposals p cross join lateral jsonb_array_elements(p.definition->'actions') action where p.workspace_id=${workspaceId} and p.id=${kept.revision} and p.access_requested_by is not null and action ? 'accountOwner' and not (p.account_decisions ? (action->>'accountOwner')) limit 1`;
+      if (pending) {
+        const owner = await liveJobMember(tx, workspaceId, pending.owner_id);
+        if (owner) voiceWaiting = { userId: pending.owner_id, name: owner.user_name };
+      }
+      requireStep(
+        voiceWaiting
+          ? `Waiting for ${voiceWaiting.name} to decide.`
+          : 'Review and publish the Voice draft or decide the outstanding access request.',
+      );
       decide('publish_voice', 'editor', `${base}/voice-agents/${ref.id}?proposal=${kept.revision}`);
     } else if (voice.expired) {
       state = 'expired';
@@ -350,13 +387,9 @@ export async function requestStatus(
         const member = candidate?.grant_ceiling.triggerMember?.userId;
         const requested = candidate?.consent_requested_by && !candidate.consent_declined_at;
         if (member && requested && candidate) {
-          const rules = await jobPublicationRules(tx, workspaceId, draft.plan_id, draft);
-          const scope = await jobConsentScope(tx, workspaceId, candidate, rules);
-          if (!(await reusableJobConsent(tx, workspaceId, candidate, scope))) {
-            state = 'needs_consent';
-            requireStep('Waiting for the account owner to decide.');
-            decide('consent', 'member', review.reviewPath);
-          }
+          state = 'needs_consent';
+          requireStep('Waiting for the account owner to decide.');
+          decide('consent', 'member', review.reviewPath);
         }
         if (state !== 'needs_consent') {
           state = 'needs_approval';
@@ -422,7 +455,18 @@ export async function requestStatus(
     from automation_request_steps where workspace_id=${workspaceId} and request_id=${row.id} and owner_id=${row.owner_id}
       and revision=${row.revision} and operation='preview' order by created_at desc,id desc limit 1`;
   const preview = previous?.result ?? null;
-  if (preview?.previewId && draft)
+  if (preview?.previewIds && draft) {
+    preview.reports = await Promise.all(
+      preview.previewIds.map((id) =>
+        readJobPreview(tx, workspaceId, row.owner_id, draft.plan_id, draft.version_id, id),
+      ),
+    );
+    if (
+      preview.reports.every((report) => report.status !== 'queued' && report.status !== 'running')
+    )
+      preview.state = 'available';
+  }
+  if (preview?.previewId && draft) {
     preview.report = await readJobPreview(
       tx,
       workspaceId,
@@ -431,16 +475,71 @@ export async function requestStatus(
       draft.version_id,
       preview.previewId,
     );
+    if (preview.report.status !== 'queued' && preview.report.status !== 'running')
+      preview.state = 'available';
+  }
+  const publication =
+    draft && steps.some(({ state }) => state === 'needs_approval' || state === 'needs_consent');
+  const decisionPath = `${base}/automations/decide/${row.id}`;
+  const [definition] = draft
+    ? await tx<
+        {
+          description: string | null;
+          goal: string;
+          limits: JobVersion['limits'];
+          pending_owner: string | null;
+        }[]
+      >`select description,goal,limits,
+          case when consent_requested_by is not null and consented_by is null and consent_declined_at is null
+            then grant_ceiling->'triggerMember'->>'userId' end as pending_owner
+        from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
+    : [];
+  const summary = definition
+    ? `${definition.description ?? definition.goal} · Up to ${definition.limits.maxSends} sends and ${definition.limits.maxRuns} runs per job.`
+    : (row.note ?? row.title);
+  const pendingOwner = publication ? definition?.pending_owner : undefined;
+  const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner));
+  const published = receipts.some(
+    (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
+  );
   return {
     requestId: row.id,
     revision: row.revision,
-    statusPath: `${base}/automations?setup=${row.id}`,
+    statusPath: decisionPath,
+    summary,
+    ...(row.note && { note: row.note }),
+    ...(row.chat_id && { chatId: row.chat_id }),
+    ...((complete || !row.job_setup) && published && { applied: true as const }),
+    ...(row.undone_at && { undone: true as const, applied: true as const }),
+    ...(row.undo && !row.undone_at && { applied: true as const, undo: { requestId: row.id } }),
+    ...(voiceWaiting
+      ? { waitingFor: voiceWaiting }
+      : waiting
+        ? { waitingFor: { userId: pendingOwner, name: waiting.user_name } }
+        : publication ||
+            steps.some(
+              (step) =>
+                step.state === 'waiting_for_review' || step.state === 'waiting_for_publication',
+            )
+          ? {
+              needsDecision: {
+                path: decisionPath,
+                ...(publicOrigin && { url: new URL(decisionPath, publicOrigin).href }),
+                summary,
+              },
+            }
+          : {}),
     title: row.title,
     ownerId: row.owner_id,
     target,
     intent: row.intent,
     jobSetup: row.job_setup,
-    complete: complete || !!row.cancelled_at,
+    complete:
+      complete ||
+      !!row.cancelled_at ||
+      !!row.undo ||
+      !!row.undone_at ||
+      (!row.job_setup && published),
     next: row.cancelled_at ? 'Setup cancelled. Live work remains available.' : next,
     steps,
     decisions,

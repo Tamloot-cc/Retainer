@@ -10,6 +10,7 @@ import {
   automationPage,
   automationPreviewResult,
   automationStatus,
+  automationUndoResult,
   type BulkDeleteImpact,
   type CalendarEntryReference,
   type CalendarResult,
@@ -794,6 +795,7 @@ const jobVersion = jobPlanVersionInput.extend({
     .optional(),
   approvedAt: timestamp.nullable(),
   approvedBy: text.nullable().optional(),
+  note: text.nullable().optional(),
   withdrawnAt: timestamp.nullable(),
 });
 const responses = {
@@ -801,6 +803,7 @@ const responses = {
   AutomationChangeReceipt: automationChangeReceipt,
   AutomationDetail: automationDetail,
   AutomationStatus: automationStatus,
+  AutomationUndoResult: automationUndoResult,
   AutomationPreviewResult: automationPreviewResult,
   AutomationCapabilities: z.object({
     authoring: z.object({ available: z.boolean(), write: z.boolean(), reason: text.optional() }),
@@ -855,6 +858,8 @@ const responses = {
       publisherBlocker: text.optional(),
       separateDecisions: z.boolean().optional(),
       reusableConsent: z.boolean().optional(),
+      automationRequestId: id.optional(),
+      newPower: z.array(text).optional(),
       consentRequest: z.enum(['requested', 'declined']).nullable().optional(),
       routing: z
         .object({

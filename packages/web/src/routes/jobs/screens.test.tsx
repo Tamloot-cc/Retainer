@@ -385,7 +385,10 @@ it('names a waiting version’s changes and how many it applies to', async () =>
     }),
   );
   vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
-  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
+  vi.spyOn(api, 'jobs').mockResolvedValue({
+    items: [job('dana', { timer: { at: iso(12), reason: 'No answer to the first reminder' } })],
+    nextCursor: null,
+  });
   show(<JobPlanPage />);
   const strip = await screen.findByRole('region', { name: 'Changes to approve' });
   expect(
@@ -509,7 +512,7 @@ it.each([
   { canGrant: false, granted: false },
   { canGrant: true, granted: true },
 ])(
-  'approves a version only with account access ($canGrant, $granted)',
+  'shows a version read-only regardless of account access ($canGrant, $granted)',
   async ({ canGrant, granted }) => {
     router.params = { planId: 'clinic' };
     router.search = { version: 'clinic-v2' };
@@ -526,24 +529,10 @@ it.each([
     const consent = vi.spyOn(api, 'consentJobPlanVersion').mockResolvedValue(version);
     const approve = vi.spyOn(api, 'approveJobPlanVersion').mockResolvedValue(version);
     show(<JobPlanPage />);
-    const button = await screen.findByRole('button', {
-      name: canGrant && !granted ? 'Allow account access and approve' : 'Approve version',
-    });
-    if (!canGrant && !granted) {
-      expect(button.hasAttribute('disabled')).toBe(true);
-      expect(screen.getByText('Waiting for account access from Ada')).toBeTruthy();
-      fireEvent.click(button);
-      expect(approve).not.toHaveBeenCalled();
-      expect(consent).not.toHaveBeenCalled();
-      return;
-    }
-    fireEvent.click(button);
-    await waitFor(() => expect(approve).toHaveBeenCalledWith('clinic', 'clinic-v2', 'clinic-v1'));
-    if (granted) expect(consent).not.toHaveBeenCalled();
-    else {
-      expect(consent).toHaveBeenCalledWith('clinic', 'clinic-v2', 'reviewed');
-      expect(consent).toHaveBeenCalledBefore(approve);
-    }
+    await screen.findByLabelText('Version 2');
+    expect(screen.queryByRole('button', { name: /approve|allow account access/i })).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+    expect(consent).not.toHaveBeenCalled();
   },
 );
 

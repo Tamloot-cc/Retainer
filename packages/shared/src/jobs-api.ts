@@ -449,6 +449,8 @@ export type JobDraftReview = JobDraftStatus & {
   publisherBlocker?: string;
   separateDecisions?: boolean;
   reusableConsent?: boolean;
+  automationRequestId?: string;
+  newPower?: string[];
   consentRequest?: 'requested' | 'declined' | null;
   routing?: {
     kind: JobEditRouting['kind'];
@@ -542,6 +544,7 @@ export type JobPlanVersion = Omit<
   approvedAt: string | null;
   /** The name of who approved the version, when the approval recorded one. */
   approvedBy?: string | null;
+  note?: string | null;
   withdrawnAt: string | null;
 };
 

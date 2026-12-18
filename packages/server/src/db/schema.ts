@@ -3440,6 +3440,8 @@ export const agentSessions = pgTable(
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
     personId: uuid('person_id'),
+    automationPlanIds: uuid('automation_plan_ids').array().notNull().default([]),
+    automationVoiceIds: uuid('automation_voice_ids').array().notNull().default([]),
     title: text('title').notNull().default(''),
     status: text('status').notNull().default('open'),
     /** The pinned tool definitions, in order, as the runtime builds them. */
@@ -4571,6 +4573,7 @@ export const voiceAgents = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
     name: text('name').notNull(),
     activeVersionId: uuid('active_version_id'),
     pauseReason: text('pause_reason'),
@@ -4600,6 +4603,7 @@ export const voiceAgentVersions = pgTable(
     workspaceId: workspaceId(),
     agentId: uuid('agent_id').notNull(),
     definition: jsonb('definition').notNull(),
+    note: text('note'),
     contracts: jsonb('contracts').notNull().default({}),
     publishedBy: jsonb('published_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
@@ -5088,6 +5092,7 @@ export const jobPlans = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
     kind: text('kind').notNull(),
     status: text('status').notNull().default('draft'),
     ownerUserId: uuid('owner_user_id'),
@@ -5160,6 +5165,7 @@ export const jobPlanVersions = pgTable(
     /** `stopWhen` and `sendGapHours` (jobs-upgrade §10). */
     rules: jsonb('rules').$type<JobPlanRules>(),
     validation: jsonb('validation').notNull().default({ status: 'pending' }),
+    note: text('note'),
     consentedBy: uuid('consented_by'),
     consentDigest: text('consent_digest'),
     consentScope: jsonb('consent_scope'),
@@ -5282,6 +5288,12 @@ export const automationRequests = pgTable(
     target: jsonb('target'),
     expectedRevision: text('expected_revision'),
     control: jsonb('control'),
+    note: text('note'),
+    undo: jsonb('undo'),
+    unattendedWindowId: uuid('unattended_window_id'),
+    journey: boolean('journey').notNull().default(false),
+    undoneAt: timestamptz('undone_at'),
+    chatId: uuid('chat_id'),
     controlPlanId: uuid('control_plan_id'),
     jobSetup: jsonb('job_setup'),
     voiceDraftId: uuid('voice_draft_id'),

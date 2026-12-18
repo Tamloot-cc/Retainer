@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Actor, CustomerModel, VoiceAgentDefinition } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
+import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -10,6 +11,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
+import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import {
   blockInboundTrigger,
@@ -363,7 +365,9 @@ export class VoiceAgents {
   read(caller: Caller, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const agent = await loadAgent(tx, id);
-      const versions = await tx<VersionRow[]>`select id,definition,contracts,published_by,created_at
+      const versions = await tx<
+        VersionRow[]
+      >`select id,definition,contracts,published_by,created_at,note
         from voice_agent_versions where agent_id = ${id} order by created_at desc,id desc`;
       const proposals = await tx<
         ProposalRow[]
@@ -391,6 +395,13 @@ export class VoiceAgents {
             .filter((proposal) => this.canReadProposal(caller, proposal))
             .map(async (proposal) => ({
               id: proposal.id,
+              automationRequestId: (
+                await tx<
+                  { id: string }[]
+                >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
+                  and a.voice_receipt->>'revision'=${proposal.id} and a.cancelled_at is null
+                  and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))} limit 1`
+              )[0]?.id,
               definition: proposal.definition,
               proposed_by: proposal.proposed_by,
               base_version_id: proposal.base_version_id,
@@ -441,7 +452,13 @@ export class VoiceAgents {
     );
   }
 
-  private async publicationCandidate(tx: Tx, caller: Caller, id: string, proposalId: string) {
+  private async publicationCandidate(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    authoring = false,
+  ) {
     await lockJobConfiguration(tx, caller.workspaceId, true);
     const agent = await loadAgent(tx, id, true);
     if (agent.pause_reason === 'archived')
@@ -451,7 +468,11 @@ export class VoiceAgents {
           expected_impact, access_requested_by, account_decisions
         from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
     if (!proposal) throw notFound('voice agent proposal');
-    if (!this.canReadProposal(caller, proposal)) throw notFound('voice agent proposal');
+    if (
+      !this.canReadProposal(caller, proposal) &&
+      !(authoring && proposal.proposed_by.id === caller.actor.id)
+    )
+      throw notFound('voice agent proposal');
     return { agent, proposal };
   }
 
@@ -462,10 +483,153 @@ export class VoiceAgents {
     proposalId: string,
     allowAccess?: string,
     reviewImpact?: string,
+    note?: string | null,
   ) {
     requireDecision(caller);
-    const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
-    if (!caller.scopes.includes('admin') && proposal.proposed_by.id !== caller.actor.id)
+    return this.commitPublication(tx, caller, id, proposalId, { allowAccess, reviewImpact, note });
+  }
+
+  /** The portable authoring service has already admitted the member and locked configuration. */
+  async applyAutomationVoice(
+    tx: Tx,
+    caller: Caller,
+    memberId: string,
+    definition: VoiceAgentDefinition,
+    target: VoiceEditTarget | undefined,
+    unattended = false,
+    note?: string,
+  ) {
+    if (!target?.expectedVersionId && !unattended) return;
+    const previous = target?.expectedVersionId
+      ? await loadCustomerVersion(tx, target.expectedVersionId)
+      : undefined;
+    const review = await this.accessFor(tx, caller.workspaceId, definition, target?.id);
+    if (
+      review.declined.length ||
+      Object.values(review.contracts.owners).some((owner) => owner.id !== memberId)
+    )
+      return;
+    if (!unattended) {
+      if (!previous || !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, previous)))
+        return;
+      const current = previous.definition;
+      const same = (a: unknown, b: unknown) => requestHash(a ?? null) === requestHash(b ?? null);
+      const subset = (before: string[], after: string[]) =>
+        after.every((item) => before.includes(item));
+      const power = (action: VoiceAgentDefinition['actions'][number]) => {
+        const { description: _description, ...rest } = action;
+        return rest;
+      };
+      if (
+        definition.actions.some(
+          (action) => !current.actions.some((prior) => same(power(action), power(prior))),
+        ) ||
+        !subset(current.records.match, definition.records.match) ||
+        !subset(current.records.links, definition.records.links) ||
+        !subset(current.records.brief, definition.records.brief) ||
+        current.event !== definition.event ||
+        !same(current.handOver, definition.handOver) ||
+        definition.voice.maxSeconds > current.voice.maxSeconds ||
+        definition.voice.silenceSeconds > current.voice.silenceSeconds ||
+        (definition.voice.record && !current.voice.record) ||
+        (!!definition.voice.outboundGreeting && !current.voice.outboundGreeting) ||
+        !same(
+          Object.values(previous.contracts.owners).map((owner) => [
+            owner.id,
+            owner.sourceAccountId,
+            owner.installationId,
+          ]),
+          Object.values(review.contracts.owners).map((owner) => [
+            owner.id,
+            owner.sourceAccountId,
+            owner.installationId,
+          ]),
+        )
+      )
+        return;
+    }
+    const saved = await this.propose(tx, caller, definition, target);
+    const exact = await this.accessFor(tx, caller.workspaceId, definition, saved.id);
+    const { versionId } = await this.commitPublication(tx, caller, saved.id, saved.updatedAt, {
+      allowAccess: exact.scope,
+      reviewImpact: target?.expectedImpact,
+      authoringMember: memberId,
+      note,
+    });
+    return { ...saved, versionId };
+  }
+
+  private async hasVoiceAccountAccess(tx: Tx, workspace: string, version: VersionRow) {
+    for (const owner of Object.values(version.contracts.owners)) {
+      if (!owner.consentId || !(await customerOwnerConnection(tx, workspace, owner))) return false;
+    }
+    return true;
+  }
+
+  async undoAutomationVoice(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    versionId: string | null,
+    status: string,
+  ) {
+    if (!versionId) throw notFound('published Voice version');
+    const agent = await loadAgent(tx, id, true);
+    if (agent.active_version_id !== versionId) {
+      const version = await loadCustomerVersion(tx, versionId);
+      const review = await this.accessFor(tx, caller.workspaceId, version.definition, id);
+      const live = agent.active_version_id
+        ? await loadCustomerVersion(tx, agent.active_version_id)
+        : undefined;
+      if (
+        !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, version)) ||
+        (live && !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, live))) ||
+        !sameVoiceAccountUse(version, {
+          definition: version.definition,
+          contracts: review.contracts,
+        })
+      )
+        throw new AppError(
+          409,
+          'voice_access_changed',
+          'The previous Voice account authorization is no longer available.',
+        );
+      await tx`update voice_agents set active_version_id=${versionId},name=${version.definition.name} where id=${id}`;
+    }
+    await tx`update voice_agents set pause_reason=${status === 'active' ? null : status},updated_at=clock_timestamp() where id=${id}`;
+  }
+
+  private async commitPublication(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    {
+      allowAccess,
+      reviewImpact,
+      authoringMember,
+      ownerDecision = false,
+      note,
+    }: {
+      allowAccess?: string;
+      reviewImpact?: string;
+      authoringMember?: string;
+      ownerDecision?: boolean;
+      note?: string | null;
+    },
+  ) {
+    const { agent, proposal } = await this.publicationCandidate(
+      tx,
+      caller,
+      id,
+      proposalId,
+      !!authoringMember,
+    );
+    if (
+      !ownerDecision &&
+      !caller.scopes.includes('admin') &&
+      proposal.proposed_by.id !== caller.actor.id
+    )
       throw forbidden('The publisher must open the reviewed draft.');
     if (proposal.published_version_id) return { versionId: proposal.published_version_id };
     if (agent.active_version_id && !proposal.expected_impact && !reviewImpact)
@@ -501,14 +665,20 @@ export class VoiceAgents {
     if (review.declined.length)
       throw new AppError(409, 'voice_access_declined', 'An account owner declined this use.');
     if (review.missing.length) {
-      if (review.missing.some(({ id }) => id !== caller.userId) || allowAccess !== review.scope)
+      if (
+        review.missing.some(({ id }) => id !== (authoringMember ?? caller.userId)) ||
+        allowAccess !== review.scope
+      )
         throw new AppError(
           409,
           'voice_consent_required',
           'Confirm access to the private account before publishing.',
         );
-      await this.recordAccess(tx, proposal.id, caller.actor, review, true);
-      contracts.access = { ...contracts.access, [caller.userId as string]: proposal.id };
+      await this.recordAccess(tx, proposal.id, caller.actor, review, true, authoringMember);
+      contracts.access = {
+        ...contracts.access,
+        [(authoringMember ?? caller.userId) as string]: proposal.id,
+      };
     }
     for (const owner of Object.values(contracts.owners)) {
       const consentId = contracts.access[owner.id];
@@ -517,9 +687,9 @@ export class VoiceAgents {
       owner.inboundLines = review.impact?.lines.map(({ id }) => id) ?? [];
     }
     const [version] = await tx<{ id: string }[]>`
-        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
+        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by,note)
         values (${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
-         ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)}) returning id`;
+         ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)},${note ?? null}) returning id`;
     if (!version) throw new Error('Voice agent version insertion returned no id');
     await tx`update voice_agents set active_version_id = ${version.id},
         name = ${proposal.definition.name}, pause_reason = case when pause_reason is not null then 'admin' end,
@@ -806,6 +976,7 @@ export class VoiceAgents {
     actor: Actor,
     review: Pick<AccountDecision, 'scope' | 'use' | 'maxSeconds'>,
     allowed: boolean,
+    memberId = actor.id,
   ) {
     const decision = {
       actor,
@@ -816,11 +987,18 @@ export class VoiceAgents {
       at: new Date().toISOString(),
     };
     await tx`update voice_agent_proposals
-      set account_decisions=account_decisions || jsonb_build_object(${actor.id}::text,${tx.json(decision)}::jsonb)
+      set account_decisions=account_decisions || jsonb_build_object(${memberId}::text,${tx.json(decision)}::jsonb)
       where id=${proposal}`;
+    return decision;
   }
 
-  async requestAccessInTransaction(tx: Tx, caller: Caller, id: string, proposalId: string) {
+  async requestAccessInTransaction(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    digest?: string,
+  ) {
     requireDecision(caller);
     const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
     if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
@@ -833,6 +1011,15 @@ export class VoiceAgents {
         'voice_access_not_required',
         'There is no outstanding request for another owner.',
       );
+    if (review.missing.some((owner) => owner.id === caller.userId)) {
+      if (digest !== review.scope)
+        throw new AppError(
+          409,
+          'voice_consent_required',
+          'Confirm access to your own account before requesting access from another member.',
+        );
+      await this.recordAccess(tx, proposal.id, caller.actor, review, true);
+    }
     await tx`update voice_agent_proposals set access_requested_by=coalesce(access_requested_by,${tx.json(caller.actor)})
       where id=${proposalId}`;
     return { status: 'requested' };
@@ -840,6 +1027,9 @@ export class VoiceAgents {
 
   decideAccess(caller: Caller, id: string, proposalId: string, scope: string, allow: boolean) {
     return this.decision(caller, false, async (tx) => {
+      const [request] = await tx<{ owner_id: string }[]>`select owner_id from automation_requests
+        where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId} and journey and cancelled_at is null`;
+      if (request) await lockJobMember(tx, caller.workspaceId, request.owner_id);
       const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
       if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
         throw new AppError(409, 'build_target_changed', 'Open the current Voice review.');
@@ -863,14 +1053,42 @@ export class VoiceAgents {
         !review.missing.some((owner) => owner.id === member)
       )
         throw forbidden('Only the requested account owner can decide on the exact Voice review.');
-      await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
+      const decision = await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
+      if (allow) {
+        const [journey] = await tx<
+          { owner_id: string; note: string | null }[]
+        >`select owner_id,note from automation_requests
+          where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and journey and cancelled_at is null`;
+        if (journey) {
+          const publisher = await liveJobMember(tx, caller.workspaceId, journey.owner_id);
+          if (!publisher || publisher.role === 'viewer')
+            throw forbidden('The publisher no longer has write access.');
+          const updated = {
+            ...proposal,
+            account_decisions: { ...proposal.account_decisions, [member]: decision },
+          };
+          const remaining = await this.accessFor(
+            tx,
+            caller.workspaceId,
+            proposal.definition,
+            id,
+            updated,
+          );
+          if (!remaining.missing.length && !remaining.declined.length) {
+            await this.commitPublication(tx, caller, id, proposalId, {
+              ownerDecision: true,
+              note: journey.note,
+            });
+          }
+        }
+      }
       return { allowed: allow };
     });
   }
 
-  requestAccess(caller: Caller, id: string, proposalId: string) {
+  requestAccess(caller: Caller, id: string, proposalId: string, digest?: string) {
     return this.decision(caller, false, (tx) =>
-      this.requestAccessInTransaction(tx, caller, id, proposalId),
+      this.requestAccessInTransaction(tx, caller, id, proposalId, digest),
     );
   }
 

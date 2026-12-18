@@ -296,15 +296,16 @@ export const commandGroups = [
       [
         'automation prepare',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation. Open the returned browser review to decide.',
+        'Workspace · elevation. Applies safe changes; new power needs a decision.',
         'automation prepare --file setup.json --idempotency-key setup-1',
       ],
       [
         'automation change',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation. Review impact and confirm in Retainer.',
+        'Workspace · elevation. Applies reversible changes immediately.',
         'automation change --file change.json --idempotency-key remove-follow-up-1',
       ],
+      ['automation undo', '<request-id>', 'Workspace · elevation', 'automation undo <request-id>'],
       [
         'automation status',
         '<request-id>',

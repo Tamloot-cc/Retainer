@@ -12,6 +12,7 @@ import {
   RetainerApiError,
 } from '@retainer/sdk';
 import {
+  type AutomationStatus,
   automationChangeInput,
   automationFilter,
   automationPrepareInput,
@@ -662,6 +663,15 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     url: string,
     extra: Omit<RemoteScreen, 'screen' | 'target'> = {},
   ) => (options.remote ? remoteUrl(api, options, { screen, target, ...extra }) : url);
+  /** The status, or with --remote, the status with an emailed link to its decision. */
+  const automationResult = async (result: AutomationStatus) => {
+    if (!result.needsDecision || !options.remote) return wrap(result);
+    const url = await remoteUrl(api, options, {
+      screen: 'automation decide',
+      target: result.requestId,
+    });
+    return wrap({ ...result, needsDecision: { ...result.needsDecision, url } });
+  };
   /** The preview itself, or with --remote, the preview and the emailed link to review it. */
   const previewOrLink = async (preview: object, screen: RemoteScreen) => {
     if (!options.remote) return done(preview);
@@ -895,8 +905,11 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     }
     case 'automation capabilities':
       return wrap(await api.automationCapabilities());
-    case 'automation status':
-      return wrap(await api.getAutomationStatus(first()));
+    case 'automation undo':
+      return wrap(await api.undoAutomationChange(first()));
+    case 'automation status': {
+      return automationResult(await api.getAutomationStatus(first()));
+    }
     case 'automation change':
     case 'automation prepare':
     case 'automation preview': {
@@ -905,10 +918,20 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       if (flag !== undefined && input.idempotencyKey !== undefined && input.idempotencyKey !== flag)
         throw new Usage('Use the same idempotency key in the file and flag.');
       const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
-      if (command === 'automation change')
-        return wrap(await api.requestAutomationChange(automationChangeInput.parse(payload)));
-      if (command === 'automation prepare')
-        return wrap(await api.prepareAutomation(automationPrepareInput.parse(payload)));
+      if (command === 'automation change' || command === 'automation prepare') {
+        let result =
+          command === 'automation change'
+            ? await api.requestAutomationChange(automationChangeInput.parse(payload))
+            : await api.prepareAutomation(automationPrepareInput.parse(payload));
+        if (options.remote || unattended) {
+          const deadline = Date.now() + 60_000;
+          while (result.steps.some((step) => step.state === 'checking') && Date.now() < deadline) {
+            await delay(1000);
+            result = await api.getAutomationStatus(result.requestId);
+          }
+        }
+        return automationResult(result);
+      }
       return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
     }
     case 'jobs':

@@ -2396,7 +2396,10 @@ it('retains paused jobs on scoped removal, discards captured work and answers on
     { id: string }[]
   >`select id from jobs where plan_id=${follow.planId}`;
   const pause = await changeFollowUp(world, 'pause');
-  await pause.automations.decideChange(world.owner, pause.review.requestId, pause.decision);
+  expect(pause.review).toMatchObject({
+    applied: true,
+    change: { state: 'applied', receipt: { state: 'paused' } },
+  });
   await (await inboundCall(world, other)).finish();
   await world.jobs.sources.process(world.workspaceId);
   const spanning = await inboundCall(world, other);
@@ -2454,8 +2457,9 @@ it('refreshes removal when a previously empty category gains work and fences cla
   await world.person('Dana', dana);
   const follow = await receptionistFollowUp(world);
   await follow.enable();
+  const inFlight = await inboundCall(world);
   const first = await changeFollowUp(world, 'remove_follow_up');
-  await (await inboundCall(world)).finish();
+  await inFlight.finish();
   await world.jobs.sources.process(world.workspaceId);
   await world.jobs.sources.process(world.workspaceId);
   await expect(
@@ -2542,17 +2546,20 @@ it('blocks scoped Voice retirement when another member has dependent work and re
     expect.objectContaining({ code: 'voice_lines_attached' }),
   );
   const voiceOnly = await getChange('pause');
-  expect(voiceOnly.change?.impact.channels).toEqual(['phone']);
+  expect(voiceOnly).toMatchObject({ applied: true, change: { impact: { channels: ['phone'] } } });
   await db.owner`update customer_numbers set whatsapp=true where id=${world.numberId}`;
-  await expect(
-    automation.decideChange(world.owner, voiceOnly.requestId, {
-      decision: 'approve',
-      impact: required(voiceOnly.change).digest,
-      expectedRevision: voiceOnly.revision,
-      idempotencyKey: randomUUID(),
-    }),
-  ).rejects.toMatchObject({ code: 'automation_impact_changed' });
-  expect((await getChange('pause')).change?.impact.channels).toEqual(['phone', 'text']);
+  const paused = await automation.detail(world.owner, 'rest', { target });
+  const resumed = await automation.requestChange(world.owner, 'rest', {
+    target,
+    component: { kind: 'voice_agent' },
+    action: 'resume',
+    expectedRevision: paused.revision,
+    idempotencyKey: randomUUID(),
+  });
+  expect(resumed).toMatchObject({
+    applied: true,
+    change: { impact: { channels: ['phone', 'text'] } },
+  });
   const call = await inboundCall(world);
   await call.finish();
   const person = await world.person('Hidden caller', '+12025550197');
@@ -2568,13 +2575,7 @@ it('blocks scoped Voice retirement when another member has dependent work and re
   expect(pending.change?.impact.channels).not.toContain('outbound');
   await db.owner`delete from job_plans where id=${hidden.planId}`;
   const archive = await getChange('archive');
-  expect(archive.change?.state).toBe('pending');
-  await automation.decideChange(world.owner, archive.requestId, {
-    decision: 'approve',
-    impact: required(archive.change).digest,
-    expectedRevision: archive.revision,
-    idempotencyKey: randomUUID(),
-  });
+  expect(archive).toMatchObject({ applied: true, change: { state: 'applied' } });
   const deletion = await getChange('delete');
   expect(deletion.change?.impact.blockers).toContainEqual(
     expect.objectContaining({ code: 'voice_history_retained' }),
@@ -2609,14 +2610,7 @@ it('purges an eligible private plan through the web runtime and erases only mode
     target,
     idempotencyKey: randomUUID(),
   });
-  expect(
-    await automation.decideChange(world.owner, archive.requestId, {
-      decision: 'approve',
-      impact: required(archive.change).digest,
-      expectedRevision: archive.revision,
-      idempotencyKey: randomUUID(),
-    }),
-  ).toMatchObject({ state: 'archived' });
+  expect(archive).toMatchObject({ applied: true, change: { receipt: { state: 'archived' } } });
   const detail = await automation.detail(world.owner, 'rest', { target });
   expect(detail.controls?.map(({ action }) => action)).toEqual(['delete']);
   const review = await automation.requestChange(world.owner, 'rest', {
@@ -2640,6 +2634,25 @@ it('purges an eligible private plan through the web runtime and erases only mode
   expect(
     await db.owner`select id from records where workspace_id=${workspace} and id=${person}`,
   ).toEqual([{ id: person }]);
+});
+
+it('archives an unpublished Voice without offering an undo that cannot restore a version', async () => {
+  const world = await clinicWorkspace();
+  const id = randomUUID();
+  await db.owner`insert into voice_agents(id,workspace_id,name) values(${id},${world.workspaceId},'Unpublished reception')`;
+  const automation = automationControls(world);
+  const target = { kind: 'voice_agent', id } as const;
+  const detail = await automation.detail(world.owner, 'rest', { target });
+  const archived = await automation.requestChange(world.owner, 'rest', {
+    ...required(detail.controls?.find(({ action }) => action === 'archive')),
+    target,
+    idempotencyKey: randomUUID(),
+  });
+  expect(archived.applied).toBe(true);
+  expect(archived.undo).toBeUndefined();
+  expect(await db.owner`select pause_reason from voice_agents where id=${id}`).toEqual([
+    { pause_reason: 'archived' },
+  ]);
 });
 
 it('deletes an unused Voice and its drafts while keeping its detached number', async () => {

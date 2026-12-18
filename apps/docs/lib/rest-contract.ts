@@ -1435,11 +1435,11 @@ endpoint({
   method: 'post',
   path: '/v1/automations/prepare',
   operationId: 'prepare-automation',
-  summary: 'Prepare an exact automation review',
+  summary: 'Prepare or apply an automation',
   security: jobAuthorSecurity,
   access: 'write',
   description:
-    'Creates or continues a durable typed request. Retry a lost response using the original idempotencyKey and identical body. A browser review controls customer-facing activation.',
+    'Creates or continues a typed request. No-new-power changes apply after validation. New power needs the returned decision. Retry with the original idempotencyKey and identical body.',
   response: { status: 202, schema: ref('AutomationStatus') },
 });
 endpoint({
@@ -1447,11 +1447,11 @@ endpoint({
   method: 'post',
   path: '/v1/automations/changes',
   operationId: 'request-automation-change',
-  summary: 'Prepare a scoped automation change',
+  summary: 'Apply a scoped automation change',
   security: jobAuthorSecurity,
   access: 'write',
   description:
-    'Reviews exactly one component and returns its impact and browser review. Preparing a request does not change live work.',
+    'Reversible changes apply immediately and return an undo reference when available. Permanent deletion and discarding captured work require an exact decision.',
   response: { status: 202, schema: ref('AutomationStatus') },
 });
 endpoint({
@@ -1465,6 +1465,18 @@ endpoint({
   description:
     'Requires a signed-in member in the browser and the exact reviewed impact and choices. An identical retry returns its durable receipt.',
   response: { schema: ref('AutomationChangeReceipt') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/undo',
+  operationId: 'undo-automation-change',
+  summary: 'Undo an applied automation change',
+  security: jobAuthorSecurity,
+  access: 'write',
+  description:
+    'Restores the preceding version or configuration when still current. Completed effects remain. An identical retry is safe.',
+  response: { schema: ref('AutomationUndoResult') },
 });
 endpoint({
   tag: 'Jobs',
