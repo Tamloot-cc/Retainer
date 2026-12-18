@@ -88,6 +88,8 @@ const draft: JobDraftReview = {
   canApprove: true,
   canActivate: false,
   canPreview: false,
+  canDecline: true,
+  canUndo: false,
 };
 
 const capabilities = {
@@ -200,17 +202,16 @@ it('turns a first version on from Details, then says so with a way to pause it',
   expect(pause).toHaveBeenCalledWith(planId, versionId);
 });
 
-it('declines by withdrawing the version when no request stands behind it', async () => {
+it('declines the draft it shows', async () => {
   const review = { ...draft };
-  const withdraw = vi.spyOn(api, 'withdrawJobPlanVersion').mockImplementation(async () => {
-    Object.assign(review, { state: 'withdrawn' });
-    return {} as never;
+  const withdraw = vi.spyOn(api, 'declineJobDraft').mockImplementation(async () => {
+    Object.assign(review, { state: 'withdrawn', canDecline: false });
   });
   showPage(review);
   vi.mocked(api.jobDraftReview).mockImplementation(async () => ({ ...review }));
   fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
   expect(await screen.findByText('Declined. Nothing changed.')).toBeTruthy();
-  expect(withdraw).toHaveBeenCalledWith(planId, versionId);
+  expect(withdraw).toHaveBeenCalledWith(draft.draftId);
   expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
 });
 

@@ -2214,6 +2214,10 @@ export class RetainerClient {
       input,
     );
   }
+  /** Declines a draft nobody has decided yet. What is live stays as it is. */
+  declineJobDraft(draftId: string) {
+    return this.post<void>(`/v1/job-drafts/${encodeURIComponent(draftId)}/decline`, {});
+  }
   decideJobDraftAccess(draftId: string, action: 'request' | 'decline') {
     return this.post<{ status: string }>(`/v1/job-drafts/${encodeURIComponent(draftId)}/access`, {
       action,
@@ -2573,14 +2577,17 @@ export class RetainerClient {
     );
   }
   answerAgentQuestion(id: string, answer: { text?: string; option?: string }) {
-    return this.post<{ id: string; status: 'answered' }>(
+    return this.post<{ id: string; status: 'answered'; answerId: string }>(
       `/v1/review/requests/${encodeURIComponent(id)}/answer`,
       answer,
     );
   }
-  /** Takes back an answer, while the job has not read it. The question opens again. */
-  withdrawAgentAnswer(id: string) {
-    return this.send<void>('DELETE', `/v1/review/requests/${encodeURIComponent(id)}/answer`);
+  /** Takes back one answer, while the job has not read it. The question opens again. */
+  withdrawAgentAnswer(id: string, answerId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/review/requests/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}`,
+    );
   }
   workspaceTimeZone(signal?: AbortSignal) {
     return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);

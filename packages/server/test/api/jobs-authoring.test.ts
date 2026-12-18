@@ -2565,6 +2565,113 @@ it('allows an admin to decide an Editor’s shared draft without exposing the Ed
   ]);
 });
 
+it('declines only the draft it names, while nobody has decided it', async () => {
+  const f = await fixture();
+  const prepare = (body: Record<string, unknown>) =>
+    json<AutomationStatus>(
+      f.browser(
+        '/v1/automations/prepare',
+        { idempotencyKey: randomUUID(), candidate: { kind: 'shared', version }, ...body },
+        f.named.cookie,
+      ),
+      202,
+    );
+  const reference = ({ steps: [step] }: AutomationStatus) => {
+    if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing draft');
+    return {
+      draftId: step.draftId,
+      versionId: step.revisionId,
+      planId: step.ref.id,
+      reviewPath: '',
+      validation: { status: 'pending' },
+    } satisfies JobDraftReference;
+  };
+  const decline = (draft: JobDraftReference, cookie = f.admin.cookie) =>
+    f.browser(`/v1/job-drafts/${draft.draftId}/decline`, {}, cookie);
+  const publish = (draft: JobDraftReference) =>
+    f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {});
+
+  // A card left open on the first draft can't decline the one that replaced it.
+  const first = await prepare({ intent: 'create' });
+  const next = await prepare({
+    intent: 'continue',
+    step: 'job',
+    requestId: first.requestId,
+    expectedRevision: first.revision,
+  });
+  expect(reference(next).draftId).not.toBe(reference(first).draftId);
+  await json(decline(reference(first), f.named.cookie), 409);
+  const draft = reference(next);
+  await validate(f, draft);
+  expect(await review(f, draft)).toMatchObject({ canDecline: true, canUndo: false });
+  expect((await decline(draft)).status).toBe(204);
+  expect(await review(f, draft)).toMatchObject({ state: 'withdrawn', canDecline: false });
+  expect(
+    await db.owner`select cancelled_at is not null as cancelled from automation_requests where id=${first.requestId}`,
+  ).toEqual([{ cancelled: true }]);
+  await json(publish(draft), 409);
+
+  // Whoever comes second loses, and a live version never goes off by a decline.
+  for (let round = 0; round < 4; round++) {
+    const raced = reference(await prepare({ intent: 'create' }));
+    await validate(f, raced);
+    const order = [() => publish(raced), () => decline(raced)];
+    if (round % 2) order.reverse();
+    const results = await Promise.all(order.map((run) => run()));
+    const [published, declined] = round % 2 ? results.reverse() : results;
+    const [plan] = await db.owner<
+      { active_version_id: string | null }[]
+    >`select active_version_id from job_plans where id=${raced.planId}`;
+    expect([published?.status, declined?.status]).toEqual(
+      plan?.active_version_id ? [200, 409] : [409, 204],
+    );
+  }
+});
+
+it('offers Undo only to the person whose request an admin applied', async () => {
+  const f = await fixture();
+  const prepare = (body: Record<string, unknown>) =>
+    json<AutomationStatus>(
+      f.browser(
+        '/v1/automations/prepare',
+        { idempotencyKey: randomUUID(), ...body },
+        f.named.cookie,
+      ),
+      202,
+    );
+  const publish = async ({ steps: [step] }: AutomationStatus) => {
+    if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing draft');
+    const draft = {
+      draftId: step.draftId,
+      versionId: step.revisionId,
+      planId: step.ref.id,
+      reviewPath: '',
+      validation: { status: 'pending' },
+    } satisfies JobDraftReference;
+    await validate(f, draft);
+    await json(f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {}));
+    return draft;
+  };
+  const { planId } = await publish(
+    await prepare({ intent: 'create', candidate: { kind: 'shared', version } }),
+  );
+  const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${planId}`));
+  const edit = await publish(
+    await prepare({
+      intent: 'edit',
+      target: { kind: 'plan', id: planId },
+      component: { kind: 'plan' },
+      expectedRevision: detail.revision,
+      candidate: {
+        kind: 'shared',
+        version: { ...version, limits: { ...version.limits, maxRuns: 9 } },
+      },
+    }),
+  );
+  expect(await review(f, edit)).toMatchObject({ state: 'approved', canUndo: false });
+  expect(await review(f, edit, f.named.cookie)).toMatchObject({ canUndo: true });
+});
+
 it('exposes an Editor’s kept Voice proposal to an admin through the shared decision audience', async () => {
   const f = await fixture();
   const [event] = await db.owner<{ id: string }[]>`select universal_id as id from object_types

@@ -50,8 +50,15 @@ function useBulkReview(planId: string, reviewId: string) {
     onSuccess: () => client.invalidateQueries({ queryKey: reviewKey }),
   });
   const version = plan.data?.versions.find(({ id }) => id === approval.data?.versionId);
+  // What each job can do is read from its version, so nothing starts without it.
+  const unread = approval.data && !version;
   const pending =
     confirm.isPending || decline.isPending || approval.isFetching || review.isFetching;
+  const declineButton = (
+    <Button touch disabled={pending} onClick={() => decline.mutate()}>
+      Decline
+    </Button>
+  );
   // What stands in for the decision until there is one to make, or once there is none.
   const instead = review.error ? (
     <QueryError
@@ -81,7 +88,18 @@ function useBulkReview(planId: string, reviewId: string) {
       retry={() => void approval.refetch()}
       retrying={approval.isFetching}
     />
-  ) : !approval.data ? (
+  ) : unread && !plan.isPending ? (
+    <div className="flex flex-col items-start gap-3">
+      <QueryError
+        error={plan.error ?? new Error('Its version is no longer available.')}
+        title="Couldn’t load what these jobs can do"
+        retry={() => void plan.refetch()}
+        retrying={plan.isFetching}
+      />
+      {decline.error ? <Notice error>{decline.error.message}</Notice> : null}
+      {declineButton}
+    </div>
+  ) : !approval.data || unread ? (
     <Loading>Preparing the jobs…</Loading>
   ) : null;
   return {
@@ -92,11 +110,7 @@ function useBulkReview(planId: string, reviewId: string) {
     instead,
     error: confirm.error ?? decline.error,
     decide: (evidence: PreparedJobBatch) => ({
-      decline: (
-        <Button touch disabled={pending} onClick={() => decline.mutate()}>
-          Decline
-        </Button>
-      ),
+      decline: declineButton,
       start: (
         <Decide disabled={pending} onClick={() => confirm.mutate(evidence.approvalProof)}>
           {startJobsLabel(evidence.records.length)}

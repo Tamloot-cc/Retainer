@@ -326,7 +326,7 @@ Categories (existing `tab` URL values remain compatible):
 6. **Questions** (`jobQuestions`, when Jobs are available). What a job asked a
    person. Its options are buttons, and **Answer in your own words** opens a
    box. The answer goes to the job's next run; until that run reads it, **Undo**
-   takes it back (`DELETE /v1/review/requests/:id/answer`). The job's page and
+   takes that answer back (`DELETE /v1/review/requests/:id/answers/:answerId`). The job's page and
    the direct link, `/app/review/questions/:id`, show the same card.
 
 ### 5.3 Object list — `/app/o/:object`

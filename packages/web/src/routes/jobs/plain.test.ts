@@ -486,9 +486,18 @@ describe('the one-automation page in words', () => {
         { ...version, grantCeiling: { ...grant, records: [find, read] } },
         { ...words, live: 0 },
       ),
-    ).toBe('Changes its steps, which the plan code shows.');
+    ).toBe('Changes its settings.');
+    const still = { ...words, live: 0 };
+    const coded = { ...version, source: 'a' };
+    expect(versionChangeText(coded, { ...coded, source: 'b' }, still)).toBe(
+      'Changes its steps, which the plan code shows.',
+    );
+    expect(versionChangeText(coded, { ...coded, description: 'New' }, still)).toBe(
+      'Changes its description.',
+    );
+    expect(versionChangeText(coded, coded, { ...still, startRules: true })).toBe('');
     expect(versionChangeText(version, { ...version }, { ...words, live: 1 })).toBe(
-      'Changes its steps, which the plan code shows. Applies to the 1 patient in progress at its next look.',
+      'Changes its settings. Applies to the 1 patient in progress at its next look.',
     );
   });
 

@@ -276,7 +276,7 @@ it('answers a question on the job without navigating to the inbox', async () => 
   };
   const answer = vi
     .spyOn(api, 'answerAgentQuestion')
-    .mockResolvedValue({ id: 'q', status: 'answered' });
+    .mockResolvedValue({ id: 'q', status: 'answered', answerId: 'receipt' });
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
   vi.spyOn(api, 'job').mockImplementation(async () => ({
     ...question.job,
@@ -317,7 +317,7 @@ it('answers a question on the job without navigating to the inbox', async () => 
   });
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(await screen.findByText('Which day?')).toBeTruthy();
-  expect(undo).toHaveBeenCalledWith('q');
+  expect(undo).toHaveBeenCalledWith('q', 'receipt');
   // Own words open a box in place.
   fireEvent.click(screen.getByRole('button', { name: 'Answer in your own words' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {

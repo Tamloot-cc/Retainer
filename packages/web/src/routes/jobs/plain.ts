@@ -770,7 +770,18 @@ const powers = ({ triggerMember, ...grant }: JobGrantCeiling) => ({
 export function versionChangeText(
   active: JobPlanVersion,
   draft: JobPlanVersion,
-  { noun, focus, live }: { noun: string | null; focus: FocusWords; live: number },
+  {
+    noun,
+    focus,
+    live,
+    startRules = false,
+  }: {
+    noun: string | null;
+    focus: FocusWords;
+    live: number;
+    /** Its start rules change too, which the caller says. */
+    startRules?: boolean;
+  },
 ): string {
   const what = plural(noun ?? 'message');
   const changes: string[] = [];
@@ -804,7 +815,12 @@ export function versionChangeText(
   const shown = changes.slice(0, 2);
   if (changes.length > 2)
     shown.push(`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
-  if (!shown.length) shown.push('Changes its steps, which the plan code shows.');
+  if (!shown.length) {
+    if (active.source && draft.source && active.source !== draft.source)
+      shown.push('Changes its steps, which the plan code shows.');
+    else if (active.description !== draft.description) shown.push('Changes its description.');
+    else if (!startRules) shown.push('Changes its settings.');
+  }
   if (live)
     shown.push(
       `Applies to the ${countFocus(focus, live)} in progress at ${live === 1 ? 'its' : 'their'} next look.`,

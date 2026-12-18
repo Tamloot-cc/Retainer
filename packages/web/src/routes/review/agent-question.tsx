@@ -43,7 +43,7 @@ export function AgentQuestionCard({
     onSuccess: onAnswered,
   });
   const undo = useMutation({
-    mutationFn: () => api.withdrawAgentAnswer(item.id),
+    mutationFn: (answerId: string) => api.withdrawAgentAnswer(item.id, answerId),
     onSuccess: () => {
       answer.reset();
       undo.reset();
@@ -72,7 +72,11 @@ export function AgentQuestionCard({
         undo={
           tooLate
             ? undefined
-            : { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
+            : {
+                run: () => undo.mutate(answer.data.answerId),
+                pending: undo.isPending,
+                error: undo.error,
+              }
         }
         after={
           !inline && item.job ? (

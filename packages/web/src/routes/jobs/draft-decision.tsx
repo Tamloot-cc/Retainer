@@ -2,7 +2,7 @@ import type { JobDraftReview, JobPlanVersion, JobTriggerSource } from '@retainer
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
-import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Notice, Radio } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { Decide, DoneStrip, linkClass, Strip } from './decision.js';
@@ -180,18 +180,7 @@ export function useDraftDecision(
     onSettled: refresh,
   });
   const decline = useMutation({
-    mutationFn: async () => {
-      const requestId = draft.automationRequestId;
-      const status = requestId ? await api.getAutomationStatus(requestId) : undefined;
-      if (requestId && status?.ownerId === session.actor.id)
-        await api.prepareAutomation({
-          intent: 'cancel',
-          requestId,
-          expectedRevision: status.revision,
-          idempotencyKey: crypto.randomUUID(),
-        });
-      else await api.withdrawJobPlanVersion(draft.planId, version.id);
-    },
+    mutationFn: () => api.declineJobDraft(draftId),
     onSettled: refresh,
   });
 
@@ -199,10 +188,6 @@ export function useDraftDecision(
   const proof = draft.canStart && !jobId && !prepared.error ? prepared.data : undefined;
   const busy =
     begin.isPending || publish.isPending || access.isPending || decline.isPending || blocked;
-  const canDecline =
-    pending &&
-    canMutate(session) &&
-    (canMutate(session, 'admin') || draft.member.id === session.actor.id);
   const account = version.grantCeiling.tools.length || grant ? draft.member.name : null;
   const matches = useMatchCount(
     draft.planId,
@@ -216,7 +201,7 @@ export function useDraftDecision(
       Open automation
     </Link>
   );
-  const declineButton = canDecline ? (
+  const declineButton = draft.canDecline ? (
     <Button touch disabled={busy} onClick={() => decline.mutate()}>
       Decline
     </Button>
@@ -268,7 +253,7 @@ export function useDraftDecision(
       <DoneStrip
         after={plan}
         undo={
-          publish.isSuccess && draft.baseVersionId && requestId
+          publish.isSuccess && draft.baseVersionId && requestId && draft.canUndo
             ? { run: () => undo.mutate(requestId), pending: undo.isPending, error: undo.error }
             : publish.isSuccess && !draft.baseVersionId
               ? {
@@ -367,6 +352,7 @@ export function useDraftDecision(
               noun: sendNoun(version.grantCeiling),
               focus,
               live: draft.liveJobs ?? 0,
+              startRules: replace,
             }),
             replace ? 'New start rules replace the current ones.' : '',
           ]

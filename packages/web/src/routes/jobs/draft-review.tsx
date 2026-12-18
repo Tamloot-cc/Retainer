@@ -63,10 +63,8 @@ export function JobDraftReviewPage() {
 
 function DraftPage({ draft }: { draft: JobDraftReview }) {
   const decision = useDraftDecision(draft);
-  const { version, start } = draft;
-  const { objects, focus, starts, rows, changes, badge } = decision;
-  const shared = draft.kind === 'shared';
-  const timing = jobTimingCopy();
+  const { version } = draft;
+  const { objects, focus, rows, changes, badge } = decision;
   return (
     <Page
       breadcrumbs={
@@ -97,37 +95,48 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
             {version.description}
           </p>
         ) : null}
-        {shared ? (
-          <StartsGroup
-            planId={draft.planId}
-            starts={starts}
-            objects={objects}
-            count={decision.pending}
-          >
-            {draft.baseVersionId && draft.routing?.kind !== 'replace' && decision.pending
-              ? 'This change keeps the current start rules.'
-              : null}
-          </StartsGroup>
-        ) : start ? (
-          <Group title="When it starts">
-            <Fact label={start.input.startAt ? timing.timing : timing.start}>
-              {start.input.startAt ? <JobStartWindow startAt={start.input.startAt} /> : timing.now}
-            </Fact>
-            {start.input.focusRecordId ? (
-              <Fact label="Works on">
-                <Link className={linkClass} to="/r/$id" params={{ id: start.input.focusRecordId }}>
-                  <bdi>{start.focusLabel ?? 'Untitled record'}</bdi>
-                </Link>
-              </Fact>
-            ) : null}
-            <InputFacts input={start.input.input} />
-          </Group>
-        ) : null}
+        <DraftStarts draft={draft} decision={decision} />
         <VersionGroups rows={rows} changes={changes} />
         {draft.canPreview && decision.pending ? <DryRun version={version} focus={focus} /> : null}
         <PlanCode source={version.source} />
       </div>
     </Page>
+  );
+}
+
+/** When a draft starts: an automation's rules, or a one-off's time, record and answers. */
+export function DraftStarts({
+  draft,
+  decision: { starts, objects, pending, replace },
+}: {
+  draft: JobDraftReview;
+  decision: ReturnType<typeof useDraftDecision>;
+}) {
+  const { start } = draft;
+  const timing = jobTimingCopy();
+  if (draft.kind === 'shared')
+    return (
+      <StartsGroup planId={draft.planId} starts={starts} objects={objects} count={pending}>
+        {draft.baseVersionId && !replace && pending
+          ? 'This change keeps the current start rules.'
+          : null}
+      </StartsGroup>
+    );
+  if (!start) return null;
+  return (
+    <Group title="When it starts">
+      <Fact label={start.input.startAt ? timing.timing : timing.start}>
+        {start.input.startAt ? <JobStartWindow startAt={start.input.startAt} /> : timing.now}
+      </Fact>
+      {start.input.focusRecordId ? (
+        <Fact label="Works on">
+          <Link className={linkClass} to="/r/$id" params={{ id: start.input.focusRecordId }}>
+            <bdi>{start.focusLabel ?? 'Untitled record'}</bdi>
+          </Link>
+        </Fact>
+      ) : null}
+      <InputFacts input={start.input.input} />
+    </Group>
   );
 }
 
@@ -326,6 +335,15 @@ function DraftDecisionCard({
   const text = starting
     ? `${start?.input.startAt ? 'Runs once.' : 'Runs once, now.'} ${version.description ?? version.goal}`
     : decision.text;
+  const newStarts = draft.proposals.some(({ triggerId }) => !triggerId);
+  const lines = (...keys: string[]) =>
+    decision.rows.filter(({ key }) => keys.includes(key)).flatMap((row) => row.lines);
+  // The question already says what a new automation sends.
+  const can = [
+    ...(grant.records.length ? [recordsText(grant, objects, focus)] : []),
+    ...(sendNoun(grant) && (oneOff || draft.baseVersionId) ? lines('messages') : []),
+    ...lines('calendar', 'uses'),
+  ];
   const acts = decision.rows.find(({ key }) => key === 'acts')?.lines[0];
   const copy = automationCopy();
   const canDry = pending && draft.canPreview && !decision.jobId;
@@ -374,7 +392,7 @@ function DraftDecisionCard({
                     },
                   ]
                 : []),
-              ...(!oneOff && !draft.baseVersionId && starts.length
+              ...(!oneOff && (!draft.baseVersionId || newStarts) && starts.length
                 ? [
                     {
                       label: 'Starts',
@@ -387,9 +405,8 @@ function DraftDecisionCard({
                   ]
                 : []),
               ...(acts ? [{ label: 'Uses', value: acts }] : []),
-              ...(grant.records.length
-                ? [{ label: 'Can do', value: recordsText(grant, objects, focus) }]
-                : []),
+              ...(oneOff ? inputRows(start?.input.input) : []),
+              ...(can.length ? [{ label: 'Can do', value: can.join(' ') }] : []),
               {
                 label: oneOff ? 'Limits' : line ? 'Each call' : `Each ${focus.one}`,
                 value: shortLimitsText(version.limits, sendNoun(grant)),

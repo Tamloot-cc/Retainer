@@ -4,18 +4,21 @@ import type {
   JobPlan,
   JobPlanDetail,
   JobPlanStats,
+  JobPlanVersion,
   JobView,
   SchemaDescription,
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
+import { JobBulkReviewPage } from './bulk-review.js';
+import { StoredJobDraftCard } from './draft-review.js';
 import { focusWords } from './plain.js';
 import { JobPlanPage } from './plan.js';
 import { usePlanControls } from './plan-controls.js';
@@ -592,6 +595,8 @@ it('shows a proposed version’s changes, applies them in place and offers the w
     canApprove: true,
     canActivate: false,
     canPreview: false,
+    canDecline: true,
+    canUndo: false,
   } as unknown as JobDraftReview;
   let active = first.id;
   vi.spyOn(api, 'jobPlan').mockImplementation(async () =>
@@ -601,7 +606,7 @@ it('shows a proposed version’s changes, applies them in place and offers the w
   vi.spyOn(api, 'publishJobDraft').mockImplementation(async () => {
     active = second.id;
     second.approvedAt = iso(0);
-    Object.assign(review, { state: 'approved', activeVersionId: second.id });
+    Object.assign(review, { state: 'approved', activeVersionId: second.id, canUndo: true });
     return {} as never;
   });
   const undo = vi.spyOn(api, 'undoAutomationChange').mockResolvedValue({} as never);
@@ -670,6 +675,99 @@ it('asks to start several jobs by name, and closes the question on Decline', asy
   fireEvent.click(strip.getByRole('button', { name: 'Decline' }));
   expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
   expect(decline).toHaveBeenCalledWith('clinic', 'review');
+});
+
+it('starts nothing while what the jobs can do is unread, and can still decline', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { bulkReview: 'review' };
+  vi.spyOn(api, 'jobPlan').mockRejectedValue(new Error('Connection lost'));
+  vi.spyOn(api, 'jobBulkReview').mockResolvedValue({
+    planId: 'clinic',
+    reviewId: 'review',
+    input: { expectedVersionId: 'clinic-v1', recordIds: ['a'], input: {} },
+    expiresAt: iso(2),
+    status: 'pending',
+    receipt: null,
+  } as unknown as JobBulkReview);
+  vi.spyOn(api, 'prepareJobBulkStart').mockResolvedValue({
+    versionId: 'clinic-v1',
+    approvalProof: 'proof',
+    records: [{ requestedId: 'a', id: 'a', label: 'Lior' }],
+  } as never);
+  vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
+  show(<JobBulkReviewPage planId="clinic" reviewId="review" />);
+  expect(await screen.findByText('Couldn’t load what these jobs can do')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+  expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
+});
+
+it('shows the new start rule wherever an edit can be applied', async () => {
+  const first = { ...detail().versions[0], source: 'same' } as JobPlanVersion;
+  const second = {
+    ...first,
+    id: 'clinic-v2',
+    number: 2,
+    approvedAt: null,
+    reviewDraftId: 'draft-2',
+  } as JobPlanVersion;
+  const rule = (id: string, cron: string) => ({
+    id,
+    mode: 'start' as const,
+    status: 'enabled' as const,
+    source: { kind: 'schedule' as const, cron },
+  });
+  const triggers = [rule('weekly', '0 9 * * 1')];
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({ activeVersionId: first.id, versions: [first, second], triggers }),
+  );
+  vi.spyOn(api, 'jobDraftReview').mockResolvedValue({
+    draftId: 'draft-2',
+    planId: 'clinic',
+    versionId: second.id,
+    validation: { status: 'valid' },
+    state: 'pending',
+    kind: 'shared',
+    version: second,
+    baseVersionId: first.id,
+    activeVersionId: first.id,
+    stale: false,
+    member: { id: 'ada', name: 'Ada' },
+    accounts: [],
+    start: null,
+    startedJobId: null,
+    triggers,
+    proposals: [
+      {
+        index: 0,
+        input: { mode: 'start', source: { kind: 'schedule', cron: '0 * * * *' } },
+        triggerId: null,
+      },
+    ],
+    routing: {
+      kind: 'replace',
+      pending: 'drain',
+      work: { captured: 0, sweeps: 0, lateCalls: 0, unread: false },
+    },
+    canStart: false,
+    canApprove: true,
+    canActivate: false,
+    canPreview: false,
+    canDecline: true,
+    canUndo: false,
+  } as unknown as JobDraftReview);
+  router.params = { planId: 'clinic' };
+  router.search = { version: second.id };
+  show(<JobPlanPage />);
+  const starts = within(await screen.findByRole('region', { name: 'When it starts' }));
+  expect(starts.getByText(/Every hour/)).toBeTruthy();
+  expect(starts.queryByText(/Mon at 9:00/)).toBeNull();
+  // The code is the same, so nothing claims its steps changed.
+  expect(await screen.findByText('New start rules replace the current ones.')).toBeTruthy();
+  cleanup();
+  show(<StoredJobDraftCard draftId="draft-2" />);
+  const label = await screen.findByText('Starts', { selector: 'dt' });
+  expect(label.nextElementSibling?.textContent).toContain('Every hour');
 });
 
 it('runs an approved schedule with no inputs in one click, retaining its key across a retry', async () => {

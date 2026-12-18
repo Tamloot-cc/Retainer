@@ -12,7 +12,7 @@ import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { linkClass, StatusLine, Strip } from './decision.js';
 import { DraftStrip, useDraftDecision } from './draft-decision.js';
-import { DraftError, DryRun, useDraft } from './draft-review.js';
+import { DraftError, DraftStarts, DryRun, useDraft } from './draft-review.js';
 import { PlanCode, VersionGroups } from './how.js';
 import { useJobWords } from './model.js';
 import { focusWords, planFocus, versionOrigin, versionRows } from './plain.js';
@@ -75,6 +75,7 @@ function DecidableVersion({ draft, ...props }: Shared & { draft: JobDraftReview 
       badge={decision.pending ? decision.badge : undefined}
       changes={decision.changes}
       decision={<DraftStrip decision={decision} />}
+      starts={decision.pending ? <DraftStarts draft={draft} decision={decision} /> : undefined}
     />
   );
 }
@@ -87,10 +88,13 @@ function VersionLayout({
   badge,
   changes,
   decision,
+  starts,
 }: Shared & {
   badge?: { tone: Status['tone']; label: string } | undefined;
   changes?: Parameters<typeof VersionGroups>[0]['changes'];
   decision?: ReactNode;
+  /** When it would start, while that is still to be decided. */
+  starts?: ReactNode;
 }) {
   const { session } = useWorkspace();
   const navigate = useNavigate();
@@ -248,9 +252,10 @@ function VersionLayout({
             {version.description}
           </p>
         ) : null}
-        {overview && plan.triggers.length ? (
-          <JobTriggers planId={plan.id} triggers={plan.triggers} />
-        ) : null}
+        {starts ??
+          (overview && plan.triggers.length ? (
+            <JobTriggers planId={plan.id} triggers={plan.triggers} />
+          ) : null)}
         <VersionGroups
           rows={versionRows(version, { objects, tools, focus })}
           changes={changes}

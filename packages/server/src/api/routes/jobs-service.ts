@@ -192,6 +192,7 @@ export function createJobsApi(
       const version = await service.publishDraft(caller, id, input);
       return { versionId: version.id };
     },
+    declineDraft: (caller, id) => service.declineDraft(caller, id),
     decideDraftAccess: (caller, id, action) => service.decideDraftAccess(caller, id, action),
     restoreVersion: (caller, plan, version, base, key) =>
       service.restoreVersion(caller, plan, version, base, key),
@@ -352,7 +353,7 @@ export function createJobsApi(
         id,
         input.option ? { option: input.option } : { text: input.text ?? '' },
       ),
-    withdrawAnswer: (caller, id) => service.withdrawAnswer(caller, id),
+    withdrawAnswer: (caller, id, receipt) => service.withdrawAnswer(caller, id, receipt),
     withdrawNote: (caller, job, receipt) => service.withdrawNote(caller, job, receipt),
     stop: async (caller, job) => {
       await service.stop(caller, job);

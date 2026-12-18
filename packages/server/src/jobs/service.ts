@@ -1044,7 +1044,10 @@ export class Jobs {
       const publicationRules = await jobPublicationRules(tx, workspaceId, plan.id, draft);
       const scope =
         named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
-      const [journey] = await tx<{ id: string; can_decide: boolean }[]>`select a.id,
+      const [journey] = await tx<
+        { id: string; can_decide: boolean; can_undo: boolean }[]
+      >`select a.id,
+        (a.owner_id=${identity.userId} and a.undo is not null and a.undone_at is null) as can_undo,
         ${automationDecisionAudience(tx, identity.userId, identity.admin)} as can_decide
         from automation_requests a where a.workspace_id=${workspaceId}
         and a.job_draft_id=${draft.id} and a.journey and a.cancelled_at is null`;
@@ -1087,6 +1090,12 @@ export class Jobs {
         ...(publisherBlocker && { publisherBlocker }),
         reusableConsent: reusable,
         ...(journey?.can_decide && { automationRequestId: journey.id }),
+        // Only the person who asked for a change can undo it.
+        canUndo: !!journey?.can_undo && identity.canWrite,
+        canDecline:
+          status.state === 'pending' &&
+          identity.canWrite &&
+          this.canDeclineDraft(draft, plan.kind, identity),
         ...(journey &&
           previous && {
             newPower: [
@@ -1442,6 +1451,37 @@ export class Jobs {
       where workspace_id=${workspace} and id=${version.id} and withdrawn_at is null and consent_withdrawn_at is null
       returning id`;
     if (!saved) throw staleVersion();
+  }
+
+  /** Declines a draft nobody has decided yet. Nothing that is live changes. */
+  async declineDraft(caller: Caller, draftId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const workspace = caller.workspaceId;
+      await lockJobConfiguration(tx, workspace, true);
+      const draft = await findJobDraft(tx, workspace, { id: draftId });
+      if (!draft) throw notFound('job draft');
+      const plan = await this.plan(tx, caller, draft.plan_id, false, identity.userId);
+      if (!this.canDeclineDraft(draft, plan.kind, identity)) throw notFound('job draft');
+      if (jobDraftState(draft) !== 'pending')
+        throw conflict('job_draft_decided', 'This was already decided or replaced.');
+      await tx`update job_drafts set cancelled_at=clock_timestamp()
+        where workspace_id=${workspace} and id=${draft.id}`;
+      await tx`update job_plan_versions set withdrawn_at=clock_timestamp(),
+        withdrawn_by=${tx.json(jsonValue(caller.actor))}
+        where workspace_id=${workspace} and id=${draft.version_id} and approved_at is null`;
+      await tx`update automation_requests set cancelled_at=clock_timestamp(),
+        revision=${randomUUID()},updated_at=clock_timestamp()
+        where workspace_id=${workspace} and job_draft_id=${draft.id} and cancelled_at is null`;
+    });
+  }
+
+  private canDeclineDraft(
+    draft: JobDraftRow,
+    kind: string,
+    identity: { userId: string; admin: boolean },
+  ) {
+    return draft.member_id === identity.userId || (kind === 'shared' && identity.admin);
   }
 
   async decideDraftAccess(caller: Caller, draftId: string, action: 'request' | 'decline') {
@@ -3337,8 +3377,8 @@ export class Jobs {
     });
   }
 
-  /** Takes back an answer and asks the question again, while no run has read the answer. */
-  async withdrawAnswer(caller: Caller, questionId: string) {
+  /** Takes back one answer and asks the question again, while no run has read the answer. */
+  async withdrawAnswer(caller: Caller, questionId: string, receiptId: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.human(tx, caller, 'write');
       const [question] = await tx<
@@ -3351,6 +3391,7 @@ export class Jobs {
         and job_id=${job.id} and closed_at is null and id<>${questionId}`;
       if (other) throw deliveryRead();
       await withdrawJobDelivery(tx, caller.workspaceId, job, {
+        id: requireUuid.parse(receiptId),
         sourceId: questionId,
         kind: 'answer',
         scope: job.id,

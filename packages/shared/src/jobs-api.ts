@@ -461,6 +461,8 @@ export type JobDraftReview = JobDraftStatus & {
   canApprove: boolean;
   canActivate: boolean;
   canPreview: boolean;
+  canDecline: boolean;
+  canUndo: boolean;
 };
 
 export type JobCapabilities = {

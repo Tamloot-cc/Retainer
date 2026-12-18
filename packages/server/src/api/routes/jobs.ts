@@ -101,6 +101,7 @@ export interface JobsApi {
     id: string,
     input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined },
   ): Promise<{ versionId: string }>;
+  declineDraft(caller: Caller, draftId: string): Promise<void>;
   decideDraftAccess(
     caller: Caller,
     id: string,
@@ -225,8 +226,8 @@ export interface JobsApi {
     caller: Caller,
     questionId: string,
     answer: z.infer<typeof jobAnswerSchema>,
-  ): Promise<unknown>;
-  withdrawAnswer(caller: Caller, questionId: string): Promise<void>;
+  ): Promise<{ id: string }>;
+  withdrawAnswer(caller: Caller, questionId: string, receiptId: string): Promise<void>;
   withdrawNote(caller: Caller, jobId: string, receiptId: string): Promise<void>;
   retryAction(
     caller: Caller,
@@ -242,11 +243,11 @@ export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const caller = c.get('caller');
     const id = idParam(c);
     const input = await readBody(c, jobAnswerSchema, maxDeliveryBody);
-    await jobs.answer(caller, id, input);
-    return c.json({ id, status: 'answered' as const });
+    const receipt = await jobs.answer(caller, id, input);
+    return c.json({ id, status: 'answered' as const, answerId: receipt.id });
   });
-  app.delete('/review/requests/:id/answer', requireScope('write'), async (c) => {
-    await jobs.withdrawAnswer(c.get('caller'), idParam(c));
+  app.delete('/review/requests/:id/answers/:answerId', requireScope('write'), async (c) => {
+    await jobs.withdrawAnswer(c.get('caller'), idParam(c), idParam(c, 'answerId'));
     return c.body(null, 204);
   });
 }
@@ -356,6 +357,11 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       maxDeliveryBody,
     );
     return c.json(await jobs.publishDraft(c.get('caller'), idParam(c, 'draftId'), input));
+  });
+  app.post('/job-drafts/:draftId/decline', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    await jobs.declineDraft(c.get('caller'), idParam(c, 'draftId'));
+    return c.body(null, 204);
   });
   app.post('/job-drafts/:draftId/access', requireScope('write'), async (c) => {
     const { action } = await readBody(
