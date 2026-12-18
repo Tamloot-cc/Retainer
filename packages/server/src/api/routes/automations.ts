@@ -65,6 +65,9 @@ export function automationRoutes(
     c.header('Cache-Control', 'no-store');
     return c.json(await service.prepare(c.get('caller'), 'rest', input), 202);
   });
+  app.post('/automations/requests/:id/undo', requireScope('write'), async (c) =>
+    c.json(await service.undo(c.get('caller'), 'rest', idParam(c))),
+  );
   app.post('/automations/requests/:id/preview', requireScope('write'), async (c) => {
     const input = await readBody(c, automationPreviewInput, 64 * 1024);
     c.header('Cache-Control', 'no-store');

@@ -49,6 +49,7 @@ import {
   VIEW_LEVELS,
   VIEW_SHORTCUT,
 } from '../ui/view-level.js';
+import { canStart } from './agent/chats-search.js';
 import {
   type RecentCommand,
   readRecentCommands,
@@ -254,6 +255,13 @@ function PaletteContents({
           create: o,
         }))
     : [];
+  if (canStart('automation', session))
+    actions.unshift({
+      id: 'new-automation',
+      title: 'New automation',
+      icon: <Plus size={17} />,
+      run: () => void navigate({ to: '/chat', search: { new: 'automation' } }),
+    });
   // The View control's levels, for everyone (agent view spec §3).
   const viewActions: Item[] = VIEW_LEVELS.filter((level) => level !== view.level).map((level) => {
     const Icon = VIEW_ICONS[level];

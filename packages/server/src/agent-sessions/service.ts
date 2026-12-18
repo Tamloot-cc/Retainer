@@ -65,7 +65,7 @@ import type { Sql } from '../db/client.js';
 import { admitStaff, staffAccessLost, staffIdentity, staffOwner } from '../db/platform-admin.js';
 import type { WorkspaceSettings } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockMemberShared, type Tx } from '../db/tx.js';
-import { AppError, notFound } from '../errors.js';
+import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
@@ -272,6 +272,37 @@ export class AgentSessions {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await admitStaff(tx, caller);
       const row = await this.insertChat(tx, caller, owned, caller.staff ? 'web' : client);
+      return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
+    });
+  }
+
+  async automationChat(caller: Caller, planId: string) {
+    const owned = this.owner(caller);
+    if (
+      !owned.personId ||
+      caller.staff ||
+      caller.person?.check.kind !== 'session' ||
+      !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
+    )
+      throw forbidden('An editor must open the automation chat.');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const [plan] = await tx<
+        { chat_id: string | null; kind: string; owner_user_id: string | null }[]
+      >`
+        select chat_id,kind,owner_user_id from job_plans where workspace_id=${caller.workspaceId} and id=${planId} for update`;
+      if (!plan || plan.kind !== 'shared') throw notFound('automation');
+      if (plan.chat_id) {
+        const [chat] = await tx<
+          SessionRow[]
+        >`select * from agent_sessions where id=${plan.chat_id} and status='open'`;
+        if (chat) {
+          if (chat.owner !== owned.owner)
+            throw forbidden('This automation’s chat belongs to another member.');
+          return { id: chat.id, title: chat.title, createdAt: chat.created_at.toISOString() };
+        }
+      }
+      const row = await this.insertChat(tx, caller, owned, 'web');
+      await tx`update job_plans set chat_id=${row.id} where workspace_id=${caller.workspaceId} and id=${planId}`;
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
   }
@@ -785,13 +816,23 @@ export class AgentSessions {
     const [workspace] = await tx<{ name: string; settings: WorkspaceSettings }[]>`
       select name, settings from workspaces where id = ${session.workspace_id}`;
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
-    if (!first && session.last_date === date.day) return [];
-    if (!first) return [datePart(date)];
+    const plans = await tx<
+      { id: string; name: string; note: string | null }[]
+    >`select p.id,v.name,v.note from job_plans p
+      left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+      where p.workspace_id=${session.workspace_id} and p.chat_id=${session.id}`;
+    const automationContext = plans.map(
+      (plan) =>
+        `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
+    );
+    if (!first && session.last_date === date.day) return automationContext;
+    if (!first) return [datePart(date), ...automationContext];
     const tools = session.tools as { name: string }[];
     const schema = await getSchema(tx, session.workspace_id);
     const names = (ids: string[]) =>
       ids.map((id) => schema.objectsById.get(id)?.name).filter((name): name is string => !!name);
     return [
+      ...automationContext,
       chatContext({
         ownerName:
           caller.person?.name ?? caller.actor.name?.replace(/^Retainer agent for /, '') ?? '',

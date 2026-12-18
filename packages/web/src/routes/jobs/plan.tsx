@@ -1,21 +1,21 @@
 import type { JobPlanDetail, JobPlanVersion } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { Button, Loading, Notice, Page, SelectMenu, Stack } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { useStartChat } from '../agent/use-start-chat.js';
+import { ChatThread } from '../agent/chat.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { QueryError } from '../state.js';
-import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
+import { JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
-import { StoredJobDraftCard } from './draft-review.js';
 import { jobsKey, useJobWords } from './model.js';
 import { focusWords, rulesText, sendNoun } from './plain.js';
-import { JobVersionControls, usePlanControls } from './plan-controls.js';
+import { usePlanControls } from './plan-controls.js';
 import { PlanOverview } from './plan-overview.js';
 import { JobPreview } from './preview.js';
 import { PlanStatusBadge } from './state.js';
@@ -41,12 +41,29 @@ export function JobPlanPage() {
   });
   const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const navigate = useNavigate();
-  const edit = useStartChat();
+  const [chatId, setChatId] = useState<string>();
+  const edit = useMutation({
+    mutationFn: () => api.automationChat(planId),
+    onSuccess: (chat) => setChatId(chat.id),
+  });
   const restore = useMutation({
-    mutationFn: ({ version, base }: { version: string; base: string }) =>
-      api.restoreJobPlanVersion(planId, version, base, crypto.randomUUID()),
-    onSuccess: (draft) =>
-      void navigate({ to: '/jobs/drafts/$draftId', params: { draftId: draft.draftId } }),
+    mutationFn: async ({ version }: { version: string; base: string }) => {
+      const target = { kind: 'plan', id: planId } as const;
+      const detail = await api.getAutomation(target);
+      return api.prepareAutomation({
+        intent: 'restore',
+        target,
+        expectedRevision: detail.revision,
+        versionId: version,
+        idempotencyKey: crypto.randomUUID(),
+        note: 'Restored a previous version',
+      });
+    },
+    onSuccess: (result) =>
+      void navigate({
+        to: '/automations/decide/$requestId',
+        params: { requestId: result.requestId },
+      }),
   });
   const base =
     plan?.kind === 'shared' &&
@@ -55,7 +72,7 @@ export function JobPlanPage() {
     !bulkReview &&
     !selectedVersion &&
     session.agentAvailable
-      ? plan.activeVersionId
+      ? true
       : null;
   const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
   const active = versions.find((v) => v.id === plan?.activeVersionId);
@@ -101,19 +118,18 @@ export function JobPlanPage() {
       title={title}
       {...(!bulkReview && description ? { description } : {})}
       actions={
-        base ? (
-          <EditWithAgent
-            pending={edit.isPending}
-            onEdit={() =>
-              edit.mutate(
-                `Help me edit the Jobs plan ${planId}, based on active version ${base}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
-              )
-            }
-          />
-        ) : null
+        base ? <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} /> : null
       }
     >
       <Stack>
+        {chatId && (
+          <aside className="fixed inset-y-0 end-0 z-40 w-full bg-background border-s border-border md:w-[420px]">
+            <Button touch onClick={() => setChatId(undefined)}>
+              Close chat
+            </Button>
+            <ChatThread id={chatId} panelTitle={title} />
+          </aside>
+        )}
         {restore.error && <Notice error>{restore.error.message}</Notice>}
         {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
         {plan?.operatorPauses?.map((pause) => (
@@ -258,40 +274,16 @@ function versionStatus(version: JobPlanVersion, plan: JobPlanDetail) {
   return 'Draft';
 }
 
-function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPlanVersion }) {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const queryKey = jobsKey(session.workspace.id);
+function VersionReview({ version }: { plan: JobPlanDetail; version: JobPlanVersion }) {
   const { objects } = useJobWords();
-  const approve = useMutation({
-    mutationFn: () =>
-      approveWithConsent(plan.id, version, () =>
-        api.approveJobPlanVersion(plan.id, version.id, plan.activeVersionId),
-      ),
-    onSettled: () => client.invalidateQueries({ queryKey }),
-  });
-  const consent = useMutation({
-    mutationFn: (digest: string) => api.consentJobPlanVersion(plan.id, version.id, digest),
-    onSettled: () => client.invalidateQueries({ queryKey }),
-  });
   const valid = version.validation.status === 'valid';
-  const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
-  const active = plan.activeVersionId === version.id;
   const grant = version.consent;
-  const withConsent = canGrantConsent(grant);
-  const canApprove = ready && plan.kind === 'shared' && canMutate(session, 'admin');
-  const error = approve.error ?? consent.error;
   const noun = sendNoun(version.grantCeiling);
-  const status =
-    ready && grant && !grant.granted && !grant.canGrant
-      ? `Waiting for account access from ${grant.member}`
-      : version.withdrawnAt
-        ? 'Withdrawn'
-        : version.validation.status === 'pending'
-          ? 'Checking the plan…'
-          : undefined;
-  if (version.reviewDraftId && ready && plan.kind === 'shared')
-    return <StoredJobDraftCard draftId={version.reviewDraftId} standalone />;
+  const status = version.withdrawnAt
+    ? 'Withdrawn'
+    : version.validation.status === 'pending'
+      ? 'Checking the plan…'
+      : undefined;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
       {!valid && !!version.validation.problems?.length && (
@@ -319,48 +311,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
           limits: version.limits,
           sendNoun: noun,
         }}
-        error={error?.message}
         status={status}
-        actions={
-          <>
-            {ready && !canApprove && withConsent ? (
-              <Button
-                disabled={consent.isPending || consent.isSuccess}
-                onClick={() => consent.mutate(grant.bindingDigest)}
-              >
-                Consent to use my account
-              </Button>
-            ) : null}
-            {canApprove ? (
-              <Button
-                variant="primary"
-                disabled={
-                  approve.isPending ||
-                  approve.isSuccess ||
-                  (!!grant && !grant.granted && !grant.canGrant)
-                }
-                onClick={() => approve.mutate()}
-              >
-                {approve.isPending ? 'Approving…' : approveLabel(withConsent)}
-              </Button>
-            ) : null}
-            {approve.isSuccess && active && (
-              <Link
-                className="underline"
-                to="/jobs/plans/$planId"
-                params={{ planId: plan.id }}
-                search={{}}
-              >
-                View plan
-              </Link>
-            )}
-            <JobVersionControls
-              version={version}
-              canEdit={plan.canEdit === true}
-              activeWhilePaused={active && plan.status === 'paused'}
-            />
-          </>
-        }
       />
     </section>
   );

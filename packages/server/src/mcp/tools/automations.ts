@@ -63,7 +63,7 @@ export function registerAutomationTools(
     'prepare_automation',
     {
       description:
-        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. A Voice create can save a jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. A browser decision is required before live work changes.',
+        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. A Voice create can save a jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. No-new-power edits apply after validation; check status until it returns applied or needsDecision. New power requires a person’s decision. Include a short note explaining the change.',
       inputSchema: z.strictObject({ request: automationPrepareInput }),
       annotations: prepare,
     },
@@ -73,11 +73,21 @@ export function registerAutomationTools(
     'request_automation_change',
     {
       description:
-        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Return the impact and browser review link. Preparing the review changes no live work.',
+        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Reversible changes apply directly. Permanent deletion and discarding held work require a person’s decision.',
       inputSchema: automationChangeInput,
       annotations: prepare,
     },
     (input) => run(caller, 'write', () => service.requestChange(caller, surface, input)),
+  );
+  server.registerTool(
+    'undo_automation_change',
+    {
+      description:
+        'Undo a reversible applied automation change using its request ID. Completed effects cannot be undone.',
+      inputSchema: automationStatusInput,
+      annotations: prepare,
+    },
+    ({ requestId }) => run(caller, 'write', () => service.undo(caller, surface, requestId)),
   );
   server.registerTool(
     'preview_automation',

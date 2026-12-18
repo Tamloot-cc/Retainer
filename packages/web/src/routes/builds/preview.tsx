@@ -123,6 +123,7 @@ export function BuildPreview({
   chatId,
   standalone = false,
   historical = false,
+  journey = false,
 }: {
   draftId: string;
   feature?: FeatureBuildKind;
@@ -130,6 +131,7 @@ export function BuildPreview({
   chatId?: string;
   standalone?: boolean;
   historical?: boolean;
+  journey?: boolean;
 }) {
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
@@ -254,13 +256,19 @@ export function BuildPreview({
                   >
                     {keep.isPending
                       ? 'Saving…'
-                      : otherOwners.length
-                        ? 'Request access'
-                        : ownAccess
-                          ? 'Allow access and publish'
+                      : journey
+                        ? otherOwners.length
+                          ? `Ask ${otherOwners.map((owner) => owner.name).join(', ')} for access`
                           : data.target
-                            ? 'Publish changes'
-                            : 'Publish'}
+                            ? 'Apply changes'
+                            : 'Turn on'
+                        : otherOwners.length
+                          ? 'Request access'
+                          : ownAccess
+                            ? 'Allow access and publish'
+                            : data.target
+                              ? 'Publish changes'
+                              : 'Publish'}
                   </Button>
                 )
               : actions.map((action) => (

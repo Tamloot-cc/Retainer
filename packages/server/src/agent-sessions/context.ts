@@ -60,7 +60,7 @@ export function chatContext(input: {
     `- ${datePart(input.date)}`,
     ...(input.automations
       ? [
-          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and present the browser review. Only say a review is ready after validation passes.',
+          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and report applied changes in a sentence, with undo. Poll status while validation is pending. New power needs the decision card. Include a short note explaining changes.',
         ]
       : input.jobs
         ? [
@@ -73,8 +73,8 @@ export function chatContext(input: {
             ? '- Resume from the saved request ID and exact revision. Use preview_automation for previews.'
             : '- Find plans with list_job_plans and open the edit base with get_job_plan_for_edit.',
           input.client === 'cli'
-            ? '- Include the returned browser review link in your reply. The person uses Retainer to approve or Start.'
-            : '- Retainer renders the exact review inline for the person to approve or Start.',
+            ? '- Relay the applied result or named person and decision link in a sentence.'
+            : '- Retainer renders the decision card inline when new power is needed.',
         ]
       : []),
     ...(input.jobBatchReview && input.client === 'web'

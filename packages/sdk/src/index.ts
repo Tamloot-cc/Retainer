@@ -858,6 +858,14 @@ export class RetainerClient {
     );
   }
 
+  undoAutomationChange(id: string, signal?: AbortSignal) {
+    return this.post<{ applied: true; summary: string }>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/undo`,
+      {},
+      signal,
+    );
+  }
+
   getAutomationStatus(id: string, signal?: AbortSignal) {
     return this.get<AutomationStatus>(
       `/v1/automations/requests/${encodeURIComponent(id)}/status`,
@@ -2481,6 +2489,13 @@ export class RetainerClient {
 
   createAgentChat(signal?: AbortSignal, client?: 'web' | 'cli') {
     return this.post<AgentChat>('/v1/agent/chats', { client }, signal);
+  }
+  automationChat(planId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(
+      `/v1/agent/automation-chats/${encodeURIComponent(planId)}`,
+      {},
+      signal,
+    );
   }
   /** The person's chats with the workspace agent. */
   agentChats(signal?: AbortSignal) {

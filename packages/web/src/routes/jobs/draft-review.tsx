@@ -20,8 +20,14 @@ import { JobTriggers, TriggerMatches } from './triggers.js';
 
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
+  const { session } = useWorkspace();
+  const query = useQuery({
+    queryKey: [...jobsKey(session.workspace.id), 'draft', draftId],
+    queryFn: ({ signal }) => api.jobDraftReview(draftId, signal),
+  });
+  const title = query.data?.version.name ?? 'Draft';
   return (
-    <Page title="Review draft" breadcrumbs={<AutomationBreadcrumbs current="Review draft" />}>
+    <Page title={title} breadcrumbs={<AutomationBreadcrumbs current={title} />}>
       <Stack>
         <StoredJobDraftCard draftId={draftId} standalone />
       </Stack>
@@ -270,15 +276,6 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           <>
             {pending && draft.canPreview && !jobId ? (
               <JobPreview key={version.id} version={version} />
-            ) : null}
-            {!standalone && !jobId && draft.state !== 'approved' ? (
-              <Link
-                className="inline-flex items-center underline pointer-coarse:min-h-11"
-                to="/jobs/drafts/$draftId"
-                params={{ draftId }}
-              >
-                Open review
-              </Link>
             ) : null}
             {draft.state === 'approved' && <ApprovedPlanActions draft={draft} />}
             {draft.successor ? (

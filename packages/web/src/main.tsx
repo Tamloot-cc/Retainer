@@ -671,6 +671,14 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: '/automations/decide/$requestId',
+    component: lazyRouteComponent(
+      () => import('./routes/automations/setup.js'),
+      'AutomationDecisionPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: '/review/questions/$id',
     component: lazyRouteComponent(() => import('./routes/review/question-page.js'), 'QuestionPage'),
   }),

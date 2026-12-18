@@ -846,6 +846,9 @@ export class FeatureBuilds {
         keptAt: new Date().toISOString(),
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
+      if (draft.feature === 'voice_agent' && action === 'publish')
+        await tx`update voice_agent_versions v set note=a.note from automation_requests a join voice_agent_proposals p
+          on p.workspace_id=a.workspace_id and p.id=${saved.updatedAt} where a.workspace_id=${caller.workspaceId} and a.voice_draft_id=${id} and v.workspace_id=a.workspace_id and v.id=p.published_version_id`;
       if (draft.feature === 'voice_agent')
         await tx`update automation_requests set voice_receipt=${tx.json(receipt)}
           where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;

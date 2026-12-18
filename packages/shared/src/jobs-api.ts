@@ -542,6 +542,7 @@ export type JobPlanVersion = Omit<
   approvedAt: string | null;
   /** The name of who approved the version, when the approval recorded one. */
   approvedBy?: string | null;
+  note?: string | null;
   withdrawnAt: string | null;
 };
 

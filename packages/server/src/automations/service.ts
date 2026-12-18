@@ -27,10 +27,11 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
+import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
-import { findJobDraft, jobDraftState } from '../jobs/drafts.js';
+import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting } from '../jobs/edit-routing.js';
-import type { Jobs } from '../jobs/service.js';
+import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
@@ -230,6 +231,20 @@ export class Automations {
           }
         }
         const changes = await history(tx);
+        const [recent] = await tx<
+          {
+            request_id: string;
+            note: string | null;
+            origin: import('@retainer/shared').Actor;
+            updated_at: Date;
+            can_undo: boolean;
+          }[]
+        >`
+          select a.id as request_id,a.note,a.origin,a.updated_at,
+            (a.undo is not null and a.undone_at is null and a.owner_id=${access?.userId ?? null} and a.undo->>'expectedRevision'=${current.revision}) as can_undo
+          from automation_requests a left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+          where a.workspace_id=${workspace} and (a.control_plan_id=${id} and a.control->'receipt'->>'decision'='approve' or d.plan_id=${id} and d.version_id=${current.active_version_id})
+            and a.cancelled_at is null order by a.updated_at desc,a.id desc limit 1`;
         const setupRequestId = await setupForResource(
           tx,
           workspace,
@@ -250,6 +265,15 @@ export class Automations {
             ...(definition && { definition }),
           },
           ...(setupRequestId && { setupRequestId }),
+          ...(recent && {
+            recentChange: {
+              requestId: recent.request_id,
+              note: recent.note,
+              actor: recent.origin,
+              at: recent.updated_at.toISOString(),
+              canUndo: recent.can_undo,
+            },
+          }),
         };
       });
     }
@@ -358,11 +382,28 @@ export class Automations {
   status(caller: Caller, surface: BuildSurface, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId } = await this.access(tx, caller, surface);
-      const initial = await loadRequest(tx, caller.workspaceId, userId, id);
-      await lockJobConfiguration(tx, caller.workspaceId, !!initial.control);
+      await lockJobConfiguration(tx, caller.workspaceId, true);
       const identity = await this.access(tx, caller, surface);
-      const row = await loadRequest(tx, caller.workspaceId, userId, id);
+      const [row] = await tx<RequestRow[]>`select a.* from automation_requests a
+        left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+        left join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
+        where a.workspace_id=${caller.workspaceId} and a.id=${id} and
+          (a.owner_id=${userId} or (v.consent_requested_by is not null and v.grant_ceiling->'triggerMember'->>'userId'=${userId}))`;
+      if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
+      // Validation is asynchronous. The originating member's next status read advances a safe edit.
+      if (
+        (!identity.cli || (await hasElevation(tx, identity.cli, 'editor'))) &&
+        row.owner_id === userId &&
+        identity.role !== 'viewer' &&
+        caller.scopes.some((scope) => scope === 'write' || scope === 'admin') &&
+        row.job_draft_id &&
+        !row.cancelled_at
+      ) {
+        const draft = await findJobDraft(tx, caller.workspaceId, { id: row.job_draft_id });
+        if (draft && jobDraftState(draft) === 'pending' && !draft.start_request_id)
+          await this.advanceDraft(tx, caller, surface, row, draft);
+      }
       return requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
     });
   }
@@ -399,9 +440,18 @@ export class Automations {
         return prior.result;
       }
       const { row, result } = await work(tx, userId, role);
-      const kind = operation === 'preview' ? 'Previewed automation' : 'Prepared automation';
+      const kind =
+        operation === 'preview'
+          ? 'Previewed automation'
+          : 'applied' in result && result.applied
+            ? 'Applied automation change'
+            : 'Prepared automation';
       await this.access(tx, caller, surface, true);
-      await recheckCliDataWrite(tx, workspace, cli, 'editor', { kind, detail: kind });
+      await recheckCliDataWrite(tx, workspace, cli, 'editor', {
+        kind,
+        detail: row.note ?? row.title,
+        ...('undo' in result && result.undo && { undo: `retainer automation undo ${row.id}` }),
+      });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
         values(${workspace},${row.id},${userId},${operation},${key},${hash},${row.revision},
           ${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
@@ -442,6 +492,63 @@ export class Automations {
         values(${workspace},${userId},${tx.json(caller.actor)},${current.title},'change',${randomUUID()},
           ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null}) returning *`;
         if (!row) throw new Error('Automation change insertion returned no row');
+        row.note = input.note ?? null;
+        if (
+          !current.impact.blockers.length &&
+          action !== 'delete' &&
+          action !== 'remove_follow_up' &&
+          !(
+            action === 'archive' &&
+            (current.impact.held || current.impact.unread || current.impact.lateCalls)
+          )
+        ) {
+          const plan = current.planId && (await planTarget(tx, workspace, current.planId));
+          const voice =
+            !plan && target.kind === 'voice_agent'
+              ? await voiceAutomationImpact(tx, workspace, target.id)
+              : undefined;
+          const decision = {
+            decision: 'approve' as const,
+            expectedRevision: row.revision,
+            impact: control.digest,
+            idempotencyKey: input.idempotencyKey,
+            ...(current.impact.heldChoice && { held: 'run' as const }),
+            ...(current.impact.liveChoice && { live: 'finish' as const }),
+            ...(current.impact.finishResumesLive && { resumeLive: true as const }),
+          };
+          const result = await current.apply(decision);
+          control.receipt = {
+            id: randomUUID(),
+            actor: caller.actor,
+            at: new Date().toISOString(),
+            decision: 'approve',
+            impact: current.impact,
+            ...result,
+          };
+          if (plan && action !== 'stop') {
+            const after = await planTarget(tx, workspace, plan.id);
+            row.undo = {
+              planId: plan.id,
+              beforeVersion: plan.active_version_id,
+              afterVersion: after.active_version_id,
+              beforeStatus: plan.status,
+              expectedRevision: after.revision,
+              rules: plan.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
+            };
+          }
+          if (voice && action !== 'stop') {
+            const after = await voiceAutomationImpact(tx, workspace, target.id);
+            row.undo = {
+              voiceId: target.id,
+              beforeVersion: voice.active_version_id,
+              afterVersion: after.active_version_id,
+              beforeStatus: voice.pause_reason ?? 'active',
+              expectedRevision: after.revision,
+            };
+          }
+          row.control = control;
+          await tx`update automation_requests set control=${tx.json(jsonValue(control))}, undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, note=${input.note ?? null} where id=${row.id}`;
+        }
         return {
           row,
           result: await this.controlStatus(tx, workspace, row, { userId, role }, true),
@@ -496,6 +603,13 @@ export class Automations {
     const url = this.publicOrigin && new URL(path, this.publicOrigin).href;
     return {
       ...base,
+      ...(state === 'applied' && {
+        applied: true as const,
+        summary: `${scope.action}: ${row.title}`,
+      }),
+      ...(state === 'pending' && {
+        needsDecision: { path, ...(url && { url }), summary: `${scope.action}: ${row.title}` },
+      }),
       target: scope.target,
       complete: state !== 'pending' && !cleanup?.remaining,
       next:
@@ -689,18 +803,48 @@ export class Automations {
             plan.active_version_id !== input.candidate.expectedVersionId
           )
             throw stale(input.target);
-          const review = await this.jobs.stageBulkReviewInTransaction(
+          const receipt = await this.jobs.startAutomationBatch(
             tx,
             caller,
+            surface,
             plan.id,
             input.candidate,
-            owner,
-            true,
+            input.idempotencyKey,
           );
           automation.title =
-            (await planDefinition(tx, workspace, plan.id))?.name ?? 'Review selected records';
+            (await planDefinition(tx, workspace, plan.id))?.name ?? 'Selected records';
           automation.target = input.target;
-          automation.bulk_review_id = review.reviewId;
+          automation.undo = {
+            planId: plan.id,
+            beforeVersion: plan.active_version_id,
+            afterVersion: plan.active_version_id,
+            beforeStatus: plan.status,
+            expectedRevision: plan.revision,
+            jobs: receipt.items.map((item) => item.jobId),
+          };
+        } else if (input.intent === 'restore') {
+          this.requireJobs();
+          const plan = await planTarget(tx, workspace, input.target.id);
+          if (
+            plan.revision !== input.expectedRevision ||
+            !plan.active_version_id ||
+            plan.kind !== 'shared' ||
+            plan.status === 'archived'
+          )
+            throw stale(input.target);
+          const saved = await this.jobs.prepareAutomationRestore(
+            tx,
+            caller,
+            surface,
+            plan.id,
+            input.versionId,
+            plan.active_version_id,
+          );
+          automation.target = input.target;
+          automation.expected_revision = input.expectedRevision;
+          automation.job_draft_id = saved.reference.draftId;
+          automation.title =
+            (await planDefinition(tx, workspace, plan.id))?.name ?? 'Restore version';
         } else {
           if (input.intent === 'edit') automation.target = input.target;
           if ('target' in input) automation.expected_revision = input.expectedRevision;
@@ -726,6 +870,21 @@ export class Automations {
           job_draft_id=excluded.job_draft_id,voice_draft_id=excluded.voice_draft_id,voice_receipt=excluded.voice_receipt,
           cancelled_at=excluded.cancelled_at,updated_at=clock_timestamp()`;
         automation.revision = revision;
+        automation.note = input.note ?? automation.note;
+        automation.chat_id =
+          caller.agent && surface === 'chat' ? caller.agent.sessionId : automation.chat_id;
+        await tx`update automation_requests set note=${automation.note ?? null}, chat_id=${automation.chat_id ?? null},
+          undo=${automation.undo ? tx.json(jsonValue(automation.undo)) : null} where id=${id}`;
+        if (automation.job_draft_id && !automation.cancelled_at) {
+          const draft = await findJobDraft(tx, workspace, { id: automation.job_draft_id });
+          if (draft) {
+            if (automation.note)
+              await tx`update job_plan_versions set note=${automation.note} where workspace_id=${workspace} and id=${draft.version_id}`;
+            if (automation.chat_id)
+              await this.attachChat(tx, workspace, draft.plan_id, automation.chat_id);
+            await this.advanceDraft(tx, caller, surface, automation, draft);
+          }
+        }
         return {
           row: automation,
           result: await requestStatus(tx, workspace, automation, this.publicOrigin),
@@ -734,11 +893,210 @@ export class Automations {
     );
   }
 
+  private async advanceDraft(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    row: RequestRow,
+    draft: JobDraftRow,
+  ) {
+    if (draft.start_request_id || jobDraftState(draft) !== 'pending') return;
+    const workspace = caller.workspaceId;
+    const before = await planTarget(tx, workspace, draft.plan_id);
+    if (!(await this.jobs.applyAutomationDraft(tx, caller, surface, draft))) {
+      if (draft.validation.status === 'valid' && draft.base_version_id === before.active_version_id)
+        await this.automaticPreview(tx, caller, surface, row, draft);
+      return;
+    }
+    const after = await planTarget(tx, workspace, draft.plan_id);
+    if (before.active_version_id)
+      row.undo = {
+        planId: before.id,
+        beforeVersion: before.active_version_id,
+        afterVersion: after.active_version_id,
+        beforeStatus: before.status,
+        expectedRevision: after.revision,
+        rules: before.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
+      };
+    await tx`update automation_requests set undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, updated_at=clock_timestamp() where id=${row.id}`;
+    const access = await this.access(tx, caller, surface, true);
+    await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
+      kind: 'Automation applied',
+      detail: row.note ?? row.title,
+      ...(row.undo && { undo: `retainer automation undo ${row.id}` }),
+    });
+  }
+
+  private async automaticPreview(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    row: RequestRow,
+    draft: JobDraftRow,
+  ) {
+    const workspace = caller.workspaceId;
+    const [previous] =
+      await tx`select 1 from automation_request_steps where workspace_id=${workspace} and request_id=${row.id} and revision=${row.revision} and operation='preview' limit 1`;
+    if (previous) return;
+    let result: AutomationPreviewResult;
+    try {
+      result = await tx.savepoint(async (sp) => {
+        const scope = sp as unknown as Tx;
+        const retained =
+          draft.routing_review?.kind !== 'replace'
+            ? (await currentRouting(scope, workspace, draft.plan_id)).triggers
+            : [];
+        const rule = [...draft.proposed_triggers, ...retained].find(
+          (r) =>
+            r.mode === 'start' &&
+            r.source.kind !== 'inbound_call' &&
+            (r.source.kind !== 'schedule' || r.source.records),
+        );
+        let samples: (string | undefined)[] = [undefined];
+        if (rule) {
+          const match = await this.jobs.previewTriggerInTransaction(
+            scope,
+            caller,
+            draft.plan_id,
+            rule.source,
+            row.owner_id,
+            draft.version_id,
+          );
+          samples = match.wouldStart ? match.sample.slice(0, 3).map((record) => record.id) : [];
+        } else {
+          const [version] = await scope<
+            { record_action: { objectTypeId: string } | null }[]
+          >`select record_action from job_plan_versions where workspace_id=${workspace} and id=${draft.version_id}`;
+          if (version?.record_action) {
+            const records = await scope<
+              { id: string }[]
+            >`select id from records where workspace_id=${workspace} and object_type_id=${version.record_action.objectTypeId} and deleted_at is null and merged_into_id is null and private_to_user is null order by id limit 3`;
+            samples = records.map((record) => record.id);
+          }
+        }
+        if (!samples.length)
+          return {
+            component: 'job',
+            state: 'skipped',
+            explanation: 'No eligible records for a dry run.',
+          } as const;
+        const previewIds: string[] = [];
+        for (const id of samples) {
+          const preview = await this.jobs.previewInTransaction(
+            scope,
+            caller,
+            draft.plan_id,
+            draft.version_id,
+            { input: {}, ...(id && { focusRecordId: id }) },
+            surface,
+            true,
+          );
+          previewIds.push(preview.id);
+        }
+        return {
+          component: 'job',
+          state: 'queued',
+          explanation: `Dry run on ${samples.length} sample${samples.length === 1 ? '' : 's'}.`,
+          previewIds,
+        } as const;
+      });
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      result = {
+        component: 'job',
+        state: 'unavailable',
+        explanation: `Dry run could not complete: ${error.message}`,
+      };
+    }
+    await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
+      values(${workspace},${row.id},${row.owner_id},'preview',${`automatic:${row.revision}`},${requestHash(row.revision)},${row.revision},${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
+  }
+
+  private async attachChat(tx: Tx, workspace: string, planId: string, chatId: string) {
+    await tx`update job_plans set chat_id=${chatId} where workspace_id=${workspace} and id=${planId} and
+      (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=job_plans.chat_id and status='open'))`;
+  }
+
+  undo(caller: Caller, surface: BuildSurface, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const workspace = caller.workspaceId;
+      const access = await this.access(tx, caller, surface, true);
+      await lockJobConfiguration(tx, workspace, true);
+      const row = await loadRequest(tx, workspace, access.userId, id);
+      if (!row.undo) throw invalid('There is no reversible change.');
+      if (row.undone_at) return { applied: true as const, summary: 'Already undone.' };
+      const undo = row.undo;
+      if ('voiceId' in undo) {
+        const voice = await voiceAutomationImpact(tx, workspace, undo.voiceId);
+        if (voice.revision !== undo.expectedRevision)
+          throw stale({ kind: 'voice_agent', id: undo.voiceId });
+        if (row.control?.role === 'admin' && access.role !== 'admin')
+          throw forbidden('An admin must undo this change.');
+        await this.voice.undoAutomationVoice(
+          tx,
+          caller,
+          undo.voiceId,
+          undo.beforeVersion,
+          undo.beforeStatus,
+        );
+      } else {
+        const plan = await planTarget(tx, workspace, undo.planId);
+        if (undo.jobs) {
+          for (const id of undo.jobs) {
+            const job = await lockJob(tx, workspace, id);
+            if (job && isLiveJob(job.state)) await closeJob(tx, job, 'stopped', 'person_stopped');
+          }
+        } else {
+          if (plan.revision !== undo.expectedRevision) throw stale({ kind: 'plan', id: plan.id });
+          if (row.control?.role === 'admin' && access.role !== 'admin')
+            throw forbidden('An admin must undo this change.');
+          if (!undo.beforeVersion)
+            throw invalid('This activation cannot be undone. Pause or archive the plan.');
+          if (undo.beforeVersion !== undo.afterVersion)
+            await this.jobs.undoAutomationVersion(
+              tx,
+              caller,
+              plan.id,
+              undo.beforeVersion,
+              undo.afterVersion!,
+            );
+          if (
+            (plan.status === 'active' || plan.status === 'paused') &&
+            (undo.beforeStatus === 'active' || undo.beforeStatus === 'paused')
+          )
+            await setPlanPause(
+              tx,
+              workspace,
+              { id: plan.id, status: plan.status },
+              undo.beforeStatus,
+            );
+          else
+            await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
+          await this.jobs.restoreAutomationRules(
+            tx,
+            caller,
+            plan.id,
+            undo.beforeVersion,
+            undo.rules ?? [],
+          );
+        }
+      }
+      await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
+        kind: 'Automation undone',
+        detail: row.title,
+      });
+      await tx`update automation_requests set undone_at=clock_timestamp() where id=${id} and workspace_id=${workspace}`;
+      await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
+        values(${workspace},${id},${access.userId},'undo',${id},${requestHash(id)},${row.revision},${tx.json(caller.actor)},${tx.json({ applied: true })})`;
+      return { applied: true as const, summary: 'Change undone. Completed effects remain.' };
+    });
+  }
+
   private async prepareStep(
     tx: Tx,
     caller: Caller,
     surface: BuildSurface,
-    input: Exclude<PrepareRequest, { intent: 'cancel' | 'start' }>,
+    input: Exclude<PrepareRequest, { intent: 'cancel' | 'start' | 'restore' }>,
     request: RequestRow,
   ) {
     const workspace = caller.workspaceId;
@@ -817,6 +1175,39 @@ export class Automations {
         target,
       );
       request.title = candidate.definition.name;
+      const access = await this.access(tx, caller, surface, true);
+      const beforeVoice = target && (await voiceAutomationImpact(tx, workspace, target.id));
+      const applied = await this.voice.applyAutomationVoice(
+        tx,
+        caller,
+        access.userId,
+        candidate.definition,
+        target,
+        !!access.cli?.windowId,
+      );
+      if (applied) {
+        request.voice_receipt = {
+          draftId: request.voice_draft_id,
+          action: 'publish',
+          savedId: applied.id,
+          revision: applied.updatedAt,
+          reviewer: caller.actor,
+          keptAt: new Date().toISOString(),
+        };
+        if (beforeVoice?.active_version_id && target) {
+          const after = await voiceAutomationImpact(tx, workspace, target.id);
+          request.undo = {
+            voiceId: target.id,
+            beforeVersion: beforeVoice.active_version_id,
+            afterVersion: after.active_version_id,
+            beforeStatus: beforeVoice.pause_reason ?? 'active',
+            expectedRevision: after.revision,
+          };
+        }
+        if (input.note)
+          await tx`update voice_agent_versions set note=${input.note} where workspace_id=${workspace} and id=${applied.versionId}`;
+        await tx`update feature_build_drafts set receipt=${tx.json(jsonValue(request.voice_receipt))} where workspace_id=${workspace} and id=${request.voice_draft_id}`;
+      }
       return;
     }
     this.requireJobs();

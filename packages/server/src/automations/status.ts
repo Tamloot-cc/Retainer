@@ -9,9 +9,9 @@ import type { z } from 'zod';
 import { type BuildReceipt, buildPreviewLink } from '../builds/service.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import { liveJobMember } from '../job-runtime/authority.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { loadBulkReview } from '../jobs/bulk-reviews.js';
-import { jobConsentScope, jobPublicationRules, reusableJobConsent } from '../jobs/consent.js';
 import {
   draftCanActivate,
   findJobDraft,
@@ -38,6 +38,27 @@ export type RequestRow = {
   bulk_review_id: string | null;
   cancelled_at: Date | null;
   control?: SavedControl | null;
+  note?: string | null;
+  chat_id?: string | null;
+  undo?:
+    | {
+        voiceId: string;
+        beforeVersion: string | null;
+        afterVersion: string | null;
+        beforeStatus: string;
+        expectedRevision: string;
+      }
+    | {
+        planId: string;
+        beforeVersion: string | null;
+        afterVersion: string | null;
+        beforeStatus: string;
+        expectedRevision: string;
+        rules?: string[];
+        jobs?: string[];
+      }
+    | null;
+  undone_at?: Date | null;
   control_plan_id?: string | null;
 };
 
@@ -350,13 +371,9 @@ export async function requestStatus(
         const member = candidate?.grant_ceiling.triggerMember?.userId;
         const requested = candidate?.consent_requested_by && !candidate.consent_declined_at;
         if (member && requested && candidate) {
-          const rules = await jobPublicationRules(tx, workspaceId, draft.plan_id, draft);
-          const scope = await jobConsentScope(tx, workspaceId, candidate, rules);
-          if (!(await reusableJobConsent(tx, workspaceId, candidate, scope))) {
-            state = 'needs_consent';
-            requireStep('Waiting for the account owner to decide.');
-            decide('consent', 'member', review.reviewPath);
-          }
+          state = 'needs_consent';
+          requireStep('Waiting for the account owner to decide.');
+          decide('consent', 'member', review.reviewPath);
         }
         if (state !== 'needs_consent') {
           state = 'needs_approval';
@@ -422,6 +439,17 @@ export async function requestStatus(
     from automation_request_steps where workspace_id=${workspaceId} and request_id=${row.id} and owner_id=${row.owner_id}
       and revision=${row.revision} and operation='preview' order by created_at desc,id desc limit 1`;
   const preview = previous?.result ?? null;
+  if (preview?.previewIds && draft) {
+    preview.reports = await Promise.all(
+      preview.previewIds.map((id) =>
+        readJobPreview(tx, workspaceId, row.owner_id, draft.plan_id, draft.version_id, id),
+      ),
+    );
+    if (
+      preview.reports.every((report) => report.status !== 'queued' && report.status !== 'running')
+    )
+      preview.state = 'available';
+  }
   if (preview?.previewId && draft)
     preview.report = await readJobPreview(
       tx,
@@ -431,10 +459,52 @@ export async function requestStatus(
       draft.version_id,
       preview.previewId,
     );
+  const publication =
+    draft && steps.some(({ state }) => state === 'needs_approval' || state === 'needs_consent');
+  const decisionPath = `${base}/automations/decide/${row.id}`;
+  const [definition] = draft
+    ? await tx<
+        { description: string | null; goal: string; limits: JobVersion['limits'] }[]
+      >`select description,goal,limits from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
+    : [];
+  const summary = definition
+    ? `${definition.description ?? definition.goal} · Up to ${definition.limits.maxSends} sends and ${definition.limits.maxRuns} runs per job.`
+    : (row.note ?? row.title);
+  const [pendingOwner] =
+    publication && draft
+      ? await tx<{ user_id: string }[]>`
+    select grant_ceiling->'triggerMember'->>'userId' as user_id from job_plan_versions
+    where workspace_id=${workspaceId} and id=${draft.version_id}
+      and consent_requested_by is not null and consented_by is null and consent_declined_at is null`
+      : [];
+  const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner.user_id));
   return {
     requestId: row.id,
     revision: row.revision,
-    statusPath: `${base}/automations?setup=${row.id}`,
+    statusPath: decisionPath,
+    summary,
+    ...(row.note && { note: row.note }),
+    ...(row.chat_id && { chatId: row.chat_id }),
+    ...(complete &&
+      receipts.some(
+        (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
+      ) && { applied: true as const }),
+    ...(row.undo && !row.undone_at && { applied: true as const, undo: { requestId: row.id } }),
+    ...(waiting
+      ? { waitingFor: { userId: pendingOwner.user_id, name: waiting.user_name } }
+      : publication ||
+          steps.some(
+            (step) =>
+              step.state === 'waiting_for_review' || step.state === 'waiting_for_publication',
+          )
+        ? {
+            needsDecision: {
+              path: decisionPath,
+              ...(publicOrigin && { url: new URL(decisionPath, publicOrigin).href }),
+              summary,
+            },
+          }
+        : {}),
     title: row.title,
     ownerId: row.owner_id,
     target,

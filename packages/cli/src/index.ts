@@ -56,6 +56,7 @@ const noArguments = new Set([
   'automation capabilities',
   'automation prepare',
   'automation change',
+  'automation undo',
   'job-plans',
   'job-plan prepare',
   'job capabilities',
@@ -76,6 +77,7 @@ const twoArguments = new Set([
 const fileCommands = new Set([
   'automation prepare',
   'automation change',
+  'automation undo',
   'automation preview',
   'job bulk-prepare',
   'job-plan preview',
@@ -895,8 +897,23 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     }
     case 'automation capabilities':
       return wrap(await api.automationCapabilities());
-    case 'automation status':
-      return wrap(await api.getAutomationStatus(first()));
+    case 'automation undo':
+      return wrap(await api.undoAutomationChange(first()));
+    case 'automation status': {
+      const result = await api.getAutomationStatus(first());
+      if (result.needsDecision && options.remote)
+        return wrap({
+          ...result,
+          needsDecision: {
+            ...result.needsDecision,
+            url: await remoteUrl(api, options, {
+              screen: 'automation decide',
+              target: result.requestId,
+            }),
+          },
+        });
+      return wrap(result);
+    }
     case 'automation change':
     case 'automation prepare':
     case 'automation preview': {
@@ -905,10 +922,24 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       if (flag !== undefined && input.idempotencyKey !== undefined && input.idempotencyKey !== flag)
         throw new Usage('Use the same idempotency key in the file and flag.');
       const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
-      if (command === 'automation change')
-        return wrap(await api.requestAutomationChange(automationChangeInput.parse(payload)));
-      if (command === 'automation prepare')
-        return wrap(await api.prepareAutomation(automationPrepareInput.parse(payload)));
+      if (command === 'automation change' || command === 'automation prepare') {
+        const result =
+          command === 'automation change'
+            ? await api.requestAutomationChange(automationChangeInput.parse(payload))
+            : await api.prepareAutomation(automationPrepareInput.parse(payload));
+        if (result.needsDecision && options.remote)
+          return wrap({
+            ...result,
+            needsDecision: {
+              ...result.needsDecision,
+              url: await remoteUrl(api, options, {
+                screen: 'automation decide',
+                target: result.requestId,
+              }),
+            },
+          });
+        return wrap(result);
+      }
       return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
     }
     case 'jobs':

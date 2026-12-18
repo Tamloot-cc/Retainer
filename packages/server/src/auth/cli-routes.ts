@@ -27,7 +27,7 @@ const jobDecisions = new RegExp(
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|requests/${id}/preview)|job-drafts|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
 

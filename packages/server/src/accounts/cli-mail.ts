@@ -69,7 +69,7 @@ export const remoteScreen = z.discriminatedUnion('screen', [
   }),
   z.strictObject({ screen: z.literal('job bulk-prepare'), target, review: z.uuid() }),
   z.strictObject({
-    screen: z.enum(['review', 'build prepare', 'record delete']),
+    screen: z.enum(['review', 'build prepare', 'record delete', 'automation decide']),
     target,
   }),
   z.strictObject({ screen: z.literal('record merge'), target, merged: z.uuid() }),
@@ -97,6 +97,8 @@ export function screenPath(screen: RemoteScreen, workspaceId: string, slug: stri
       return `/app/record-actions/${workspaceId}/${screen.target}/merge/${screen.merged}`;
     case 'build prepare':
       return `/app/builds/${workspaceId}/${screen.target}`;
+    case 'automation decide':
+      return `${prefix}automations/decide/${screen.target}`;
     case 'review':
       return `${prefix}jobs/${screen.target}`;
   }
@@ -123,6 +125,14 @@ export async function screenExpiry(
         () =>
           tx`select expires_at from job_bulk_reviews where id=${screen.review} and plan_id=${screen.target} and requester_id=${personId}`,
       );
+    case 'automation decide': {
+      const [request] = await scoped(
+        () =>
+          tx`select id from automation_requests where id=${screen.target} and owner_id=${personId}`,
+      );
+      if (!request) throw notFound('automation decision');
+      return undefined;
+    }
     case 'build prepare':
       return expiry(
         () => tx`select expires_at from feature_build_drafts where id=${screen.target}`,

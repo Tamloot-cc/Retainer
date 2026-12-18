@@ -59,7 +59,10 @@ export function usePlanControls({
         idempotencyKey: crypto.randomUUID(),
       });
     },
-    onSuccess: ({ requestId }) => setReviewId(requestId),
+    onSuccess: ({ requestId }) => {
+      setReviewId(requestId);
+      void client.invalidateQueries({ queryKey });
+    },
   });
   const [selection, setSelection] = useState<'discard' | 'archive' | 'stop'>();
   const menu = useRef<HTMLButtonElement>(null);

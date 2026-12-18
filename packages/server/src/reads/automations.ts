@@ -129,7 +129,8 @@ export async function listAutomations(
             (select created_at from job_plan_versions where id=p.active_version_id),'-infinity') as needs_review,
           coalesce(${!!view} and ${reviewingJobAccess} and d.member_id is distinct from ${member(caller)},false) as review_access,
           case when d.id is not null and d.start_request_id is null then
-            jsonb_build_object('kind','job','draftId',d.id) ||
+            jsonb_build_object('kind','job','draftId',d.id) || coalesce(
+              (select jsonb_build_object('requestId',a.id) from automation_requests a where a.workspace_id=d.workspace_id and a.job_draft_id=d.id and a.cancelled_at is null order by a.created_at desc limit 1),'{}'::jsonb) ||
             case when ${!!view} and ${reviewingJobAccess} and d.member_id is distinct from ${member(caller)}
               then '{"action":"access"}'::jsonb else '{}'::jsonb end
           end as review
@@ -674,9 +675,9 @@ function workspaceSetups(tx: Tx, caller: Caller, enabled: boolean) {
       'requestId',a.id,'revision',a.revision,'title',a.title,'createdAt',a.created_at,
       'target',coalesce(a.target,case when a.agent_id is not null then jsonb_build_object('kind','voice_agent','id',a.agent_id)
         when a.plan_id is not null then jsonb_build_object('kind','plan','id',a.plan_id) end),
-      'statusPath','/app/w/'||w.slug||'/automations?setup='||a.id,
+      'statusPath','/app/w/'||w.slug||'/automations/decide/'||a.id,
       'next',step.label,'step',step.kind
-    ) as summary
+    ) || case when a.chat_id is not null then jsonb_build_object('chatId',a.chat_id) else '{}'::jsonb end as summary
     from workspaces w cross join lateral (
       select a.*,pr.agent_id,d.plan_id,
         case when a.control is not null then 'change'
@@ -718,7 +719,7 @@ async function listSetups(
     >`select a.id as "requestId",a.revision,a.title,
       coalesce(a.target,case when pr.agent_id is not null then jsonb_build_object('kind','voice_agent','id',pr.agent_id)
         when d.plan_id is not null then jsonb_build_object('kind','plan','id',d.plan_id) end) as target,
-      '/app/w/'||(select slug from workspaces where id=a.workspace_id)||'/automations?setup='||a.id as "statusPath",
+      '/app/w/'||(select slug from workspaces where id=a.workspace_id)||'/automations/decide/'||a.id as "statusPath",
       case when a.voice_draft_id is not null and pr.published_version_id is null
         then case when pr.id is null then 'Review the Voice draft' else 'Review publication' end
         when a.job_draft_id is null then 'Continue the Job step'

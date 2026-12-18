@@ -22,5 +22,6 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     automationsSearch?: AutomationsSearch;
     automationItem?: string;
+    automationChatId?: string;
   }
 }

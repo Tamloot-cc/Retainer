@@ -6,7 +6,7 @@ import type {
   JobView,
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { ListChecks } from 'lucide-react';
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
@@ -15,7 +15,7 @@ import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge, Button, Notice, Page, Tabs } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { useStartChat } from '../agent/use-start-chat.js';
+import { ChatThread } from '../agent/chat.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
@@ -70,7 +70,8 @@ export function PlanOverview({
   /** A failed refresh, said over the last plan read so it isn't taken as current. */
   readError?: ReactNode;
 }) {
-  const { session } = useWorkspace();
+  const { session, accounts } = useWorkspace();
+  const client = useQueryClient();
   const navigate = useNavigate();
   const { objects, tools } = useJobWords();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
@@ -80,7 +81,22 @@ export function PlanOverview({
     retry: false,
   });
   const [dryRun, setDryRun] = useState(false);
-  const edit = useStartChat();
+  const initialChat = useLocation({ select: (location) => location.state.automationChatId });
+  const [chatId, setChatId] = useState(initialChat);
+  const edit = useMutation({
+    mutationFn: () => api.automationChat(plan.id),
+    onSuccess: (chat) => setChatId(chat.id),
+  });
+  const detail = useQuery({
+    queryKey: [session.workspace.id, 'automations', 'plan', plan.id, active.id, plan.status],
+    queryFn: ({ signal }) => api.getAutomation({ kind: 'plan', id: plan.id }, { signal }),
+    enabled: !!accounts,
+  });
+  const recent = detail.data?.recentChange;
+  const undo = useMutation({
+    mutationFn: (requestId: string) => api.undoAutomationChange(requestId),
+    onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
+  });
   const shared = plan.kind === 'shared';
   const focus = focusWords(objects, planFocus(active, plan.triggers, objects));
   const noun = sendNoun(active.grantCeiling);
@@ -113,8 +129,8 @@ export function PlanOverview({
   });
   const canAskAgent =
     shared && plan.canEdit && plan.status !== 'archived' && session.agentAvailable;
-  const fixWithAgent = (prompt: string) => (
-    <Button variant="primary" touch disabled={edit.isPending} onClick={() => edit.mutate(prompt)}>
+  const fixWithAgent = () => (
+    <Button variant="primary" touch disabled={edit.isPending} onClick={() => edit.mutate()}>
       {edit.isPending ? 'Opening chat…' : 'Fix with agent'}
     </Button>
   );
@@ -144,135 +160,167 @@ export function PlanOverview({
     });
 
   return (
-    <Page
-      breadcrumbs={<AutomationBreadcrumbs current={plan.name ?? active.name} />}
-      title={active.name}
-      description={
-        <span className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-muted-foreground">
-          <PlanStatusBadge plan={plan} />
-          {facts.map((fact) => (
-            <span key={fact}>{fact}</span>
-          ))}
-        </span>
-      }
-      titleActions={controls}
-      actions={
-        canAskAgent ? (
-          <EditWithAgent
-            pending={edit.isPending}
-            onEdit={() =>
-              edit.mutate(
-                `Help me edit the Jobs plan ${plan.id}, based on active version ${active.id}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
-              )
-            }
-          />
-        ) : null
-      }
-    >
-      {readError}
-      {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
-      {feedback}
-      {plan.operatorPauses?.map((pause) => (
-        <Notice key={pause.at} announce={false}>
-          Operator paused this plan on {new Date(pause.at).toLocaleString()}. {pause.reason}
-        </Notice>
-      ))}
-      {plan.status === 'paused' && plan.heldInboundCalls ? (
-        <Notice announce={false}>{automationCopy().heldCalls(plan.heldInboundCalls)}</Notice>
-      ) : null}
-      {plan.status === 'paused' && plan.pausedReason === 'failures' ? (
-        <Strip
-          title="Five runs failed, so it paused itself"
-          text={
-            canAskAgent
-              ? 'The agent can find the cause and prepare a fix for you to approve. Then resume.'
-              : 'Ask an editor to fix the plan, approve the fix, then resume.'
+    <div className="flex min-w-0">
+      <div className="min-w-0 flex-1">
+        <Page
+          breadcrumbs={<AutomationBreadcrumbs current={plan.name ?? active.name} />}
+          title={active.name}
+          description={
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-muted-foreground">
+              <PlanStatusBadge plan={plan} />
+              {facts.map((fact) => (
+                <span key={fact}>{fact}</span>
+              ))}
+            </span>
+          }
+          titleActions={controls}
+          actions={
+            canAskAgent ? (
+              <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
+            ) : null
           }
         >
-          {canAskAgent
-            ? fixWithAgent(
-                `The Jobs plan ${plan.id} paused itself after five failed runs. Read its recent failed runs and the editable plan, find the cause, and prepare a fix for me to approve. Don’t resume it.`,
-              )
-            : null}
-        </Strip>
-      ) : null}
-      {blocked.length ? (
-        <Strip
-          title={
-            blocked.length === 1
-              ? 'A start rule is blocked'
-              : `${blocked.length} start rules are blocked`
-          }
-          text={blockedText(blocked[0]?.blockedCode)}
-        >
-          {canAskAgent && !(plan.status === 'paused' && plan.pausedReason === 'failures')
-            ? fixWithAgent(
-                `A start rule of the Jobs plan ${plan.id} is blocked (${blocked[0]?.blockedCode ?? 'blocked'}). Read the editable plan, find the cause, and prepare a fix for me to approve.`,
-              )
-            : null}
-        </Strip>
-      ) : null}
-      {draft ? (
-        <Strip
-          title="Changes to approve"
-          text={versionChangeText(active, draft, { noun, focus, live })}
-        >
-          {draft.reviewDraftId ? (
-            <Link
-              className={stripLink}
-              to="/jobs/drafts/$draftId"
-              params={{ draftId: draft.reviewDraftId }}
-            >
-              Review changes
-            </Link>
-          ) : (
-            <Link
-              className={stripLink}
-              to="/jobs/plans/$planId"
-              params={{ planId: plan.id }}
-              search={{ version: draft.id }}
-            >
-              Review changes
-            </Link>
+          {recent && (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              Changed by {recent.actor.name ?? recent.actor.id} · <RelativeTime at={recent.at} />{' '}
+              {recent.note && ` · ${recent.note}`}{' '}
+              {recent.canUndo && (
+                <Button
+                  size="small"
+                  touch
+                  onClick={() => undo.mutate(recent.requestId)}
+                  disabled={undo.isPending}
+                >
+                  Undo
+                </Button>
+              )}
+            </p>
           )}
-        </Strip>
-      ) : null}
-      {dryRun ? (
-        <JobPreview key={active.id} version={active} onClose={() => setDryRun(false)} />
-      ) : null}
-      {stats.error && !notAllowed(stats.error) ? (
-        <QueryError
-          error={stats.error}
-          title="Couldn’t load the counts"
-          retry={() => void stats.refetch()}
-          retrying={stats.isFetching}
-        />
-      ) : null}
-      {shared ? (
-        <div className="flex flex-col gap-4">
-          <Tabs
-            label="Show"
-            value={tab}
-            onChange={(next) => setTab(next === 'how' ? 'how' : 'people')}
-            items={[
-              {
-                value: 'people',
-                label: focus.title,
-                ...(stats.data ? { count: live } : {}),
-              },
-              { value: 'how', label: 'How it works' },
-            ]}
-          />
-          {tab === 'people' ? (
-            <PlanPeople plan={plan} stats={stats.data} focus={focus} show={show} />
+          {undo.error && <Notice error>{undo.error.message}</Notice>}
+          {!recent && active.note && <p className="text-sm text-muted-foreground">{active.note}</p>}
+          {readError}
+          {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
+          {feedback}
+          {plan.operatorPauses?.map((pause) => (
+            <Notice key={pause.at} announce={false}>
+              Operator paused this plan on {new Date(pause.at).toLocaleString()}. {pause.reason}
+            </Notice>
+          ))}
+          {plan.status === 'paused' && plan.heldInboundCalls ? (
+            <Notice announce={false}>{automationCopy().heldCalls(plan.heldInboundCalls)}</Notice>
+          ) : null}
+          {plan.status === 'paused' && plan.pausedReason === 'failures' ? (
+            <Strip
+              title="Five runs failed, so it paused itself"
+              text={
+                canAskAgent
+                  ? 'The agent can find the cause and fix the plan. Then resume.'
+                  : 'Ask an editor to fix the plan, then resume.'
+              }
+            >
+              {canAskAgent ? fixWithAgent() : null}
+            </Strip>
+          ) : null}
+          {blocked.length ? (
+            <Strip
+              title={
+                blocked.length === 1
+                  ? 'A start rule is blocked'
+                  : `${blocked.length} start rules are blocked`
+              }
+              text={blockedText(blocked[0]?.blockedCode)}
+            >
+              {canAskAgent && !(plan.status === 'paused' && plan.pausedReason === 'failures')
+                ? fixWithAgent()
+                : null}
+            </Strip>
+          ) : null}
+          {draft ? (
+            <Strip
+              title="Changes to approve"
+              text={versionChangeText(active, draft, { noun, focus, live })}
+            >
+              {detail.data?.setupRequestId ? (
+                <Link
+                  className={stripLink}
+                  to="/automations/decide/$requestId"
+                  params={{ requestId: detail.data.setupRequestId }}
+                >
+                  Apply changes
+                </Link>
+              ) : draft.reviewDraftId ? (
+                <Link
+                  className={stripLink}
+                  to="/jobs/drafts/$draftId"
+                  params={{ draftId: draft.reviewDraftId }}
+                >
+                  Review changes
+                </Link>
+              ) : (
+                <Link
+                  className={stripLink}
+                  to="/jobs/plans/$planId"
+                  params={{ planId: plan.id }}
+                  search={{ version: draft.id }}
+                >
+                  Review changes
+                </Link>
+              )}
+            </Strip>
+          ) : null}
+          {dryRun ? (
+            <JobPreview key={active.id} version={active} onClose={() => setDryRun(false)} />
+          ) : null}
+          {stats.error && !notAllowed(stats.error) ? (
+            <QueryError
+              error={stats.error}
+              title="Couldn’t load the counts"
+              retry={() => void stats.refetch()}
+              retrying={stats.isFetching}
+            />
+          ) : null}
+          {shared ? (
+            <div className="flex flex-col gap-4">
+              <Tabs
+                label="Show"
+                value={tab}
+                onChange={(next) => setTab(next === 'how' ? 'how' : 'people')}
+                items={[
+                  {
+                    value: 'people',
+                    label: focus.title,
+                    ...(stats.data ? { count: live } : {}),
+                  },
+                  { value: 'how', label: 'How it works' },
+                ]}
+              />
+              {tab === 'people' ? (
+                <PlanPeople plan={plan} stats={stats.data} focus={focus} show={show} />
+              ) : (
+                how
+              )}
+            </div>
           ) : (
             how
           )}
-        </div>
-      ) : (
-        how
+        </Page>
+      </div>
+      {chatId && (
+        <aside
+          aria-label={`${active.name} chat`}
+          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
+        >
+          <div className="flex justify-end border-b border-border p-2">
+            <Button onClick={() => setChatId(undefined)} touch>
+              Close chat
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden [--page-height:calc(100dvh-52px)]">
+            <ChatThread id={chatId} panelTitle={active.name} />
+          </div>
+        </aside>
       )}
-    </Page>
+    </div>
   );
 }
 

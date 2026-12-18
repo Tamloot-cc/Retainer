@@ -234,6 +234,10 @@ export function ChatsPage() {
 /** `/chat/:id`: one chat. Loads the saved messages, then streams each new turn. */
 export function ChatPage() {
   const { id } = useParams({ strict: false }) as { id: string };
+  return <ChatThread id={id} />;
+}
+
+export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string }) {
   const { session } = useWorkspace();
   const key = [...agentKey(session.workspace.id), 'chat', id];
   const detail = useQuery({
@@ -262,11 +266,26 @@ export function ChatPage() {
         <Loading>Loading the chat…</Loading>
       </Page>
     );
-  return <Conversation key={id} chat={detail.data} updatedAt={detail.dataUpdatedAt} />;
+  return (
+    <Conversation
+      key={id}
+      chat={detail.data}
+      updatedAt={detail.dataUpdatedAt}
+      panelTitle={panelTitle}
+    />
+  );
 }
 
 /** `updatedAt`: when `chat` was fetched. */
-function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: number }) {
+function Conversation({
+  chat,
+  updatedAt,
+  panelTitle,
+}: {
+  chat: AgentChatDetail;
+  updatedAt: number;
+  panelTitle?: string;
+}) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -484,25 +503,27 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
       layout="fill"
       eyebrow="Chat"
       eyebrowLink={{ to: '/chat' }}
-      title={chat.title || 'New chat'}
+      title={panelTitle || chat.title || 'New chat'}
       actions={
-        <>
-          <Button size="small" asChild touch>
-            <Link to="/chat">
-              <MessageSquarePlus size={14} /> New chat
-            </Link>
-          </Button>
-          <Button
-            size="iconSmall"
-            variant="ghost"
-            touch
-            aria-label="Delete chat"
-            title="Delete chat"
-            onClick={() => setDeleting(true)}
-          >
-            <Trash2 size={14} />
-          </Button>
-        </>
+        panelTitle ? undefined : (
+          <>
+            <Button size="small" asChild touch>
+              <Link to="/chat">
+                <MessageSquarePlus size={14} /> New chat
+              </Link>
+            </Button>
+            <Button
+              size="iconSmall"
+              variant="ghost"
+              touch
+              aria-label="Delete chat"
+              title="Delete chat"
+              onClick={() => setDeleting(true)}
+            >
+              <Trash2 size={14} />
+            </Button>
+          </>
+        )
       }
     >
       <MessageScroller label="Messages" className="flex-1" contentClassName={`${COLUMN} py-6`}>

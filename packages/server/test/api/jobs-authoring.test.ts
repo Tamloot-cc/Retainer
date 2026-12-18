@@ -3,6 +3,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { checkJobPlan } from '@retainer/runner/job';
 import { RetainerClient } from '@retainer/sdk';
 import {
+  type AutomationDetail,
   type AutomationPage,
   type AutomationPrepareInput,
   type AutomationStatus,
@@ -1517,7 +1518,7 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
   }
 });
 
-it('stages an exact record Start as a durable request and cancels it before browser confirmation', async () => {
+it('starts an approved record action directly, deduplicates concurrent requests and undoes its jobs', async () => {
   const f = await fixture();
   const [object] = await db.owner<{ id: string }[]>`select id from object_types
     where workspace_id=${f.workspace.id} and name_singular='task'`;
@@ -1553,28 +1554,17 @@ it('stages an exact record Start as a durable request and cancels it before brow
     cli.client.prepareAutomation(input),
   ]);
   expect(first).toEqual(second);
-  expect(first.decisions).toMatchObject([{ kind: 'start', role: 'owner' }]);
-  expect(
-    await db.owner`select id from job_bulk_reviews where workspace_id=${f.workspace.id}`,
-  ).toHaveLength(1);
-  expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toEqual([]);
-  const id = new URL(first.decisions[0]?.path ?? '/', ORIGIN).searchParams.get('bulkReview');
-  if (!id) throw new Error('Missing exact browser review');
-  const { approvalProof } = await json<{ approvalProof: string }>(
-    f.browser(`/v1/job-plans/${draft.planId}/jobs/bulk-prepare`, input.candidate),
-  );
-  await cli.client.prepareAutomation({
-    intent: 'cancel',
-    requestId: first.requestId,
-    expectedRevision: first.revision,
-    idempotencyKey: randomUUID(),
+  expect(first).toMatchObject({
+    applied: true,
+    undo: { requestId: first.requestId },
+    decisions: [],
   });
-  expect((await cli.client.getAutomationStatus(first.requestId)).decisions).toEqual([]);
-  const result = await f.browser(`/v1/job-plans/${draft.planId}/jobs/bulk-reviews/${id}/confirm`, {
-    approvalProof,
-  });
-  expect(await json(result, 410)).toMatchObject({ error: { code: 'job_review_expired' } });
-  expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toEqual([]);
+  expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toHaveLength(1);
+  await cli.client.undoAutomationChange(first.requestId);
+  await cli.client.undoAutomationChange(first.requestId);
+  expect(await db.owner`select state from jobs where workspace_id=${f.workspace.id}`).toEqual([
+    { state: 'stopped' },
+  ]);
 });
 
 it('publishes an Editor’s exact draft and its rules in one transaction, and accepts the winning retry', async () => {
@@ -1924,4 +1914,95 @@ it('binds scheduled account access to the reviewed zone and keeps published tick
     201,
   );
   expect(await activeSchedule()).toEqual([{ id: recreated.id, hour: '09:00' }]);
+});
+
+it('applies only no-new-power edits against the current live version and restores the exact preceding version', async () => {
+  const f = await fixture();
+  const agent = await oauth(f);
+  try {
+    const initial = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'shared',
+          version: { ...version, limits: { ...version.limits, maxRuns: 5 } },
+        },
+        note: 'Initial reminder',
+      },
+    });
+    expect(initial.isError, JSON.stringify(initial.body)).toBe(false);
+    const ref = initial.body.steps[0];
+    if (!ref?.draftId || !ref.revisionId || !ref.ref) throw new Error('Missing draft');
+    const planId = ref.ref.id;
+    const target = { kind: 'plan', id: planId } as const;
+    const validateStep = async (result: AutomationStatus) => {
+      const step = result.steps[0];
+      if (!step?.draftId || !step.revisionId) throw new Error('Missing draft');
+      await validate(f, {
+        draftId: step.draftId,
+        versionId: step.revisionId,
+        planId,
+        reviewPath: '',
+        validation: { status: 'pending' },
+      });
+      return step;
+    };
+    await validateStep(initial.body);
+    const pending = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
+      requestId: initial.body.requestId,
+    });
+    expect(pending.body.needsDecision?.path).toContain(
+      `/automations/decide/${initial.body.requestId}`,
+    );
+    await json(f.browser(`/v1/job-drafts/${ref.draftId}/publish`, {}));
+    const edit = async (runs: number, note: string) => {
+      const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${planId}`));
+      const next = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
+        request: {
+          intent: 'edit',
+          target,
+          component: { kind: 'plan' },
+          expectedRevision: detail.revision,
+          idempotencyKey: randomUUID(),
+          note,
+          candidate: {
+            kind: 'shared',
+            version: { ...version, goal: note, limits: { ...version.limits, maxRuns: runs } },
+          },
+        },
+      });
+      expect(next.isError, JSON.stringify(next.body)).toBe(false);
+      const step = await validateStep(next.body);
+      const outcome = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
+        requestId: next.body.requestId,
+      });
+      expect(outcome.isError, JSON.stringify(outcome.body)).toBe(false);
+      return { step, outcome: outcome.body };
+    };
+    const lowered = await edit(4, 'Send it 48 hours before instead');
+    expect(lowered.outcome).toMatchObject({
+      applied: true,
+      undo: { requestId: lowered.outcome.requestId },
+    });
+    const loweredAgain = await edit(3, 'Reduce the number of runs');
+    expect(loweredAgain.outcome.applied).toBe(true);
+    const broadened = await edit(4, 'Increase the number of runs');
+    expect(broadened.outcome.needsDecision).toBeDefined();
+    expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
+      { active_version_id: loweredAgain.step.revisionId },
+    ]);
+    const undo = await callTool(agent.client, 'undo_automation_change', {
+      requestId: loweredAgain.outcome.requestId,
+    });
+    expect(undo.isError, JSON.stringify(undo.body)).toBe(false);
+    expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
+      { active_version_id: lowered.step.revisionId },
+    ]);
+    expect(
+      await db.owner`select note from job_plan_versions where id=${lowered.step.revisionId ?? null}`,
+    ).toEqual([{ note: 'Send it 48 hours before instead' }]);
+  } finally {
+    await agent.client.close();
+  }
 });
