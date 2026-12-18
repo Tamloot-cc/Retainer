@@ -23,15 +23,16 @@ import type { Caller } from '../caller.js';
 import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { hasElevation, recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
 import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
+import { retireAutomationPlan } from '../jobs/automation-controls.js';
 import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
-import { currentRouting } from '../jobs/edit-routing.js';
+import { currentRouting, routingWork } from '../jobs/edit-routing.js';
 import { planTarget, planUndo } from '../jobs/plan-target.js';
 import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
@@ -41,12 +42,20 @@ import type { VoiceAgents } from '../voice-agents/service.js';
 import {
   controlChanged,
   inspectControl,
+  needsDecision,
   requireControlChoices,
   type SavedControl,
   staleControl,
 } from './controls.js';
-import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
-import { controlHistory, ownedJob, planDefinition, planWork, setupForResource } from './targets.js';
+import {
+  authoredResource,
+  loadRequest,
+  type RequestRow,
+  requestStatus,
+  setupForResource,
+  voiceStep,
+} from './status.js';
+import { controlHistory, ownedJob, planDefinition, planWork } from './targets.js';
 
 type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
 
@@ -262,12 +271,7 @@ export class Automations {
           from automation_requests a left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
           where a.workspace_id=${workspace} and (a.control_plan_id=${id} and a.control->'receipt'->>'decision'='approve' or d.plan_id=${id} and d.version_id=${current.active_version_id})
             and a.journey and a.cancelled_at is null order by a.updated_at desc,a.id desc limit 1`;
-        const setupRequestId = await setupForResource(
-          tx,
-          workspace,
-          caller.apiKey ? null : member(caller),
-          target,
-        );
+        const setupRequestId = await setupForResource(tx, caller, target);
         return {
           ref: target,
           title: plan.name ?? 'Job plan',
@@ -305,12 +309,15 @@ export class Automations {
             return { ...binding, revision: plan.revision, paused: plan.status === 'paused' };
           }),
         );
-        const setupRequestId = await setupForResource(
-          tx,
-          workspace,
-          caller.apiKey ? null : member(caller),
-          target,
-        );
+        const setupRequestId = await setupForResource(tx, caller, target);
+        // An unpublished Voice definition remains with its author and browser reviewer.
+        if (
+          !voice.active_version_id &&
+          !setupRequestId &&
+          !admin(caller) &&
+          !(await authoredResource(tx, caller, target))
+        )
+          throw notFound('voice automation');
         return { ...voice, followUps, setupRequestId, history: await history(tx) };
       }),
       listAutomations(
@@ -321,9 +328,6 @@ export class Automations {
         id,
       ),
     ]);
-    // An unpublished Voice definition remains with its draft and browser reviewer.
-    if (!current.active_version_id && !current.setupRequestId && !admin(caller))
-      throw notFound('voice automation');
     const controls: AutomationControlOption[] = [];
     if (access && access.role !== 'viewer') {
       const voiceOption = (action: AutomationControlOption['action']) =>
@@ -398,13 +402,12 @@ export class Automations {
 
   status(caller: Caller, surface: BuildSurface, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const { userId } = await this.access(tx, caller, surface);
-      const [candidate] = await tx<
-        { job_draft_id: string | null }[]
-      >`select job_draft_id from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id} and journey`;
-      if (candidate?.job_draft_id)
-        await this.jobs.lockAutomationGrant(tx, caller.workspaceId, candidate.job_draft_id);
-      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const access = await this.access(tx, caller, surface);
+      const { userId } = access;
+      // Only a read that can publish needs the exclusive lock, which holds up deliveries.
+      const candidate = await this.advanceable(tx, caller, access, id);
+      if (candidate) await this.jobs.lockAutomationGrant(tx, caller.workspaceId, candidate.id);
+      await lockJobConfiguration(tx, caller.workspaceId, !!candidate);
       const identity = await this.access(tx, caller, surface);
       const [row] = await tx<RequestRow[]>`select a.* from automation_requests a
         where a.workspace_id=${caller.workspaceId} and a.id=${id}
@@ -412,18 +415,8 @@ export class Automations {
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
       // Validation is asynchronous. The originating member's next status read advances a safe edit.
-      if (
-        (!identity.cli || (await hasElevation(tx, identity.cli, 'editor'))) &&
-        row.owner_id === userId &&
-        identity.role !== 'viewer' &&
-        (!!identity.cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin')) &&
-        row.job_draft_id &&
-        !row.cancelled_at
-      ) {
-        const draft = await findJobDraft(tx, caller.workspaceId, { id: row.job_draft_id });
-        if (draft && jobDraftState(draft) === 'pending' && !draft.start_request_id)
-          await this.advanceDraft(tx, caller, surface, row, draft);
-      }
+      const draft = candidate && (await this.advanceable(tx, caller, identity, id));
+      if (draft) await this.advanceDraft(tx, caller, surface, row, draft);
       const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
       if (row.owner_id !== userId) {
         // Reviewers can see dry run outcomes, but the author's chat, Undo and
@@ -453,6 +446,32 @@ export class Automations {
       }
       return result;
     });
+  }
+
+  /** The checked draft a status read by its writing owner can move forward. */
+  private async advanceable(
+    tx: Tx,
+    caller: Caller,
+    { userId, role, cli }: Awaited<ReturnType<Automations['access']>>,
+    id: string,
+  ) {
+    const writes = cli
+      ? await hasElevation(tx, cli, 'editor')
+      : caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
+    if (role === 'viewer' || !writes) return;
+    const [request] = await tx<
+      { job_draft_id: string }[]
+    >`select job_draft_id from automation_requests
+      where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id} and journey
+        and control is null and cancelled_at is null and job_draft_id is not null`;
+    const draft =
+      request && (await findJobDraft(tx, caller.workspaceId, { id: request.job_draft_id }));
+    if (
+      draft?.validation.status === 'valid' &&
+      jobDraftState(draft) === 'pending' &&
+      !draft.start_request_id
+    )
+      return draft;
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
@@ -542,16 +561,7 @@ export class Automations {
           ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null},${input.note ?? null},true) returning *`;
         if (!row) throw new Error('Automation change insertion returned no row');
         row.note = input.note ?? null;
-        if (
-          !current.impact.blockers.length &&
-          action !== 'delete' &&
-          !current.impact.finishResumesLive &&
-          !(action === 'remove_follow_up' && current.impact.live > 0) &&
-          !(
-            ['archive', 'disable', 'remove_follow_up'].includes(action) &&
-            (current.impact.held || current.impact.unread || current.impact.lateCalls)
-          )
-        ) {
+        if (!needsDecision(scope, current.impact)) {
           const plan = current.planId && (await planTarget(tx, workspace, current.planId));
           const voice =
             !plan && target.kind === 'voice_agent'
@@ -733,7 +743,7 @@ export class Automations {
         requireControlChoices(control.impact, control.scope.action, input);
         actual = current.impact;
         const before =
-          current.planId && ['archive', 'disable'].includes(control.scope.action)
+          current.planId && ['archive', 'disable', 'restore_archive'].includes(control.scope.action)
             ? await planTarget(tx, workspace, current.planId)
             : undefined;
         result = await current.apply(input);
@@ -751,6 +761,7 @@ export class Automations {
               ...(input.live && { live: input.live }),
               ...(input.resumeLive && { resumeLive: input.resumeLive }),
               ...(input.irreversible && { irreversible: input.irreversible }),
+              ...(input.rules && { rules: input.rules }),
             }
           : {};
       const receipt: AutomationChangeReceipt = {
@@ -971,23 +982,11 @@ export class Automations {
     const before = await planTarget(tx, workspace, draft.plan_id);
     const access = await this.access(tx, caller, surface, true);
     const unattended = !!access.cli?.windowId && access.cli.windowId === row.unattended_window_id;
-    let applied = false;
-    try {
-      applied = await tx.savepoint((sp) =>
-        this.jobs.applyAutomationDraft(
-          sp as unknown as Tx,
-          caller,
-          surface,
-          draft,
-          row.origin,
-          unattended,
-        ),
-      );
-    } catch (error) {
-      // The decision/status page remains readable when a candidate goes stale or loses access.
-      if (!(error instanceof AppError) || ![403, 409, 422].includes(error.status)) throw error;
-      return;
-    }
+    // The decision/status page remains readable when a candidate goes stale or loses access.
+    const applied = await unlessRefused(tx, (sp) =>
+      this.jobs.applyAutomationDraft(sp, caller, surface, draft, row.origin, unattended),
+    );
+    if (applied === undefined) return;
     if (!applied) {
       if (draft.validation.status === 'valid' && draft.base_version_id === before.active_version_id)
         await this.automaticPreview(tx, caller, surface, row, draft);
@@ -1146,6 +1145,16 @@ export class Automations {
               undo.rules ?? [],
               undo.beforeStatus,
             );
+          } else if (undo.beforeStatus === 'archived') {
+            await lockPlanRouting(tx, workspace, plan.id);
+            const work = await routingWork(tx, workspace, plan.id);
+            if (work.captured || work.sweeps || work.lateCalls || work.unread)
+              throw new AppError(
+                409,
+                'job_routing_work_pending',
+                'Starts are waiting since the restore. Let them finish, or archive the plan and decide about them.',
+              );
+            await retireAutomationPlan(tx, this.jobs, workspace, plan.id, false);
           } else {
             if (undo.beforeVersion !== undo.afterVersion) {
               if (!undo.beforeVersion || !undo.afterVersion)
@@ -1277,14 +1286,17 @@ export class Automations {
       request.title = candidate.definition.name;
       const access = await this.access(tx, caller, surface, true);
       const beforeVoice = target && (await voiceAutomationImpact(tx, workspace, target.id));
-      const applied = await this.voice.applyAutomationVoice(
-        tx,
-        caller,
-        access.userId,
-        candidate.definition,
-        target,
-        !!access.cli?.windowId,
-        input.note,
+      // When it cannot go live as it is, the draft stays for a person to decide.
+      const applied = await unlessRefused(tx, (sp) =>
+        this.voice.applyAutomationVoice(
+          sp,
+          caller,
+          access.userId,
+          candidate.definition,
+          target,
+          !!access.cli?.windowId,
+          input.note,
+        ),
       );
       if (applied) {
         request.voice_receipt = {

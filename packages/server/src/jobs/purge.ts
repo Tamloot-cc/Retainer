@@ -78,6 +78,8 @@ async function purgeJobPlanInTransaction(
   workspace: { id: string; name: string; slug: string },
   input: { plan: string; confirmWorkspace?: string },
 ) {
+  await lockJobConfiguration(tx, workspace.id, true);
+  await lockPlanRouting(tx, workspace.id, input.plan);
   const inventory = await inspectJobPlanPurge(tx, workspace.id, input.plan);
   const { plan, contents } = inventory;
   if (input.confirmWorkspace !== workspace.id) {
@@ -95,10 +97,11 @@ async function purgeJobPlanInTransaction(
   };
 }
 
-/** A review uses the same inventory and locks as the purge itself. */
+/**
+ * A review reads the same inventory as the purge itself. Callers hold the Jobs
+ * configuration lock and then the plan's routing lock; `remove` needs the first exclusive.
+ */
 export async function inspectJobPlanPurge(tx: Tx, workspaceId: string, planId: string) {
-  await lockJobConfiguration(tx, workspaceId, true);
-  await lockPlanRouting(tx, workspaceId, planId);
   const [plan] = await tx<{ status: string; approved: boolean; goal: string | null }[]>`
       select p.status,
         exists(select 1 from job_plan_versions v where v.workspace_id = p.workspace_id and v.plan_id = p.id

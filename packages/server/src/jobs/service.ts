@@ -45,7 +45,14 @@ import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
-import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
+import {
+  inWorkspace,
+  jsonValue,
+  lockExtension,
+  lockSchemaShared,
+  type Tx,
+  unlessRefused,
+} from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
@@ -1421,16 +1428,18 @@ export class Jobs {
             await tx`select id from automation_requests where workspace_id=${caller.workspaceId}
             and job_draft_id=${review.id} and journey and cancelled_at is null`;
           if (journey) {
+            // The owner's decision stands even when the draft cannot go live now.
             const publisher = await liveJobMember(tx, caller.workspaceId, review.member_id);
-            if (!publisher || publisher.role === 'viewer')
-              throw forbidden('The publisher no longer has write access.');
-            await this.publishCandidateInTransaction(
-              tx,
-              caller,
-              { userId: review.member_id, admin: false },
-              { draftId: review.id },
-              { pendingWork: review.routing_review?.pending ?? 'drain' },
-            );
+            if (publisher && publisher.role !== 'viewer')
+              await unlessRefused(tx, (sp) =>
+                this.publishCandidateInTransaction(
+                  sp,
+                  caller,
+                  { userId: review.member_id, admin: false },
+                  { draftId: review.id },
+                  { pendingWork: review.routing_review?.pending ?? 'drain' },
+                ),
+              );
           }
         }
       }
@@ -1876,9 +1885,7 @@ export class Jobs {
       planId,
       { ...input, approvalProof: prepared.approvalProof },
       key,
-      'review',
-      undefined,
-      true,
+      'automation',
     );
   }
 
@@ -3012,11 +3019,12 @@ export class Jobs {
     planId: string,
     input: JobBulkStartInput,
     key: string,
-    source: 'manual' | 'review',
+    source: 'manual' | 'review' | 'automation',
     expiresAt?: Date,
-    portable = false,
   ): Promise<JobBulkStartReceipt> {
     const { workspaceId } = caller;
+    // Automation authoring has already taken the account locks and sends its own notice.
+    const portable = source === 'automation';
     const batch = bulkInput(input);
     const hash = requestHash(batch);
     const batchKey = {

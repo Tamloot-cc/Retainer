@@ -1,4 +1,7 @@
 import type {
+  AutomationChangeReceipt,
+  AutomationDetail,
+  AutomationStatus,
   JobBulkReview,
   JobDraftReview,
   JobPlan,
@@ -89,10 +92,10 @@ const stats = (live: Partial<JobPlanStats['live']>, ended: JobPlanStats['ended']
   lastSendAt: iso(-1),
 });
 
-function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
+function JobPlanControls({ plan, live = 0 }: { plan: JobPlanDetail; live?: number }) {
   const { controls, feedback } = usePlanControls({
     plan,
-    live: 0,
+    live,
     focus: focusWords(new Map(), undefined),
   });
   return (
@@ -314,6 +317,60 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(await screen.findByRole('menuitem', { name: 'Stop all 5 records…' })).toBeTruthy();
   expect(retry).not.toHaveBeenCalled();
   expect(screen.queryByText(/sweep|send_gap|0 9 \* \* 0-4/i)).toBeNull();
+});
+
+it('confirms before stopping every live job when the workspace uses accounts', async () => {
+  vi.spyOn(api, 'getAutomation').mockResolvedValue({ revision: 'current' } as AutomationDetail);
+  const request = vi.spyOn(api, 'requestAutomationChange').mockResolvedValue({
+    requestId: 'request',
+    revision: 'revision',
+    change: { digest: 'digest', impact: { live: 2 } },
+  } as AutomationStatus);
+  const decide = vi
+    .spyOn(api, 'decideAutomationChange')
+    .mockResolvedValue({ stopped: 2 } as AutomationChangeReceipt);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WorkspaceContext.Provider
+        value={{
+          session: admin,
+          schema: { objects: [] } as unknown as SchemaDescription,
+          accounts: {} as never,
+        }}
+      >
+        <JobPlanControls plan={detail()} live={2} />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'More plan actions' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Stop all 2 records…' }));
+  };
+  await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  expect(request).not.toHaveBeenCalled();
+  await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Stop all 2 records' }));
+  expect(await screen.findByText('2 records stopped')).toBeTruthy();
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'stop', component: { kind: 'plan' } }),
+  );
+  expect(decide).toHaveBeenCalledWith(
+    'request',
+    expect.objectContaining({ decision: 'approve', impact: 'digest' }),
+  );
+
+  // More jobs started while the dialog was open: the person reviews the new count.
+  request.mockResolvedValue({
+    requestId: 'grown',
+    revision: 'revision',
+    change: { digest: 'digest', impact: { live: 22 } },
+  } as AutomationStatus);
+  const status = vi.spyOn(api, 'getAutomationStatus').mockReturnValue(new Promise(() => {}));
+  await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Stop all 2 records' }));
+  await waitFor(() => expect(status.mock.lastCall?.[0]).toBe('grown'));
+  expect(decide).toHaveBeenCalledTimes(1);
 });
 
 it('says how a plan works, from its own data', async () => {

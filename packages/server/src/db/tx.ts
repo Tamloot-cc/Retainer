@@ -1,4 +1,5 @@
 import type { TransactionSql } from 'postgres';
+import { AppError } from '../errors.js';
 import type { Sql } from './client.js';
 
 export type Tx = TransactionSql<Record<string, never>>;
@@ -34,6 +35,20 @@ export function afterCommit(tx: Tx, fn: () => void) {
   const stage = publications.get(tx);
   if (stage?.committed) stage.committed.push(fn);
   else fn();
+}
+
+/**
+ * Runs `fn` in a savepoint and returns its result. A refusal (403, 409 or
+ * 422) undoes only what `fn` wrote and returns undefined, so the caller can
+ * leave the step for a person to decide. Any other error aborts as usual.
+ */
+export async function unlessRefused<T>(tx: Tx, fn: (tx: Tx) => Promise<T>): Promise<T | undefined> {
+  try {
+    return (await tx.savepoint((sp) => fn(sp as unknown as Tx))) as T;
+  } catch (error) {
+    if (!(error instanceof AppError) || ![403, 409, 422].includes(error.status)) throw error;
+    return undefined;
+  }
 }
 
 /** What `sql.json` accepts. */

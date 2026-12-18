@@ -893,6 +893,18 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     expect(input).toHaveProperty('value', 'Remind me');
   });
 
+  it('sends only the person’s own words for a new automation', async () => {
+    startChat('chat-automation');
+    router.search = { new: 'automation' };
+    show(<ChatsPage />, { session: { jobsAvailable: true } });
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    await userEvent.type(box, 'Remind patients a day before their visit{Enter}');
+    await waitFor(() =>
+      expect(firstMessages.get('chat-automation')).toBe('Remind patients a day before their visit'),
+    );
+    firstMessages.delete('chat-automation');
+  });
+
   it('sends the typed request with its skill and record type in the first message', async () => {
     const create = startChat('chat-7');
     router.search = { new: 'view', object: 'company' };

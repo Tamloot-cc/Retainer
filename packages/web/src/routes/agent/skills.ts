@@ -6,7 +6,8 @@ type ChatSkill = {
   label: string;
   description: string;
   placeholder: string;
-  instruction: string;
+  /** Sent after the person's words. Without one, their words are the whole message. */
+  instruction?: string;
   icon: LucideIcon;
 };
 
@@ -32,7 +33,6 @@ export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
     label: 'Automation',
     description: 'Hand off work or set up incoming calls',
     placeholder: 'Describe what you want done…',
-    instruction: 'Help me prepare an automation for review using the automations guide.',
     icon: Workflow,
   },
 };
@@ -44,6 +44,7 @@ export type SkillSelection = {
 
 export function skillMessage(skill: SkillSelection, text: string): string {
   const instruction = CHAT_SKILLS[skill.kind].instruction;
+  if (!instruction) return text;
   const object = skill.object ? ` Use the ${JSON.stringify(skill.object.name)} record type.` : '';
   return `${text}\n\n${instruction}${object}`;
 }

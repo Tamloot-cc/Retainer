@@ -70,9 +70,10 @@ with no new power is applied at once:
 - Wording, instructions, the goal, bug fixes and when it runs, within
   the same tools, audience and purpose.
 - Lower limits or a narrower audience.
-- Pause and resume. Stop one job or all jobs. Turn a start rule off, or
-  turn one back on that was on in an earlier live version.
-- Archive. An archived automation can be restored with its last version.
+- Pause and resume. Stop one job. Turn a start rule off, or turn one back
+  on that was on in an earlier live version.
+- Archive. An archived automation can be restored with its last version and
+  the start rules that were on.
 - Start jobs for records, one or many, within the plan's limits.
 - Restore an earlier version whose scope is no wider than the live one's.
 
@@ -145,8 +146,15 @@ Claude Code for Ariel, 2 min ago · Undo".
 - **Limits and auto-pause.** Sending and spending limits, and the pause
   after five failed runs, are what make the rest safe. A limit can be
   lowered freely and raised only with a click.
-- **Irreversible actions.** Delete permanently (Admins) and discarding
-  held work need a confirm dialog on the plan page. Nothing else does.
+- **Irreversible actions.** Delete permanently (Admins), discarding held
+  work and stopping all of a plan's live jobs need a confirm dialog on the
+  plan page. When an agent asks for a delete or a stop of all live jobs, it
+  gets `needsDecision`. Neither can be undone.
+- **Restoring without a record.** When Retainer can't tell which start rules
+  were on at archive time, the restore asks which to turn on. It never brings
+  a plan back with its rules silently off.
+- **Account consent.** The owner's decision is kept even when the change
+  can't go live at that moment. It then waits for the publisher.
 - **Roles.** Agents act with their person's role. A Viewer's agent can't
   change anything. Admin-only actions stay Admin-only.
 - **The record.** Every direct change and decision is recorded with its

@@ -136,7 +136,7 @@ export function DecisionRows({ rows }: { rows: readonly DecisionRow[] }) {
   return (
     <dl className="flex flex-col gap-3">
       {rows.map(({ label, value }) => (
-        <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)] gap-x-6">
+        <div key={label} className="grid gap-y-0.5 sm:grid-cols-[90px_minmax(0,1fr)] sm:gap-x-6">
           <dt className="font-medium">{label}</dt>
           <dd
             dir="auto"

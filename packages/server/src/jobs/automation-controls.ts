@@ -1,7 +1,9 @@
+import type { AutomationChangeImpact } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { lockPlanRouting } from '../job-runtime/delivery.js';
 import { closeJob, stopRetiredJobs } from '../job-runtime/state.js';
 import { type JobView, liveJobStates } from '../job-runtime/types.js';
+import { ruleScope } from './consent.js';
 import type { Jobs } from './service.js';
 
 export async function jobControlWork(
@@ -54,6 +56,33 @@ export async function retireAutomationPlan(
     stop_on_retirement=${stop},updated_at=clock_timestamp()
     where workspace_id=${workspace} and id=${plan}`;
   return stop ? stopRetiredJobs(tx, workspace, 50, plan) : 0;
+}
+
+type RestorableRule = NonNullable<AutomationChangeImpact['rules']>[number];
+
+/**
+ * The turned-off rules a restore could turn back on, for a plan with no record
+ * of what was on when it closed: one of each kind, newest first, within what the
+ * version's consent covers. Undefined when the plan never had a rule to turn on.
+ */
+export async function restorableRules(
+  tx: Tx,
+  workspace: string,
+  plan: string,
+  version: string,
+): Promise<RestorableRule[] | undefined> {
+  const rows = await tx<(RestorableRule & { scopes: string[] | null })[]>`
+    select t.id,t.mode,t.source_spec as source,t.key_mode as "keyMode",v.consent_scope->'rules' as scopes
+    from job_triggers t join job_plan_versions v on v.workspace_id=t.workspace_id and v.id=${version}
+    where t.workspace_id=${workspace} and t.plan_id=${plan} and t.status='disabled'
+    order by t.created_at desc,t.id desc`;
+  if (!rows.length) return undefined;
+  const offered = new Map<string, RestorableRule>();
+  for (const { scopes, ...rule } of rows) {
+    const scope = ruleScope(rule);
+    if (!offered.has(scope) && (!scopes || scopes.includes(scope))) offered.set(scope, rule);
+  }
+  return [...offered.values()].slice(0, 50);
 }
 
 export async function discardPausedAutomationWork(

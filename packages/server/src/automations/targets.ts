@@ -6,7 +6,6 @@ import type { JobVersion } from '../job-runtime/types.js';
 import { jobAuthoringDefinition, ownedOneOff } from '../jobs/drafts.js';
 import { routingWork } from '../jobs/edit-routing.js';
 import { liveJobCount } from '../jobs/sources.js';
-import { setupMatches } from '../reads/automations.js';
 
 /** The active version as an author writes it. It carries the whole source, so load it only to show it. */
 export async function planDefinition(tx: Tx, workspaceId: string, id: string) {
@@ -26,23 +25,6 @@ export async function planWork(tx: Tx, workspaceId: string, id: string) {
 export async function ownedJob(tx: Tx, workspaceId: string, id: string, ownerId: string | null) {
   const job = await ownedOneOff(tx, workspaceId, id, ownerId);
   return job && { revision: requestHash([id, job.version_id]) };
-}
-
-export async function setupForResource(
-  tx: Tx,
-  workspaceId: string,
-  ownerId: string | null,
-  target: AutomationRef,
-) {
-  if (!ownerId) return undefined;
-  const [row] = await tx<{ id: string }[]>`
-    select a.id from automation_requests a
-    left join feature_build_drafts voice on voice.workspace_id=a.workspace_id and voice.id=a.voice_draft_id
-    left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-    where a.workspace_id=${workspaceId} and a.owner_id=${ownerId} and a.journey and a.cancelled_at is null and a.intent<>'change'
-      and ${setupMatches(tx, tx`${target.kind}::text`, tx`${target.id}::uuid`)}
-    order by a.updated_at desc,a.id desc limit 1`;
-  return row?.id;
 }
 
 export async function controlHistory(
