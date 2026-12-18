@@ -441,9 +441,30 @@ export class Automations {
       }
       const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
       if (row.owner_id !== userId) {
-        // Review access does not grant access to the author's private chat or Undo.
+        // Reviewers can see dry run outcomes, but the author's chat, Undo and
+        // sandbox diagnostics remain private.
         delete result.chatId;
         delete result.undo;
+        if (result.preview) {
+          const { component, state, reports, report } = result.preview;
+          const samples = reports ?? (report ? [report] : []);
+          const counts = ['complete', 'incomplete', 'failed', 'queued', 'running']
+            .map((status) => ({
+              status,
+              count: samples.filter((sample) => sample.status === status).length,
+            }))
+            .filter(({ count }) => count > 0)
+            .map(({ status, count }) => `${count} ${status}`);
+          const explanation = counts.length
+            ? `${samples.length} dry run sample${samples.length === 1 ? '' : 's'}: ${counts.join(', ')}.`
+            : {
+                available: 'Dry run available.',
+                queued: 'Dry run pending.',
+                skipped: 'Dry run skipped.',
+                unavailable: 'Dry run could not complete.',
+              }[state];
+          result.preview = { component, state, explanation };
+        }
       }
       return result;
     });

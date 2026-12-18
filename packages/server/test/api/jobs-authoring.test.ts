@@ -2513,7 +2513,22 @@ it('allows an admin to decide an Editor’s shared draft without exposing the Ed
   const statusPath = `/v1/automations/requests/${prepared.requestId}/status`;
   expect(
     await json<AutomationStatus>(f.browser(statusPath, undefined, f.named.cookie)),
-  ).toMatchObject({ chatId: chat.id, needsDecision: { path: prepared.statusPath } });
+  ).toMatchObject({
+    chatId: chat.id,
+    needsDecision: { path: prepared.statusPath },
+    preview: { state: 'queued' },
+  });
+  expect(
+    await processJobPreview(f.sql, f.workspace.id, async () => ({
+      evidence: { status: 'failed', operations: [], code: 'fixture_failure' },
+      problems: ['private sample diagnostic'],
+    })),
+  ).toBe(true);
+  expect(
+    await json<AutomationStatus>(f.browser(statusPath, undefined, f.named.cookie)),
+  ).toMatchObject({
+    preview: { reports: [{ status: 'failed', problems: ['private sample diagnostic'] }] },
+  });
   const attention = await json<AutomationPage>(f.browser('/v1/automations?filter=attention'));
   expect(attention.items.find(({ ref }) => ref.id === draft.planId)?.review).toMatchObject({
     requestId: prepared.requestId,
@@ -2522,6 +2537,11 @@ it('allows an admin to decide an Editor’s shared draft without exposing the Ed
   expect(admin.needsDecision?.path).toBe(prepared.statusPath);
   expect(admin.chatId).toBeUndefined();
   expect(admin.undo).toBeUndefined();
+  expect(admin.preview).toEqual({
+    component: 'job',
+    state: 'available',
+    explanation: '1 dry run sample: 1 failed.',
+  });
   const details = await review(f, draft);
   expect(details).toMatchObject({ canApprove: true, automationRequestId: prepared.requestId });
   await json(f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {}));
