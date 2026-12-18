@@ -1045,9 +1045,10 @@ export class Jobs {
       const scope =
         named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
       const [journey] = await tx<
-        { id: string; can_decide: boolean; can_undo: boolean }[]
+        { id: string; can_decide: boolean; undo_revision: string | null }[]
       >`select a.id,
-        (a.owner_id=${identity.userId} and a.undo is not null and a.undone_at is null) as can_undo,
+        case when a.owner_id=${identity.userId} and a.undone_at is null
+          then a.undo->>'expectedRevision' end as undo_revision,
         ${automationDecisionAudience(tx, identity.userId, identity.admin)} as can_decide
         from automation_requests a where a.workspace_id=${workspaceId}
         and a.job_draft_id=${draft.id} and a.journey and a.cancelled_at is null`;
@@ -1091,7 +1092,10 @@ export class Jobs {
         reusableConsent: reusable,
         ...(journey?.can_decide && { automationRequestId: journey.id }),
         // Only the person who asked for a change can undo it.
-        canUndo: !!journey?.can_undo && identity.canWrite,
+        canUndo:
+          !!journey?.undo_revision &&
+          identity.canWrite &&
+          journey.undo_revision === (await planTarget(tx, workspaceId, plan.id)).revision,
         canDecline:
           status.state === 'pending' &&
           identity.canWrite &&
@@ -1645,7 +1649,10 @@ export class Jobs {
         );
       await requireInboundLine(tx, workspaceId, existingInbound, false);
     }
-    const before = await planTarget(tx, workspaceId, planId);
+    const before =
+      publication && review && plan.active_version_id
+        ? await planTarget(tx, workspaceId, planId)
+        : undefined;
     const named = version.grant_ceiling.triggerMember;
     const publicationRules = await jobPublicationRules(tx, workspaceId, planId, review);
     if (!review && publicationRules.preserveSchedule && plan.active_version_id) {
@@ -1713,7 +1720,7 @@ export class Jobs {
     if (publication && review) {
       await this.publishDraftRules(tx, caller, review, publication.pendingWork);
       // A first version has nothing to go back to, so only an edit can be undone.
-      if (before.active_version_id)
+      if (before)
         await tx`update automation_requests
           set undo=${tx.json(planUndo(before, await planTarget(tx, workspaceId, planId)))},updated_at=clock_timestamp()
           where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;

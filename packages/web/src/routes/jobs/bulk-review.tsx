@@ -7,10 +7,10 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import { BatchRecords, JobBatchStarted, startJobsLabel, useBatchWords } from './batch-approval.js';
 import { Decide, DecisionCard, DoneStrip, linkClass, StatusLine, Strip } from './decision.js';
+import { InputFacts } from './draft-review.js';
 import { Fact, Group } from './how.js';
-import { inputRows } from './input-fields.js';
 import { jobsKey } from './model.js';
-import { shortLimitsText, whenText } from './plain.js';
+import { whenText } from './plain.js';
 
 function useBulkReview(planId: string, reviewId: string) {
   const { session } = useWorkspace();
@@ -47,7 +47,7 @@ function useBulkReview(planId: string, reviewId: string) {
   });
   const decline = useMutation({
     mutationFn: () => api.declineJobBulkReview(planId, reviewId),
-    onSuccess: () => client.invalidateQueries({ queryKey: reviewKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: reviewKey, exact: true }),
   });
   const version = plan.data?.versions.find(({ id }) => id === approval.data?.versionId);
   // What each job can do is read from its version, so nothing starts without it.
@@ -153,9 +153,7 @@ function BulkCard({
           label: words.focus.title,
           value: evidence.records.map(({ label }) => label ?? 'Untitled record').join(', '),
         },
-        ...inputRows(evidence.input),
-        ...(words.abilities.length ? [{ label: 'Can do', value: words.abilities.join(' ') }] : []),
-        { label: `Each ${words.focus.one}`, value: shortLimitsText(evidence.limits, words.send) },
+        ...words.summary,
       ]}
       actions={
         <>
@@ -205,7 +203,6 @@ function BulkPage({
 }) {
   const words = useBatchWords(evidence, review.version);
   const { start, decline } = review.decide(evidence);
-  const inputs = inputRows(evidence.input);
   return (
     <Page
       breadcrumbs={
@@ -216,9 +213,7 @@ function BulkPage({
         <StatusLine>
           <Badge tone="pending">Waiting for you</Badge>
           {review.expiresAt ? (
-            <span>
-              Open until {whenText(review.expiresAt, new Date()).replace(/^Today/, 'today')}
-            </span>
+            <span>Open until {whenText(review.expiresAt, new Date()).replace(/^To/, 'to')}</span>
           ) : null}
         </StatusLine>
       }
@@ -233,15 +228,9 @@ function BulkPage({
         <BatchRecords records={evidence.records} label={words.focus.title} />
       </section>
       <div className="flex max-w-[860px] flex-col gap-8">
-        {inputs.length ? (
+        {Object.keys(evidence.input ?? {}).length ? (
           <Group title="Starts with">
-            {inputs.map(({ label, value }) => (
-              <Fact key={label} label={label}>
-                <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
-                  {value}
-                </p>
-              </Fact>
-            ))}
+            <InputFacts input={evidence.input} />
           </Group>
         ) : null}
         <Group title="What each job can do">

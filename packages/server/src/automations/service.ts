@@ -993,9 +993,11 @@ export class Automations {
         await this.automaticPreview(tx, caller, surface, row, draft);
       return;
     }
-    const after = await planTarget(tx, workspace, draft.plan_id);
-    if (before.active_version_id) row.undo = planUndo(before, after);
-    await tx`update automation_requests set undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, updated_at=clock_timestamp() where id=${row.id}`;
+    // Publishing recorded what undo restores.
+    const [published] = await tx<
+      Pick<RequestRow, 'undo'>[]
+    >`select undo from automation_requests where workspace_id=${workspace} and id=${row.id}`;
+    row.undo = published?.undo;
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
       detail: row.note ?? row.title,

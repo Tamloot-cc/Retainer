@@ -7,7 +7,7 @@ import { Badge, Button, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { linkClass } from './decision.js';
-import { jobsKey, useJobWords } from './model.js';
+import { jobsKey, requestPlanChange, useJobWords } from './model.js';
 import { blockedText, countOf, type JobObjects, startText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
@@ -121,15 +121,7 @@ export function useDisableTrigger(planId: string) {
         await api.disableJobTrigger(planId, triggerId);
         return;
       }
-      const target = { kind: 'plan', id: planId } as const;
-      const detail = await api.getAutomation(target);
-      const review = await api.requestAutomationChange({
-        target,
-        action: 'disable',
-        component: { kind: 'rule', triggerId },
-        expectedRevision: detail.revision,
-        idempotencyKey: crypto.randomUUID(),
-      });
+      const review = await requestPlanChange(planId, 'disable', { kind: 'rule', triggerId });
       setReviewId(review.requestId);
     },
     onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
@@ -154,21 +146,13 @@ const skippedCallText: Record<string, string> = {
 };
 
 /** A plan's triggers in words, with how many records each matches now. */
-export function JobTriggers({
-  planId,
-  triggers,
-  title = 'When it starts and wakes',
-}: {
-  planId: string;
-  triggers: JobTrigger[];
-  title?: string;
-}) {
+export function JobTriggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const { disable, reviewId } = useDisableTrigger(planId);
   return (
-    <section className="space-y-2" aria-label={title}>
-      <h2 className="font-semibold">{title}</h2>
+    <section className="space-y-2" aria-label="When it starts and wakes">
+      <h2 className="font-semibold">When it starts and wakes</h2>
       {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
       {reviewId && <AutomationSetup requestId={reviewId} />}

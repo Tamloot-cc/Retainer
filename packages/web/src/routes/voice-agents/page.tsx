@@ -140,6 +140,11 @@ export function VoiceAgentPage() {
     admin &&
     !!active &&
     (!agent.pause_reason || agent.pause_reason === 'admin');
+  const toggleDisabled = pause.isPending || changes.pending || (!direct && !toggle);
+  const toggleAnswering = () => {
+    if (toggle) changes.run(toggle);
+    else if (direct) pause.mutate(!paused);
+  };
   const menu = failure
     ? []
     : changes.controls.filter(
@@ -187,8 +192,8 @@ export function VoiceAgentPage() {
                   <Button
                     touch
                     className="min-w-[10rem]"
-                    disabled={pause.isPending || changes.pending || (!direct && !toggle)}
-                    onClick={() => (toggle ? changes.run(toggle) : pause.mutate(!paused))}
+                    disabled={toggleDisabled}
+                    onClick={toggleAnswering}
                   >
                     {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
                     {paused ? copy.resumeAnswering : copy.pauseAnswering}
@@ -236,16 +241,8 @@ export function VoiceAgentPage() {
               title="Not answering"
               text={reasonText[agent.pause_reason ?? ''] ?? 'Check how it works before you resume.'}
             >
-              {canToggle ? (
-                <Button
-                  touch
-                  disabled={changes.pending || !toggle}
-                  onClick={() => toggle && changes.run(toggle)}
-                >
-                  Undo
-                </Button>
-              ) : direct ? (
-                <Button touch disabled={pause.isPending} onClick={() => pause.mutate(false)}>
+              {canToggle || direct ? (
+                <Button touch disabled={toggleDisabled} onClick={toggleAnswering}>
                   Undo
                 </Button>
               ) : null}

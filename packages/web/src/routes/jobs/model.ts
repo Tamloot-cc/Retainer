@@ -1,5 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
-import type { JobPlanVersion } from '@retainer/shared';
+import type { AutomationChangeInput, JobPlanVersion } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
@@ -27,6 +27,23 @@ export function useRefreshJobs() {
       ]),
     [client, workspace],
   );
+}
+
+/** Asks for a change to a plan as it is now. It applies at once, or waits for a decision. */
+export async function requestPlanChange(
+  planId: string,
+  action: AutomationChangeInput['action'],
+  component: AutomationChangeInput['component'] = { kind: 'plan' },
+) {
+  const target = { kind: 'plan', id: planId } as const;
+  const { revision } = await api.getAutomation(target);
+  return api.requestAutomationChange({
+    target,
+    component,
+    action,
+    expectedRevision: revision,
+    idempotencyKey: crypto.randomUUID(),
+  });
 }
 
 /** A read the caller may not make: counts and checks are for an admin or the plan's owner. */

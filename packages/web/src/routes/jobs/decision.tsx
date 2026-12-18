@@ -1,6 +1,10 @@
+import { useMutation } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { api } from '../../api/client.js';
 import { cn } from '../../ui/core.js';
-import { Button } from '../../ui/index.js';
+import { Button, Notice } from '../../ui/index.js';
+import { useRefreshJobs } from './model.js';
 
 /** A quiet text link or button in these pages: underlined, 44px tall under a finger. */
 export const linkClass =
@@ -78,6 +82,74 @@ export function DoneStrip({
   );
 }
 
+/** A job that started: a way to it and, right after starting it, Undo, which stops it. */
+export function JobStarted({
+  jobId,
+  label = 'Started',
+  undoable,
+}: {
+  jobId: string;
+  label?: string;
+  undoable: boolean;
+}) {
+  const refresh = useRefreshJobs();
+  const stop = useMutation({ mutationFn: () => api.stopJob(jobId), onSettled: refresh });
+  if (stop.isSuccess) return <DoneStrip>Stopped. Anything it already sent stays sent.</DoneStrip>;
+  return (
+    <DoneStrip
+      undo={
+        undoable
+          ? { run: () => stop.mutate(), pending: stop.isPending, error: stop.error }
+          : undefined
+      }
+      after={
+        <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
+          Open job
+        </Link>
+      }
+    >
+      {label}
+      {undoable ? ' just now.' : '.'}
+    </DoneStrip>
+  );
+}
+
+/** What a check found, each problem once. */
+export function ProblemList({ problems = [] }: { problems?: readonly string[] | undefined }) {
+  if (!problems.length) return null;
+  return (
+    <Notice error>
+      <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
+        {[...new Set(problems)].map((problem) => (
+          <li key={problem}>{problem}</li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+export type DecisionRow = { label: string; value: ReactNode };
+
+/** A decision's rows, each label beside its value. */
+export function DecisionRows({ rows }: { rows: readonly DecisionRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <dl className="flex flex-col gap-3">
+      {rows.map(({ label, value }) => (
+        <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)] gap-x-6">
+          <dt className="font-medium">{label}</dt>
+          <dd
+            dir="auto"
+            className="min-w-0 whitespace-pre-wrap text-muted-foreground wrap-anywhere"
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** A decision on its own, in a chat or on the decision page. */
 export function DecisionCard({
   eyebrow,
@@ -90,7 +162,7 @@ export function DecisionCard({
   eyebrow?: ReactNode;
   title: string;
   text?: ReactNode;
-  rows?: readonly { label: string; value: ReactNode }[];
+  rows?: readonly DecisionRow[];
   /** What follows the rows, such as a notice or the status once decided. */
   children?: ReactNode;
   actions?: ReactNode;
@@ -111,16 +183,7 @@ export function DecisionCard({
           {text}
         </div>
       ) : null}
-      {rows.length ? (
-        <dl className="flex flex-col gap-3">
-          {rows.map(({ label, value }) => (
-            <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)] gap-x-6">
-              <dt className="font-medium">{label}</dt>
-              <dd className="min-w-0 text-muted-foreground wrap-anywhere">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <DecisionRows rows={rows} />
       {children}
       {actions ? <div className={cn(choicesClass, 'gap-x-4 gap-y-3 pt-1')}>{actions}</div> : null}
     </section>

@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
-import { Decide, DecisionCard, DoneStrip, linkClass } from './decision.js';
+import { Decide, DecisionCard, JobStarted, linkClass, ProblemList } from './decision.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useVersionWords } from './model.js';
 import { shortLimitsText } from './plain.js';
@@ -71,10 +71,6 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
       void client.invalidateQueries({ queryKey: key });
     },
   });
-  const stop = useMutation({
-    mutationFn: (jobId: string) => api.stopJob(jobId),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
-  });
   const [dryRun, setDryRun] = useState(false);
   const prepared = unavailable ? undefined : review.data;
   const words = useVersionWords(
@@ -85,29 +81,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
     },
   );
   const started = start.data ?? receipt.data;
-  if (started)
-    return stop.isSuccess ? (
-      <DoneStrip>Stopped. Anything it already sent stays sent.</DoneStrip>
-    ) : (
-      <DoneStrip
-        undo={
-          start.data
-            ? {
-                run: () => stop.mutate(started.jobId),
-                pending: stop.isPending,
-                error: stop.error,
-              }
-            : undefined
-        }
-        after={
-          <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: started.jobId }}>
-            Open job
-          </Link>
-        }
-      >
-        {start.data ? 'Started just now.' : 'Started.'}
-      </DoneStrip>
-    );
+  if (started) return <JobStarted jobId={started.jobId} undoable={!!start.data} />;
   const invalid = validation === 'invalid';
   const error = receipt.error ?? plan.error ?? review.error ?? start.error;
   const problems = invalid ? version?.validation.problems : undefined;
@@ -173,15 +147,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
       }
     >
       {error ? <Notice error>{error.message}</Notice> : null}
-      {problems?.length ? (
-        <Notice error>
-          <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-            {[...new Set(problems)].map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      <ProblemList problems={problems} />
       {dryRun && version ? <JobPreview version={version} onClose={() => setDryRun(false)} /> : null}
     </DecisionCard>
   );

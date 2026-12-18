@@ -82,13 +82,11 @@ export function changeLabel({ action, component }: AutomationControlOption) {
 export function AutomationManagement({
   target,
   actions,
-  resourceRevision,
 }: {
   target: AutomationRef;
   actions?: AutomationControlOption['action'][];
-  resourceRevision?: string | null;
 }) {
-  const changes = useAutomationChanges(target, resourceRevision);
+  const changes = useAutomationChanges(target);
   const direct = changes.controls.filter(
     ({ action, component }) =>
       (!actions || actions.includes(action)) &&

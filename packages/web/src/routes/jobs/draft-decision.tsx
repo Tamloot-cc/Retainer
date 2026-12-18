@@ -5,8 +5,8 @@ import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Notice, Radio } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
-import { Decide, DoneStrip, linkClass, Strip } from './decision.js';
-import { jobsKey, useJobWords, useRefreshJobs } from './model.js';
+import { Decide, DoneStrip, JobStarted, linkClass, ProblemList, Strip } from './decision.js';
+import { jobsKey, requestPlanChange, useJobWords, useRefreshJobs } from './model.js';
 import {
   changedRows,
   count,
@@ -133,10 +133,6 @@ export function useDraftDecision(
     },
     onSettled: refresh,
   });
-  const stop = useMutation({
-    mutationFn: (jobId: string) => api.stopJob(jobId),
-    onSettled: refresh,
-  });
   const publish = useMutation({
     mutationFn: () =>
       api.publishJobDraft(draftId, {
@@ -155,15 +151,7 @@ export function useDraftDecision(
         await api.pauseJobPlan(draft.planId, version.id);
         return;
       }
-      const target = { kind: 'plan', id: draft.planId } as const;
-      const detail = await api.getAutomation(target);
-      await api.requestAutomationChange({
-        target,
-        component: { kind: 'plan' },
-        action: 'pause',
-        expectedRevision: detail.revision,
-        idempotencyKey: crypto.randomUUID(),
-      });
+      await requestPlanChange(draft.planId, 'pause');
     },
     onSettled: refresh,
   });
@@ -221,25 +209,7 @@ export function useDraftDecision(
   if (jobId) {
     title = startAt ? copy.states.scheduled : 'Started';
     badge = { tone: 'success', label: title };
-    done = stop.isSuccess ? (
-      <DoneStrip>Stopped. Anything it already sent stays sent.</DoneStrip>
-    ) : (
-      <DoneStrip
-        undo={
-          begin.isSuccess
-            ? { run: () => stop.mutate(jobId), pending: stop.isPending, error: stop.error }
-            : undefined
-        }
-        after={
-          <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
-            Open job
-          </Link>
-        }
-      >
-        {title}
-        {begin.isSuccess ? ' just now.' : '.'}
-      </DoneStrip>
-    );
+    done = <JobStarted jobId={jobId} label={title} undoable={begin.isSuccess} />;
   } else if (draft.state === 'approved') {
     const live = draft.activeVersionId === version.id;
     title = live ? 'On' : 'Not live';
@@ -431,15 +401,7 @@ export function useDraftDecision(
   const notices = (
     <>
       {error ? <Notice error>{error.message}</Notice> : null}
-      {pending && draft.validation.problems?.length ? (
-        <Notice error>
-          <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-            {[...new Set(draft.validation.problems)].map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      {pending ? <ProblemList problems={draft.validation.problems} /> : null}
       <Dialog
         open={confirmDiscard}
         onOpenChange={setConfirmDiscard}

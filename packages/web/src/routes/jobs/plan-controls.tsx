@@ -16,7 +16,7 @@ import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey, useVersionWords } from './model.js';
+import { jobsKey, requestPlanChange, useVersionWords } from './model.js';
 import { countFocus, type FocusWords } from './plain.js';
 
 /**
@@ -47,17 +47,8 @@ export function usePlanControls({
   const [message, setMessage] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
-    mutationFn: async (action: 'pause' | 'resume' | 'archive' | 'restore_archive' | 'stop') => {
-      const target = { kind: 'plan', id: plan.id } as const;
-      const detail = await api.getAutomation(target);
-      return api.requestAutomationChange({
-        target,
-        component: { kind: 'plan' },
-        action,
-        expectedRevision: detail.revision,
-        idempotencyKey: crypto.randomUUID(),
-      });
-    },
+    mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive' | 'stop') =>
+      requestPlanChange(plan.id, action),
     onSuccess: ({ requestId }) => {
       setReviewId(requestId);
       void client.invalidateQueries({ queryKey });

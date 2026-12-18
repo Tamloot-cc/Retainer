@@ -10,7 +10,7 @@ import { ChatThread } from '../agent/chat.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
-import { linkClass, StatusLine, Strip } from './decision.js';
+import { linkClass, ProblemList, StatusLine, Strip } from './decision.js';
 import { DraftStrip, useDraftDecision } from './draft-decision.js';
 import { DraftError, DraftStarts, DryRun, useDraft } from './draft-review.js';
 import { PlanCode, VersionGroups } from './how.js';
@@ -231,16 +231,7 @@ function VersionLayout({
         </Strip>
       ) : null}
       {restore.error ? <Notice error>{restore.error.message}</Notice> : null}
-      {decision ??
-        (problems.length ? (
-          <Notice error>
-            <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-              {[...new Set(problems)].map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          </Notice>
-        ) : null)}
+      {decision ?? <ProblemList problems={problems} />}
       <div className="flex max-w-[860px] flex-col gap-8">
         {version.note ? (
           <p dir="auto" className="text-sm text-muted-foreground wrap-anywhere">

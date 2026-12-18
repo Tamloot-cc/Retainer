@@ -218,7 +218,7 @@ export function DryRun({
   );
 }
 
-function InputFacts({ input }: { input: Record<string, unknown> | undefined }) {
+export function InputFacts({ input }: { input: Record<string, unknown> | undefined }) {
   return inputRows(input).map(({ label, value }) => (
     <Fact key={label} label={label}>
       <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">

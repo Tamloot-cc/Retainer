@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Badge } from '../../ui/index.js';
 import { linkClass } from './decision.js';
 import type { changedRows, VersionRow } from './plain.js';
@@ -93,7 +93,6 @@ export function VersionGroups({
   changes,
   start,
   extra = {},
-  titles = {},
 }: {
   rows: VersionRow[];
   changes?: Changes | undefined;
@@ -101,7 +100,6 @@ export function VersionGroups({
   start?: ReactNode;
   /** What follows a row's text, such as a link. */
   extra?: Partial<Record<VersionRow['key'], ReactNode>>;
-  titles?: { does?: string; can?: string };
 }) {
   const group = (name: VersionRow['group']) => {
     const shown = rows.filter((row) => row.group === name);
@@ -112,7 +110,7 @@ export function VersionGroups({
       ...shown.map((row) => {
         const change = changes?.get(row.key);
         return (
-          <RowWithStart key={row.key} start={row.key === 'goal' ? start : null}>
+          <Fragment key={row.key}>
             <Fact label={row.label}>
               <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
                 <div className="min-w-0 max-w-full">
@@ -127,7 +125,8 @@ export function VersionGroups({
               {change ? <Was text={change.was} /> : null}
               {extra[row.key]}
             </Fact>
-          </RowWithStart>
+            {row.key === 'goal' ? start : null}
+          </Fragment>
         );
       }),
       ...removed.map(([key, change]) => (
@@ -143,17 +142,8 @@ export function VersionGroups({
   const does = group('does');
   return (
     <>
-      {does.length ? <Group title={titles.does ?? 'What it does'}>{does}</Group> : null}
-      <Group title={titles.can ?? 'What it can do'}>{group('can')}</Group>
-    </>
-  );
-}
-
-function RowWithStart({ children, start }: { children: ReactNode; start: ReactNode }) {
-  return (
-    <>
-      {children}
-      {start}
+      {does.length ? <Group title="What it does">{does}</Group> : null}
+      <Group title="What it can do">{group('can')}</Group>
     </>
   );
 }

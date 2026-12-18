@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
-import { Decide, DoneStrip, linkClass } from './decision.js';
+import { Decide, DecisionRows, DoneStrip, linkClass } from './decision.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useRefreshJobs, useVersionWords } from './model.js';
 import { count, countFocus, shortLimitsText } from './plain.js';
@@ -25,6 +25,11 @@ export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersio
     who,
     question: `Start ${name} for ${who}?`,
     does: `${description ?? goal}${accounts.length ? ` From ${member.name}’s account.` : ''}`,
+    summary: [
+      ...inputRows(evidence.input),
+      ...(words.abilities.length ? [{ label: 'Can do', value: words.abilities.join(' ') }] : []),
+      { label: `Each ${words.focus.one}`, value: shortLimitsText(evidence.limits, words.send) },
+    ],
   };
 }
 
@@ -73,11 +78,6 @@ export function JobBatchApproval({
 }) {
   const n = evidence.records.length;
   const words = useBatchWords(evidence, version);
-  const rows = [
-    ...inputRows(evidence.input),
-    ...(words.abilities.length ? [{ label: 'Can do', value: words.abilities.join(' ') }] : []),
-    { label: `Each ${words.focus.one}`, value: shortLimitsText(evidence.limits, words.send) },
-  ];
   return (
     <section aria-label={words.question} className="flex flex-col gap-4 text-sm">
       <div className="flex flex-col gap-1 wrap-anywhere">
@@ -87,19 +87,7 @@ export function JobBatchApproval({
         </p>
       </div>
       <BatchRecords records={evidence.records} label={words.focus.title} />
-      <dl className="flex flex-col gap-3">
-        {rows.map(({ label, value }) => (
-          <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)] gap-x-6">
-            <dt className="font-medium">{label}</dt>
-            <dd
-              dir="auto"
-              className="min-w-0 whitespace-pre-wrap text-muted-foreground wrap-anywhere"
-            >
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <DecisionRows rows={words.summary} />
       {error ? (
         <Notice error>{error.message}</Notice>
       ) : status ? (

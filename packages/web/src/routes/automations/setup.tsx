@@ -6,7 +6,14 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
-import { buttonLinkClass, Decide, DecisionCard, DoneStrip, linkClass } from '../jobs/decision.js';
+import {
+  buttonLinkClass,
+  Decide,
+  DecisionCard,
+  DoneStrip,
+  linkClass,
+  ProblemList,
+} from '../jobs/decision.js';
 import { StoredJobDraftCard } from '../jobs/draft-review.js';
 import { useJobWords, useRefreshJobs } from '../jobs/model.js';
 import { count, dryRunText } from '../jobs/plain.js';
@@ -213,15 +220,7 @@ function SetupProgress({
         ) : null
       }
     >
-      {problems.length ? (
-        <Notice error>
-          <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      <ProblemList problems={problems} />
     </DecisionCard>
   );
 }
