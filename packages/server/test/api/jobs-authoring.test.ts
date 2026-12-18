@@ -1873,6 +1873,58 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   expect(await db.owner`select active_version_id from voice_agents where id=${target.id}`).toEqual([
     live,
   ]);
+
+  const secondAccount = randomUUID();
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${secondAccount},${workspace},${manifest.universalId},'google-calendar','second-fixture','second')`;
+  await db.owner`insert into extension_connections(workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
+    values(${workspace},${installation},${db.owner.json({ type: 'user', id: f.admin.userId, name: 'Author' })},${f.admin.userId},'active','ok',${secondAccount})`;
+  const both = await json<AutomationStatus>(
+    f.browser('/v1/automations/prepare', {
+      intent: 'create',
+      idempotencyKey: randomUUID(),
+      candidate: {
+        kind: 'voice_agent',
+        definition: {
+          ...definition,
+          name: 'Two calendars',
+          actions: [
+            ...definition.actions,
+            { ...definition.actions[0], name: 'second_calendar', accountOwner: f.admin.userId },
+          ],
+        },
+      },
+    }),
+    202,
+  );
+  const bothDraft = both.steps[0]?.draftId;
+  if (!bothDraft) throw new Error('Missing voice draft');
+  const bothReview = await json<{
+    publicationReview: { accessDigest: string; missingOwners: { id: string }[] };
+  }>(f.browser(`/v1/builds/${bothDraft}`));
+  expect(bothReview.publicationReview.missingOwners.map(({ id }) => id).sort()).toEqual(
+    [f.admin.userId, f.named.userId].sort(),
+  );
+  const bothRequest = await json<Saved>(
+    f.browser(`/v1/builds/${bothDraft}/keep`, {
+      action: 'request_access',
+      allowAccess: bothReview.publicationReview.accessDigest,
+    }),
+  );
+  await json(
+    f.browser(
+      `/v1/voice-agents/${bothRequest.savedId}/access`,
+      {
+        action: 'allow',
+        digest: bothReview.publicationReview.accessDigest,
+        proposalId: bothRequest.revision,
+      },
+      f.named.cookie,
+    ),
+  );
+  expect(
+    await json<AutomationStatus>(f.browser(`/v1/automations/requests/${both.requestId}/status`)),
+  ).toMatchObject({ applied: true });
 });
 
 it('binds scheduled account access to the reviewed zone and keeps published ticks in that zone', async () => {
@@ -2384,6 +2436,24 @@ it('reenables a previously live start rule without a decision and asks before ex
     expect((await read()).plan?.routing).toMatchObject([
       { status: 'enabled', source: rule.source },
     ]);
+    const control = async (action: 'pause' | 'archive' | 'restore_archive' | 'resume') => {
+      const current = await read();
+      return json<AutomationStatus>(
+        f.browser('/v1/automations/changes', {
+          action,
+          target,
+          component: { kind: 'plan' },
+          expectedRevision: current.revision,
+          idempotencyKey: randomUUID(),
+        }),
+        202,
+      );
+    };
+    expect((await control('pause')).applied).toBe(true);
+    expect((await control('archive')).applied).toBe(true);
+    expect((await control('restore_archive')).applied).toBe(true);
+    expect((await read()).plan?.plan.status).toBe('paused');
+    expect((await control('resume')).applied).toBe(true);
     const wording = await edit(rule.source.cron, 'A new instruction');
     expect(wording.applied).toBe(true);
     const live = (await read()).plan?.plan.activeVersionId;
@@ -2399,6 +2469,10 @@ it('reenables a previously live start rule without a decision and asks before ex
     });
     expect(undo.isError).toBe(true);
     expect((await read()).plan?.plan.activeVersionId).toBe(live);
+    const archived = await control('archive');
+    expect(archived.applied).toBe(true);
+    await json(f.browser(`/v1/automations/requests/${archived.requestId}/undo`, {}), 409);
+    expect((await read()).plan?.plan.status).toBe('archived');
   } finally {
     await agent.client.close();
   }

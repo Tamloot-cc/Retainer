@@ -9,6 +9,7 @@ import { BuildPreview } from '../builds/preview.js';
 import { StoredJobDraftCard } from '../jobs/draft-review.js';
 import { jobsKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
 import { focusWords, perJobLimitsText, sendNoun, triggerText } from '../jobs/plain.js';
+import { missingVoiceOwners } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { ContinueAutomation } from './page.js';
 
@@ -33,6 +34,7 @@ export function AutomationSetup({
   redirectDecision?: boolean;
 }) {
   const { session } = useWorkspace();
+  const client = useQueryClient();
   const navigate = useNavigate();
   const query = useQuery({
     queryKey: [session.workspace.id, 'automations', 'decision', requestId],
@@ -41,6 +43,12 @@ export function AutomationSetup({
     retry: false,
   });
   const refresh = useRefreshJobs();
+  useEffect(() => {
+    if (query.data?.applied) {
+      void refresh();
+      void client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] });
+    }
+  }, [query.data?.applied, refresh, client, session.workspace.id]);
   useEffect(() => {
     if (redirectDecision && query.data?.needsDecision)
       void navigate({ to: '/automations/decide/$requestId', params: { requestId } });
@@ -381,7 +389,7 @@ function VoiceAccessDecision({
   if (!query.data) return <Loading>Loading voice decision…</Loading>;
   if (!proposal || !review) return <Notice>{result.next}</Notice>;
   const own = review.canDecideAccess;
-  const owners = review.missingOwners;
+  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
   return (
     <section
       aria-label="Automation decision"
@@ -393,10 +401,11 @@ function VoiceAccessDecision({
       {proposal.definition.actions.map((action) => (
         <p key={action.name}>{action.description}</p>
       ))}
-      {owners.length > 0 && (
+      {ownAccess && !own && <p>Uses your connected account.</p>}
+      {otherOwners.length > 0 && (
         <p>
           {review.requested ? 'Waiting for ' : 'Uses accounts owned by '}
-          {owners.map((owner) => owner.name).join(', ')}
+          {otherOwners.map((owner) => owner.name).join(', ')}
         </p>
       )}
       {review.blocker && <Notice error>{review.blocker}</Notice>}
@@ -420,17 +429,17 @@ function VoiceAccessDecision({
             </Button>
           </>
         )}
-        {!own && review.canPublish && !review.requested && owners.length > 0 && (
+        {!own && review.canPublish && !review.requested && otherOwners.length > 0 && (
           <Button
             touch
             variant="primary"
             disabled={decide.isPending}
             onClick={() => decide.mutate('request')}
           >
-            Ask {owners.map((owner) => owner.name).join(', ')} for access
+            Ask {otherOwners.map((owner) => owner.name).join(', ')} for access
           </Button>
         )}
-        {!own && review.canPublish && owners.length === 0 && !review.declinedOwners.length && (
+        {!own && review.canPublish && otherOwners.length === 0 && !review.declinedOwners.length && (
           <Button
             touch
             variant="primary"

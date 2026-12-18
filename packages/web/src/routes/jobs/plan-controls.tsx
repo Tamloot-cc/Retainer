@@ -64,6 +64,11 @@ export function usePlanControls({
       void client.invalidateQueries({ queryKey });
     },
   });
+  const revoke = useMutation({
+    mutationFn: (versionId: string) => api.withdrawJobPlanConsent(plan.id, versionId),
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+  });
+  const canRevoke = !!version?.consent?.canGrant && version.consent.granted && canMutate(session);
   const [selection, setSelection] = useState<'discard' | 'archive' | 'stop'>();
   const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
@@ -140,7 +145,7 @@ export function usePlanControls({
     if (accounts) review.mutate(pause ? 'pause' : 'resume');
     else setActive.mutate({ versionId: version.id, pause });
   };
-  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || canArchive;
+  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || canArchive || canRevoke;
 
   const controls = (
     <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -203,6 +208,11 @@ export function usePlanControls({
               Discard held work…
             </MenuAction>
           ) : null}
+          {canRevoke && version ? (
+            <MenuAction disabled={revoke.isPending} onSelect={() => revoke.mutate(version.id)}>
+              Revoke account consent
+            </MenuAction>
+          ) : null}
           {canArchive ? (
             <MenuAction
               destructive
@@ -226,6 +236,8 @@ export function usePlanControls({
       ) : null}
       {reviewId && <AutomationSetup requestId={reviewId} />}
       {review.error && <Notice error>{review.error.message}</Notice>}
+      {revoke.error && <Notice error>{revoke.error.message}</Notice>}
+      {revoke.isSuccess && <Notice>Account consent revoked.</Notice>}
       {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
     </>
@@ -240,50 +252,6 @@ function heldResult(result: JobHeldResult): string {
     : count === 1
       ? 'Discarded 1 held job'
       : `Discarded ${count} held jobs`;
-}
-
-export function JobVersionControls({
-  canEdit,
-  activeWhilePaused,
-  version,
-}: {
-  canEdit: boolean;
-  activeWhilePaused: boolean;
-  version: JobPlanVersion;
-}) {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) });
-  const canWithdrawConsent = version.consent?.canGrant && version.consent.granted;
-  if (version.withdrawnAt || !canMutate(session)) return null;
-  return (
-    <>
-      {canWithdrawConsent ? (
-        <PlanConfirmation
-          label="Revoke account consent"
-          description="Jobs using this account authorization will need attention."
-          decide={async () => {
-            await api.withdrawJobPlanConsent(version.planId, version.id);
-            await refresh();
-          }}
-        />
-      ) : null}
-      {canEdit ? (
-        <PlanConfirmation
-          label="Withdraw version"
-          description={
-            activeWhilePaused
-              ? 'Withdrawing the active version stops this plan’s live jobs and discards held work. Job history stays available.'
-              : 'Jobs using this version will need attention. The plan history stays available.'
-          }
-          decide={async () => {
-            await api.withdrawJobPlanVersion(version.planId, version.id);
-            await refresh();
-          }}
-        />
-      ) : null}
-    </>
-  );
 }
 
 function RunSchedule({ version }: { version: JobPlanVersion }) {
@@ -391,20 +359,6 @@ type Confirmation = {
   description: string;
   decide: () => Promise<void>;
 };
-
-export function PlanConfirmation(props: Confirmation) {
-  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
-  return (
-    <>
-      <Button touch onClick={(event) => setTrigger(event.currentTarget)}>
-        {props.label}
-      </Button>
-      {trigger ? (
-        <PlanConfirmationDialog {...props} returnFocus={trigger} onClose={() => setTrigger(null)} />
-      ) : null}
-    </>
-  );
-}
 
 function PlanConfirmationDialog({
   label,

@@ -989,7 +989,13 @@ export class VoiceAgents {
     return decision;
   }
 
-  async requestAccessInTransaction(tx: Tx, caller: Caller, id: string, proposalId: string) {
+  async requestAccessInTransaction(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    digest?: string,
+  ) {
     requireDecision(caller);
     const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
     if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
@@ -1002,6 +1008,15 @@ export class VoiceAgents {
         'voice_access_not_required',
         'There is no outstanding request for another owner.',
       );
+    if (review.missing.some((owner) => owner.id === caller.userId)) {
+      if (digest !== review.scope)
+        throw new AppError(
+          409,
+          'voice_consent_required',
+          'Confirm access to your own account before requesting access from another member.',
+        );
+      await this.recordAccess(tx, proposal.id, caller.actor, review, true);
+    }
     await tx`update voice_agent_proposals set access_requested_by=coalesce(access_requested_by,${tx.json(caller.actor)})
       where id=${proposalId}`;
     return { status: 'requested' };
@@ -1068,9 +1083,9 @@ export class VoiceAgents {
     });
   }
 
-  requestAccess(caller: Caller, id: string, proposalId: string) {
+  requestAccess(caller: Caller, id: string, proposalId: string, digest?: string) {
     return this.decision(caller, false, (tx) =>
-      this.requestAccessInTransaction(tx, caller, id, proposalId),
+      this.requestAccessInTransaction(tx, caller, id, proposalId, digest),
     );
   }
 

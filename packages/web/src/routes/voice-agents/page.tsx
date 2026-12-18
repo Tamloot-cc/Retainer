@@ -285,7 +285,11 @@ export function VoiceAgentPage() {
                             variant="primary"
                             disabled={pending}
                             onClick={() =>
-                              access.mutate({ proposal: proposal.id, action: 'request' })
+                              access.mutate({
+                                proposal: proposal.id,
+                                action: 'request',
+                                digest: ownAccess ? digest : undefined,
+                              })
                             }
                           >
                             Request access

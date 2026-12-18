@@ -152,7 +152,9 @@ export function BuildPreview({
       api.keepFeatureBuild(
         draftId,
         action,
-        action === 'publish' && ownAccess ? (review?.accessDigest ?? undefined) : undefined,
+        (action === 'publish' || action === 'request_access') && ownAccess
+          ? (review?.accessDigest ?? undefined)
+          : undefined,
         review?.impactDigest ?? undefined,
       ),
     onSuccess: async (receipt, action) => {
@@ -202,6 +204,7 @@ export function BuildPreview({
           {data?.feature === 'voice_agent' && data.status === 'pending' && review && (
             <>
               {review.blocker && <Notice error>{review.blocker}</Notice>}
+              {ownAccess && <Muted small>Uses your connected account.</Muted>}
               {otherOwners.length > 0 && (
                 <Muted small>
                   Request access from {otherOwners.map(({ name }) => name).join(', ')}.

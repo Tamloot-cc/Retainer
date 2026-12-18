@@ -1080,8 +1080,9 @@ export class Jobs {
           previous && {
             newPower: [
               ...jobPowerChanges(previous, version),
+              ...(previous.consent_withdrawn_at ? ['Account access needs consent again'] : []),
               ...(draft.routing_review?.kind === 'replace' &&
-              (await this.automationPower(tx, workspaceId, draft))
+              (await this.routingAddsPower(tx, workspaceId, draft, previous))
                 ? ['New or changed start rule audience or frequency']
                 : []),
             ],
@@ -1671,7 +1672,14 @@ export class Jobs {
     const liveId = plan[0]?.active_version_id;
     if (!liveId || liveId !== draft.base_version_id) return true;
     const live = await this.version(tx, workspace, draft.plan_id, liveId);
-    if (live.consent_withdrawn_at || addsJobPower(live, candidate)) return true;
+    return (
+      !!live.consent_withdrawn_at ||
+      addsJobPower(live, candidate) ||
+      this.routingAddsPower(tx, workspace, draft, live)
+    );
+  }
+
+  private async routingAddsPower(tx: Tx, workspace: string, draft: JobDraftRow, live: JobVersion) {
     const rules = await jobPublicationRules(tx, workspace, draft.plan_id, draft);
     if (new Set(rules.rules.map(ruleScope)).size !== rules.rules.length) return true;
     // A disabled start rule may be re-enabled within the live version's approved scope.

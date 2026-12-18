@@ -1121,37 +1121,52 @@ export class Automations {
           if (plan.revision !== undo.expectedRevision) throw stale({ kind: 'plan', id: plan.id });
           if (row.control?.role === 'admin' && access.role !== 'admin')
             throw forbidden('An admin must undo this change.');
-          if (undo.beforeVersion !== undo.afterVersion) {
-            if (!undo.beforeVersion || !undo.afterVersion)
-              throw invalid('The published version is missing.');
-            await this.jobs.undoAutomationVersion(
-              tx,
-              caller,
-              plan.id,
-              undo.beforeVersion,
-              undo.afterVersion,
-            );
-          }
           if (
-            (plan.status === 'active' || plan.status === 'paused') &&
-            (undo.beforeStatus === 'active' || undo.beforeStatus === 'paused')
-          )
-            await setPlanPause(
-              tx,
-              workspace,
-              { id: plan.id, status: plan.status },
-              undo.beforeStatus,
-            );
-          else
-            await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
-          if (undo.beforeVersion)
-            await this.jobs.restoreAutomationRules(
+            plan.status === 'archived' &&
+            undo.beforeVersion &&
+            (undo.beforeStatus === 'paused' || undo.beforeStatus === 'active')
+          ) {
+            await this.jobs.restoreArchivedAutomation(
               tx,
               caller,
               plan.id,
               undo.beforeVersion,
               undo.rules ?? [],
+              undo.beforeStatus,
             );
+          } else {
+            if (undo.beforeVersion !== undo.afterVersion) {
+              if (!undo.beforeVersion || !undo.afterVersion)
+                throw invalid('The published version is missing.');
+              await this.jobs.undoAutomationVersion(
+                tx,
+                caller,
+                plan.id,
+                undo.beforeVersion,
+                undo.afterVersion,
+              );
+            }
+            if (
+              (plan.status === 'active' || plan.status === 'paused') &&
+              (undo.beforeStatus === 'active' || undo.beforeStatus === 'paused')
+            )
+              await setPlanPause(
+                tx,
+                workspace,
+                { id: plan.id, status: plan.status },
+                undo.beforeStatus,
+              );
+            else
+              await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
+            if (undo.beforeVersion)
+              await this.jobs.restoreAutomationRules(
+                tx,
+                caller,
+                plan.id,
+                undo.beforeVersion,
+                undo.rules ?? [],
+              );
+          }
         }
       }
       await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {

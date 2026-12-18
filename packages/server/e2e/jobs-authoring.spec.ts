@@ -1433,7 +1433,11 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   await send(page, 'Send it 48 hours before instead.');
   await expect(panel.getByText('I prepared the timing change.')).toBeVisible();
   await accounts.checkJobDrafts(workspace.id);
-  await expect(panel.getByText('Applied', { exact: true })).toBeVisible();
+  const applied = panel
+    .getByRole('region', { name: 'Automation change applied' })
+    .filter({ hasText: 'Moved to 48 hours' });
+  await expect(applied.getByText('Applied', { exact: true })).toBeVisible();
+  await expect(applied.getByRole('button', { name: 'Undo' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
   if (screenshots) {
     await page.screenshot({ path: join(screenshots, 'applied-with-undo.png') });
@@ -1443,7 +1447,7 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
     await page.locator('html').evaluate((root) => root.setAttribute('dir', 'ltr'));
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await panel.getByRole('button', { name: 'Undo' }).click();
+  await applied.getByRole('button', { name: 'Undo' }).click();
   await expect(panel.getByText('Undone', { exact: true })).toBeVisible();
   expect(
     await accounts.owner`select active_version_id from job_plans where id=${planId ?? ''}`,

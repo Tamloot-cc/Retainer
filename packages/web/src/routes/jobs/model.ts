@@ -1,6 +1,6 @@
 import { RetainerApiError } from '@retainer/sdk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { jobObjects } from './plain.js';
 
@@ -10,11 +10,15 @@ export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 export function useRefreshJobs() {
   const { session } = useWorkspace();
   const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
-    ]);
+  const workspace = session.workspace.id;
+  return useCallback(
+    () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: jobsKey(workspace) }),
+        client.invalidateQueries({ queryKey: [workspace, 'automations'] }),
+      ]),
+    [client, workspace],
+  );
 }
 
 /** A read the caller may not make: counts and checks are for an admin or the plan's owner. */

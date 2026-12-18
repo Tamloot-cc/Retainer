@@ -173,7 +173,11 @@ export function voiceAgentRoutes(
     const input = await readBody(
       c,
       z.discriminatedUnion('action', [
-        z.strictObject({ proposalId: z.uuid(), action: z.literal('request') }),
+        z.strictObject({
+          proposalId: z.uuid(),
+          action: z.literal('request'),
+          digest: z.string().optional(),
+        }),
         z.strictObject({
           proposalId: z.uuid(),
           action: z.enum(['allow', 'decline']),
@@ -185,7 +189,7 @@ export function voiceAgentRoutes(
     const id = idParam(c);
     return c.json(
       input.action === 'request'
-        ? await agents.requestAccess(c.get('caller'), id, input.proposalId)
+        ? await agents.requestAccess(c.get('caller'), id, input.proposalId, input.digest)
         : await agents.decideAccess(
             c.get('caller'),
             id,

@@ -796,6 +796,7 @@ export class FeatureBuilds {
             caller,
             saved.id,
             saved.updatedAt,
+            allowAccess,
           );
       } else if ('program' in draft.definition) {
         const { program, issues } = translateDashboard(
