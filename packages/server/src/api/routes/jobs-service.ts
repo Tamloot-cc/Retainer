@@ -297,6 +297,8 @@ export function createJobsApi(
     startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
     stageBulkStartReview: (caller, surface, planId, input) =>
       service.stageBulkStartReview(caller, surface, planId, input),
+    declineBulkStartReview: (caller, planId, id) =>
+      service.declineBulkStartReview(caller, planId, id),
     getBulkStartReview: (caller, planId, id) => service.getBulkStartReview(caller, planId, id),
     confirmBulkStartReview: (caller, planId, id, proof) =>
       service.confirmBulkStartReview(caller, planId, id, proof),
@@ -350,6 +352,8 @@ export function createJobsApi(
         id,
         input.option ? { option: input.option } : { text: input.text ?? '' },
       ),
+    withdrawAnswer: (caller, id) => service.withdrawAnswer(caller, id),
+    withdrawNote: (caller, job, receipt) => service.withdrawNote(caller, job, receipt),
     stop: async (caller, job) => {
       await service.stop(caller, job);
       await options.calls?.hangUp(caller.workspaceId, { jobId: job });

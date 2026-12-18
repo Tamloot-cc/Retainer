@@ -66,12 +66,14 @@ import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
   appendJobInbox,
   createJob,
+  deliveryRead,
   findLiveRecordJob,
   findReceipt,
   lockJobConfiguration,
   lockPlanRouting,
   routeJobDelivery,
   saveReceipt,
+  withdrawJobDelivery,
 } from '../job-runtime/delivery.js';
 import { resolveFamilyScope } from '../job-runtime/family-fence.js';
 import {
@@ -121,7 +123,12 @@ import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
-import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
+import {
+  closeBulkReview,
+  confirmBulkReviewReceipt,
+  loadBulkReview,
+  saveBulkReview,
+} from './bulk-reviews.js';
 import {
   type JobTriggerSpec,
   jobConsentScope,
@@ -144,6 +151,7 @@ import {
   routingReviewStale,
 } from './drafts.js';
 import { currentRouting, type RoutingReview, routingWork, staleRouting } from './edit-routing.js';
+import { planTarget, planUndo } from './plan-target.js';
 import { addsJobPower, jobPowerChanges, withinTriggerPower } from './power.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { checkJobFilter, jobFilterClause, jobFilterObject, jobRules } from './rules.js';
@@ -1597,6 +1605,7 @@ export class Jobs {
         );
       await requireInboundLine(tx, workspaceId, existingInbound, false);
     }
+    const before = await planTarget(tx, workspaceId, planId);
     const named = version.grant_ceiling.triggerMember;
     const publicationRules = await jobPublicationRules(tx, workspaceId, planId, review);
     if (!review && publicationRules.preserveSchedule && plan.active_version_id) {
@@ -1661,8 +1670,14 @@ export class Jobs {
     await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
       where workspace_id=${workspaceId} and id=${versionId}`;
     if (binding?.kind !== 'replace') await this.selectVersion(tx, workspaceId, planId, versionId);
-    if (publication && review)
+    if (publication && review) {
       await this.publishDraftRules(tx, caller, review, publication.pendingWork);
+      // A first version has nothing to go back to, so only an edit can be undone.
+      if (before.active_version_id)
+        await tx`update automation_requests
+          set undo=${tx.json(planUndo(before, await planTarget(tx, workspaceId, planId)))},updated_at=clock_timestamp()
+          where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;
+    }
     return this.version(tx, caller.workspaceId, planId, versionId);
   }
 
@@ -2872,6 +2887,17 @@ export class Jobs {
     });
   }
 
+  /** Declining closes the review at once, as if its half hour had passed. Nothing starts. */
+  async declineBulkStartReview(caller: Caller, planId: string, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId } = await this.human(tx, caller, 'write');
+      const review = await loadBulkReview(tx, caller.workspaceId, userId, planId, id, true);
+      if (review.receipt)
+        throw conflict('job_review_confirmed', 'These jobs already started. Stop them instead.');
+      if (review.status === 'pending') await closeBulkReview(tx, caller.workspaceId, id);
+    });
+  }
+
   async confirmBulkStartReview(caller: Caller, planId: string, id: string, approvalProof?: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const cli = caller.cli;
@@ -3291,6 +3317,46 @@ export class Jobs {
         payload,
         jobIds: [job.id],
       });
+    });
+  }
+
+  /** Takes back a note its author sent, while no run has read it. */
+  async withdrawNote(caller: Caller, jobId: string, receiptId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.controlMember(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity);
+      await withdrawJobDelivery(tx, caller.workspaceId, job, {
+        id: requireUuid.parse(receiptId),
+        kind: 'note',
+        scope: `${jobId}/${identity.userId}`,
+      });
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
+        kind: 'Withdrew a job note',
+        detail: `Withdrew a note to job ${jobId}`,
+      });
+    });
+  }
+
+  /** Takes back an answer and asks the question again, while no run has read the answer. */
+  async withdrawAnswer(caller: Caller, questionId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const [question] = await tx<
+        Question[]
+      >`select * from job_questions where workspace_id=${caller.workspaceId} and id=${questionId}`;
+      if (!question || question.recipient_user_id !== identity.userId)
+        throw notFound('job question');
+      const job = await this.jobForControl(tx, caller, question.job_id, identity);
+      const [other] = await tx`select 1 from job_questions where workspace_id=${caller.workspaceId}
+        and job_id=${job.id} and closed_at is null and id<>${questionId}`;
+      if (other) throw deliveryRead();
+      await withdrawJobDelivery(tx, caller.workspaceId, job, {
+        sourceId: questionId,
+        kind: 'answer',
+        scope: job.id,
+      });
+      await tx`update job_questions set answer=null,answered_by=null,closed_at=null
+        where workspace_id=${caller.workspaceId} and id=${questionId}`;
     });
   }
 

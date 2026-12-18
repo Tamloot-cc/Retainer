@@ -1106,6 +1106,65 @@ describe('Jobs transaction engine', () => {
     ).toEqual(['answer']);
   });
 
+  it('takes an answer or a note back only while no run has read it', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await f.engine.settle(run.lease, {
+      ...report,
+      ending: { kind: 'ask', question: 'Proceed?', options: ['yes', 'no'] },
+    });
+    const question = String(required((await f.jobs.get(f.caller, id)).question).id);
+    const read = { status: 409, code: 'job_delivery_read' };
+    await expect(f.jobs.withdrawAnswer(f.caller, question)).rejects.toMatchObject(read);
+
+    await f.jobs.answer(f.caller, question, { option: 'yes' });
+    await expect(f.jobs.withdrawAnswer(f.other, question)).rejects.toMatchObject({ status: 404 });
+    await f.jobs.withdrawAnswer(f.caller, question);
+    expect(await f.jobs.get(f.caller, id)).toMatchObject({
+      state: 'needs_you',
+      question: { id: question },
+    });
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+
+    // The same question takes a new answer, and a note beside it survives the undo.
+    await f.jobs.answer(f.caller, question, { option: 'no' });
+    const kept = await f.jobs.note(f.caller, id, 'Keep this', 'kept');
+    const dropped = await f.jobs.note(f.caller, id, 'Drop this', 'dropped');
+    await expect(f.jobs.withdrawNote(f.other, id, dropped.id)).rejects.toMatchObject({
+      status: expect.any(Number),
+    });
+    await f.jobs.withdrawNote(f.caller, id, dropped.id);
+    await f.jobs.withdrawAnswer(f.caller, question);
+    const next = required(await f.engine.claim(f.workspaceId, id));
+    expect(next.deliveries.map(({ kind }) => kind)).toEqual(['note']);
+    await expect(f.jobs.withdrawNote(f.caller, id, kept.id)).rejects.toMatchObject(read);
+  });
+
+  it('lets either the undo or the run have an answer, never both', async () => {
+    for (let round = 0; round < 5; round++) {
+      const f = await fixture();
+      const id = await f.start();
+      const run = required(await f.engine.claim(f.workspaceId, id));
+      await f.engine.settle(run.lease, {
+        ...report,
+        ending: { kind: 'ask', question: 'Proceed?', options: ['yes'] },
+      });
+      const question = String(required((await f.jobs.get(f.caller, id)).question).id);
+      await f.jobs.answer(f.caller, question, { option: 'yes' });
+      const [undone, claimed] = await Promise.allSettled([
+        f.jobs.withdrawAnswer(f.caller, question),
+        f.engine.claim(f.workspaceId, id),
+      ]);
+      const ran = claimed.status === 'fulfilled' && claimed.value !== null;
+      expect(undone.status === 'fulfilled').toBe(!ran);
+      const [row] = await f.owner<
+        { open: boolean }[]
+      >`select closed_at is null as open from job_questions where id=${question}`;
+      expect(row?.open).toBe(!ran);
+    }
+  });
+
   it('fences an ask report when its focus is being merged', async () => {
     const f = await fixture();
     const { record } = await f.recordFixture();

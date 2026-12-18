@@ -306,6 +306,8 @@ export type VoicePublicationReview = {
 };
 export type VoiceAgentDetail = {
   agent: VoiceAgentItem;
+  /** Conversations with customers, without tests: all of them, and the last 30 days'. */
+  calls: { total: number; last30Days: number };
   phoneNumbers: string[];
   /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
   whatsappNumbers: string[];
@@ -315,6 +317,7 @@ export type VoiceAgentDetail = {
   versions: Array<{
     id: string;
     created_at?: string;
+    published_by?: Actor;
     note?: string | null;
     definition: import('@retainer/shared').VoiceAgentDefinition;
   }>;
@@ -2370,6 +2373,13 @@ export class RetainerClient {
       signal,
     );
   }
+  /** Closes the review. Nothing starts. */
+  declineJobBulkReview(planId: string, reviewId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
+    );
+  }
   confirmJobBulkReview(planId: string, reviewId: string, approvalProof: string) {
     return this.post<JobBulkStartReceipt>(
       `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/confirm`,
@@ -2445,6 +2455,13 @@ export class RetainerClient {
       { text },
       undefined,
       idempotencyKey,
+    );
+  }
+  /** Takes back a note you sent, while the job has not read it. */
+  withdrawJobNote(jobId: string, receiptId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/jobs/${encodeURIComponent(jobId)}/deliveries/${encodeURIComponent(receiptId)}`,
     );
   }
   stopJob(jobId: string) {
@@ -2560,6 +2577,10 @@ export class RetainerClient {
       `/v1/review/requests/${encodeURIComponent(id)}/answer`,
       answer,
     );
+  }
+  /** Takes back an answer, while the job has not read it. The question opens again. */
+  withdrawAgentAnswer(id: string) {
+    return this.send<void>('DELETE', `/v1/review/requests/${encodeURIComponent(id)}/answer`);
   }
   workspaceTimeZone(signal?: AbortSignal) {
     return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);

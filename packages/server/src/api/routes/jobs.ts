@@ -184,6 +184,7 @@ export interface JobsApi {
     input: JobBulkPrepareInput,
   ): Promise<JobBulkReviewLink>;
   getBulkStartReview(caller: Caller, planId: string, id: string): Promise<JobBulkReview>;
+  declineBulkStartReview(caller: Caller, planId: string, id: string): Promise<void>;
   confirmBulkStartReview(
     caller: Caller,
     planId: string,
@@ -225,6 +226,8 @@ export interface JobsApi {
     questionId: string,
     answer: z.infer<typeof jobAnswerSchema>,
   ): Promise<unknown>;
+  withdrawAnswer(caller: Caller, questionId: string): Promise<void>;
+  withdrawNote(caller: Caller, jobId: string, receiptId: string): Promise<void>;
   retryAction(
     caller: Caller,
     jobId: string,
@@ -241,6 +244,10 @@ export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const input = await readBody(c, jobAnswerSchema, maxDeliveryBody);
     await jobs.answer(caller, id, input);
     return c.json({ id, status: 'answered' as const });
+  });
+  app.delete('/review/requests/:id/answer', requireScope('write'), async (c) => {
+    await jobs.withdrawAnswer(c.get('caller'), idParam(c));
+    return c.body(null, 204);
   });
 }
 
@@ -526,6 +533,14 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       await jobs.getBulkStartReview(c.get('caller'), idParam(c, 'planId'), idParam(c, 'reviewId')),
     );
   });
+  app.delete('/job-plans/:planId/jobs/bulk-reviews/:reviewId', requireScope('write'), async (c) => {
+    await jobs.declineBulkStartReview(
+      c.get('caller'),
+      idParam(c, 'planId'),
+      idParam(c, 'reviewId'),
+    );
+    return c.body(null, 204);
+  });
   app.post(
     '/job-plans/:planId/jobs/bulk-reviews/:reviewId/start',
     requireScope('write'),
@@ -600,6 +615,10 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const key = requestKey(c);
     const { text } = await readBody(c, jobNoteInput, maxDeliveryBody);
     return c.json(await jobs.deliver(c.get('caller'), idParam(c, 'jobId'), text, key), 202);
+  });
+  app.delete('/jobs/:jobId/deliveries/:receiptId', requireScope('write'), async (c) => {
+    await jobs.withdrawNote(c.get('caller'), idParam(c, 'jobId'), idParam(c, 'receiptId'));
+    return c.body(null, 204);
   });
   app.post('/jobs/:jobId/stop', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);

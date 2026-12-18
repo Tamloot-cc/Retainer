@@ -2120,6 +2120,20 @@ it('applies only no-new-power edits against the current live version and restore
     expect(
       await db.owner`select note from job_plan_versions where id=${lowered.step.revisionId ?? null}`,
     ).toEqual([{ note: 'Send it 48 hours before instead' }]);
+
+    // A change a person applies by clicking has the same undo.
+    const clicked = await edit(5, 'Raise the runs, with approval');
+    expect(clicked.outcome.undo).toBeUndefined();
+    await json(f.browser(`/v1/job-drafts/${clicked.step.draftId}/publish`, {}));
+    const request = `/v1/automations/requests/${clicked.outcome.requestId}`;
+    expect(await json<AutomationStatus>(f.browser(`${request}/status`))).toMatchObject({
+      applied: true,
+      undo: { requestId: clicked.outcome.requestId },
+    });
+    await json(f.browser(`${request}/undo`, {}));
+    expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
+      { active_version_id: lowered.step.revisionId },
+    ]);
   } finally {
     await agent.client.close();
   }

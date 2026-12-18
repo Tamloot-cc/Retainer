@@ -147,6 +147,32 @@ export async function appendJobInbox(
       ${tx.json(jsonValue({ ...payload, ...(kind === 'start' ? { receiptId: accepted.id } : {}) }))},${tx.json([...cause])},${causeDepth})`;
 }
 
+export const deliveryRead = () =>
+  new AppError(409, 'job_delivery_read', 'the agent already continued with this');
+
+/** Removes a person's own delivery before any run claims it, so it can be sent again. */
+export async function withdrawJobDelivery(
+  tx: Tx,
+  workspaceId: string,
+  job: JobView,
+  source: { kind: 'note' | 'answer'; scope: string } & ({ id: string } | { sourceId: string }),
+) {
+  // Its inbox row goes with the receipt. The job row is locked, so no run can claim it meanwhile.
+  const [removed] = await tx`delete from job_delivery_receipts r
+    where r.workspace_id=${workspaceId} and r.plan_id=${job.plan_id}
+      and r.source_kind=${source.kind} and r.source_scope=${source.scope}
+      and ${'id' in source ? tx`r.id=${source.id}` : tx`r.source_id=${source.sourceId}`}
+      and ${['running', 'waiting', 'needs_you', 'stuck'].includes(job.state)}
+      and exists (select 1 from job_inbox i where i.workspace_id=r.workspace_id and i.job_id=${job.id}
+        and i.receipt_id=r.id and i.run_id is null and i.handled_at is null) returning r.id`;
+  if (!removed) throw deliveryRead();
+  await tx`update jobs set next_run_at=null,urgent_at=null where workspace_id=${workspaceId} and id=${job.id}
+    and not exists (select 1 from job_inbox i where i.workspace_id=${workspaceId} and i.job_id=${job.id}
+      and i.run_id is null and i.handled_at is null)
+    and not exists (select 1 from job_runs r where r.workspace_id=${workspaceId} and r.job_id=${job.id}
+      and r.state in ('leased','retry_due'))`;
+}
+
 /** A chain of job effects stops at this depth (jobs.md §9). */
 const MAX_CAUSE_DEPTH = 8;
 

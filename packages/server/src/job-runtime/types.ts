@@ -424,4 +424,6 @@ export type JobVersion = {
   approved_at: Date | null;
   approved_by?: Actor | null;
   withdrawn_at: Date | null;
+  created_at: Date;
+  created_by: Actor;
 };
