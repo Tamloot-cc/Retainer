@@ -743,7 +743,7 @@ export class Automations {
         requireControlChoices(control.impact, control.scope.action, input);
         actual = current.impact;
         const before =
-          current.planId && !['stop', 'delete'].includes(control.scope.action)
+          current.planId && ['archive', 'disable', 'restore_archive'].includes(control.scope.action)
             ? await planTarget(tx, workspace, current.planId)
             : undefined;
         result = await current.apply(input);
