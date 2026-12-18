@@ -195,7 +195,16 @@ async function cliAccess(f: Fixture) {
     );
     return id;
   };
-  return { request, client, elevate };
+  const remoteDecision = (id: string) =>
+    f.app.accounts.request(`${ORIGIN}/account/cli/remote-links`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        screen: { screen: 'automation decide', target: id },
+        reason: 'Review the automation',
+      }),
+    });
+  return { request, client, elevate, remoteDecision };
 }
 
 async function oauth(f: Fixture, cookie = f.admin.cookie, otherApp = false, scope = 'read write') {
@@ -2277,4 +2286,31 @@ it('reuses one automation chat concurrently and reattaches only after deletion',
     { chat_id: next.id },
   ]);
   expect((await open()).id).toBe(next.id);
+});
+
+it('emails the server-built automation decision link to the CLI member', async () => {
+  const f = await fixture(undefined, true);
+  const cli = await cliAccess(f);
+  await cli.elevate();
+  const prepared = await cli.client.prepareAutomation({
+    intent: 'create',
+    candidate: { kind: 'shared', version },
+    idempotencyKey: randomUUID(),
+  });
+  const [step] = prepared.steps;
+  if (!step?.draftId || !step.ref || !step.revisionId) throw new Error('Missing draft');
+  await validate(f, {
+    draftId: step.draftId,
+    planId: step.ref.id,
+    versionId: step.revisionId,
+    reviewPath: '',
+    validation: { status: 'pending' },
+  });
+  const decision = await cli.client.getAutomationStatus(prepared.requestId);
+  expect(decision.needsDecision?.path).toContain(`/automations/decide/${prepared.requestId}`);
+  const { url } = await json<{ url: string }>(cli.remoteDecision(prepared.requestId));
+  expect(url).toBe(`${ORIGIN}${decision.needsDecision?.path}`);
+  expect(
+    await db.owner`select recipient,link from cli_mail where recipient=${f.admin.profile.email}`,
+  ).toContainEqual({ recipient: f.admin.profile.email, link: url });
 });

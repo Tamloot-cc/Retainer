@@ -1326,6 +1326,12 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(
       JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
     ).toMatchObject({ change: { state: 'applied', receipt: { state: 'paused' } }, decisions: [] });
+    expect(
+      JSON.parse(await run(['automation', 'undo', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ applied: true });
+    expect(
+      JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
+    ).toMatchObject({ undone: true });
   } finally {
     await rm(config, { recursive: true, force: true });
   }
