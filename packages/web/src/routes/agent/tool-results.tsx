@@ -37,7 +37,7 @@ type BuildResult = {
 export type ToolCard =
   | BuildResult
   | { type: 'automation'; draftId: string }
-  | { type: 'job'; draft: JobDraftCard; draftId: string }
+  | { type: 'job'; draft: Extract<JobDraftCard, { kind: 'job_start' }>; draftId: string }
   | { type: 'job-draft'; draftId: string }
   | { type: 'job-bulk'; planId: string; draftId: string };
 
@@ -68,13 +68,13 @@ export function toolCards(message: ChatMessage): ToolCard[] {
       const reference = jobDraftReference.safeParse(part.output);
       if (reference.success) return [{ type: 'job-draft', draftId: reference.data.draftId }];
       const parsed = jobDraftCard.safeParse(part.output);
-      if (!parsed.success) return [];
+      if (!parsed.success || parsed.data.kind !== 'job_start') return [];
       const draft = parsed.data;
       return [
         {
           type: 'job',
           draft,
-          draftId: draft.kind === 'job_start' ? draft.requestId : draft.versionId,
+          draftId: draft.requestId,
         },
       ];
     }

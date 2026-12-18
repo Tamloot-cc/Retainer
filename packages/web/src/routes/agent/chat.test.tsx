@@ -295,8 +295,7 @@ describe('ChatPage', () => {
     expect(codeSummary.closest('details')?.open).toBe(true);
     await user.click(codeSummary);
     expect(codeSummary.closest('details')?.open).toBe(false);
-    const reviewLink = (screen.getByRole('link', { name: 'Review plan' }) as HTMLAnchorElement)
-      .href;
+    const reviewLink = (screen.getByRole('link', { name: 'Details' }) as HTMLAnchorElement).href;
     expect(new URL(reviewLink).searchParams.get('version')).toBe(start.expectedVersionId);
     expect(begin).not.toHaveBeenCalled();
     await user.click(submit);
@@ -325,7 +324,7 @@ describe('ChatPage', () => {
     expect(await screen.findByText('Checking the job plan…')).toBeTruthy();
     expect(await screen.findByText(problem, {}, { timeout: 3000 })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('Ask the assistant to revise it.');
-    expect(screen.getByRole('link', { name: 'Review plan' }).getAttribute('href')).toContain(
+    expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toContain(
       `version=${versionId}`,
     );
     expect(screen.queryByRole('button', { name: 'Start job' })).toBeNull();
