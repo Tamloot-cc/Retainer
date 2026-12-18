@@ -165,9 +165,10 @@ test.describe('Calls and follow-up', () => {
     const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
     if (!setup) throw new Error('Missing durable setup');
     await page.getByRole('button', { name: 'Turn on', exact: true }).click();
-    await expect(page.getByText(/operator must make a telephone number/)).toBeVisible();
+    const noLine = page.getByText(/needs a phone number or web link before it can start/);
+    await expect(noLine).toBeVisible();
     await page.goto(`${accounts.url}${setup.statusPath}`);
-    await expect(page.getByText(/operator must make a telephone number/)).toBeVisible();
+    await expect(noLine).toBeVisible();
     const [build] = await accounts.owner<{ definition: Record<string, unknown> }[]>`
       select definition from feature_build_drafts where workspace_id=${ws.id} and feature='voice_agent'`;
     const [agent] = await accounts.owner<{ id: string; active_version_id: string }[]>`
@@ -181,7 +182,10 @@ test.describe('Calls and follow-up', () => {
       agent: agent.id,
       providerId: `PN${'c'.repeat(32)}`,
     });
-    await expect(page.getByText(/prepare the saved Job step/)).toBeVisible();
+    await expect(
+      page.getByText(/^The agent stopped before it finished setting it up/),
+    ).toBeVisible();
+    await expect(page.getByText(/saved Job step|Refresh capabilities/)).toHaveCount(0);
     if (process.env.RETAINER_AUTOMATION_SCREENSHOTS) {
       await page.screenshot({
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-setup.png`,
@@ -195,7 +199,7 @@ test.describe('Calls and follow-up', () => {
       });
       const phone = await mobile.newPage();
       await phone.goto(`${accounts.url}${setup.statusPath}`);
-      await expect(phone.getByRole('button', { name: 'Continue setup' })).toBeVisible();
+      await expect(phone.getByRole('button', { name: 'Continue in its chat' })).toBeVisible();
       await phone.screenshot({
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/reception-mobile.png`,
       });
@@ -221,7 +225,7 @@ test.describe('Calls and follow-up', () => {
         },
       },
     };
-    await page.getByRole('button', { name: 'Continue setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue in its chat', exact: true }).click();
     await expect(page).toHaveURL(originalChat);
     model.enqueue(
       tool('get_automation_status', { requestId: setup.requestId }),
@@ -282,10 +286,12 @@ test.describe('Calls and follow-up', () => {
         path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/follow-up-publish.png`,
       });
     await publishWithAccess.click();
+    // Away from its chat, the decision stays and says what it did.
+    await expect(page.getByText('On since just now.')).toBeVisible();
+    await page.getByRole('link', { name: 'Open automation' }).click();
     await expect(
       page.getByRole('heading', { name: 'Check the booking', level: 1 }).first(),
     ).toBeVisible();
-    await expect(page.getByRole('complementary', { name: 'Check the booking chat' })).toBeVisible();
     const detail = await request<AutomationDetail>(`/v1/automations/voice_agent/${agent.id}`);
     const binding = detail.voice?.followUps[0];
     if (!binding) throw new Error('No active follow-up');
@@ -312,16 +318,35 @@ test.describe('Calls and follow-up', () => {
     ]);
     await page.goto(`${app}/voice-agents/${agent.id}`);
     await page.getByRole('button', { name: 'Pause answering', exact: true }).click();
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
-    const pausedChange = page.getByRole('region', { name: 'Automation change applied' });
-    await pausedChange.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(pausedChange.getByText('Undone', { exact: true })).toBeVisible();
-    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    const pausedStrip = page.getByRole('region', { name: 'Not answering' });
+    await expect(pausedStrip).toBeVisible();
+    await pausedStrip.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(pausedStrip).toHaveCount(0);
+    await expect(page.getByText('Answering', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause answering', exact: true })).toBeVisible();
     if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
       await page.screenshot({
         path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, 'voice-pause-undo.png'),
       });
+    await page.getByRole('button', { name: 'How it works' }).click();
+    const after = page.getByRole('region', { name: 'After each call' });
+    // The number and the after-call work are each said once.
+    await expect(after.getByRole('link', { name: 'Check the booking' })).toHaveCount(1);
+    await expect(after.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(after.getByRole('button', { name: 'Remove' })).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS) {
+      for (const [width, label] of [
+        [1280, 'desktop'],
+        [390, 'phone'],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: join(process.env.RETAINER_AUTOMATION_SCREENSHOTS, `voice-how-${label}.png`),
+          fullPage: true,
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
       /After the call:\s*Check the booking/,
@@ -360,8 +385,8 @@ test.describe('Calls and follow-up', () => {
       email: viewer.email,
       role: 'viewer',
     });
-    await page.goto(`${app}/voice-agents/${agent.id}`);
-    await expect(page.getByRole('heading', { name: 'After the call' })).toBeVisible();
+    await page.goto(`${app}/voice-agents/${agent.id}?tab=how`);
+    await expect(page.getByRole('heading', { name: 'After each call' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause answering' })).toHaveCount(0);
     await page.addInitScript(
       onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
@@ -427,7 +452,7 @@ test.describe('Calls and follow-up', () => {
       await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
       await phonePage.reload();
       await expect(phoneReview.getByRole('status')).toHaveText('השינוי הוחל.');
-      await desktopPage.goto(`${app}/voice-agents/${agent.id}`);
+      await desktopPage.goto(`${app}/voice-agents/${agent.id}?tab=how`);
       await expect(desktopPage.getByText('Change history', { exact: true })).toBeVisible();
       await desktopPage.getByText('Change history', { exact: true }).click();
       await expect(desktopPage.getByRole('link', { name: 'Remove follow-up' })).toBeVisible();
@@ -516,11 +541,17 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   await assertLayout(page);
   await captureState(page, 'schedule-once-list');
   await row.getByRole('link', { name: 'Check the handoff', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Cancel scheduled job' })).toBeVisible();
+  const jobMenu = page.getByRole('button', { name: 'More job actions' });
+  await expect(jobMenu).toBeVisible();
   await assertLayout(page);
   await captureState(page, 'schedule-once-job');
-  await page.getByRole('button', { name: 'Cancel scheduled job' }).click();
-  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
+  await jobMenu.click();
+  await page.getByRole('menuitem', { name: 'Cancel scheduled job…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Cancel scheduled job?' })
+    .getByRole('button', { name: 'Cancel scheduled job' })
+    .click();
+  await expect(page.getByRole('region', { name: 'Cancelled before it started' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Schedule again' })).toBeVisible();
 
   const rtl = await browser.newContext({ locale: 'he-IL', hasTouch: true });
@@ -535,7 +566,8 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     await hebrew.getByRole('button', { name: 'תזמון משימה', exact: true }).click();
     await hebrew.getByRole('link', { name: 'Open job' }).click();
     const id = new URL(hebrew.url()).pathname.split('/').at(-1);
-    await expect(hebrew.getByRole('button', { name: 'ביטול משימה מתוזמנת' })).toBeVisible();
+    await hebrew.getByRole('button', { name: 'More job actions' }).click();
+    await expect(hebrew.getByRole('menuitem', { name: 'ביטול משימה מתוזמנת…' })).toBeVisible();
     await accounts.owner`update jobs set started_at=clock_timestamp()-interval '2 hours',
       start_at=clock_timestamp()-interval '60 minutes', expires_at=clock_timestamp()+interval '23 hours'
       where id=${id ?? ''}`;
@@ -571,15 +603,13 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   }
 
   const jobUrl = page.url();
-  await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
-  const archiveButton = page.getByRole('button', { name: 'Archive', exact: true });
-  await expect(archiveButton).toBeVisible();
-  await archiveButton.click();
+  await jobMenu.click();
+  await expect(page.getByRole('menuitem', { name: 'Delete permanently' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(page.getByText('Applied', { exact: true })).toBeVisible();
   await page.goto(jobUrl);
-  const deleteButton = page.getByRole('button', { name: 'Delete permanently', exact: true });
-  await expect(deleteButton).toBeVisible();
-  await deleteButton.click();
+  await jobMenu.click();
+  await page.getByRole('menuitem', { name: 'Delete permanently', exact: true }).click();
   const deletion = page.getByRole('region', { name: 'Delete permanently' });
   const irreversible = deletion.getByRole('checkbox', {
     name: 'I understand this deletion is permanent.',
@@ -818,7 +848,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await send(page, 'Prepare a one-off job for this handoff.');
   const messages = page.getByRole('region', { name: 'Messages' });
   await expect(messages.getByText('I drafted the handoff job.')).toBeVisible();
-  await expect(messages.getByText('Checking the plan…')).toBeVisible();
+  await expect(messages.getByText('Checking it')).toBeVisible();
   const firstLink = await messages.getByRole('link', { name: 'Details' }).getAttribute('href');
   const firstId = firstLink?.split('/').at(-1);
   if (!firstLink || !firstId) throw new Error('Missing the inline review link');
@@ -852,7 +882,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await send(page, 'Revise the starting input.');
   await expect(messages.getByText('I revised the handoff job.')).toBeVisible();
   await expect(messages.getByRole('link', { name: 'Details' })).toHaveCount(2);
-  await expect(messages.getByText('Draft superseded')).toBeVisible();
+  await expect(messages.getByText('Replaced by a newer draft.')).toBeVisible();
   await expect(messages.getByRole('button', { name: 'Start job' })).toHaveCount(0);
   const revisedLink = await messages
     .getByRole('link', { name: 'Details' })
@@ -868,29 +898,29 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   expect(history).not.toContain('Revised sample');
   expect(history).not.toContain('export async function main');
   await page.goto(new URL(firstLink, accounts.url).href);
-  await expect(page.getByText('Draft superseded')).toBeVisible();
+  await expect(page.getByText('Replaced by a newer draft.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start job' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Open revised draft' }).click();
-  await expect(page.getByRole('heading', { name: 'Revised handoff check' })).toBeVisible();
+  await page.getByRole('link', { name: 'Open the newer draft' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Revised handoff check', level: 1 }),
+  ).toBeVisible();
   await expect(
     page.getByText('Checks the handoff once and stops when it is checked.'),
   ).toBeVisible();
-  await page.getByText('Instructions and completion').click();
   await expect(page.getByText('Check the revised handoff')).toBeVisible();
-  await expect(page.getByText('Up to 1 run, 1 day')).toBeVisible();
-  await expect(page.getByText('No records or tools')).toBeVisible();
-  await expect(page.getByText('Customer handoff')).toBeVisible();
+  await expect(page.getByText(/up to 1 run and 1 day\./)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Customer handoff' })).toBeVisible();
   await expect(page.getByText(/Revised sample/)).toBeVisible();
   await expect(page.getByText('Plan code')).toBeVisible();
 
   await page.getByRole('button', { name: 'Dry run' }).click();
   await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('Browser sample');
-  await page.getByRole('button', { name: 'Run preview' }).click();
-  await expect(page.getByText('Dry run queued')).toBeVisible();
+  await page.getByRole('button', { name: 'Try it' }).click();
+  await expect(page.getByText('Trying it now…')).toBeVisible();
   expect(await accounts.runJobPreview(workspaceId)).toBe(true);
-  await expect(page.getByText('Dry run completed')).toBeVisible();
+  await expect(page.getByText(/Nothing was sent\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Start job' }).click();
-  await expect(page.getByText('Job started', { exact: true })).toBeVisible();
+  await expect(page.getByText('Started just now.')).toBeVisible();
   expect(await accounts.owner`select input from jobs where workspace_id=${workspaceId}`).toEqual([
     { input: { reason: 'Revised sample' } },
   ]);
@@ -903,15 +933,18 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await expect(review.getByRole('button', { name: /Google/ })).toBeVisible();
     await accounts.signIn(fresh, profile);
     await review.reload();
-    await expect(review.getByText('Job started', { exact: true })).toBeVisible();
+    await expect(review.getByText('Started.', { exact: true })).toBeVisible();
     await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
     await review.getByRole('link', { name: 'Open job' }).click();
-    await expect(review.getByRole('button', { name: 'Make reusable' })).toBeVisible();
+    const menu = review.getByRole('button', { name: 'More job actions' });
+    await menu.click();
+    await expect(review.getByRole('menuitem', { name: 'Make reusable' })).toBeVisible();
     if (process.env.JOBS_SCREENSHOTS_DIR)
       await review.screenshot({
         path: join(process.env.JOBS_SCREENSHOTS_DIR, 'job-make-reusable.png'),
       });
-    await review.getByText('What this job does').click();
+    await review.keyboard.press('Escape');
+    await review.getByText('How it works', { exact: true }).click();
     await expect(review.getByText('Check the revised handoff')).toBeVisible();
     const jobId = new URL(review.url()).pathname.split('/').at(-1);
     const beforeReuse =
@@ -926,7 +959,8 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
       },
       { blocks: [{ type: 'text', text: generalized }], stopReason: 'end_turn' },
     );
-    await review.getByRole('button', { name: 'Make reusable' }).click();
+    await menu.click();
+    await review.getByRole('menuitem', { name: 'Make reusable' }).click();
     await expect(review.getByText(generalized)).toBeVisible();
     expect(JSON.stringify(accounts.anthropic?.requests.at(-1)?.body)).toContain(
       'Check the revised handoff',
@@ -1076,9 +1110,9 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     const decisionPath = new URL(prepared.statusPath, accounts.url).href;
     await page.goto(decisionPath);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
-    await expect(page.getByText('Dry run · No eligible records for a dry run.')).toBeVisible();
-    await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: /Check handoffs every day/ })).toBeVisible();
+    await expect(page.getByText('Nothing here to try it on yet.')).toBeVisible();
+    await expect(page.getByText(/Dry run ·|queued/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
     if (reviewShots) await page.screenshot({ path: join(reviewShots, 'decision-phone.png') });
@@ -1113,9 +1147,7 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await page.goto(`${planPath}?tab=how`);
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
-    await expect(
-      page.getByText(/Every day at 08:00: starts one job each time\. \(Off\)/),
-    ).toBeVisible();
+    await expect(page.getByText('Every day at 8:00').first()).toBeVisible();
     if (reviewShots)
       await page.screenshot({ path: join(reviewShots, 'trigger-off-with-undo.png') });
     await page
@@ -1245,8 +1277,8 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(base.validation.status).toBe('pending');
     await accounts.checkJobDrafts(workspace.id);
     await page.goto(new URL(base.reviewPath, accounts.url).href);
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('Published', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await expect(page.getByText('On since just now.')).toBeVisible();
     const lookup = JSON.parse(
       await run(['job-plan', 'show', base.planId, '--for-edit', ...sequence]),
     ) as { result: JobPlanAuthoring };

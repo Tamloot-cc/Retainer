@@ -99,12 +99,11 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   });
   await accounts.checkJobDrafts(workspaceId);
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
-  await expect(
-    page.getByText('Call people as Clinic follow-up, from +12025550137').first(),
-  ).toBeVisible();
+  const can = page.getByRole('region', { name: 'What it can do' });
+  await expect(can.getByText(/Clinic follow-up.*\+12025550137/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/plan-review.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Published', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByText('On since just now.')).toBeVisible();
 
   const { jobId } = await request<JobStartReceipt>(
     `/v1/job-plans/${draft.planId}/jobs`,
@@ -149,15 +148,14 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   await sql`update jobs set state='waiting',runs_started=2,send_count=2,next_run_at=null where id=${jobId}`;
 
   await page.goto(`${accounts.url}/app/w/clinic-calls/jobs/${jobId}`);
-  await expect(page.getByText('Call a person')).toHaveCount(2);
-  await expect(page.getByText('No answer')).toBeVisible();
-  await expect(page.getByText('On the call')).toBeVisible();
-  await expect(page.getByText('2 of 3 messages or calls')).toBeVisible();
+  await expect(page.getByText('Placed a call · No answer')).toBeVisible();
+  await expect(page.getByText(/^Placed a call · On the call$/)).toBeVisible();
+  await expect(page.getByText(/2 of 3 messages or calls/)).toBeVisible();
   await expect(page.getByText(/A phone call ended/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/job-page.png`, fullPage: true });
 
   await page.goto(`${accounts.url}/app/w/clinic-calls/voice-agents/${agentId}`);
-  await expect(page.getByText('Call to')).toHaveCount(2);
-  await expect(page.getByText('no answer', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Call the agent placed\./)).toHaveCount(2);
+  await expect(page.getByText(/No answer\./)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/conversations.png`, fullPage: true });
 });

@@ -1,8 +1,16 @@
 import { RetainerApiError } from '@retainer/sdk';
+import type { AutomationChangeInput, JobPlanVersion } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { jobObjects } from './plain.js';
+import {
+  focusWords,
+  jobObjects,
+  planFocus,
+  sendNoun,
+  type VersionRow,
+  versionRows,
+} from './plain.js';
 
 export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 
@@ -19,6 +27,23 @@ export function useRefreshJobs() {
       ]),
     [client, workspace],
   );
+}
+
+/** Asks for a change to a plan as it is now. It applies at once, or waits for a decision. */
+export async function requestPlanChange(
+  planId: string,
+  action: AutomationChangeInput['action'],
+  component: AutomationChangeInput['component'] = { kind: 'plan' },
+) {
+  const target = { kind: 'plan', id: planId } as const;
+  const { revision } = await api.getAutomation(target);
+  return api.requestAutomationChange({
+    target,
+    component,
+    action,
+    expectedRevision: revision,
+    idempotencyKey: crypto.randomUUID(),
+  });
 }
 
 /** A read the caller may not make: counts and checks are for an admin or the plan's owner. */
@@ -39,4 +64,32 @@ export function useJobWords(enabled = true) {
     () => ({ objects: jobObjects(data, schema), tools: data?.tools ?? [] }),
     [data, schema],
   );
+}
+
+/**
+ * One version of a plan in plain rows, for a card or dialog that starts it.
+ * `who` is whoever a start acts for, with the accounts it uses.
+ */
+export function useVersionWords(
+  version: JobPlanVersion | undefined,
+  who?: { member: string; accounts: readonly string[] },
+) {
+  const { objects, tools } = useJobWords();
+  const focus = focusWords(objects, planFocus(version, [], objects));
+  const rows = version ? versionRows(version, { objects, tools, focus, ...who }) : [];
+  const lines = (...keys: VersionRow['key'][]) =>
+    rows.filter(({ key }) => keys.includes(key)).flatMap((row) => row.lines);
+  const grant = version?.grantCeiling;
+  const send = grant ? sendNoun(grant) : null;
+  return {
+    focus,
+    rows,
+    send,
+    /** What it may do, a sentence each. */
+    abilities: [
+      ...lines('records'),
+      ...(send ? lines('messages') : []),
+      ...lines('calendar', 'uses'),
+    ],
+  };
 }

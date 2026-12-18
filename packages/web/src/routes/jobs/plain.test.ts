@@ -1,46 +1,62 @@
-import type { JobGrantCeiling, JobPlanVersion, SchemaDescription } from '@retainer/shared';
+import type {
+  JobActionView,
+  JobGrantCeiling,
+  JobPlanVersion,
+  JobRecordFilter,
+  JobTriggerSource,
+  SchemaDescription,
+} from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import {
   actionErrorText,
   actionText,
   calendarText,
+  changedRows,
   continuesText,
   dayText,
+  didText,
+  dryRunText,
   endedJobText,
   focusWords,
   inputQuestions,
   jobObjects,
-  limitsText,
   liveJobText,
   messageLines,
+  paceText,
   perJobLimitsText,
   planFacts,
   planFocus,
+  questionParts,
   recordsText,
-  reenterText,
-  rulesText,
   scheduleText,
   sendNoun,
-  stopEarlyText,
+  startText,
+  stopsWhenText,
   triggerText,
+  turnOnText,
+  usageText,
   versionChangeText,
   versionLine,
+  versionOrigin,
+  versionRows,
+  weekdayText,
+  whenText,
   wokeText,
 } from './plain.js';
 
 describe('scheduleText', () => {
   it.each([
-    ['0 9 * * 0-4', 'Sun–Thu at 09:00'],
-    ['0 9 * * SUN-THU', 'Sun–Thu at 09:00'],
-    ['0 9 * * *', 'Every day at 09:00'],
-    ['0 9 * * 0-6', 'Every day at 09:00'],
-    ['30 8 * * 1-5', 'Mon–Fri at 08:30'],
-    ['0 9 * * 1,3', 'Mon, Wed at 09:00'],
-    ['0 9 * * 5,6,0', 'Sun, Fri, Sat at 09:00'],
-    ['0 9 * * 7', 'Sun at 09:00'],
-    ['0 9,14 * * *', 'Every day at 09:00 and 14:00'],
-    ['0 9 1 * *', 'On day 1 of each month at 09:00'],
-    ['0 9 1,15 * *', 'On days 1 and 15 of each month at 09:00'],
+    ['0 9 * * 0-4', 'Sun–Thu at 9:00'],
+    ['0 9 * * SUN-THU', 'Sun–Thu at 9:00'],
+    ['0 9 * * *', 'Every day at 9:00'],
+    ['0 9 * * 0-6', 'Every day at 9:00'],
+    ['30 8 * * 1-5', 'Mon–Fri at 8:30'],
+    ['0 9 * * 1,3', 'Mon, Wed at 9:00'],
+    ['0 9 * * 5,6,0', 'Sun, Fri, Sat at 9:00'],
+    ['0 9 * * 7', 'Sun at 9:00'],
+    ['0 9,14 * * *', 'Every day at 9:00 and 14:00'],
+    ['0 9 1 * *', 'On day 1 of each month at 9:00'],
+    ['0 9 1,15 * *', 'On days 1 and 15 of each month at 9:00'],
     ['0 * * * *', 'Every hour'],
     ['15 * * * 1-5', 'Every hour at :15, Mon–Fri'],
     ['*/15 * * * *', 'Every 15 minutes'],
@@ -58,33 +74,6 @@ describe('scheduleText', () => {
     'nonsense here * * *',
   ])('keeps %s as a schedule', (cron) => {
     expect(scheduleText(cron)).toBe('On a custom schedule');
-  });
-});
-
-describe('limitsText', () => {
-  const limits = { maxRuns: 40, maxDays: 120, maxSends: 300 };
-
-  it('names the sends and drops the per-run time when unset', () => {
-    expect(limitsText(limits, 'email')).toBe('Up to 300 emails, 40 runs, 120 days');
-  });
-
-  it('says a plan without send tools has no send limit', () => {
-    expect(limitsText(limits, null)).toBe('Up to 40 runs, 120 days');
-  });
-
-  it('says when a plan may not send', () => {
-    expect(limitsText({ ...limits, maxSends: 0 }, 'email')).toBe(
-      'No emails. Up to 40 runs, 120 days',
-    );
-  });
-
-  it('counts one of each and the run time', () => {
-    expect(limitsText({ maxRuns: 1, maxDays: 1, maxSends: 1, runSeconds: 120 }, 'message')).toBe(
-      'Up to 1 message, 1 run, 1 day, 2 minutes per run',
-    );
-    expect(limitsText({ ...limits, runSeconds: 45 })).toBe(
-      'Up to 300 sends, 40 runs, 120 days, 45 seconds per run',
-    );
   });
 });
 
@@ -172,35 +161,34 @@ const objects = jobObjects(
   } as unknown as SchemaDescription,
 );
 
-describe('triggerText', () => {
-  it('reads a sweep as "for each … that matches", with re-entry and the start cap', () => {
+describe('startText and triggerText', () => {
+  it('reads a sweep as who gets a job, how many at a time and who is left out', () => {
+    const source: JobTriggerSource & { kind: 'schedule' } = {
+      kind: 'schedule',
+      cron: '0 9 * * 0-4',
+      records: {
+        objectTypeId: TASK,
+        filter: { f3: { in: ['xray', 'dentist', 'hygienist'] } },
+        focusField: 'f4',
+        reenter: { afterDays: 30 },
+        maxStarts: 50,
+      },
+    };
+    expect(startText(source, objects)).toEqual({
+      title: 'Every Sun–Thu at 9:00',
+      text: 'Starts a job for each patient with a task where Kind is any of X-ray, Dentist or Hygienist. Up to 50 at a time; never twice for the same patient within 30 days.',
+    });
     expect(
-      triggerText(
-        {
-          kind: 'schedule',
-          cron: '0 9 * * 0-4',
-          records: {
-            objectTypeId: TASK,
-            filter: { f3: { in: ['xray', 'dentist', 'hygienist'] } },
-            focusField: 'f4',
-            reenter: { afterDays: 30 },
-            maxStarts: 50,
-          },
-        },
-        objects,
-      ),
-    ).toEqual([
-      'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray, Dentist or Hygienist: one job for the task’s patient.',
-      'It skips a patient that already has a live job.',
-      'A patient can get a new job 30 days after the last one ended.',
-      'At most 50 new jobs each time.',
-    ]);
+      startText({ ...source, records: { objectTypeId: PATIENT, reenter: 'always' } }, objects).text,
+    ).toBe(
+      'Starts a job for each patient. Up to 100 at a time; again for the same patient once the last job ends.',
+    );
   });
 
   it('reads a plain schedule, an event start and a field entering a value', () => {
-    expect(triggerText({ kind: 'schedule', cron: '0 8 * * 1' }, objects)).toEqual([
-      'Mon at 08:00: starts one job each time.',
-    ]);
+    expect(triggerText({ kind: 'schedule', cron: '0 8 * * 1' }, objects)).toBe(
+      'Every Mon at 8:00 · Starts one job each time.',
+    );
     expect(
       triggerText(
         {
@@ -210,9 +198,9 @@ describe('triggerText', () => {
         },
         objects,
       ),
-    ).toEqual([
-      'A new conversation about a patient that matches: Status is Consulted, joins the patient’s live job, or starts one.',
-    ]);
+    ).toBe(
+      'A new conversation · When a patient where Status is Consulted has a new conversation, it joins their job or starts one.',
+    );
     expect(
       triggerText(
         {
@@ -225,60 +213,44 @@ describe('triggerText', () => {
         objects,
         'wake',
       ),
-    ).toEqual(['When a patient’s Status becomes In treatment: it wakes the patient’s live job.']);
+    ).toBe('Patient Status becomes In treatment · Wakes the patient’s job.');
     expect(
       triggerText({ kind: 'record_change', objectTypeId: PATIENT, operation: 'create' }, objects),
-    ).toEqual(['When a patient is created: one job for the patient.']);
+    ).toBe('A new patient · Starts a job for the patient.');
     const changed = { kind: 'record_change', objectTypeId: PATIENT, operation: 'update' } as const;
-    expect(triggerText(changed, objects, 'start', 'record')).toEqual([
-      'When a patient changes: one job for the patient.',
-    ]);
-    expect(triggerText(changed, objects, 'start', 'occurrence')).toEqual([
-      'When a patient changes: a new job each time, even while the patient has one.',
-    ]);
+    expect(triggerText(changed, objects, 'start', 'occurrence')).toBe(
+      'A patient changes · Starts a new job each time, even while the patient has one.',
+    );
   });
 
   it('never shows field keys or option values', () => {
-    const text = triggerText(
-      { kind: 'record_change', objectTypeId: 'gone', operation: 'create', filter: { f9: 1 } },
-      objects,
-    ).join(' ');
-    expect(text).toBe(
-      'When a record is created and matches: a filter on fields this workspace no longer has: one job for the record.',
+    expect(
+      triggerText(
+        { kind: 'record_change', objectTypeId: 'gone', operation: 'create', filter: { f9: 1 } },
+        objects,
+      ),
+    ).toBe(
+      'A new record · Starts a job for the record, if a filter on fields this workspace no longer has.',
     );
   });
 });
 
-describe('rules and re-entry', () => {
-  it('says the stop rule and the send gap', () => {
-    expect(
-      rulesText(
-        {
-          stopWhen: {
-            objectTypeId: PATIENT,
-            filter: { or: [{ f1: true }, { f2: 'in_treatment' }] },
-          },
-          sendGapHours: 72,
-        },
-        objects,
-        'email',
-      ),
-    ).toEqual([
-      'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is In treatment.',
-      'At least 3 days between emails it sends on its own. An answer to a reply goes out at once.',
-    ]);
-    expect(rulesText({ sendGapHours: 5 }, objects)).toEqual([
-      'At least 5 hours between messages it sends on its own. An answer to a reply goes out at once.',
-    ]);
-    expect(rulesText(null, objects)).toEqual([]);
-  });
-
-  it.each([
-    ['never', 'A lead gets one job from this plan, never a second.'],
-    ['always', 'A lead can get a new job any time after the last one ends.'],
-    [{ afterDays: 1 }, 'A lead can get a new job 1 day after the last one ended.'],
-  ] as const)('reads re-entry %j', (reenter, text) => {
-    expect(reenterText(reenter, 'lead')).toBe(text);
+describe('rules in words', () => {
+  it('says when a job stops and how often it writes', () => {
+    const stopWhen = (filter: JobRecordFilter) =>
+      stopsWhenText({ stopWhen: { objectTypeId: PATIENT, filter } }, objects);
+    expect(stopWhen({ f2: 'in_treatment' })).toBe('The patient’s Status is In treatment.');
+    expect(stopWhen({ or: [{ f1: true }, { f2: 'in_treatment' }] })).toBe(
+      'The patient’s Do not contact is Yes or Status is In treatment.',
+    );
+    expect(stopsWhenText(null, objects)).toBeNull();
+    expect(paceText({ sendGapHours: 72 }, 'email')).toBe(
+      'At least 3 days between its own emails. Answers to a reply go out at once.',
+    );
+    expect(paceText({ sendGapHours: 5 }, null)).toBe(
+      'At least 5 hours between its own messages. Answers to a reply go out at once.',
+    );
+    expect(paceText({}, 'email')).toBeNull();
   });
 });
 
@@ -311,6 +283,91 @@ describe('runs and actions in words', () => {
     expect(actionErrorText('stop_rule')).toBe('Not sent: the record matches the stop rule');
     expect(actionErrorText('provider_500')).toBe('It failed');
     expect(actionErrorText(null)).toBeNull();
+  });
+});
+
+describe('one job in words', () => {
+  const now = new Date('2026-12-18T20:00:00Z');
+  const action = (operation: string, extra: object = {}) =>
+    ({ operation, effectClass: 'send', status: 'done', ...extra }) as JobActionView;
+
+  it('lists what a run did once per kind, leaving out reads', () => {
+    expect(
+      didText([
+        action('gmail_send_email'),
+        action('gmail_send_email'),
+        action('records.patch', { effectClass: 'write' }),
+        action('crm_lookup', { effectClass: 'read' }),
+        action('whatsapp.send', { status: 'failed', errorCode: 'send_gap' }),
+        action('calls.place', { call: { outcome: 'no_answer' } }),
+        action('whatsapp.send', { whatsapp: { status: 'failed' } }),
+      ]),
+    ).toEqual([
+      'Sent an email (2 times)',
+      'Updated a record',
+      'Didn’t send a WhatsApp template: too soon after the last message',
+      'Placed a call · No answer',
+      'Sent a WhatsApp message · It wasn’t delivered',
+    ]);
+    expect(didText([action('gmail_send_email', { status: 'unknown' })])).toEqual([
+      'May have tried to send an email; it isn’t known whether it went through',
+    ]);
+  });
+
+  it('says when, in words and with a weekday', () => {
+    expect(whenText('2026-12-18T17:31:00Z', now, 'UTC')).toBe('Today, 5:31 PM');
+    expect(whenText('2026-12-16T17:31:00Z', now, 'UTC')).toBe('Wed, Dec 16, 5:31 PM');
+    expect(weekdayText('2026-12-21T09:00:00Z', now, 'UTC')).toBe('Mon, Dec 21');
+  });
+
+  it('says what a job used, and when it ends while it is live', () => {
+    const job = {
+      runsStarted: 2,
+      sendCount: 2,
+      limits: { maxRuns: 40, maxDays: 45, maxSends: 10 },
+      calls: false,
+      endedAt: null,
+      expiresAt: '2027-01-30T09:00:00Z',
+    };
+    expect(usageText(job, new Date('2027-01-02T09:00:00Z'), 'UTC')).toBe(
+      'Used 2 of 40 runs and 2 of 10 messages. Ends by Jan 30 at the latest.',
+    );
+    expect(
+      usageText({ ...job, limits: { ...job.limits, maxSends: 0 }, endedAt: 'x' }, now, 'UTC'),
+    ).toBe('Used 2 of 40 runs.');
+  });
+
+  it.each([
+    ['Which day?', 'Which day?', null],
+    ['Call Dana?\nShe confirmed the X-ray.', 'Call Dana?', 'She confirmed the X-ray.'],
+    ['Dana hasn’t answered. Should I call her?', 'Should I call her?', 'Dana hasn’t answered.'],
+    ['Should I call? She confirmed.', 'Should I call?', 'She confirmed.'],
+    ['Tell me the day. Thanks.', 'Tell me the day. Thanks.', null],
+  ])('splits the question out of %j', (text, ask, context) => {
+    expect(questionParts(text)).toEqual({ ask, context });
+  });
+
+  it('says what a dry run would do without naming operations', () => {
+    const report = (extra: object) => ({ status: 'passed', problems: [], ...extra }) as never;
+    expect(
+      dryRunText(
+        report({
+          evidence: {
+            operations: [
+              { operation: 'records.get', disposition: 'sample_read' },
+              { operation: 'gmail_send_email', disposition: 'requires_live_result' },
+            ],
+          },
+        }),
+      ),
+    ).toBe('Would send an email. Nothing was sent.');
+    expect(dryRunText(report({ evidence: { operations: [], ending: 'finish' } }))).toBe(
+      'Ran without sending or changing anything. Then it would finish. Nothing was sent.',
+    );
+    expect(dryRunText(report({ status: 'queued', evidence: null }))).toBe('Trying it now…');
+    expect(dryRunText(report({ status: 'failed', problems: ['No main.'] }))).toBe(
+      'It didn’t work: No main.',
+    );
   });
 });
 
@@ -403,7 +460,7 @@ describe('the one-automation page in words', () => {
   it('says what a waiting version changes, at most two things, and whom it applies to', () => {
     const words = { noun: 'message', focus: patients, live: 4 };
     expect(versionChangeText(version, { ...version, rules: { sendGapHours: 96 } }, words)).toBe(
-      'Waits 4 days between messages instead of 3 days. Applies to 4 patients in progress.',
+      'Waits 4 days between messages instead of 3 days. Applies to the 4 patients in progress at their next look.',
     );
     expect(
       versionChangeText(
@@ -419,8 +476,28 @@ describe('the one-automation page in words', () => {
     ).toBe(
       'Allows up to 50 messages per patient instead of 40. Changes when it is done. And 1 more change.',
     );
+    // The order grants were stored in is no change.
+    const read = { operation: 'records.get' as const, objectTypeId: PATIENT };
+    const find = { operation: 'records.query' as const, objectTypeId: TASK };
+    const grant = { ...version.grantCeiling, records: [read, find] };
+    expect(
+      versionChangeText(
+        { ...version, grantCeiling: grant },
+        { ...version, grantCeiling: { ...grant, records: [find, read] } },
+        { ...words, live: 0 },
+      ),
+    ).toBe('Changes its settings.');
+    const still = { ...words, live: 0 };
+    const coded = { ...version, source: 'a' };
+    expect(versionChangeText(coded, { ...coded, source: 'b' }, still)).toBe(
+      'Changes its steps, which the plan code shows.',
+    );
+    expect(versionChangeText(coded, { ...coded, description: 'New' }, still)).toBe(
+      'Changes its description.',
+    );
+    expect(versionChangeText(coded, coded, { ...still, startRules: true })).toBe('');
     expect(versionChangeText(version, { ...version }, { ...words, live: 1 })).toBe(
-      'Changes how it works. Applies to 1 patient in progress.',
+      'Changes its settings. Applies to the 1 patient in progress at its next look.',
     );
   });
 
@@ -470,18 +547,80 @@ describe('the one-automation page in words', () => {
     );
     expect(calendarText({ tools: [] }, undefined)).toBeNull();
     expect(recordsText(grant, objects, patients)).toBe(
-      'Reads patients and tasks. Updates patients, and saves facts. Only the patient and their family.',
+      'Reads patients and searches tasks. Updates patients and saves facts about them. Only the patient and their family.',
     );
-    expect(perJobLimitsText(version.limits, version.rules, 'message', patients)).toBe(
-      'Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes. At least 3 days between messages it starts itself.',
+    expect(perJobLimitsText(version.limits, 'message', patients)).toBe(
+      'Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes.',
     );
     expect(
-      stopEarlyText({ stopWhen: { objectTypeId: PATIENT, filter: { f2: 'consulted' } } }, objects),
-    ).toBe('Stops early if the patient matches: Status is Consulted');
-    expect(stopEarlyText(undefined, objects)).toBeNull();
+      messageLines({ ...grant, tools: [tool('gmail_send_email')] }, [], patients, [
+        'Send WhatsApp messages from +1 (Front desk)',
+        'visit (en)\nSee you soon',
+        'recall (en)\nTime for a check-up',
+      ]),
+    ).toEqual([
+      'Emails only the patient and their family',
+      'Sends WhatsApp messages from +1 (Front desk), only to the patient and their family',
+      'visit (en)\nSee you soon',
+      'recall (en)\nTime for a check-up',
+    ]);
     expect(versionLine(version, now, 'UTC')).toBe('Version 11, approved yesterday by Maya Chen');
-    expect(versionLine({ ...version, approvedBy: null, approvedAt: null }, now)).toBe(
-      'Version 11, not approved yet',
+    const waiting = { ...version, approvedBy: null, approvedAt: null };
+    expect(versionLine(waiting, now)).toBe('Version 11, not approved yet');
+    const prepared = {
+      ...waiting,
+      createdAt: '2026-12-18T07:00:00Z',
+      createdBy: { type: 'agent' as const, name: null },
+    };
+    expect(versionLine(prepared, now, 'UTC')).toBe('Version 11, prepared by the agent today');
+    expect(versionOrigin(prepared, now, 'UTC')).toBe('proposed by the agent today');
+  });
+
+  it('marks the rows a version changes, with what each was', () => {
+    const rows = (extra: Partial<JobPlanVersion>) =>
+      versionRows({ ...version, ...extra }, { objects, tools: [], focus: patients });
+    const changed = changedRows(
+      rows({}),
+      rows({
+        rules: { sendGapHours: 96, stopWhen: { objectTypeId: PATIENT, filter: { f1: true } } },
+      }),
+    );
+    expect([...changed]).toEqual([
+      ['stops', { label: 'Stops when', group: 'does', was: 'nothing' }],
+      ['pace', { label: 'Pace', group: 'does', was: '3 days' }],
+    ]);
+    expect(changedRows(rows({}), rows({})).size).toBe(0);
+    expect(rows({}).map(({ label }) => label)).toEqual([
+      'Goal',
+      'Done when',
+      'Pace',
+      'Acts for',
+      'Messages',
+      'Records',
+      'Limits',
+    ]);
+  });
+
+  it('says what turning it on starts, and from whose account', () => {
+    const grant = { tools: [{ operation: 'gmail_send_email', effectClass: 'send' }] } as never;
+    expect(
+      turnOnText({
+        starts: [{ source: { kind: 'schedule', cron: '0 9 * * 0-4' } }],
+        grant,
+        focus: patients,
+        member: 'Maya Chen',
+      }),
+    ).toBe('It starts Sun–Thu at 9:00 and emails patients from Maya Chen’s account.');
+    expect(
+      turnOnText({
+        starts: [{ source: { kind: 'schedule', cron: '0 9 * * 0-4' } }],
+        grant: { tools: [] },
+        focus: patients,
+        member: 'Maya Chen',
+      }),
+    ).toBe('It starts Sun–Thu at 9:00 and acts for Maya Chen.');
+    expect(turnOnText({ starts: [], grant: { tools: [] }, focus: patients, member: null })).toBe(
+      'It starts by hand.',
     );
   });
 

@@ -461,6 +461,8 @@ export type JobDraftReview = JobDraftStatus & {
   canApprove: boolean;
   canActivate: boolean;
   canPreview: boolean;
+  canDecline: boolean;
+  canUndo: boolean;
 };
 
 export type JobCapabilities = {
@@ -546,6 +548,9 @@ export type JobPlanVersion = Omit<
   approvedBy?: string | null;
   note?: string | null;
   withdrawnAt: string | null;
+  /** When the version was prepared, and whether an agent or a person did it. */
+  createdAt?: string;
+  createdBy?: { type: Actor['type']; name: string | null };
 };
 
 export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {

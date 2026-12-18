@@ -1,12 +1,14 @@
 import type { JobDraftCard, JobPlanDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
-import { DraftCard } from '../agent/draft-card.js';
-import { JobApproval, preparedDetails } from './approval.js';
-import { jobsKey } from './model.js';
-import { sendNoun } from './plain.js';
+import { Decide, DecisionCard, JobStarted, linkClass, ProblemList } from './decision.js';
+import { inputRows } from './input-fields.js';
+import { jobsKey, useVersionWords } from './model.js';
+import { shortLimitsText } from './plain.js';
+import { JobPreview } from './preview.js';
 
 function waitingMessage({
   unavailable,
@@ -17,12 +19,11 @@ function waitingMessage({
   validation: JobPlanDetail['versions'][number]['validation']['status'] | undefined;
   writable: boolean;
 }) {
-  if (unavailable) return 'This job plan version is unavailable.';
-  if (validation === 'invalid')
-    return 'This job plan failed validation. Ask the assistant to revise it.';
+  if (unavailable) return 'This job is no longer available. Ask the agent to prepare it again.';
+  if (validation === 'invalid') return 'The check found a problem. Ask the agent to fix it.';
   if (!writable) return 'A workspace member with write access can start the job.';
-  if (validation === 'pending') return 'Checking the job plan…';
-  return 'Preparing the job…';
+  if (validation === 'pending') return 'Checking it…';
+  return 'Preparing it…';
 }
 
 export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
@@ -70,70 +71,84 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
       void client.invalidateQueries({ queryKey: key });
     },
   });
-  const started = start.data ?? receipt.data;
-  if (started)
-    return (
-      <DraftCard
-        actions={
-          <Link to="/jobs/$jobId" params={{ jobId: started.jobId }}>
-            Open job
-          </Link>
-        }
-      >
-        <Notice>Job started</Notice>
-      </DraftCard>
-    );
-  const reviewLink = (
-    <Link
-      to="/jobs/plans/$planId"
-      params={{ planId: draft.planId }}
-      search={{ version: versionId }}
-    >
-      Details
-    </Link>
+  const [dryRun, setDryRun] = useState(false);
+  const prepared = unavailable ? undefined : review.data;
+  const words = useVersionWords(
+    version,
+    prepared && {
+      member: prepared.member.name,
+      accounts: prepared.accounts.map(({ label }) => label),
+    },
   );
-  const prepared = !unavailable && review.data;
-  if (!prepared) {
-    const invalid = version?.validation.status === 'invalid';
-    const error = receipt.error ?? plan.error ?? review.error;
-    const problems = invalid ? version.validation.problems : undefined;
-    return (
-      <DraftCard actions={plan.data && version ? reviewLink : undefined}>
-        <Notice error={!!(error || unavailable || invalid)} announce={false}>
-          {error?.message ?? waitingMessage({ unavailable: !!unavailable, validation, writable })}
-          {problems?.length ? (
-            <ul className="mt-2 list-disc space-y-1 break-words ps-5">
-              {[...new Set(problems)].map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          ) : null}
-        </Notice>
-      </DraftCard>
-    );
-  }
+  const started = start.data ?? receipt.data;
+  if (started) return <JobStarted jobId={started.jobId} undoable={!!start.data} />;
+  const invalid = validation === 'invalid';
+  const error = receipt.error ?? plan.error ?? review.error ?? start.error;
+  const problems = invalid ? version?.validation.problems : undefined;
+  const oneOff = plan.data?.kind !== 'shared';
+  const acts = words.rows.find(({ key }) => key === 'acts')?.lines[0];
   return (
-    <JobApproval
-      details={{
-        title: 'Start this job',
-        ...preparedDetails(prepared),
-        ...(version ? { sendNoun: sendNoun(version.grantCeiling) } : {}),
-        ...(prepared.focus ? { focus: prepared.focus.label ?? 'Untitled record' } : {}),
-      }}
-      input={prepared.input}
-      error={start.error?.message}
-      actions={
+    <DecisionCard
+      eyebrow={
         <>
-          {reviewLink}
-          <Button
-            variant="primary"
-            disabled={!writable || start.isPending || review.isFetching}
-            onClick={() => start.mutate(prepared.approvalProof)}
-          >
-            {start.isPending ? 'Starting…' : 'Start job'}
-          </Button>
+          {oneOff ? 'One-off job' : 'Job'}
+          {prepared?.focus ? (
+            <>
+              {' for '}
+              <bdi>{prepared.focus.label ?? 'Untitled record'}</bdi>
+            </>
+          ) : null}
         </>
       }
-    />
+      title={version?.name ?? 'Job'}
+      text={
+        prepared
+          ? `Runs once, now. ${prepared.description ?? prepared.goal}`
+          : error
+            ? null
+            : waitingMessage({ unavailable: !!unavailable, validation, writable })
+      }
+      rows={
+        prepared
+          ? [
+              ...inputRows(prepared.input),
+              ...(acts ? [{ label: 'Uses', value: acts }] : []),
+              { label: 'Can do', value: words.abilities.join(' ') },
+              { label: 'Limits', value: shortLimitsText(prepared.limits, words.send) },
+            ]
+          : []
+      }
+      actions={
+        <>
+          {prepared ? (
+            <Decide
+              disabled={!writable || start.isPending || review.isFetching}
+              onClick={() => start.mutate(prepared.approvalProof)}
+            >
+              Start job
+            </Decide>
+          ) : null}
+          {prepared && version && !dryRun && (!oneOff || plan.data?.canEdit) ? (
+            <Button touch onClick={() => setDryRun(true)}>
+              Dry run
+            </Button>
+          ) : null}
+          {version ? (
+            <Link
+              className={linkClass}
+              to="/jobs/plans/$planId"
+              params={{ planId: draft.planId }}
+              search={{ version: versionId }}
+            >
+              Details
+            </Link>
+          ) : null}
+        </>
+      }
+    >
+      {error ? <Notice error>{error.message}</Notice> : null}
+      <ProblemList problems={problems} />
+      {dryRun && version ? <JobPreview version={version} onClose={() => setDryRun(false)} /> : null}
+    </DecisionCard>
   );
 }

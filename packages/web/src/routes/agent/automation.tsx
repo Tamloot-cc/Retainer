@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { MessageSquarePlus } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '../../ui/index.js';
 
 import { automationCopy } from '../automations/copy.js';
@@ -37,28 +37,5 @@ export function ReviewFields({ children }: { children: ReactNode }) {
     <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm wrap-anywhere [&>dt]:max-w-24 [&>dt]:text-muted-foreground [&>dd]:min-w-0 sm:[&>dt]:max-w-40">
       {children}
     </dl>
-  );
-}
-
-/** Keep short instructions in place. Long ones can expand without a nested scroll area. */
-export function Instructions({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const id = useId();
-  if (text.length <= 220 && text.split('\n').length <= 4) return <>{text}</>;
-  return (
-    <>
-      <p id={id} dir="auto" className={expanded ? undefined : 'line-clamp-3'}>
-        {text}
-      </p>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={id}
-        onClick={() => setExpanded(!expanded)}
-        className="font-medium underline underline-offset-4 pointer-coarse:min-h-11"
-      >
-        {expanded ? 'Show less' : 'Show full instructions'}
-      </button>
-    </>
   );
 }

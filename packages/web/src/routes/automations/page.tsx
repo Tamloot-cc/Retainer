@@ -244,9 +244,11 @@ function PhoneLabel() {
 /** Reopens the chat an automation request came from. */
 export function ContinueAutomation({
   requestId,
+  variant,
   children,
 }: {
   requestId: string;
+  variant?: 'primary';
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -256,7 +258,7 @@ export function ContinueAutomation({
   });
   return (
     <>
-      <Button touch disabled={open.isPending} onClick={() => open.mutate()}>
+      <Button touch variant={variant} disabled={open.isPending} onClick={() => open.mutate()}>
         {children}
       </Button>
       {open.error && <Notice error>{open.error.message}</Notice>}

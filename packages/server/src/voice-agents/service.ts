@@ -380,8 +380,15 @@ export class VoiceAgents {
           on n.workspace_id = l.workspace_id and n.id = l.number_id
           where l.agent_id = ${id} and l.detached_at is null and n.unassigned_at is null
           order by n.number`;
+      const [calls] = await tx<
+        { total: number; last30Days: number }[]
+      >`select count(*)::int as total,
+          count(*) filter (where created_at>now()-interval '30 days')::int as "last30Days"
+        from customer_conversations
+        where workspace_id=${caller.workspaceId} and agent_id=${id} and preview_by is null`;
       return {
         agent,
+        calls: calls ?? { total: 0, last30Days: 0 },
         phoneNumbers: numbers.map(({ number }) => number),
         whatsappNumbers: numbers.filter(({ whatsapp }) => whatsapp).map(({ number }) => number),
         webLinks: await tx<{ id: string; slug: string; created_at: Date }[]>`

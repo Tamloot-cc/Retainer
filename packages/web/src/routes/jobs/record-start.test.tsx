@@ -114,6 +114,10 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Review job' })).toBeNull();
     const button = screen.getByRole('button', { name: 'Start job' });
+    expect(screen.getByText(/^From/).textContent).toBe('From Casey’s account (casey@example.test)');
+    expect(screen.getByRole('link', { name: 'How it works' }).getAttribute('href')).toBe(
+      '/jobs/plans/plan?tab=how',
+    );
     const edited = scenario !== 'blank';
     const scopeChanged = scenario === 'account changed' || scenario === 'same account label';
     const input: PreparedJobBatch['input'] = edited ? { guidance: 'Evenings' } : {};
@@ -132,7 +136,7 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     expect(start).not.toHaveBeenCalled();
     await user.click(button);
     if (scopeChanged) {
-      await screen.findByText('Job details changed. Check the updated details above.');
+      await screen.findByText('This job changed. Check it again before you start it.');
       const label = scenario === 'account changed' ? 'new@example.test' : 'casey@example.test';
       expect(screen.getByText(new RegExp(label))).toBeTruthy();
       expect(field).toHaveProperty('value', 'Evenings');
@@ -142,7 +146,7 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     await screen.findByText('Lost response');
     expect(field.matches(':disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('Job started');
+    await screen.findByText('Job started.');
     expect(prepare).toHaveBeenCalledTimes(edited ? 2 : 1);
     expect(start).toHaveBeenCalledTimes(2);
     expect(start).toHaveBeenCalledWith(
@@ -185,13 +189,13 @@ it('keeps the contact review across window focus and refreshes a rejected proof 
     accounts: [{ label: 'new@example.test', provider: 'gmail' }],
   });
   await user.click(screen.getByRole('button', { name: 'Review again' }));
-  await screen.findByText('Job details changed. Check the updated details above.');
+  await screen.findByText('This job changed. Check it again before you start it.');
   expect(screen.getByText(/new@example.test/)).toBeTruthy();
   expect(guidance).toHaveProperty('value', 'Evenings');
   expect(guidance.matches(':disabled')).toBe(false);
   expect(start).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'Start job' }));
-  await screen.findByText('Job started');
+  await screen.findByText('Job started.');
   expect(start).toHaveBeenLastCalledWith(
     'plan',
     { recordIds: ['a'], expectedVersionId: 'v2', input, approvalProof: 'refreshed' },
@@ -234,7 +238,10 @@ it.each([false, true])(
     const modal = within(screen.getByRole('dialog', { name: 'Follow up' }));
     expect(modal.getByText('Dana')).toBeTruthy();
     expect(modal.getByText('Ari')).toBeTruthy();
-    expect(modal.getByText('casey@example.test')).toBeTruthy();
+    expect(modal.getByText('Start Personal follow-up for 2 records?')).toBeTruthy();
+    expect(
+      modal.getByText('Follow up with each person From Casey’s account.', { exact: false }),
+    ).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
     await user.click(confirm);
     expect((await modal.findByRole('alert')).textContent).toBe('Connection interrupted');
@@ -249,5 +256,15 @@ it.each([false, true])(
       expect.any(String),
     );
     expect(start.mock.calls[1]).toEqual(start.mock.calls[0]);
+    const stop = vi
+      .spyOn(api, 'stopJob')
+      .mockRejectedValueOnce(new Error('Busy'))
+      .mockResolvedValue({} as never);
+    await user.click(modal.getByRole('button', { name: 'Undo' }));
+    expect(await modal.findByText('1 job couldn’t be stopped. Try again.')).toBeTruthy();
+    await user.click(modal.getByRole('button', { name: 'Undo' }));
+    expect(await modal.findByText(/^Stopped all 2 jobs\./)).toBeTruthy();
+    // Only the job that failed to stop is asked again.
+    expect(stop.mock.calls.map(([id]) => id)).toEqual(['job-a', 'job-b', 'job-a']);
   },
 );
