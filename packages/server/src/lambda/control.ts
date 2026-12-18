@@ -1,5 +1,5 @@
+import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import type { Hono } from 'hono';
-import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
 import { createAccountsServer } from '../accounts/index.js';
 import { type Config, loadConfig, mailConfigured } from '../config.js';
 import { createControlSql, type Sql } from '../db/client.js';

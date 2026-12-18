@@ -1,4 +1,4 @@
-import type { LambdaContext, LambdaEvent } from 'hono/aws-lambda';
+import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 import {
   isExtensionOperation,
   MAINTENANCE_RETRY_SECONDS,

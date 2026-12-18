@@ -1,4 +1,4 @@
-import type { LambdaContext, LambdaEvent } from 'hono/aws-lambda';
+import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 import { type Config, loadConfig } from '../config.js';
 import { createControlSql, createRuntimeSql, type Sql } from '../db/client.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
