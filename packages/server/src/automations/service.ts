@@ -47,15 +47,15 @@ import {
   type SavedControl,
   staleControl,
 } from './controls.js';
-import { loadRequest, type RequestRow, requestStatus, voiceStep } from './status.js';
 import {
   authoredResource,
-  controlHistory,
-  ownedJob,
-  planDefinition,
-  planWork,
+  loadRequest,
+  type RequestRow,
+  requestStatus,
   setupForResource,
-} from './targets.js';
+  voiceStep,
+} from './status.js';
+import { controlHistory, ownedJob, planDefinition, planWork } from './targets.js';
 
 type PrepareRequest = ReturnType<typeof automationPrepareInput.parse>;
 
