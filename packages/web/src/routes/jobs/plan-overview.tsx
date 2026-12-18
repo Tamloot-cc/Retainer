@@ -606,7 +606,7 @@ function PlanHow({
                   );
                   return (
                     <li key={trigger.id} className="flex flex-col gap-0.5">
-                      <div className="flex min-h-8 items-start justify-between gap-3">
+                      <div className="flex flex-col sm:min-h-8 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                         <span className="wrap-anywhere">
                           {trigger.source.kind === 'inbound_call' && trigger.sourceLabel ? (
                             <>
@@ -621,7 +621,7 @@ function PlanHow({
                             type="button"
                             disabled={disable.isPending}
                             onClick={() => disable.mutate(trigger.id)}
-                            className={`shrink-0 whitespace-nowrap ${linkClass}`}
+                            className={`shrink-0 self-start whitespace-nowrap max-sm:min-h-11 ${linkClass}`}
                           >
                             {trigger.source.kind === 'inbound_call'
                               ? automationCopy().disableFollowUp

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Locator } from '@playwright/test';
 import type {
   AutomationDetail,
   AutomationStatus,
@@ -482,9 +482,60 @@ test('confirms stopping every live job, and asks which start rules a restore tur
   const { version: reviewed } = await request<JobDraftReview>(
     `/job-drafts/${draft.draftId}/review`,
   );
+  // Right-to-left as Hebrew readers see it; the labels on these screens are English.
+  const inBothDirections = async (
+    shot: string,
+    check: (start: 'left' | 'right') => Promise<void>,
+  ) => {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      await page.evaluate(`document.documentElement.dir = '${dir}'`);
+      await check(dir === 'ltr' ? 'left' : 'right');
+      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+      const directory = process.env.RETAINER_STATE_AUDIT_SCREENSHOTS;
+      if (directory) await page.screenshot({ path: `${directory}/${shot}-${dir}.png` });
+    }
+    await page.evaluate("document.documentElement.dir = 'ltr'");
+  };
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox();
+    if (!found) throw new Error('Not on screen');
+    const { x, y, width, height } = found;
+    return { left: x, right: x + width, top: y, bottom: y + height, height };
+  };
+  const phone = { width: 390, height: 844 };
+  const desktop = page.viewportSize() ?? { width: 1280, height: 900 };
+
+  // A decision's rows stack on a phone and sit side by side from there up.
+  await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/drafts/${draft.draftId}`);
+  const label = page.locator('dl dt').first();
+  const value = page.locator('dl dd').first();
+  await expect(label).toBeVisible();
+  expect((await box(value)).top).toBeLessThan((await box(label)).bottom);
+  await page.setViewportSize(phone);
+  await inBothDirections('decision-rows-phone', async (start) => {
+    expect((await box(value)).top).toBeGreaterThanOrEqual((await box(label)).bottom);
+    expect((await box(value))[start]).toBeCloseTo((await box(label))[start], 0);
+  });
+  await page.setViewportSize(desktop);
+
   await request(`/job-drafts/${draft.draftId}/publish`, {
     allowAccess: reviewed.consent?.bindingDigest,
   });
+
+  // So does turning off a start rule, with a full touch target.
+  await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/plans/${draft.planId}?tab=how`);
+  const turnOff = page.getByRole('button', { name: 'Turn off', exact: true });
+  const ruleTitle = page.getByText('Every Mon at 9:00', { exact: true });
+  await expect(turnOff).toBeVisible();
+  expect((await box(turnOff)).top).toBeLessThan((await box(ruleTitle)).bottom);
+  await page.setViewportSize(phone);
+  await inBothDirections('turn-off-phone', async (start) => {
+    const button = await box(turnOff);
+    expect(button.top).toBeGreaterThanOrEqual((await box(ruleTitle)).bottom);
+    expect(button[start]).toBeCloseTo((await box(ruleTitle))[start], 0);
+    expect(button.height).toBeGreaterThanOrEqual(44);
+  });
+  await page.setViewportSize(desktop);
   const recordIds: string[] = [];
   for (const title of ['Call Dana', 'Call Noa']) {
     const { record } = await request<{ record: { id: string } }>('/objects/task/records', {
