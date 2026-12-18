@@ -87,7 +87,7 @@
     "@retainer/agent": "workspace:*",
     "@retainer/extension": "workspace:*",
     "@retainer/shared": "workspace:*",
-    "@simplewebauthn/server": "13.3.3",
+    "@simplewebauthn/server": "14.2.0",
     "better-auth": "1.7.30",
     "chat": "4.49.0",
     "drizzle-orm": "^0.45.4",
