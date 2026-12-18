@@ -104,7 +104,7 @@ function KeptBuild({
             publication?.state === 'awaiting_publication' ? { proposal: receipt.revision } : {}
           }
         >
-          {publication?.state === 'awaiting_publication' ? 'Open review' : 'Open voice settings'}
+          {publication?.state === 'awaiting_publication' ? 'Details' : 'Open voice settings'}
         </Link>
       )}
       {savedId && view.data && (
