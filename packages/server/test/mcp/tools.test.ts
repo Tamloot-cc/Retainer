@@ -430,6 +430,7 @@ describe('the discover_schema guide', () => {
               ...CUSTOMER_UNANSWERED,
               'calls_busy',
               'call_too_soon',
+              'call_prompt_too_long',
               'call_no_number',
               'call_number_ambiguous',
               // The first-party tool operations its worked example grants.
