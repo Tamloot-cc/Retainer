@@ -652,7 +652,7 @@ function setupOwner(caller: Caller) {
   return caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
 }
 
-/** The caller's setups that still wait for a step or a decision. */
+/** The caller's unfinished setups. Their drafts may since have been replaced or gone stale. */
 export function setupSources(tx: Tx, caller: Caller, workspace = false) {
   const owner = setupOwner(caller);
   return tx`from automation_requests a

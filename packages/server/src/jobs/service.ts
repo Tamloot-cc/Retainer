@@ -1429,18 +1429,17 @@ export class Jobs {
             and job_draft_id=${review.id} and journey and cancelled_at is null`;
           if (journey) {
             // The owner's decision stands even when the draft cannot go live now.
-            await unlessRefused(tx, async (sp) => {
-              const publisher = await liveJobMember(sp, caller.workspaceId, review.member_id);
-              if (!publisher || publisher.role === 'viewer')
-                throw forbidden('The publisher no longer has write access.');
-              await this.publishCandidateInTransaction(
-                sp,
-                caller,
-                { userId: review.member_id, admin: false },
-                { draftId: review.id },
-                { pendingWork: review.routing_review?.pending ?? 'drain' },
+            const publisher = await liveJobMember(tx, caller.workspaceId, review.member_id);
+            if (publisher && publisher.role !== 'viewer')
+              await unlessRefused(tx, (sp) =>
+                this.publishCandidateInTransaction(
+                  sp,
+                  caller,
+                  { userId: review.member_id, admin: false },
+                  { draftId: review.id },
+                  { pendingWork: review.routing_review?.pending ?? 'drain' },
+                ),
               );
-            });
           }
         }
       }

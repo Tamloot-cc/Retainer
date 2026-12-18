@@ -4,6 +4,7 @@ import type {
   AutomationDetail,
   AutomationStatus,
   JobDraftReference,
+  JobDraftReview,
   JobPlanVersionInput,
 } from '@retainer/shared';
 import { voiceAgentDefinition } from '@retainer/shared';
@@ -431,6 +432,115 @@ test('pauses directly, reports blocked controls and undoes the applied change', 
   await expect(page.getByText('Undone', { exact: true })).toBeVisible();
   const active = await request<{ items: { ref: { id: string } }[] }>('/automations?view=active');
   expect(active.items).toMatchObject([{ ref: { id: draft.planId } }]);
+});
+
+test('confirms stopping every live job, and asks which start rules a restore turns on', async ({
+  accounts,
+  context,
+  page,
+}) => {
+  await accounts.signIn(context, profile);
+  const organization = await createOrganization(accounts.owner, { name: 'Cedar Clinic' });
+  await setOrganizationMember(accounts.owner, {
+    organization: organization.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  const { id: workspace } = await createWorkspace(accounts.owner, {
+    organization: organization.id,
+    name: 'Cedar Clinic',
+    slug: 'cedar-clinic',
+    template: 'starter',
+  });
+  async function request<T>(path: string, data?: unknown): Promise<T> {
+    const response = await context.request.fetch(`${accounts.url}/v1${path}`, {
+      headers: {
+        origin: accounts.url,
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspace,
+        ...(data !== undefined && { 'idempotency-key': randomUUID() }),
+      },
+      ...(data !== undefined && { method: 'POST', data }),
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json() as Promise<T>;
+  }
+  const [row] = await accounts.owner<{ task: string; member: string }[]>`
+    select o.id as task,u.id as member from object_types o, users u
+    where o.workspace_id=${workspace} and o.name_singular='task' and u.email=${profile.email}`;
+  if (!row) throw new Error('Missing clinic fixture');
+  const draft = await request<JobDraftReference>('/job-drafts', {
+    kind: 'shared',
+    version: {
+      ...version,
+      recordAction: { objectTypeId: row.task, label: 'Check the handoff' },
+      grantCeiling: { ...version.grantCeiling, triggerMember: { userId: row.member } },
+    },
+    triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } }],
+  });
+  await accounts.checkJobDrafts(workspace);
+  const { version: reviewed } = await request<JobDraftReview>(
+    `/job-drafts/${draft.draftId}/review`,
+  );
+  await request(`/job-drafts/${draft.draftId}/publish`, {
+    allowAccess: reviewed.consent?.bindingDigest,
+  });
+  const recordIds: string[] = [];
+  for (const title of ['Call Dana', 'Call Noa']) {
+    const { record } = await request<{ record: { id: string } }>('/objects/task/records', {
+      values: { title },
+    });
+    recordIds.push(record.id);
+  }
+  const target = { kind: 'plan', id: draft.planId };
+  const { revision } = await request<AutomationDetail>(`/automations/plan/${draft.planId}`);
+  await request('/automations/prepare', {
+    intent: 'start',
+    target,
+    expectedRevision: revision,
+    idempotencyKey: 'start the handoff',
+    candidate: { expectedVersionId: draft.versionId, recordIds, input: {} },
+  });
+
+  await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/plans/${draft.planId}`);
+  const live = () => accounts.owner`select id from jobs where plan_id=${draft.planId}
+    and state in ('running','waiting','needs_you','stuck')`;
+  const more = page.getByRole('button', { name: 'More plan actions' });
+  await more.click();
+  await page.getByRole('menuitem', { name: /^Stop all 2 / }).click();
+  const confirm = page.getByRole('dialog', { name: /^Stop all 2 / });
+  await expect(confirm).toBeVisible();
+  expect(await live()).toHaveLength(2);
+  await captureState(page, 'stop-all-confirm');
+  await confirm.getByRole('button', { name: /^Stop all 2 / }).click();
+  await expect(page.getByText(/^2 .* stopped$/)).toBeVisible();
+  expect(await live()).toHaveLength(0);
+
+  // An archive with no record of its rules, as one made before they were recorded.
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+  await accounts.owner`update automation_requests set undo=null
+    where workspace_id=${workspace} and control->'scope'->>'action'='archive'`;
+  await page.reload();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  const rules = page.getByRole('group', { name: 'Start rules to turn on' });
+  const rule = rules.getByRole('checkbox', { name: /9:00/ });
+  await expect(rule).not.toBeChecked();
+  await captureState(page, 'restore-rules');
+  await rule.check();
+  await page
+    .getByRole('region', { name: 'Restore' })
+    .getByRole('button', { name: 'Restore', exact: true })
+    .click();
+  await expect
+    .poll(
+      () => accounts.owner`select p.status,t.status as rule from job_plans p
+        join job_triggers t on t.plan_id=p.id where p.id=${draft.planId}
+        order by t.created_at desc limit 1`,
+    )
+    .toEqual([{ status: 'active', rule: 'enabled' }]);
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
 async function checkHebrew(context: BrowserContext, app: string) {

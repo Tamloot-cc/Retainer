@@ -99,6 +99,23 @@ export function requireControlChoices(
   }
 }
 
+/** Whether a person must confirm the change: it can't be undone, or leaves them a choice. */
+export function needsDecision(
+  { action, component }: Pick<Scope, 'action' | 'component'>,
+  impact: AutomationChangeImpact,
+) {
+  return (
+    impact.blockers.length > 0 ||
+    action === 'delete' ||
+    !!impact.rules ||
+    impact.finishResumesLive ||
+    (action === 'stop' && component.kind === 'plan' && impact.live > 0) ||
+    (action === 'remove_follow_up' && impact.live > 0) ||
+    (['archive', 'disable', 'remove_follow_up'].includes(action) &&
+      (impact.held > 0 || impact.unread || impact.lateCalls > 0))
+  );
+}
+
 const growingCategories = ['live', 'scheduled', 'held', 'admitted', 'lateCalls'] as const;
 export function controlChanged(saved: SavedControl, current: Preview) {
   return (

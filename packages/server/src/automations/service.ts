@@ -26,13 +26,13 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
 import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
 import { retireAutomationPlan } from '../jobs/automation-controls.js';
 import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
-import { currentRouting } from '../jobs/edit-routing.js';
+import { currentRouting, routingWork } from '../jobs/edit-routing.js';
 import { planTarget, planUndo } from '../jobs/plan-target.js';
 import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
@@ -42,6 +42,7 @@ import type { VoiceAgents } from '../voice-agents/service.js';
 import {
   controlChanged,
   inspectControl,
+  needsDecision,
   requireControlChoices,
   type SavedControl,
   staleControl,
@@ -309,13 +310,15 @@ export class Automations {
           }),
         );
         const setupRequestId = await setupForResource(tx, caller, target);
-        const authored = await authoredResource(
-          tx,
-          workspace,
-          caller.apiKey ? null : member(caller),
-          target,
-        );
-        return { ...voice, followUps, setupRequestId, authored, history: await history(tx) };
+        // An unpublished Voice definition remains with its author and browser reviewer.
+        if (
+          !voice.active_version_id &&
+          !setupRequestId &&
+          !admin(caller) &&
+          !(await authoredResource(tx, caller, target))
+        )
+          throw notFound('voice automation');
+        return { ...voice, followUps, setupRequestId, history: await history(tx) };
       }),
       listAutomations(
         this.sql,
@@ -325,9 +328,6 @@ export class Automations {
         id,
       ),
     ]);
-    // An unpublished Voice definition remains with its draft and browser reviewer.
-    if (!current.active_version_id && !current.authored && !admin(caller))
-      throw notFound('voice automation');
     const controls: AutomationControlOption[] = [];
     if (access && access.role !== 'viewer') {
       const voiceOption = (action: AutomationControlOption['action']) =>
@@ -561,18 +561,7 @@ export class Automations {
           ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null},${input.note ?? null},true) returning *`;
         if (!row) throw new Error('Automation change insertion returned no row');
         row.note = input.note ?? null;
-        if (
-          !current.impact.blockers.length &&
-          action !== 'delete' &&
-          !current.impact.rules &&
-          !(action === 'stop' && component.kind === 'plan' && current.impact.live > 0) &&
-          !current.impact.finishResumesLive &&
-          !(action === 'remove_follow_up' && current.impact.live > 0) &&
-          !(
-            ['archive', 'disable', 'remove_follow_up'].includes(action) &&
-            (current.impact.held || current.impact.unread || current.impact.lateCalls)
-          )
-        ) {
+        if (!needsDecision(scope, current.impact)) {
           const plan = current.planId && (await planTarget(tx, workspace, current.planId));
           const voice =
             !plan && target.kind === 'voice_agent'
@@ -754,7 +743,7 @@ export class Automations {
         requireControlChoices(control.impact, control.scope.action, input);
         actual = current.impact;
         const before =
-          current.planId && ['archive', 'disable', 'restore_archive'].includes(control.scope.action)
+          current.planId && !['stop', 'delete'].includes(control.scope.action)
             ? await planTarget(tx, workspace, current.planId)
             : undefined;
         result = await current.apply(input);
@@ -1157,6 +1146,14 @@ export class Automations {
               undo.beforeStatus,
             );
           } else if (undo.beforeStatus === 'archived') {
+            await lockPlanRouting(tx, workspace, plan.id);
+            const work = await routingWork(tx, workspace, plan.id);
+            if (work.captured || work.sweeps || work.lateCalls || work.unread)
+              throw new AppError(
+                409,
+                'job_routing_work_pending',
+                'Starts are waiting since the restore. Let them finish, or archive the plan and decide about them.',
+              );
             await retireAutomationPlan(tx, this.jobs, workspace, plan.id, false);
           } else {
             if (undo.beforeVersion !== undo.afterVersion) {

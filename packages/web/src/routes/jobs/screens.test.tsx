@@ -324,7 +324,7 @@ it('confirms before stopping every live job when the workspace uses accounts', a
   const request = vi.spyOn(api, 'requestAutomationChange').mockResolvedValue({
     requestId: 'request',
     revision: 'revision',
-    change: { digest: 'digest' },
+    change: { digest: 'digest', impact: { live: 2 } },
   } as AutomationStatus);
   const decide = vi
     .spyOn(api, 'decideAutomationChange')
@@ -359,6 +359,18 @@ it('confirms before stopping every live job when the workspace uses accounts', a
     'request',
     expect.objectContaining({ decision: 'approve', impact: 'digest' }),
   );
+
+  // More jobs started while the dialog was open: the person reviews the new count.
+  request.mockResolvedValue({
+    requestId: 'grown',
+    revision: 'revision',
+    change: { digest: 'digest', impact: { live: 22 } },
+  } as AutomationStatus);
+  const status = vi.spyOn(api, 'getAutomationStatus').mockReturnValue(new Promise(() => {}));
+  await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Stop all 2 records' }));
+  await waitFor(() => expect(status.mock.lastCall?.[0]).toBe('grown'));
+  expect(decide).toHaveBeenCalledTimes(1);
 });
 
 it('says how a plan works, from its own data', async () => {

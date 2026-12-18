@@ -332,6 +332,33 @@ async function prepare(f: Fixture, body: JobAuthoringInput, key?: string, cookie
   return json<JobDraftReference>(f.browser('/v1/job-drafts', body, cookie, key), 202);
 }
 
+/** A change to a plan, requested from the browser by the admin. */
+async function changePlan(f: Fixture, planId: string, action: AutomationChangeInput['action']) {
+  const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${planId}`));
+  return json<AutomationStatus>(
+    f.browser('/v1/automations/changes', {
+      action,
+      target: { kind: 'plan', id: planId },
+      component: { kind: 'plan' },
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+    }),
+    202,
+  );
+}
+
+const stepDraft = ({ steps }: AutomationStatus): JobDraftReference => {
+  const step = steps.find(({ kind }) => kind === 'job');
+  if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing Job draft');
+  return {
+    draftId: step.draftId,
+    versionId: step.revisionId,
+    planId: step.ref.id,
+    reviewPath: '',
+    validation: { status: 'pending' },
+  };
+};
+
 async function scheduledDraft(f: Fixture, definition: JobPlanVersionInput = version) {
   const draft = await prepare(f, {
     ...oneOff(f, 'Schedule once'),
@@ -1442,13 +1469,7 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
     });
     const draft = reading.steps.find(({ kind }) => kind === 'job');
     if (!draft?.draftId || !draft.revisionId || !draft.ref) throw new Error('Missing Job draft');
-    await validate(f, {
-      draftId: draft.draftId,
-      versionId: draft.revisionId,
-      planId: draft.ref.id,
-      reviewPath: '',
-      validation: { status: 'pending' },
-    });
+    await validate(f, stepDraft(reading));
     const preview = await cli.client.previewAutomation(requestId, {
       expectedRevision: reading.revision,
       component: 'job',
@@ -2238,17 +2259,7 @@ it('starts eighteen approved record actions, pauses and resumes through MCP, and
     });
     expect(await db.owner`select id from jobs where plan_id=${draft.planId}`).toHaveLength(18);
     expect((await change('pause')).body).toMatchObject({ applied: true });
-    const paused = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${draft.planId}`));
-    const archive = await json<AutomationStatus>(
-      f.browser('/v1/automations/changes', {
-        target,
-        component: { kind: 'plan' },
-        action: 'archive',
-        expectedRevision: paused.revision,
-        idempotencyKey: randomUUID(),
-      }),
-      202,
-    );
+    const archive = await changePlan(f, draft.planId, 'archive');
     expect(archive.needsDecision).toBeDefined();
     expect(archive.change?.impact.finishResumesLive).toBe(true);
     expect(await db.owner`select status from job_plans where id=${draft.planId}`).toEqual([
@@ -2499,19 +2510,8 @@ it('reenables a previously live start rule without a decision and asks before ex
     expect((await read()).plan?.routing).toMatchObject([
       { status: 'enabled', source: rule.source },
     ]);
-    const control = async (action: 'pause' | 'archive' | 'restore_archive' | 'resume') => {
-      const current = await read();
-      return json<AutomationStatus>(
-        f.browser('/v1/automations/changes', {
-          action,
-          target,
-          component: { kind: 'plan' },
-          expectedRevision: current.revision,
-          idempotencyKey: randomUUID(),
-        }),
-        202,
-      );
-    };
+    const control = (action: AutomationChangeInput['action']) =>
+      changePlan(f, initial.planId, action);
     expect((await control('pause')).applied).toBe(true);
     expect((await control('archive')).applied).toBe(true);
     expect((await control('restore_archive')).applied).toBe(true);
@@ -2872,21 +2872,6 @@ it('emails the server-built automation decision link to the CLI member', async (
   expect((await cli.remoteDecision(prepared.requestId)).status).toBe(404);
 });
 
-/** A change to a plan, requested from the browser by the admin. */
-async function changePlan(f: Fixture, planId: string, action: AutomationChangeInput['action']) {
-  const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${planId}`));
-  return json<AutomationStatus>(
-    f.browser('/v1/automations/changes', {
-      action,
-      target: { kind: 'plan', id: planId },
-      component: { kind: 'plan' },
-      expectedRevision: detail.revision,
-      idempotencyKey: randomUUID(),
-    }),
-    202,
-  );
-}
-
 const approveChange = (f: Fixture, status: AutomationStatus, choices: object = {}) =>
   f.browser(`/v1/automations/requests/${status.requestId}/decision`, {
     decision: 'approve',
@@ -2895,18 +2880,6 @@ const approveChange = (f: Fixture, status: AutomationStatus, choices: object = {
     idempotencyKey: randomUUID(),
     ...choices,
   });
-
-const stepDraft = ({ steps }: AutomationStatus): JobDraftReference => {
-  const step = steps.find(({ kind }) => kind === 'job');
-  if (!step?.draftId || !step.revisionId || !step.ref) throw new Error('Missing Job draft');
-  return {
-    draftId: step.draftId,
-    versionId: step.revisionId,
-    planId: step.ref.id,
-    reviewPath: '',
-    validation: { status: 'pending' },
-  };
-};
 
 it('asks before stopping every live job of a plan, and stops one job directly', async () => {
   const f = await fixture();
@@ -3023,6 +2996,15 @@ it('asks which start rules to turn on when an archive has no record of them, and
   const direct = await changePlan(f, draft.planId, 'restore_archive');
   expect(direct.applied).toBe(true);
   expect(await state()).toEqual({ status: 'active', rules: 1 });
+  // A start captured since the restore is not dropped by an undo.
+  await db.owner`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
+    select workspace_id,plan_id,${draft.versionId},id,${f.record},'occurrence','[]',0 from job_triggers
+    where plan_id=${draft.planId} and status='enabled'`;
+  expect(
+    await json(f.browser(`/v1/automations/requests/${direct.requestId}/undo`, {}), 409),
+  ).toMatchObject({ error: { code: 'job_routing_work_pending' } });
+  expect(await state()).toEqual({ status: 'active', rules: 1 });
+  await db.owner`delete from job_trigger_occurrences where plan_id=${draft.planId}`;
   await json(f.browser(`/v1/automations/requests/${direct.requestId}/undo`, {}));
   expect(await state()).toEqual({ status: 'archived', rules: 0 });
 });
@@ -3157,4 +3139,28 @@ it('points a plan at its pending setup only, not a decided or replaced one', asy
     ),
   ).toMatchObject({ applied: true });
   expect((await read()).setupRequestId).toBeUndefined();
+
+  // Pausing moves the plan under a pending edit without changing its version.
+  const paused = await edit(9);
+  expect((await read()).setupRequestId).toBe(paused.requestId);
+  expect((await changePlan(f, planId, 'pause')).applied).toBe(true);
+  expect((await read()).setupRequestId).toBeUndefined();
+});
+
+it('lets pending delete reads share the lock with deliveries and each other', async () => {
+  const f = await fixture();
+  const draft = await prepare(f, shared());
+  const removal = await changePlan(f, draft.planId, 'delete');
+  expect(removal.needsDecision).toBeDefined();
+  const delivery = await holdLock(db, (tx) => lockJobConfiguration(tx, f.workspace.id));
+  try {
+    const reads = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        json<AutomationStatus>(f.browser(`/v1/automations/requests/${removal.requestId}/status`)),
+      ),
+    );
+    expect(reads.map(({ change }) => change?.state)).toEqual(Array(4).fill('pending'));
+  } finally {
+    await delivery.release();
+  }
 });

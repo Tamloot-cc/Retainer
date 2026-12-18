@@ -1086,15 +1086,14 @@ export class VoiceAgents {
           );
           if (!remaining.missing.length && !remaining.declined.length) {
             // The owner's decision stands even when the draft cannot go live now.
-            await unlessRefused(tx, async (sp) => {
-              const publisher = await liveJobMember(sp, caller.workspaceId, journey.owner_id);
-              if (!publisher || publisher.role === 'viewer')
-                throw forbidden('The publisher no longer has write access.');
-              await this.commitPublication(sp, caller, id, proposalId, {
-                ownerDecision: true,
-                note: journey.note,
-              });
-            });
+            const publisher = await liveJobMember(tx, caller.workspaceId, journey.owner_id);
+            if (publisher && publisher.role !== 'viewer')
+              await unlessRefused(tx, (sp) =>
+                this.commitPublication(sp, caller, id, proposalId, {
+                  ownerDecision: true,
+                  note: journey.note,
+                }),
+              );
           }
         }
       }

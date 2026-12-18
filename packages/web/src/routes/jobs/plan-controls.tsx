@@ -120,9 +120,11 @@ export function usePlanControls({
               description: `All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
               decide: async () => {
                 const stopped = accounts
-                  ? await stopAll(plan.id)
+                  ? await stopAll(plan.id, live)
                   : (await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '')).affectedJobs;
-                setMessage(`${countFocus(focus, stopped)} stopped`);
+                if (typeof stopped === 'number')
+                  setMessage(`${countFocus(focus, stopped)} stopped`);
+                else setReviewId(stopped.requestId);
                 await Promise.all([
                   client.invalidateQueries({ queryKey }),
                   // Stopping a job closes its open questions.
@@ -233,11 +235,15 @@ export function usePlanControls({
   return { controls, feedback };
 }
 
-/** The dialog is the person's decision, so this requests the change and approves it. */
-async function stopAll(planId: string) {
+/**
+ * The dialog is the person's decision, so this requests the change and approves
+ * it. When more jobs started than the dialog showed, it leaves the request to review.
+ */
+async function stopAll(planId: string, confirmed: number) {
   const { requestId, revision, change } = await requestPlanChange(planId, 'stop');
   if (!change) throw new Error('The stop request returned no change to confirm.');
   if (change.receipt) return change.receipt.stopped;
+  if (change.impact.live > confirmed) return { requestId };
   const receipt = await api.decideAutomationChange(requestId, {
     decision: 'approve',
     expectedRevision: revision,

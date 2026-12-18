@@ -67,7 +67,7 @@ export function AutomationChangeCard({
             ...common,
             decision,
 
-            ...(decision === 'approve' && live && { live }),
+            ...(live && { live }),
             ...(decision === 'approve' &&
               (held === 'run' || held === 'discard') && { held: held as 'run' | 'discard' }),
             ...(form?.has('resumeLive') && { resumeLive: true as const }),
