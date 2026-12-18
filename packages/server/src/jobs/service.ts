@@ -3068,11 +3068,18 @@ export class Jobs {
             count: row.count,
           });
       }
-      const [sends] = await tx<{ n: number }[]>`select count(*)::integer as n from job_actions a
+      const [sends] = await tx<{ n: number; last: Date | null }[]>`select
+          count(*) filter (where a.created_at>clock_timestamp()-interval '30 days')::integer as n,
+          max(a.created_at) as last from job_actions a
         join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
         where a.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id} and a.effect_class='send'
-          and a.status in ('done','unknown') and a.created_at>clock_timestamp()-interval '30 days'`;
-      return { live, ended, sendsLast30Days: sends?.n ?? 0 };
+          and a.status in ('done','unknown')`;
+      return {
+        live,
+        ended,
+        sendsLast30Days: sends?.n ?? 0,
+        lastSendAt: sends?.last?.toISOString() ?? null,
+      };
     });
   }
 

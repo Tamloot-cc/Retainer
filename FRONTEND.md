@@ -950,10 +950,18 @@ One list of everything that works on its own: [Jobs](docs/specs/jobs.md) and
 [voice agents](docs/specs/voice-agents.md). Source: `GET /v1/automations`.
 Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
 
-- **List.** Tabs for Active, Needs attention and Completed, a menu for Paused,
-  Archived and Off, and search, all in the URL. Each row says what starts the
-  automation and what needs a person. Unfinished setups offer **Continue
-  setup**. The screen follows the browser's language in Hebrew, right to left.
+- **List.** **Needs attention** comes first: one group per automation, one
+  line per decision, and one action per line (Review changes, Retry, Retry
+  all N, Check message, Answer, See what failed). Jobs that need the same
+  thing share a line ("Omar Haddad and 11 others are stuck"). The first four
+  groups show; the rest wait behind **Show N more**, and an all-clear says
+  nothing needs you. Below it, search and a **Status** menu (Active,
+  Completed, Paused, Archived, Off), both in the URL, and a table: the
+  automation with how it starts, how many are in progress, when it last ran
+  and when it runs next. Phone automations carry a small Phone label, and a
+  voice agent lists its after-call follow-ups under it. Unfinished setups
+  offer **Continue setup**. The screen follows the browser's language in
+  Hebrew, right to left.
 - **New automation** starts a chat (5.10). The agent prepares a draft; it can
   never publish one.
 - **Review and publish.** One review shows what changed, who acts, the accounts
@@ -962,8 +970,20 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   access first
   ([publishing spec](docs/specs/automation-publishing.md)). Drafts open at
   `/app/jobs/drafts/:id`.
-- **Plan** (`/app/jobs/plans/:id`): its triggers, jobs, versions and controls
-  (pause, resume, restore a version, archive).
+- **Plan** (`/app/jobs/plans/:id`): a status badge and a facts line (the
+  last send and the sends in 30 days, or on a paused plan what is held), with
+  Pause or Resume at a fixed width and a ⋯ menu (Dry run, Past versions, Stop
+  all, Discard held work, Archive). A strip below names what waits on a
+  person: changes to approve, said from the two versions, or a self-pause
+  after failures with **Fix with agent**, which opens a chat with the request
+  filled in. Then two tabs at every width, in the URL (`tab`, `show`): the
+  records it works on, named by their object ("Patients"), in progress or
+  ended, Stuck first with Retry, each with why it waits and when it
+  continues; and **How it works**: what it does (goal, starts, done when,
+  what it asks for each record) and what it can do (messages, calendar,
+  records, limits), then the approved version. Every sentence is built from
+  the plan's data (`routes/jobs/plain.ts`). `?version=` opens one version
+  with its review and controls.
 - **Job** (`/app/jobs/:id`): its state, what it did, what it waits for, and any
   question for a person.
 - **Voice agent** (`/app/voice-agents/:id`): the published version, phone

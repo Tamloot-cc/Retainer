@@ -311,9 +311,9 @@ test.describe('Calls and follow-up', () => {
       { id: binding.triggerId, status: 'enabled' },
     ]);
     await page.goto(`${app}/automations`);
-    await expect(
-      page.getByRole('link', { name: /After the call.*Check the booking/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
+      /After the call:\s*Check the booking/,
+    );
     for (const dir of ['ltr', 'rtl']) {
       await page.locator('html').evaluate((root, value) => root.setAttribute('dir', value), dir);
       for (const width of [320, 390, 1440]) {
@@ -329,9 +329,9 @@ test.describe('Calls and follow-up', () => {
     await expect(page.getByText('Couldn’t load automations')).toBeVisible();
     await page.unroute(list);
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(
-      page.getByRole('link', { name: /After the call.*Check the booking/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Automations' })).toContainText(
+      /After the call:\s*Check the booking/,
+    );
     const viewer = { name: 'Jordan', email: 'voice-viewer@example.test', sub: 'voice-viewer' };
     const [workspace] = await accounts.owner<
       { organization_id: string }[]
@@ -355,7 +355,9 @@ test.describe('Calls and follow-up', () => {
       onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
     );
     await page.goto(`${app}/automations`);
-    await expect(page.getByRole('link', { name: /אחרי השיחה.*Check the booking/ })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'אוטומציות' })).toContainText(
+      /אחרי השיחה:\s*Check the booking/,
+    );
     expect(await accounts.owner`select id from jobs`).toEqual([]);
     await accounts.signIn(context, profile);
     const from = '+12025550123';
@@ -482,19 +484,26 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toHaveCount(0);
 
   await page.goto(`${app}/automations?filter=active`);
-  const row = page.getByRole('link', { name: /Check the handoff.*Scheduled/ });
-  await expect(row).toBeVisible();
-  for (const timeZone of ['UTC', startAt.timeZone]) {
-    const clock = new Intl.DateTimeFormat('en', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone,
-    }).format(new Date(startAt.at));
-    await expect(row.getByText(`${clock} ${timeZone}`, { exact: true })).toBeVisible();
-  }
+  const row = page
+    .getByRole('list', { name: 'Automations' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'Check the handoff', exact: true }) });
+  await expect(row).toContainText('Scheduled');
+  // The next start shows in the zone it was set in, named when it differs from the viewer's.
+  const year = (at: Date) =>
+    new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: startAt.timeZone }).format(at);
+  const clock = new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    ...(year(new Date(startAt.at)) === year(new Date()) ? {} : { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: startAt.timeZone,
+  }).format(new Date(startAt.at));
+  await expect(row).toContainText(`${clock} ${startAt.timeZone}`);
   await assertLayout(page);
   await captureState(page, 'schedule-once-list');
-  await row.click();
+  await row.getByRole('link', { name: 'Check the handoff', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Cancel scheduled job' })).toBeVisible();
   await assertLayout(page);
   await captureState(page, 'schedule-once-job');
@@ -518,10 +527,15 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     await accounts.owner`update jobs set started_at=clock_timestamp()-interval '2 hours',
       start_at=clock_timestamp()-interval '60 minutes', expires_at=clock_timestamp()+interval '23 hours'
       where id=${id ?? ''}`;
-    await hebrew.goto(`${app}/automations?filter=attention`);
-    const missedRow = hebrew.getByRole('link', { name: /Check the second handoff/ });
+    await hebrew.goto(`${app}/automations`);
+    const missedRow = hebrew
+      .getByRole('list', { name: 'דורש טיפול' })
+      .getByRole('heading', { name: 'Check the second handoff' })
+      .getByRole('link');
     await expect(missedRow).toBeVisible();
-    await expect(hebrew.getByText('מועד ההתחלה הוחמץ', { exact: true })).toBeVisible();
+    await expect(hebrew.getByRole('list', { name: 'דורש טיפול' })).toContainText(
+      'החמיץ את מועד ההתחלה',
+    );
     await assertLayout(hebrew);
     await captureState(hebrew, 'schedule-once-missed-list-rtl');
     await missedRow.click();
@@ -531,8 +545,8 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     const acknowledge = hebrew.getByRole('button', { name: 'אישור שמועד ההתחלה הוחמץ' });
     await acknowledge.click();
     await expect(acknowledge).toHaveCount(0);
-    await hebrew.goto(`${app}/automations?filter=attention`);
-    await expect(hebrew.getByText('אין פריטים לטיפול')).toBeVisible();
+    await hebrew.goto(`${app}/automations`);
+    await expect(hebrew.getByText('אין כרגע משהו שדורש אותך.')).toBeVisible();
     expect(
       await accounts.owner`select state,runs_started from jobs where workspace_id=${workspace.id}
       order by state`,
@@ -608,7 +622,10 @@ test('Automations keeps filters across details and recovers from a failed read o
     try {
       await page.goto(`${app}/automations`);
       await expect(
-        page.getByRole('status').filter({ hasText: 'Loading automations…' }),
+        page
+          .getByRole('region', { name: 'Automations' })
+          .getByRole('status')
+          .filter({ hasText: 'Loading automations…' }),
       ).toBeVisible();
       await expect(empty).toHaveCount(0);
       release();
@@ -662,7 +679,9 @@ test('Automations keeps filters across details and recovers from a failed read o
     await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /Visible shared plan/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Archived shared plan.*Once/ })).toBeVisible();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Archived shared plan' }),
+    ).toContainText('Once');
     await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 780 });
@@ -691,20 +710,31 @@ test('Automations keeps filters across details and recovers from a failed read o
     await page.setViewportSize({ width: 320, height: 568 });
     const heading = page.getByRole('heading', { name: 'Automations' });
     expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    const tabs = page.getByRole('navigation', { name: 'Filter automations' });
-    const firstTab = await tabs.getByRole('link', { name: 'Active', exact: true }).boundingBox();
-    const lastTab = await tabs.getByRole('link', { name: 'Completed', exact: true }).boundingBox();
-    expect(firstTab?.y).toBe(lastTab?.y);
-    await captureState(page, 'automations-workspace');
+    const status = page.getByRole('button', { name: /^Status / });
     const search = page.getByRole('searchbox', { name: 'Search automations' });
+    const searchBox = await search.boundingBox();
+    const statusBox = await status.boundingBox();
+    // Search and Status share one row at the narrowest width.
+    expect(
+      Math.abs(
+        (statusBox?.y ?? 0) +
+          (statusBox?.height ?? 0) / 2 -
+          ((searchBox?.y ?? 0) + (searchBox?.height ?? 0) / 2),
+      ),
+    ).toBeLessThan(2);
+    await captureState(page, 'automations-workspace');
     await search.fill('Customer ');
     await expect(page).toHaveURL(/q=Customer(?:&|$)/);
     await expect(search).toHaveValue('Customer ');
     await search.press('End');
     await search.pressSequentially('handoff');
-    await page.getByRole('link', { name: 'Active', exact: true }).click();
+    await status.click();
+    await page.getByRole('option', { name: 'Paused' }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('paused');
+    await status.click();
+    await page.getByRole('option', { name: 'Active' }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Customer handoff');
-    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe('active');
+    await expect.poll(() => new URL(page.url()).searchParams.get('filter')).toBe(null);
     await page.getByRole('link', { name: /Visible one-off job/ }).click();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
@@ -722,7 +752,8 @@ test('Automations keeps filters across details and recovers from a failed read o
         },
       }),
     );
-    await page.getByRole('link', { name: 'Completed', exact: true }).click();
+    await status.click();
+    await page.getByRole('option', { name: 'Completed' }).click();
     await expect(
       page.getByRole('alert').filter({ hasText: 'Couldn’t load automations' }),
     ).toBeVisible();
@@ -1028,11 +1059,12 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByText(/Waiting for account access from .+/)).toBeVisible();
 
     const consent = await member.newPage();
-    await consent.goto(`${accounts.url}/app/w/browser-jobs/automations?filter=attention`);
-    const approvalQueue = consent.getByRole('list', { name: 'Automations' });
-    await expect(
-      approvalQueue.getByRole('link', { name: /Check this handoff.*Active/ }),
-    ).toBeVisible();
+    await consent.goto(`${accounts.url}/app/w/browser-jobs/automations`);
+    const approvalQueue = consent
+      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('listitem')
+      .filter({ has: consent.getByRole('heading', { name: 'Check this handoff' }) });
+    await expect(approvalQueue).toHaveCount(1);
     await approvalQueue.getByRole('link', { name: 'Review access' }).click();
     await expect(consent).toHaveURL(new URL(draft.reviewPath, accounts.url).href);
     await expect(consent.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);

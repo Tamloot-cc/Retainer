@@ -24,7 +24,6 @@ const english = {
   followUpState: { active: 'On', paused: 'Paused', blocked: 'Blocked', disabled: 'Off' },
   create: 'New automation',
   createShort: 'New',
-  filter: 'Filter automations',
   search: 'Search automations',
   filters: {
     attention: 'Needs attention',
@@ -34,19 +33,12 @@ const english = {
     archived: 'Archived',
     off: 'Off',
   },
-  otherStates: 'Other states',
   reviewDraft: 'Review draft',
   reviewChanges: 'Review changes',
   reviewAccess: 'Review access',
   reviewFollowUp: 'Review follow-up',
   reviewJob: 'Review Job changes',
   reviewVoice: 'Review Voice changes',
-  setupDetails: 'Setup details',
-  created: 'Created',
-  lastRun: 'Last run',
-  lastConversation: 'Last conversation',
-  runningCount: (n: number) => `${n} running`,
-  waitingCount: (n: number) => `${n} waiting`,
   setupSteps: {
     change: 'Open change request',
     start: 'Review start',
@@ -129,9 +121,65 @@ const english = {
   moreError: 'Couldn’t load more automations',
   assignedQuestion: 'Question assigned to you',
   untitled: 'Untitled automation',
-  nextStart: 'Next start',
-  nextCheck: 'Next check',
-  attentionCount: (n: number): string => (n === 1 ? 'needs attention' : 'need attention'),
+  needsAttention: 'Needs attention',
+  nothingNeedsYou: 'Nothing needs you right now.',
+  showMore: (n: number): string => `Show ${n} more`,
+  showFewer: 'Show fewer',
+  phone: 'Phone',
+  status: 'Status',
+  columns: { automation: 'Automation', progress: 'In progress', lastRan: 'Last ran', next: 'Next' },
+  changesToApprove: 'Changes to approve',
+  changesText: 'A new version waits for your approval.',
+  draftToReview: 'Draft to review',
+  accessToAllow: 'Account access to allow',
+  accessText: 'It can’t use the account until you allow it.',
+  voiceChanges: 'Voice changes to approve',
+  others: (n: number): string => (n === 1 ? 'and 1 other' : `and ${n} others`),
+  andMore: 'and others',
+  aJob: 'A job',
+  isStuck: (many: boolean): string => (many ? 'are stuck' : 'is stuck'),
+  stuckText: (many: boolean): string =>
+    many
+      ? 'Two runs failed in a row for each. Retry once the cause is fixed.'
+      : 'Two runs failed in a row. Retry once the cause is fixed.',
+  retry: 'Retry',
+  retrying: 'Retrying…',
+  retryAll: (n: number | null): string => (n ? `Retry all ${n}` : 'Retry all'),
+  retried: (n: number): string =>
+    n === 0
+      ? 'None could be retried. Open them to see why.'
+      : n === 1
+        ? '1 is back in line.'
+        : `${n} are back in line.`,
+  someJobs: 'Some of its jobs',
+  wasSent: (many: boolean): string => (many ? 'Were the messages to' : 'Was the message to'),
+  sentQuestion: 'sent?',
+  sentText: (many: boolean): string =>
+    many
+      ? 'The connection dropped while sending. They wait for your answer.'
+      : 'The connection dropped while sending. It waits for your answer.',
+  checkMessage: (n: number): string => (n > 1 ? `Check ${n} messages` : 'Check message'),
+  hasQuestion: (many: boolean): string =>
+    many ? 'have questions for you' : 'has a question for you',
+  questionText: 'It waits for your answer.',
+  answer: 'Answer',
+  missedStart: (many: boolean): string => (many ? 'missed their start' : 'missed its start'),
+  missedText: 'It didn’t start at its time. Start it again or dismiss it.',
+  review: 'Review',
+  pausedAfterFailures: 'Paused after five failed runs',
+  pausedText: 'Nothing goes out until it is fixed and resumed.',
+  seeWhatFailed: 'See what failed',
+  blockedRule: 'A start rule is blocked',
+  blockedText: 'It starts nothing until the rule is fixed.',
+  seeWhy: 'See why',
+  followUpPaused: (name: string): string => `${name} is paused`,
+  followUpBlocked: (name: string): string => `${name} is blocked`,
+  followUpNeeds: (name: string): string => `${name} needs attention`,
+  followUpText: 'Callers aren’t getting this follow-up.',
+  open: 'Open',
+  continueSetupText: 'A setup is waiting for its next step.',
+  today: 'Today',
+  yesterday: 'Yesterday',
 };
 
 const hebrew: typeof english = {
@@ -154,7 +202,6 @@ const hebrew: typeof english = {
   followUpState: { active: 'פעיל', paused: 'מושהה', blocked: 'חסום', disabled: 'כבוי' },
   create: 'אוטומציה חדשה',
   createShort: 'יצירה',
-  filter: 'סינון אוטומציות',
   search: 'חיפוש אוטומציות',
   filters: {
     attention: 'דורש טיפול',
@@ -164,19 +211,12 @@ const hebrew: typeof english = {
     archived: 'בארכיון',
     off: 'כבויות',
   },
-  otherStates: 'מצבים נוספים',
   reviewDraft: 'סקירת טיוטה',
   reviewChanges: 'סקירת שינויים',
   reviewAccess: 'סקירת גישה',
   reviewFollowUp: 'סקירת המשך טיפול',
   reviewJob: 'סקירת שינויים במשימה',
   reviewVoice: 'סקירת שינויים בקול',
-  setupDetails: 'פרטי הגדרה',
-  created: 'נוצרה',
-  lastRun: 'הרצה אחרונה',
-  lastConversation: 'שיחה אחרונה',
-  runningCount: (n) => `${n} מתבצעות`,
-  waitingCount: (n) => `${n} ממתינות`,
   setupSteps: {
     change: 'פתיחת בקשת שינוי',
     start: 'סקירת התחלה',
@@ -259,9 +299,64 @@ const hebrew: typeof english = {
   moreError: 'טעינת אוטומציות נוספות נכשלה',
   assignedQuestion: 'שאלה שממתינה למענה שלך',
   untitled: 'אוטומציה ללא שם',
-  nextStart: 'ההפעלה הבאה',
-  nextCheck: 'הבדיקה הבאה',
-  attentionCount: (n) => (n === 1 ? 'דורשת טיפול' : 'דורשות טיפול'),
+  needsAttention: 'דורש טיפול',
+  nothingNeedsYou: 'אין כרגע משהו שדורש אותך.',
+  showMore: (n) => `עוד ${n}`,
+  showFewer: 'פחות',
+  phone: 'טלפון',
+  status: 'מצב',
+  columns: { automation: 'אוטומציה', progress: 'בתהליך', lastRan: 'רצה לאחרונה', next: 'הבא' },
+  changesToApprove: 'שינויים לאישור',
+  changesText: 'גרסה חדשה ממתינה לאישור שלך.',
+  draftToReview: 'טיוטה לסקירה',
+  accessToAllow: 'גישה לחשבון לאישור',
+  accessText: 'היא לא תשתמש בחשבון עד שתאשרו.',
+  voiceChanges: 'שינויי קול לאישור',
+  others: (n) => (n === 1 ? 'ועוד אחד' : `ועוד ${n}`),
+  andMore: 'ועוד',
+  aJob: 'משימה',
+  isStuck: (many) => (many ? 'תקועים' : 'תקוע'),
+  stuckText: (many) =>
+    many
+      ? 'שתי הרצות נכשלו ברצף אצל כל אחד. אפשר לנסות שוב אחרי תיקון הסיבה.'
+      : 'שתי הרצות נכשלו ברצף. אפשר לנסות שוב אחרי תיקון הסיבה.',
+  retry: 'ניסיון חוזר',
+  retrying: 'מנסה שוב…',
+  retryAll: (n) => (n ? `ניסיון חוזר לכל ${n}` : 'ניסיון חוזר לכולם'),
+  retried: (n) =>
+    n === 0
+      ? 'לא ניתן היה לנסות שוב. פתחו כדי לראות למה.'
+      : n === 1
+        ? 'אחד חזר לתור.'
+        : `${n} חזרו לתור.`,
+  someJobs: 'חלק מהמשימות שלה',
+  wasSent: (many) => (many ? 'האם ההודעות אל' : 'האם ההודעה אל'),
+  sentQuestion: 'נשלחו?',
+  sentText: (many) =>
+    many
+      ? 'החיבור נותק בזמן השליחה. הן ממתינות לתשובה שלך.'
+      : 'החיבור נותק בזמן השליחה. היא ממתינה לתשובה שלך.',
+  checkMessage: (n) => (n > 1 ? `בדיקת ${n} הודעות` : 'בדיקת ההודעה'),
+  hasQuestion: (many) => (many ? 'ממתינים לתשובה שלך' : 'ממתין לתשובה שלך'),
+  questionText: 'יש שאלה שממתינה לתשובה שלך.',
+  answer: 'מענה',
+  missedStart: (many) => (many ? 'החמיצו את מועד ההתחלה' : 'החמיץ את מועד ההתחלה'),
+  missedText: 'היא לא התחילה בזמן. אפשר להפעיל שוב או לסגור.',
+  review: 'סקירה',
+  pausedAfterFailures: 'הושהתה אחרי חמש הרצות שנכשלו',
+  pausedText: 'שום דבר לא יוצא עד שהיא מתוקנת ומחודשת.',
+  seeWhatFailed: 'מה נכשל',
+  blockedRule: 'כלל התחלה חסום',
+  blockedText: 'שום דבר לא מתחיל עד שהכלל מתוקן.',
+  seeWhy: 'למה',
+  followUpPaused: (name) => `${name} מושהה`,
+  followUpBlocked: (name) => `${name} חסום`,
+  followUpNeeds: (name) => `${name} דורש טיפול`,
+  followUpText: 'המתקשרים לא מקבלים את המשך הטיפול הזה.',
+  open: 'פתיחה',
+  continueSetupText: 'הגדרה ממתינה לשלב הבא.',
+  today: 'היום',
+  yesterday: 'אתמול',
 };
 
 export function automationLanguage() {

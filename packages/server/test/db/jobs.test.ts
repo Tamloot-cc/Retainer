@@ -775,6 +775,17 @@ it('reports whether a signed-in member can edit the plan', async () => {
   expect(await reads.plan(f.other, personal.id)).toMatchObject({ canEdit: true });
 });
 
+it('names who approved each version of a plan', async () => {
+  const f = await fixture(4, 0, true);
+  const reads = new JobReads(f.sql);
+  const [version] = (await reads.plan(f.caller, f.plan.id)).versions;
+  expect(version?.approvedAt).toEqual(expect.any(String));
+  expect(version?.approvedBy).toBe(f.caller.actor.name);
+  await f.owner`update job_plan_versions set approved_by=null where id=${f.version.id}`;
+  const [unnamed] = (await reads.plan(f.caller, f.plan.id)).versions;
+  expect(unnamed?.approvedBy).toBeNull();
+});
+
 it('applies the legacy dispatch limit after excluding older Jobs tasks', async () => {
   const f = await fixture();
   const jobId = await f.start();

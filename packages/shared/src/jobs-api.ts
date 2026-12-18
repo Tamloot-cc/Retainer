@@ -388,6 +388,8 @@ export type JobPlanStats = {
   live: Record<'running' | 'waiting' | 'needs_you' | 'stuck', number>;
   ended: { state: 'done' | 'stopped' | 'expired'; outcome: string | null; count: number }[];
   sendsLast30Days: number;
+  /** When the plan last sent or tried a send, done or unknown; null before its first. */
+  lastSendAt: string | null;
 };
 export type JobSweep = {
   id: string;
@@ -538,6 +540,8 @@ export type JobPlanVersion = Omit<
     canGrant: boolean;
   };
   approvedAt: string | null;
+  /** The name of who approved the version, when the approval recorded one. */
+  approvedBy?: string | null;
   withdrawnAt: string | null;
 };
 

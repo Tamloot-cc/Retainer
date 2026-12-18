@@ -793,6 +793,7 @@ const jobVersion = jobPlanVersionInput.extend({
     })
     .optional(),
   approvedAt: timestamp.nullable(),
+  approvedBy: text.nullable().optional(),
   withdrawnAt: timestamp.nullable(),
 });
 const responses = {

@@ -8,13 +8,15 @@ import type {
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
+import { focusWords } from './plain.js';
 import { JobPlanPage } from './plan.js';
-import { JobPlanControls } from './plan-controls.js';
+import { usePlanControls } from './plan-controls.js';
 import { RecordJobs } from './record-start.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
@@ -79,7 +81,22 @@ const stats = (live: Partial<JobPlanStats['live']>, ended: JobPlanStats['ended']
   live: { running: 0, waiting: 0, needs_you: 0, stuck: 0, ...live },
   ended,
   sendsLast30Days: 31,
+  lastSendAt: iso(-1),
 });
+
+function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
+  const { controls, feedback } = usePlanControls({
+    plan,
+    live: 0,
+    focus: focusWords(new Map(), undefined),
+  });
+  return (
+    <>
+      {controls}
+      {feedback}
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
@@ -100,37 +117,91 @@ afterEach(() => {
   router.reset();
 });
 
-it('shows the plan and its visible attention items from a single list request', async () => {
-  const list = vi.spyOn(api, 'listAutomations').mockResolvedValue({
-    items: [
+it('groups what needs attention by automation, one action per line', async () => {
+  const stuckPlan = {
+    ref: { kind: 'plan' as const, id: 'clinic' },
+    name: 'Pre-treatment follow-up',
+    description: null,
+    recordLabel: null,
+    state: 'active' as const,
+    start: { kind: 'schedule' as const, at: iso(30) },
+    attention: ['stuck' as const],
+    exceptions: [
       {
-        ref: { kind: 'plan', id: 'clinic' },
-        name: 'Pre-treatment follow-up',
-        description: null,
-        recordLabel: null,
-        state: 'paused',
-        start: { kind: 'manual' },
-        attention: ['stuck'],
-        exceptions: [
-          { ref: { kind: 'job', id: 'noa' }, recordLabel: 'Patient Noa', attention: ['stuck'] },
-        ],
-        counts: { active: 13, attention: 1 },
+        ref: { kind: 'job' as const, id: 'noa' },
+        recordLabel: 'Patient Noa',
+        attention: ['stuck' as const],
       },
     ],
+    counts: { active: 13, attention: 1 },
+    lastRunAt: iso(-1),
+  };
+  const list = vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+    items: view === 'attention' ? [stuckPlan] : [{ ...stuckPlan, attention: [], exceptions: [] }],
     nextCursor: null,
     unavailable: [],
-  });
+    attentionCount: view === 'attention' ? 1 : undefined,
+  }));
+  const retry = vi.spyOn(api, 'retryJob').mockResolvedValue({} as never);
   const jobs = vi.spyOn(api, 'jobs');
   show(<AutomationsPage />);
-  expect(await screen.findByRole('link', { name: /Pre-treatment follow-up/ })).toBeTruthy();
-  expect(
-    screen.getByRole('link', { name: /Patient Noa.*Review stuck job/ }).getAttribute('href'),
-  ).toBe('/jobs/noa');
-  expect(
-    screen.getByRole('link', { name: /Pre-treatment follow-up.*1 needs attention/ }),
-  ).toBeTruthy();
+  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  expect(within(group).getByRole('link', { name: 'Pre-treatment follow-up' })).toBeTruthy();
+  expect(within(group).getByText(/is stuck/).textContent).toBe('Patient Noa is stuck');
+  expect(within(group).getByRole('link', { name: 'Patient Noa' }).getAttribute('href')).toBe(
+    '/jobs/noa',
+  );
+  fireEvent.click(within(group).getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith('noa'));
+  const rows = await screen.findByRole('list', { name: 'Automations' });
+  expect(within(rows).getByRole('link', { name: 'Pre-treatment follow-up' })).toBeTruthy();
+  expect(within(rows).getByText('13')).toBeTruthy();
   expect(jobs).not.toHaveBeenCalled();
-  expect(list).toHaveBeenCalledTimes(1);
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ view: 'attention' }));
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ view: 'active' }));
+});
+
+it('says how many a bulk retry put back, keeps Retry for the rest, and answers questions where they are', async () => {
+  const two = ['noa', 'eli'].map((id) => ({
+    ref: { kind: 'job' as const, id },
+    recordLabel: `Patient ${id}`,
+    attention: ['stuck' as const],
+  }));
+  const asked = {
+    ref: { kind: 'question' as const, id: 'q1' },
+    recordLabel: 'Patient dan',
+    attention: ['external_action' as const],
+  };
+  const stuckPlan = {
+    ref: { kind: 'plan' as const, id: 'clinic' },
+    name: 'Pre-treatment follow-up',
+    description: null,
+    recordLabel: null,
+    state: 'active' as const,
+    start: { kind: 'schedule' as const },
+    attention: ['stuck' as const, 'external_action' as const],
+    exceptions: [...two, asked],
+    counts: { active: 5, attention: 3 },
+  };
+  vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+    items: view === 'attention' ? [stuckPlan] : [],
+    nextCursor: null,
+    unavailable: [],
+  }));
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(detail());
+  const bulk = vi
+    .spyOn(api, 'retryJobPlanJobs')
+    .mockResolvedValue({ planId: 'clinic', affectedJobs: 1 });
+  show(<AutomationsPage />);
+  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  // An uncertain send behind a question opens that job's plan, not the question.
+  expect(within(group).getByRole('link', { name: 'Check message' }).getAttribute('href')).toBe(
+    '/jobs/plans/clinic',
+  );
+  fireEvent.click(within(group).getByRole('button', { name: 'Retry all 2' }));
+  await waitFor(() => expect(bulk).toHaveBeenCalledWith('clinic', 'clinic-v1'));
+  expect((await within(group).findByRole('status')).textContent).toBe('1 is back in line.');
+  expect(within(group).getByRole('button', { name: 'Retry all 2' })).toBeTruthy();
 });
 
 const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
@@ -215,14 +286,62 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
     .spyOn(api, 'retryJobPlanJobs')
     .mockResolvedValue({ planId: 'clinic', affectedJobs: 2 });
   show(<JobPlanPage />);
-  expect(await screen.findByText('Paused after five failed runs.')).toBeTruthy();
+  expect(await screen.findByText('Five runs failed, so it paused itself')).toBeTruthy();
+  expect(await screen.findByText('5 records on hold')).toBeTruthy();
+  expect(screen.getByText('Nothing runs')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
   expect(
-    screen.getByText(/ask the agent to fix the plan, approve the fix, then resume/i),
-  ).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe(
-    '/jobs/plans/clinic?version=clinic-v1',
-  );
-  fireEvent.click(screen.getByText(/Triggers and recent checks/));
+    (await screen.findByRole('button', { name: /^Records\s*5$/ })).getAttribute('aria-current'),
+  ).toBe('page');
+  const people = await screen.findByRole('list', { name: 'Records in progress' });
+  const [first] = within(people).getAllByRole('listitem');
+  expect(first?.textContent).toContain('Patient noa');
+  expect(first?.textContent).toContain('Stuck');
+  expect(first?.textContent).toContain('Two runs failed in a row.');
+  // A paused plan holds its jobs, so they promise no next look and offer no retry.
+  expect(within(people).queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(people.textContent).not.toContain('Continues');
+  expect(
+    (await screen.findByRole('button', { name: 'In progress 5' })).getAttribute('aria-pressed'),
+  ).toBe('true');
+  expect(screen.getByRole('button', { name: 'Ended 5' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'More plan actions' }));
+  expect(await screen.findByRole('menuitem', { name: 'Stop all 5 records…' })).toBeTruthy();
+  expect(retry).not.toHaveBeenCalled();
+  expect(screen.queryByText(/sweep|send_gap|0 9 \* \* 0-4/i)).toBeNull();
+});
+
+it('says how a plan works, from its own data', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { tab: 'how' };
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(detail());
+  vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 3 }));
+  vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({ matched: 7, wouldStart: 2, sample: [] });
+  vi.spyOn(api, 'jobPlanSweeps').mockResolvedValue({
+    items: [
+      {
+        id: 's1',
+        triggerId: 'sweep',
+        tickAt: iso(-2),
+        matched: 60,
+        started: 3,
+        skippedLive: 20,
+        skippedStop: 1,
+        skippedReentry: 0,
+        capped: 0,
+        startedAt: iso(-2),
+        finishedAt: iso(-2),
+      },
+    ],
+    nextCursor: null,
+  });
+  show(<JobPlanPage />);
+  const how = await screen.findByRole('region', { name: 'What it does' });
+  expect(within(how).getByText('Get every consulted patient to book')).toBeTruthy();
+  expect(within(how).getByText('Every pre-treatment task is done')).toBeTruthy();
+  expect(within(how).getByText(/^Sun–Thu at 09:00, for each record/)).toBeTruthy();
+  expect(within(how).getByRole('button', { name: 'Turn off' })).toBeTruthy();
+  fireEvent.click(within(how).getByText('Recent checks'));
   expect(
     await screen.findByText('Matches 7 records now. The next run would start 2 jobs.'),
   ).toBeTruthy();
@@ -232,15 +351,75 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
       '60 records matched. Skipped: 20 records already had a live job; 1 record matched the stop rule.',
     ),
   ).toBeTruthy();
-  expect(await screen.findByText('4 done: All pre-treatment tasks are done')).toBeTruthy();
-  const stuck = await screen.findByRole('list', { name: 'Stuck jobs' });
-  expect(within(stuck).getByText(/Its runs failed twice in a row/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry 2 stuck jobs' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(await screen.findByText('2 jobs put back in line')).toBeTruthy();
-  expect(retry).toHaveBeenCalledWith('clinic', 'clinic-v1');
-  expect(screen.getByRole('button', { name: 'Stop 5 live jobs' })).toBeTruthy();
-  expect(screen.queryByText(/sweep|send_gap|0 9 \* \* 0-4/i)).toBeNull();
+  const can = screen.getByRole('region', { name: 'What it can do' });
+  expect(within(can).getByText('Sends no messages')).toBeTruthy();
+  expect(
+    within(can).getByText(
+      'Per record: up to 40 runs and 45 days. At least 3 days between messages it starts itself.',
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(/^Version 1, approved /)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Full plan' }).getAttribute('href')).toBe(
+    '/jobs/plans/clinic?version=clinic-v1',
+  );
+  expect(screen.getByText('3 records in progress')).toBeTruthy();
+});
+
+it('names a waiting version’s changes and how many it applies to', async () => {
+  router.params = { planId: 'clinic' };
+  const first = detail().versions[0];
+  if (!first) throw new Error('Missing fixture version');
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({
+      versions: [
+        first,
+        {
+          ...first,
+          id: 'clinic-v2',
+          number: 2,
+          approvedAt: null,
+          rules: { sendGapHours: 96 },
+          reviewDraftId: 'draft-2',
+        },
+      ],
+    }),
+  );
+  vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
+  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
+  show(<JobPlanPage />);
+  const strip = await screen.findByRole('region', { name: 'Changes to approve' });
+  expect(
+    await within(strip).findByText(
+      'Waits 4 days between messages instead of 3 days. Applies to 4 records in progress.',
+    ),
+  ).toBeTruthy();
+  expect(within(strip).getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(
+    '/jobs/drafts/draft-2',
+  );
+  const people = await screen.findByRole('list', { name: 'Records in progress' });
+  expect(people.textContent).toContain('No answer to the first reminder');
+  expect(people.textContent).toMatch(/Continues (today|tomorrow)/);
+});
+
+it('offers no review of a version a newer one replaced while it is still checked', async () => {
+  router.params = { planId: 'clinic' };
+  const first = detail().versions[0];
+  if (!first) throw new Error('Missing fixture version');
+  const waiting = { ...first, approvedAt: null, rules: { sendGapHours: 96 } };
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({
+      versions: [
+        first,
+        { ...waiting, id: 'clinic-v2', number: 2, reviewDraftId: 'draft-2' },
+        { ...waiting, id: 'clinic-v3', number: 3, validation: { status: 'pending' } },
+      ],
+    }),
+  );
+  vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
+  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
+  show(<JobPlanPage />);
+  await screen.findByRole('list', { name: 'Records in progress' });
+  expect(screen.queryByRole('region', { name: 'Changes to approve' })).toBeNull();
 });
 
 it('lists a record’s jobs with live ones first, each with its plan and next look', async () => {

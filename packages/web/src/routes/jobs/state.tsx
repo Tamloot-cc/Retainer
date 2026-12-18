@@ -61,12 +61,8 @@ export function JobStateBadge({
 
 /** A plan's status, with a self-pause called out. */
 export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'pausedReason'> }) {
-  if (plan.status === 'paused')
-    return (
-      <Badge tone="pending">
-        {plan.pausedReason === 'failures' ? 'Paused after failures' : 'Paused'}
-      </Badge>
-    );
+  // Why it paused is said beside it, where it can be acted on.
+  if (plan.status === 'paused') return <Badge tone="pending">Paused</Badge>;
   if (plan.status === 'draft') return <Badge>Draft</Badge>;
   if (plan.status === 'archived') return <Badge>Archived</Badge>;
   return <Badge tone="success">Active</Badge>;

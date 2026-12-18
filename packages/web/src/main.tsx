@@ -703,13 +703,15 @@ const routeTree = rootRoute.addChildren([
       path: 'plans/$planId',
       validateSearch: (
         search: Record<string, unknown>,
-      ): { bulkReview?: string; version?: string } => {
+      ): { bulkReview?: string; version?: string; tab?: 'how'; show?: 'ended' } => {
         const uuid = jobPrepareInput.shape.expectedVersionId;
         const review = uuid.safeParse(search.bulkReview);
         const version = uuid.safeParse(search.version);
         return {
           bulkReview: review.success ? review.data : undefined,
           version: version.success ? version.data : undefined,
+          ...(search.tab === 'how' ? { tab: 'how' as const } : {}),
+          ...(search.show === 'ended' ? { show: 'ended' as const } : {}),
         };
       },
       component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),
