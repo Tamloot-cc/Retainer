@@ -91,7 +91,7 @@
     "chat": "4.45.0",
     "drizzle-orm": "^0.45.4",
     "gpt-tokenizer": "4.1.2",
-    "hono": "^4.13.23",
+    "hono": "^5.0.3",
     "jose": "6.2.19",
     "libphonenumber-js": "^1.13.18",
     "music-metadata": "^13.0.5",
