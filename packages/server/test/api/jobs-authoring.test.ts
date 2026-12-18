@@ -2308,7 +2308,7 @@ it('emails the server-built automation decision link to the CLI member', async (
   });
   const decision = await cli.client.getAutomationStatus(prepared.requestId);
   expect(decision.needsDecision?.path).toContain(`/automations/decide/${prepared.requestId}`);
-  const { url } = await json<{ url: string }>(cli.remoteDecision(prepared.requestId));
+  const { url } = await json<{ url: string }>(cli.remoteDecision(prepared.requestId), 201);
   expect(url).toBe(`${ORIGIN}${decision.needsDecision?.path}`);
   expect(
     await db.owner`select recipient,link from cli_mail where recipient=${f.admin.profile.email}`,
