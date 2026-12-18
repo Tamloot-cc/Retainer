@@ -628,7 +628,7 @@ export function turnOnText({
 }) {
   const [first] = starts;
   const begins = !first
-    ? 'It starts when someone starts it'
+    ? 'It starts by hand'
     : first.source.kind === 'schedule'
       ? `It starts ${scheduleText(first.source.cron).replace(/^(Every|On)/, (word) => word.toLowerCase())}`
       : first.source.kind === 'inbound_call'

@@ -501,6 +501,8 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   if (shots) await page.screenshot({ path: `${shots}/voice-trace-list.png`, fullPage: true });
 
   await page.getByRole('link', { name: 'Open conversation' }).click();
+  // The list has one per call; the conversation's own page has one.
+  await expect(open).toHaveCount(1);
   await open.focus();
   await page.keyboard.press('Enter');
   await expect(steps.getByText('Handed off to the backend')).toBeVisible();

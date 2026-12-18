@@ -620,7 +620,7 @@ describe('the one-automation page in words', () => {
       }),
     ).toBe('It starts Sun–Thu at 9:00 and acts for Maya Chen.');
     expect(turnOnText({ starts: [], grant: { tools: [] }, focus: patients, member: null })).toBe(
-      'It starts when someone starts it.',
+      'It starts by hand.',
     );
   });
 
