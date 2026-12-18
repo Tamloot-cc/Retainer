@@ -200,7 +200,7 @@ type JobContext = {
     ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
     ${description.calendar ? 'calendar: { get(query: CalendarQuery): Promise<CalendarResult> };' : ''}
     ${description.whatsapp?.length && messageable.length ? `whatsapp: { send(intent: Intent & { scope: 'job' }, request: { object: ${messageable.join(' | ')}; id: string; template: ${description.whatsapp.map((id) => JSON.stringify(id)).join(' | ')}; variables: Record<string, string> }): Promise<EffectResult<{ status: string; eventId: string | null; reason: string | null }>> };` : ''}
-    ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
+    ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; opening?: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;

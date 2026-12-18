@@ -35,6 +35,7 @@ import { requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
+import { fitOutboundBrief } from './prompt-budget.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -387,8 +388,10 @@ export class CustomerConversations {
       if (row.direction === 'outbound')
         row.deadline = new Date(Date.now() + definition.voice.maxSeconds * 1000);
       const [called] = row.called_record_id
-        ? await tx<{ label: string | null }[]>`select label from records
-            where id = ${row.called_record_id} and deleted_at is null`
+        ? await tx<{ label: string | null; opening: string | null }[]>`
+            select r.label, a.request #>> '{input,opening}' as opening
+            from job_actions a left join records r on r.id = ${row.called_record_id} and r.deleted_at is null
+            where a.id = ${row.job_action_id} and a.workspace_id = ${row.workspace_id}`
         : [];
       const schema = await getSchema(tx, row.workspace_id);
       const timeZone = await workspaceZone(tx, row.workspace_id);
@@ -449,23 +452,33 @@ export class CustomerConversations {
       const tools = row.preview_by
         ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
         : contracts.tools;
-      const session = compileCustomerSession(
-        definition,
-        tools,
-        row.channel,
-        { number: row.caller_number, matches: prepared.matches },
-        prepared.brief,
-        history,
-        row.deadline,
-        row.model,
-        row.channel === 'voice' &&
-          !row.preview_by &&
-          definition.voice.record &&
-          !!this.agents.options.speechAvailable,
-        !!row.preview_by,
-        timeZone,
-        row.goal === null ? undefined : { goal: row.goal, person: called?.label ?? null },
-      );
+      const compile = (brief: string) =>
+        compileCustomerSession(
+          definition,
+          tools,
+          row.channel,
+          { number: row.caller_number, matches: prepared.matches },
+          brief,
+          history,
+          row.deadline,
+          row.model,
+          row.channel === 'voice' &&
+            !row.preview_by &&
+            definition.voice.record &&
+            !!this.agents.options.speechAvailable,
+          !!row.preview_by,
+          timeZone,
+          row.goal === null
+            ? undefined
+            : {
+                goal: row.goal,
+                opening: called?.opening?.trim(),
+                person: called?.label ?? null,
+              },
+        );
+      if (row.direction === 'outbound')
+        prepared.brief = await fitOutboundBrief(compile, prepared.brief);
+      const session = compile(prepared.brief);
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))
           throw new AppError(503, 'customer_claim_timeout', 'The runtime could not start in time');

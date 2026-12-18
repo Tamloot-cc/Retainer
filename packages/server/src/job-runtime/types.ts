@@ -305,6 +305,7 @@ export const SEND_REFUSALS = [
   'send_gap',
   'calls_busy',
   'call_too_soon',
+  'call_prompt_too_long',
   'call_no_number',
   'call_number_ambiguous',
   'call_agent_unavailable',

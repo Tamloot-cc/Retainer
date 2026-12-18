@@ -172,13 +172,17 @@ export async function scopeOfCall(
   );
 }
 
-export function boundedBrief(entries: unknown[]) {
+export function boundedBrief(
+  entries: unknown[],
+  limit = briefLimit,
+  measure = (json: string) => json.length,
+) {
   const result: string[] = [];
   let size = 2;
   for (const entry of entries) {
     const json = JSON.stringify(entry);
-    const extra = json.length + Number(result.length > 0);
-    if (size + extra > briefLimit) continue;
+    const extra = measure(json) + Number(result.length > 0);
+    if (size + extra > limit) continue;
     result.push(json);
     size += extra;
   }

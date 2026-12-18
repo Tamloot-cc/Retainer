@@ -137,7 +137,12 @@ people. Whoever picks up can hear: …, and can change: …".
 ```ts
 const call = await retainer.calls.place(
   { scope: 'job', step: 'call', item: run.id },
-  { object: 'person', id: patient.id, goal: 'Confirm the visit on Tuesday at 10:00. …' },
+  {
+    object: 'person',
+    id: patient.id,
+    opening: 'Hi, this is Maya from Westside Clinic. Am I speaking with Dana?',
+    goal: 'Confirm the visit on Tuesday at 10:00. …',
+  },
 );
 ```
 
@@ -146,9 +151,19 @@ const call = await retainer.calls.place(
 - **Whom:** a record the plan may read, with a number in a field the agent's
   version matches. `number` is needed only when the record holds several.
   A raw number is refused.
-- **`goal`,** up to 2,000 characters: what the call should achieve and what
+- **`goal`,** up to 24,000 characters: what the call should achieve and what
   the agent needs to know for it. It directs the conversation and cannot add
   an action or a record.
+- **`opening`** optionally replaces the published outbound greeting for this
+  call. Use up to 2,000 characters and 480 estimated tokens. Name the business
+  and ask for the person. Leave private details in the goal.
+- **Prompt budget.** Before dialing, Retainer estimates tokens with o200k_base.
+  The rules, published instructions, tools, opening and goal together must fit
+  15,000 tokens. A longer prompt or an opening over the token budget returns
+  `call_prompt_too_long` without consuming a send. Shorten the request and retry.
+  At answer time, whole CRM brief entries fill the remaining space up to
+  15,500 estimated tokens. This leaves room below GPT-Live’s 16,384-token
+  instructions limit and 500-token limit for an appended greeting.
 - **Job scope is required,** as for any send. The plan's check refuses a
   call step with batch scope, rather than failing the run
   ([#399](https://github.com/Tamloot-cc/Retainer/issues/399)).
@@ -266,7 +281,9 @@ AI assistant.
   use the voicemail tool.
 - **The goal,** marked as coming from the workspace. It ranks below the
   fixed rules and the version's instructions.
-- **The opening:** `outboundGreeting` in place of the greeting.
+- **The opening:** the job action’s `opening` if supplied, otherwise the
+  version’s `outboundGreeting`. The same greeting guides the response to a
+  hello and the opening after silence.
 
 **The agent does not speak first.** It waits for the person's "hello", or for
 two seconds of silence. A person expects that, and the agent gets to hear a
