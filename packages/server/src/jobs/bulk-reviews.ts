@@ -76,3 +76,8 @@ export async function confirmBulkReviewReceipt(
   await tx`update job_bulk_reviews set receipt=${tx.json(result)}
     where workspace_id=${workspaceId} and id=${id}`;
 }
+
+export async function closeBulkReview(tx: Tx, workspaceId: string, id: string) {
+  await tx`update job_bulk_reviews set expires_at=clock_timestamp()
+    where workspace_id=${workspaceId} and id=${id}`;
+}

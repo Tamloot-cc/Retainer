@@ -1,10 +1,10 @@
 import type { JobDraftReview, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { router } from '../extensions/test-router.js';
-import { StoredJobDraftCard } from './draft-review.js';
+import { JobDraftReviewPage, StoredJobDraftCard } from './draft-review.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
   (await import('../extensions/test-router.js')).mockRouter(original),
@@ -58,6 +58,13 @@ const draft: JobDraftReview = {
     validation: { status: 'valid' },
     permissions: ['Search Tasks', 'Read Patients', 'Send Gmail messages'],
     access: ['Search Tasks', 'Read Patients', 'Send Gmail messages from clinic@example.test'],
+    consent: {
+      canGrant: true,
+      granted: true,
+      member: 'Dana',
+      accounts: ['clinic@example.test'],
+      bindingDigest: 'bound',
+    },
     approvalDigest: 'digest',
     approvedAt: null,
     withdrawnAt: null,
@@ -81,9 +88,23 @@ const draft: JobDraftReview = {
   canApprove: true,
   canActivate: false,
   canPreview: false,
+  canDecline: true,
+  canUndo: false,
 };
 
-it('titles the review card with the plan name and lists its schedule, limits and access plainly', async () => {
+const capabilities = {
+  timeZone: 'UTC',
+  objects: [],
+  member: null,
+  model: false,
+  agent: false,
+  calendar: true,
+  calls: null,
+  inboundCalls: null,
+  tools: [],
+};
+
+it('asks to turn a draft on, with when it starts, whose account it uses and its limits', async () => {
   vi.spyOn(api, 'jobDraftReview').mockResolvedValue(draft);
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
     timeZone: 'UTC',
@@ -104,6 +125,7 @@ it('titles the review card with the plan name and lists its schedule, limits and
         value={{
           session: {
             workspace: { id: 'workspace' },
+            actor: { type: 'user', id: 'ada' },
             scopes: ['read', 'write', 'admin'],
           } as Session,
           schema: { objects: [] } as unknown as SchemaDescription,
@@ -114,34 +136,109 @@ it('titles the review card with the plan name and lists its schedule, limits and
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole('heading', { name: 'Pre-treatment reminders' })).toBeTruthy();
-  expect(screen.getByText('Shared job plan')).toBeTruthy();
+  const card = await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
   expect(
-    screen.getByText('Emails patients two days before treatment and stops after the visit.'),
+    within(card).getByText('Emails patients two days before treatment and stops after the visit.'),
   ).toBeTruthy();
-  const details = (term: string) => {
-    const dt = screen.getByText(term, { selector: 'dt' });
-    const dd = dt.nextElementSibling;
-    if (!(dd instanceof HTMLElement)) throw new Error(`no value for ${term}`);
-    return dd;
-  };
-  expect(details('When').textContent).toBe('Sun–Thu at 09:00: starts one job each time.');
-  expect(screen.queryByText('Rules')).toBeNull();
-  expect(details('Instructions').textContent).toBe(draft.version.goal);
-  expect(details('Limits').textContent).toBe('Up to 300 emails, 40 runs, 120 days');
   expect(
-    within(details('Access'))
-      .getAllByRole('listitem')
-      .map(({ textContent }) => textContent),
-  ).toEqual(['Search Tasks', 'Read Patients', 'Send Gmail messages from clinic@example.test']);
-  expect(screen.queryByText('Connected accounts')).toBeNull();
-  expect(screen.queryByText(/0 9 \* \* 0-4/)).toBeNull();
+    within(card).getByText('It starts Sun–Thu at 9:00 and emails records from Dana’s account.'),
+  ).toBeTruthy();
+  const details = (term: string) =>
+    within(card).getByText(term, { selector: 'dt' }).nextElementSibling?.textContent;
+  expect(details('Starts')).toBe('Every Sun–Thu at 9:00 · Starts one job each time.');
+  expect(details('Uses')).toBe('Dana (clinic@example.test)');
+  expect(details('Each record')).toBe('Up to 300 emails over 120 days.');
+  expect(within(card).getByRole('button', { name: 'Turn on' })).toBeTruthy();
+  expect(within(card).getByRole('button', { name: 'Decline' })).toBeTruthy();
+  // A permission list is the server's words, never the reader's.
+  expect(within(card).queryByText(/Search Tasks|Read Patients|0 9 \* \* 0-4/)).toBeNull();
+});
+
+function showPage(review: JobDraftReview, extra: Partial<typeof capabilities> = {}) {
+  router.params = { draftId: review.draftId };
+  vi.spyOn(api, 'jobDraftReview').mockResolvedValue(review);
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue({ ...capabilities, ...extra });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <WorkspaceContext.Provider
+        value={{
+          session: {
+            workspace: { id: 'workspace' },
+            actor: { type: 'user', id: 'ada' },
+            scopes: ['read', 'write', 'admin'],
+          } as Session,
+          schema: { objects: [] } as unknown as SchemaDescription,
+        }}
+      >
+        <JobDraftReviewPage />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+it('turns a first version on from Details, then says so with a way to pause it', async () => {
+  const review = { ...draft };
+  const publish = vi.spyOn(api, 'publishJobDraft').mockImplementation(async () => {
+    Object.assign(review, { state: 'approved', activeVersionId: versionId });
+    return {} as never;
+  });
+  const pause = vi.spyOn(api, 'pauseJobPlan').mockResolvedValue({} as never);
+  showPage(review);
+  vi.mocked(api.jobDraftReview).mockImplementation(async () => ({ ...review }));
+  const strip = await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
+  expect(screen.getByText('Waiting for you')).toBeTruthy();
+  for (const title of ['When it starts', 'What it does', 'What it can do'])
+    expect(screen.getByRole('region', { name: title })).toBeTruthy();
+  fireEvent.click(within(strip).getByRole('button', { name: 'Turn on' }));
+  expect(await screen.findByText('On since just now.')).toBeTruthy();
+  expect(publish).toHaveBeenCalledOnce();
+  expect(screen.getByRole('link', { name: 'Open automation' }).getAttribute('href')).toBe(
+    `/jobs/plans/${planId}`,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  expect(await screen.findByText('Paused. It starts nothing until you resume it.')).toBeTruthy();
+  expect(pause).toHaveBeenCalledWith(planId, versionId);
+});
+
+it('declines the draft it shows', async () => {
+  const review = { ...draft };
+  const withdraw = vi.spyOn(api, 'declineJobDraft').mockImplementation(async () => {
+    Object.assign(review, { state: 'withdrawn', canDecline: false });
+  });
+  showPage(review);
+  vi.mocked(api.jobDraftReview).mockImplementation(async () => ({ ...review }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+  expect(await screen.findByText('Declined. Nothing changed.')).toBeTruthy();
+  expect(withdraw).toHaveBeenCalledWith(draft.draftId);
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+});
+
+it('asks the account’s owner before anyone can turn it on', async () => {
+  const request = vi.spyOn(api, 'decideJobDraftAccess').mockResolvedValue({} as never);
+  showPage({
+    ...draft,
+    version: {
+      ...draft.version,
+      consent: {
+        canGrant: false,
+        granted: false,
+        member: 'Dana',
+        accounts: ['clinic@example.test'],
+        bindingDigest: 'bound',
+      },
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask Dana for access' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(draft.draftId, 'request'));
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
 });
 
 const patient = 'b1d6f7a0-8f1e-4f53-9f1a-2a8d9c3e4b51';
 const task = 'c2e7a8b1-9a2f-4a64-8b2b-3b9e0d4f5c62';
 
-it('says a sweep, its live match count, the rules and the jobs that move, in plain words', async () => {
+it('says who a sweep starts for and how many match now, in plain words', async () => {
   vi.spyOn(api, 'jobDraftReview').mockResolvedValue({
     ...draft,
     version: {
@@ -273,22 +370,11 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
     const dt = await screen.findByText(term, { selector: 'dt' });
     return dt.nextElementSibling?.textContent ?? '';
   };
-  expect(await screen.findByText(/Matches 60 tasks now/)).toBeTruthy();
-  const when = await dd('When');
-  expect(when).toContain(
-    'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray or Dentist and Status is not Done: one job for the task’s patient.',
+  expect(await screen.findByText(/60 tasks match now/)).toBeTruthy();
+  expect(await dd('Starts')).toBe(
+    'Every Sun–Thu at 9:00 · Starts a job for each patient with a task where Kind is any of X-ray or Dentist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
   );
-  expect(when).toContain('A patient can get a new job 30 days after the last one ended.');
-  expect(when).toContain('At most 100 new jobs each time.');
-  // A draft's card counts what matches; how many would start depends on the active rules.
-  expect(when).toContain('For example: X-ray for Dana.');
-  expect(when).not.toContain('The next run would start');
   expect(preview).toHaveBeenCalledWith(planId, expect.objectContaining({ kind: 'schedule' }));
-  expect(await dd('Rules')).toBe(
-    'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding.' +
-      'At least 3 days between emails it sends on its own. An answer to a reply goes out at once.',
-  );
-  expect(await dd('Live jobs')).toBe('37 live jobs continue on this version at their next run.');
   expect(screen.queryByText(/sweep/i)).toBeNull();
   expect(screen.queryByText(/k_kind|xray|send_gap/)).toBeNull();
 });

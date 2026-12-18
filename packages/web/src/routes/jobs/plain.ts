@@ -4,11 +4,13 @@ import {
   JOB_SWEEP_DEFAULT_STARTS,
   type JobActionView,
   type JobCapabilities,
+  type JobDetail,
   type JobGrantCeiling,
   type JobLimits,
   type JobPlanRules,
   type JobPlanStats,
   type JobPlanVersion,
+  type JobPreviewReport,
   type JobRecordFilter,
   type JobReenter,
   type JobRunView,
@@ -42,7 +44,7 @@ function weekdays(days: number[]) {
 }
 
 /**
- * A five-field cron in plain words, such as "Sun–Thu at 09:00". Shapes it
+ * A five-field cron in plain words, such as "Sun–Thu at 9:00". Shapes it
  * cannot say plainly come back as "On a custom schedule", so it never shows code.
  */
 export function scheduleText(cron: string) {
@@ -70,7 +72,7 @@ export function scheduleText(cron: string) {
   const [minute = 0] = minutes;
   if (minutes.length === 1 && hourText !== '*' && hours.length <= 4)
     return `${when} at ${joinWords(
-      hours.map((hour) => `${pad(hour)}:${pad(minute)}`),
+      hours.map((hour) => `${hour}:${pad(minute)}`),
       'and',
     )}`;
   const step = /^\*\/(\d{1,2})$/.exec(minuteText)?.[1];
@@ -99,24 +101,6 @@ export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messa
   if (grant.messages) return sends.length ? 'message' : 'WhatsApp message';
   if (!sends.length) return null;
   return sends.every(({ operation }) => operation === 'gmail_send_email') ? 'email' : 'message';
-}
-
-/** A version's limits in plain words, such as "Up to 300 emails, 40 runs, 120 days". */
-export function limitsText(limits: JobLimits, noun: string | null = 'send') {
-  const parts = [
-    ...(noun && limits.maxSends > 0 ? [count(limits.maxSends, noun)] : []),
-    count(limits.maxRuns, 'run'),
-    count(limits.maxDays, 'day'),
-  ];
-  const perRun = limits.runSeconds
-    ? `, ${
-        limits.runSeconds % 60 === 0
-          ? count(limits.runSeconds / 60, 'minute')
-          : count(limits.runSeconds, 'second')
-      } per run`
-    : '';
-  const silent = noun && limits.maxSends === 0 ? `No ${noun}s. ` : '';
-  return `${silent}Up to ${parts.join(', ')}${perRun}`;
 }
 
 /** The objects a plan names, by ID: the schema's view of each, and its field keys by name. */
@@ -201,28 +185,41 @@ function enteredText(
 
 const days = (count: number) => `${count} day${count === 1 ? '' : 's'}`;
 
-/** Who may get a second job, in words. */
+/** Who may get a second job, as the end of a sentence about a sweep. */
 export function reenterText(reenter: JobReenter, who: string) {
-  if (reenter === 'never') return `A ${who} gets one job from this plan, never a second.`;
-  if (reenter === 'always') return `A ${who} can get a new job any time after the last one ends.`;
-  return `A ${who} can get a new job ${days(reenter.afterDays)} after the last one ended.`;
+  if (reenter === 'never') return `never twice for the same ${who}`;
+  if (reenter === 'always') return `again for the same ${who} once the last job ends`;
+  return `never twice for the same ${who} within ${days(reenter.afterDays)}`;
 }
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const withArticle = (text: string) => `${/^[aeiou]/i.test(text) ? 'an' : 'a'} ${text}`;
+
+/** A cron as a title: "Every Sun–Thu at 9:00". */
+export const scheduleTitle = (cron: string) => {
+  const text = scheduleText(cron);
+  return /^(Every|On) /.test(text) ? text : `Every ${text}`;
+};
+
 /**
- * A trigger in plain words: when it acts, on which records, and what it
- * does. A sweep reads "For each … that matches", never "sweep".
+ * What starts or wakes a job, as a short title and a plain sentence: "Every
+ * Sun–Thu at 9:00", "Starts a job for each patient where Status is Consulted."
  */
-export function triggerText(
+export function startText(
   source: JobTriggerSource,
   objects: JobObjects,
   mode = 'start',
   keyMode?: 'occurrence' | 'record',
-) {
-  if (source.kind === 'inbound_call') return [automationCopy().afterAnsweredCall];
+): { title: string; text: string } {
+  if (source.kind === 'inbound_call')
+    return {
+      title: automationCopy().afterCallTitle,
+      text: automationCopy().afterAnsweredCall,
+    };
   if (source.kind === 'schedule') {
-    const when = scheduleText(source.cron);
+    const title = scheduleTitle(source.cron);
     const sweep = source.records;
-    if (!sweep) return [`${when}: starts one job each time.`];
+    if (!sweep) return { title, text: 'Starts one job each time.' };
     const matched = objects.get(sweep.objectTypeId)?.view;
     const focus = sweep.focusField
       ? fieldOf(objects, sweep.objectTypeId, sweep.focusField)
@@ -233,78 +230,56 @@ export function triggerText(
       : undefined;
     const who = sweep.focusField ? noun(target, focus?.label.toLowerCase()) : noun(matched);
     const filter = filterText(objects, sweep.objectTypeId, sweep.filter);
-    const each = filter
-      ? `for each ${noun(matched)} that matches: ${filter}`
-      : `for each ${noun(matched)}`;
-    const one = sweep.focusField
-      ? `one job for the ${noun(matched)}’s ${who}`
-      : `one job for each ${who}`;
-    return [
-      `${when}, ${each}: ${one}.`,
-      `It skips a ${who} that already has a live job.`,
-      reenterText(sweep.reenter, who),
-      `At most ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} new jobs each time.`,
-    ];
+    const each = `${who}${sweep.focusField ? ` with ${withArticle(noun(matched))}` : ''}${filter ? ` where ${filter}` : ''}`;
+    return {
+      title,
+      text: `Starts a job for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who)}.`,
+    };
   }
   const object = objects.get(source.objectTypeId)?.view;
   if (source.kind === 'record_event') {
     const event = noun(object, 'event');
+    const title = `A new ${event}`;
     if (!source.focus)
-      return [
-        mode === 'start'
-          ? `A new ${event} starts a job.`
-          : `A new ${event} about a record wakes that record’s live job.`,
-      ];
+      return {
+        title,
+        text: mode === 'start' ? 'Each one starts a job.' : 'It wakes the job of its record.',
+      };
     const who = noun(objects.get(source.focus.objectTypeId)?.view);
     const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter);
-    const about = filter ? `a ${who} that matches: ${filter},` : `a ${who}`;
-    return [
-      mode === 'start'
-        ? `A new ${event} about ${about} joins the ${who}’s live job, or starts one.`
-        : `A new ${event} about ${about} wakes the ${who}’s live job.`,
-    ];
+    return {
+      title,
+      text: `When ${withArticle(who)}${filter ? ` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? 'joins their job or starts one' : 'wakes their job'}.`,
+    };
   }
   const what = noun(object);
   const filter = filterText(objects, source.objectTypeId, source.filter);
-  let when: string;
-  if (source.fieldKey && source.enteredValue !== undefined) {
-    const entered = enteredText(objects, source.objectTypeId, source.fieldKey, source.enteredValue);
-    when = `When a ${what}’s ${entered.field} becomes ${entered.value}`;
-  } else
-    when = source.operation === 'create' ? `When a ${what} is created` : `When a ${what} changes`;
+  const entered =
+    source.fieldKey && source.enteredValue !== undefined
+      ? enteredText(objects, source.objectTypeId, source.fieldKey, source.enteredValue)
+      : undefined;
+  const title = entered
+    ? `${capital(what)} ${entered.field} becomes ${entered.value}`
+    : source.operation === 'create'
+      ? `A new ${what}`
+      : `${capital(withArticle(what))} changes`;
   const does =
     mode !== 'start'
-      ? `it wakes the ${what}’s live job`
+      ? `Wakes the ${what}’s job`
       : keyMode === 'occurrence'
-        ? `a new job each time, even while the ${what} has one`
-        : `one job for the ${what}`;
-  return [`${when}${filter ? ` and matches: ${filter}` : ''}: ${does}.`];
+        ? `Starts a new job each time, even while the ${what} has one`
+        : `Starts a job for the ${what}`;
+  return { title, text: `${does}${filter ? `, if ${filter}` : ''}.` };
+}
+
+/** The same in one line: "Every Sun–Thu at 9:00 · Starts a job for each patient …". */
+export function triggerText(...args: Parameters<typeof startText>) {
+  const { title, text } = startText(...args);
+  return `${title} · ${text}`;
 }
 
 const hours = (count: number) =>
   count % 24 === 0 ? days(count / 24) : `${count} hour${count === 1 ? '' : 's'}`;
-
-/** A version's rules in words: when a job stops, and the gap between messages. */
-export function rulesText(
-  rules: JobPlanRules | null | undefined,
-  objects: JobObjects,
-  sendNoun: string | null = 'message',
-) {
-  const lines: string[] = [];
-  const stop = rules?.stopWhen;
-  if (stop) {
-    const who = noun(objects.get(stop.objectTypeId)?.view);
-    const filter = filterText(objects, stop.objectTypeId, stop.filter) ?? 'always';
-    lines.push(`A job stops, and none starts, when its ${who} matches: ${filter}.`);
-  }
-  if (rules?.sendGapHours) {
-    const what = sendNoun ?? 'message';
-    lines.push(
-      `At least ${hours(rules.sendGapHours)} between ${what}s it sends on its own. An answer to a reply goes out at once.`,
-    );
-  }
-  return lines;
-}
 
 const startWords: Record<string, string> = {
   manual_start: 'started by a person',
@@ -341,7 +316,7 @@ export function wokeText(
     }),
     'and',
   );
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(text);
 }
 
 const blockedWords: Record<string, string> = {
@@ -435,6 +410,75 @@ export function actionText(
     : action.effectClass === 'write'
       ? 'Make a change'
       : 'Ask the model';
+}
+
+const pastWords: Record<string, string> = {
+  gmail_send_email: 'Sent an email',
+  'calls.place': 'Placed a call',
+  'whatsapp.send': 'Sent a WhatsApp message',
+  google_calendar_create_event: 'Booked a calendar entry',
+  'records.patch': 'Updated a record',
+  'records.upsert': 'Saved a record',
+  'records.remember': 'Saved a fact',
+};
+
+/**
+ * What a run did, one bullet per kind of action and how it went. Reading and
+ * asking the model change nothing, so only the tool steps show them.
+ */
+export function didText(
+  actions: readonly Pick<
+    JobActionView,
+    'operation' | 'effectClass' | 'status' | 'call' | 'whatsapp' | 'errorCode'
+  >[],
+  tools: readonly { operation: string; label: string }[] = [],
+): string[] {
+  const counts = new Map<string, number>();
+  for (const action of actions) {
+    if (action.effectClass === 'read') continue;
+    const what = actionText(action, tools);
+    const step = what.charAt(0).toLowerCase() + what.slice(1);
+    const after =
+      callText(action) ?? (action.whatsapp?.status === 'failed' ? 'It wasn’t delivered' : null);
+    const text =
+      action.status === 'failed'
+        ? `Didn’t ${step}${/^Not sent(: .+)/.exec(actionErrorText(action.errorCode) ?? '')?.[1] ?? ''}`
+        : action.status === 'unknown'
+          ? `May have tried to ${step}; it isn’t known whether it went through`
+          : action.status === 'pending'
+            ? `Started to ${step}`
+            : `${pastWords[action.operation] ?? `Done: ${what}`}${after ? ` · ${after}` : ''}`;
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+  }
+  return [...counts].map(([text, n]) => (n > 1 ? `${text} (${n} times)` : text));
+}
+
+/** "Used 2 of 40 runs and 2 of 10 messages. Ends by Jan 30 at the latest." */
+export function usageText(
+  job: Pick<JobDetail, 'runsStarted' | 'sendCount' | 'limits' | 'calls' | 'endedAt' | 'expiresAt'>,
+  now: Date,
+  timeZone?: string,
+) {
+  const sends = job.limits.maxSends
+    ? ` and ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? 'messages or calls' : 'messages'}`
+    : '';
+  const ends = job.endedAt
+    ? ''
+    : ` Ends by ${dayText(job.expiresAt, now, timeZone)} at the latest.`;
+  return `Used ${job.runsStarted} of ${job.limits.maxRuns} runs${sends}.${ends}`;
+}
+
+/** A question's own line, and what the agent wrote around it. */
+export function questionParts(question: string): { ask: string; context: string | null } {
+  const text = question.trim();
+  const [first = '', ...rest] = text.split(/\n+/);
+  if (rest.length) return { ask: first.trim(), context: rest.join('\n').trim() };
+  // "Dana hasn’t answered. Should I call her?" asks with its last sentence.
+  const last = /^(.+[.!])\s+([^.!?]+\?)$/s.exec(text);
+  if (last?.[1] && last[2]) return { ask: last[2], context: last[1] };
+  const lead = /^([^.!?]+\?)\s+(.+)$/s.exec(text);
+  if (lead?.[1] && lead[2]) return { ask: lead[1], context: lead[2] };
+  return { ask: text, context: null };
 }
 
 const reasonWords: Record<string, string> = {
@@ -546,6 +590,115 @@ const timeText = (at: Date | string, timeZone?: string) =>
     ...(timeZone ? { timeZone } : {}),
   }).format(new Date(at));
 
+/** "Today, 5:31 PM" or "Wed, Dec 16, 5:31 PM". */
+export function whenText(at: Date | string, now: Date, timeZone?: string) {
+  return `${weekdayText(at, now, timeZone)}, ${timeText(at, timeZone)}`;
+}
+
+/** "Today", "Tomorrow", "Yesterday" or "Mon, Dec 21". */
+export function weekdayText(at: Date | string, now: Date, timeZone?: string) {
+  const day = dayText(at, now, timeZone);
+  if (/^[a-z]/.test(day)) return capital(day);
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(new Date(at));
+  return `${weekday}, ${day}`;
+}
+
+const actsWords = (grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>) => {
+  const send = sendNoun(grant);
+  if (!send) return null;
+  if (send === 'email') return 'emails';
+  if (send === 'call') return 'phones';
+  return send === 'message or call' ? 'messages and phones' : 'messages';
+};
+
+/** "It starts Sun–Thu at 9:00 and emails patients from Maya Chen’s account." */
+export function turnOnText({
+  starts,
+  grant,
+  focus,
+  member,
+}: {
+  starts: readonly { source: JobTriggerSource }[];
+  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>;
+  focus: FocusWords;
+  /** Whose account it uses; null when it uses none. */
+  member: string | null;
+}) {
+  const [first] = starts;
+  const begins = !first
+    ? 'It starts by hand'
+    : first.source.kind === 'schedule'
+      ? `It starts ${scheduleText(first.source.cron).replace(/^(Every|On)/, (word) => word.toLowerCase())}`
+      : first.source.kind === 'inbound_call'
+        ? 'It starts after each answered call'
+        : first.source.kind === 'record_event'
+          ? 'It starts on a new event'
+          : `It starts when a record ${first.source.operation === 'create' ? 'is created' : 'changes'}`;
+  const acts = actsWords(grant);
+  return `${begins}${acts ? ` and ${acts} ${focus.many}` : ''}${member ? (acts ? ` from ${member}’s account` : ` and acts for ${member}`) : ''}.`;
+}
+
+/** "Up to 10 emails over 45 days." */
+export const shortLimitsText = (limits: JobLimits, noun: string | null) =>
+  noun && limits.maxSends
+    ? `Up to ${count(limits.maxSends, noun)} over ${days(limits.maxDays)}.`
+    : `Up to ${count(limits.maxRuns, 'run')} over ${days(limits.maxDays)}.`;
+
+const powerWords: Record<string, string> = {
+  'Access to additional record types or actions': 'Reads or changes more kinds of records',
+  'New tools or tool actions': 'Uses new tools',
+  'Can use AI models': 'Uses an AI model',
+  'Can read calendars': 'Reads calendars',
+  'New phone or Voice access': 'Phones people in a new way',
+  'New WhatsApp sender or templates': 'Sends WhatsApp messages from a new number or with new text',
+  'Different acting member or accounts': 'Acts for a different person or account',
+  'Changes to the recipient family restriction': 'Changes who it may contact',
+  'New record action audience': 'Can be started from a different kind of record',
+  'Additional action kinds': 'Takes new kinds of action',
+  'Changed input permissions': 'Asks for different details at the start',
+  'Changes to the stop rule': 'Changes when it stops early',
+  'Can send messages more frequently': 'Sends messages more often',
+  'Account access needs consent again': 'Needs its account allowed again',
+  'New or changed start rule audience or frequency': 'Starts for more records or more often',
+};
+
+/** A new power an edit asks for, in the words a person would use. */
+export const powerText = (change: string) => powerWords[change] ?? change;
+
+/** What a dry run's report says happened. It holds the steps, not the words of a message. */
+export function dryRunText(
+  report: Pick<JobPreviewReport, 'status' | 'evidence' | 'problems'>,
+  tools: readonly { operation: string; label: string }[] = [],
+) {
+  if (report.status === 'queued' || report.status === 'running') return 'Trying it now…';
+  if (report.status === 'failed')
+    return `It didn’t work: ${report.problems.join(' ') || 'the dry run failed.'}`;
+  const steps = [
+    ...new Set(
+      (report.evidence?.operations ?? [])
+        .filter(({ disposition }) => disposition !== 'sample_read')
+        .map(({ operation }) => {
+          const known = operationWords[operation];
+          const label = known ?? tools.find((tool) => tool.operation === operation)?.label;
+          return label ? label.charAt(0).toLowerCase() + label.slice(1) : 'use a connected tool';
+        }),
+    ),
+  ];
+  const ending = report.evidence?.ending;
+  const then =
+    ending === 'finish'
+      ? ' Then it would finish.'
+      : ending === 'ask'
+        ? ' Then it would ask you a question.'
+        : ending === 'wait'
+          ? ' Then it would wait.'
+          : '';
+  return `${steps.length ? `Would ${joinWords(steps, 'and')}.` : 'Ran without sending or changing anything.'}${then} Nothing was sent.`;
+}
+
 /**
  * The plan page's facts line, after its status badge. An active plan says
  * when it last sent and how much in 30 days; a paused one says what is held.
@@ -592,7 +745,23 @@ export function planFacts({
   return facts;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** A value as text that doesn't depend on the order its keys or grants came in. */
+const canonical = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(canonical).sort().join()}]`
+    : value && typeof value === 'object'
+      ? `{${Object.entries(value)
+          .filter(([, entry]) => entry !== undefined)
+          .map(([key, entry]) => `${key}:${canonical(entry)}`)
+          .sort()
+          .join()}}`
+      : JSON.stringify(value ?? null);
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+// The account bindings behind a member carry digests that change with every draft.
+const powers = ({ triggerMember, ...grant }: JobGrantCeiling) => ({
+  ...grant,
+  member: triggerMember?.userId,
+});
 
 /**
  * What a draft version changes from the active one, in at most two sentences,
@@ -602,7 +771,18 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 export function versionChangeText(
   active: JobPlanVersion,
   draft: JobPlanVersion,
-  { noun, focus, live }: { noun: string | null; focus: FocusWords; live: number },
+  {
+    noun,
+    focus,
+    live,
+    startRules = false,
+  }: {
+    noun: string | null;
+    focus: FocusWords;
+    live: number;
+    /** Its start rules change too, which the caller says. */
+    startRules?: boolean;
+  },
 ): string {
   const what = plural(noun ?? 'message');
   const changes: string[] = [];
@@ -628,26 +808,42 @@ export function versionChangeText(
   if (active.completionCriteria !== draft.completionCriteria)
     changes.push('Changes when it is done.');
   if (active.goal !== draft.goal) changes.push('Changes its goal.');
-  if (!same(active.grantCeiling, draft.grantCeiling)) changes.push('Changes what it can do.');
+  if (!same(powers(active.grantCeiling), powers(draft.grantCeiling)))
+    changes.push('Changes what it can do.');
   if (!same(active.inputSchema, draft.inputSchema))
     changes.push(`Changes what it asks for each ${focus.one}.`);
   if (active.name !== draft.name) changes.push(`Renames it “${draft.name}”.`);
   const shown = changes.slice(0, 2);
   if (changes.length > 2)
     shown.push(`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
-  if (!shown.length) shown.push('Changes how it works.');
-  if (live) shown.push(`Applies to ${countFocus(focus, live)} in progress.`);
+  if (!shown.length) {
+    if (active.source && draft.source && active.source !== draft.source)
+      shown.push('Changes its steps, which the plan code shows.');
+    else if (active.description !== draft.description) shown.push('Changes its description.');
+    else if (!startRules) shown.push('Changes its settings.');
+  }
+  if (live)
+    shown.push(
+      `Applies to the ${countFocus(focus, live)} in progress at ${live === 1 ? 'its' : 'their'} next look.`,
+    );
   return shown.join(' ');
 }
 
-/** The stop rule as "Stops early if the patient matches: Stage is Not now". */
-export function stopEarlyText(rules: JobPlanRules | null | undefined, objects: JobObjects) {
+/** The stop rule as "The patient’s Status is Not proceeding". */
+export function stopsWhenText(rules: JobPlanRules | null | undefined, objects: JobObjects) {
   const stop = rules?.stopWhen;
   if (!stop) return null;
   const filter = filterText(objects, stop.objectTypeId, stop.filter);
   const who = noun(objects.get(stop.objectTypeId)?.view);
-  return filter ? `Stops early if the ${who} matches: ${filter}` : `Stops early for every ${who}`;
+  if (!filter) return `For every ${who}.`;
+  return /[()]/.test(filter) ? `The ${who} matches: ${filter}.` : `The ${who}’s ${filter}.`;
 }
+
+/** The gap between a plan's own messages, as a sentence. */
+export const paceText = (rules: JobPlanRules | null | undefined, noun: string | null) =>
+  rules?.sendGapHours
+    ? `At least ${hours(rules.sendGapHours)} between its own ${plural(noun ?? 'message')}. Answers to a reply go out at once.`
+    : null;
 
 /** What a plan asks for each job, from its input schema's property descriptions or names. */
 export function inputQuestions(inputSchema: unknown): string[] {
@@ -675,25 +871,42 @@ const isCalendar = (operation: string) => /calendar/i.test(operation);
 
 /** How a plan reaches people: one line per way, from its grant. */
 export function messageLines(
-  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>,
+  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages' | 'fence'>,
   tools: readonly {
     operation: string;
     label: string;
     account?: { provider: string } | null;
   }[] = [],
+  focus?: FocusWords,
+  access: readonly string[] = [],
 ): string[] {
+  const only = focus && grant.fence ? fenceWords(grant, focus) : null;
   const lines = grant.tools
     .filter(({ effectClass, operation }) => effectClass === 'send' && !isCalendar(operation))
     .map(({ operation }) => {
-      if (operation === 'gmail_send_email') return 'Sends email from Gmail';
+      if (operation === 'gmail_send_email')
+        return only ? `Emails only ${only}` : 'Sends email from Gmail';
       const label = tools.find((tool) => tool.operation === operation)?.label;
       return label ? `${label.charAt(0).toUpperCase()}${label.slice(1)}` : 'Sends messages';
     });
-  if (grant.messages)
+  if (grant.messages) {
+    // The server names the sender, then gives each reviewed template's own text.
+    const at = access.findIndex((entry) => entry.startsWith('Send WhatsApp messages from '));
+    const templates = count(grant.messages.templates.length, 'approved WhatsApp template');
+    const limit = only ? `, only to ${only}` : '';
+    if (at < 0) lines.push(`Sends ${templates.replace(/^1 /, 'one ')}${limit}`);
+    else
+      lines.push(
+        `${access[at]?.replace(/^Send/, 'Sends')}${limit}`,
+        ...access.slice(at + 1, at + 1 + grant.messages.templates.length),
+      );
+  }
+  if (grant.calls)
     lines.push(
-      `Sends ${count(grant.messages.templates.length, 'approved WhatsApp template').replace(/^1 /, 'one ')}`,
+      access
+        .find((entry) => entry.startsWith('Call people as '))
+        ?.replace(/^Call people/, 'Phones people') ?? 'Phones people with the voice agent',
     );
-  if (grant.calls) lines.push('Phones people with the voice agent');
   return [...new Set(lines)];
 }
 
@@ -715,41 +928,52 @@ export function calendarText(
 
 const listWords = (words: string[]) => joinWords([...new Set(words)], 'and');
 
-/** What a plan may read and change in records, and the family fence, in two or three sentences. */
+const fenceWords = (grant: Pick<JobGrantCeiling, 'fence'>, focus: FocusWords) =>
+  !grant.fence
+    ? null
+    : `the ${focus.one} and their ${grant.fence.family.length ? 'family' : 'own records'}`;
+
+/**
+ * What a plan may do with records, in plain sentences: "Reads patients and
+ * searches tasks. Updates patients and saves facts about them. Only the
+ * patient and their family."
+ */
 export function recordsText(
   grant: Pick<JobGrantCeiling, 'records' | 'fence'>,
   objects: JobObjects,
   focus: FocusWords,
 ) {
   const many = (id: string) => objects.get(id)?.view.labelPlural.toLowerCase() ?? 'records';
-  const of = (...operations: string[]) =>
-    grant.records
-      .filter(({ operation }) => operations.includes(operation))
-      .map(({ objectTypeId }) => many(objectTypeId));
-  const reads = of('records.get', 'records.query');
+  const of = (...operations: string[]) => [
+    ...new Set(
+      grant.records
+        .filter(({ operation }) => operations.includes(operation))
+        .map(({ objectTypeId }) => many(objectTypeId)),
+    ),
+  ];
+  const reads = of('records.get');
+  const searches = of('records.query').filter((name) => !reads.includes(name));
   const updates = of('records.patch', 'records.upsert');
-  const remembers = grant.records.some(({ operation }) => operation === 'records.remember');
+  const facts = of('records.remember');
+  const sameFacts = facts.length > 0 && facts.join() === updates.join();
   const sentences: string[] = [];
-  if (reads.length) sentences.push(`Reads ${listWords(reads)}.`);
+  const looks = [
+    ...(reads.length ? [`reads ${listWords(reads)}`] : []),
+    ...(searches.length ? [`searches ${listWords(searches)}`] : []),
+  ];
+  if (looks.length) sentences.push(`${capital(looks.join(' and '))}.`);
   if (updates.length)
-    sentences.push(`Updates ${listWords(updates)}${remembers ? ', and saves facts' : ''}.`);
-  else if (remembers) sentences.push('Saves facts.');
-  if (grant.fence)
     sentences.push(
-      grant.fence.family.length
-        ? `Only the ${focus.one} and their family.`
-        : `Only the ${focus.one} and their own records.`,
+      `Updates ${listWords(updates)}${sameFacts ? ' and saves facts about them' : ''}.`,
     );
-  return sentences.join(' ') || 'No records.';
+  if (facts.length && !sameFacts) sentences.push(`Saves facts about ${listWords(facts)}.`);
+  const fence = fenceWords(grant, focus);
+  if (fence) sentences.push(`Only ${fence}.`);
+  return sentences.join(' ') || 'Uses no records.';
 }
 
 /** A plan's limits for each job: "Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes." */
-export function perJobLimitsText(
-  limits: JobLimits,
-  rules: JobPlanRules | null | undefined,
-  noun: string | null,
-  focus: FocusWords,
-) {
+export function perJobLimitsText(limits: JobLimits, noun: string | null, focus: FocusWords) {
   const parts = [
     ...(noun ? [limits.maxSends ? count(limits.maxSends, noun) : `no ${plural(noun)}`] : []),
     count(limits.maxRuns, 'run'),
@@ -760,23 +984,130 @@ export function perJobLimitsText(
     sentences.push(
       `Each run up to ${limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute') : count(limits.runSeconds, 'second')}.`,
     );
-  if (rules?.sendGapHours)
-    sentences.push(
-      `At least ${hours(rules.sendGapHours)} between ${plural(noun ?? 'message')} it starts itself.`,
-    );
   return sentences.join(' ');
 }
 
-/** "Version 11, approved Dec 17 by Maya Chen". */
-export function versionLine(
-  version: Pick<JobPlanVersion, 'number' | 'approvedAt' | 'approvedBy'>,
+/** "proposed by the agent today", or "approved Dec 12 by Maya Chen" once someone approved it. */
+export function versionOrigin(
+  version: Pick<JobPlanVersion, 'approvedAt' | 'approvedBy' | 'createdAt' | 'createdBy'>,
   now: Date,
   timeZone?: string,
 ) {
-  if (!version.approvedAt) return `Version ${version.number}, not approved yet`;
-  const day = dayText(version.approvedAt, now, timeZone);
-  const by = version.approvedBy ? ` by ${version.approvedBy}` : '';
-  return `Version ${version.number}, approved ${day}${by}`;
+  if (version.approvedAt)
+    return `approved ${dayText(version.approvedAt, now, timeZone)}${version.approvedBy ? ` by ${version.approvedBy}` : ''}`;
+  if (!version.createdAt) return 'not approved yet';
+  const by =
+    version.createdBy?.type === 'agent'
+      ? ' by the agent'
+      : version.createdBy?.name
+        ? ` by ${version.createdBy.name}`
+        : '';
+  return `proposed${by} ${dayText(version.createdAt, now, timeZone)}`;
+}
+
+/** "Version 11, approved Dec 17 by Maya Chen". */
+export const versionLine = (
+  version: Parameters<typeof versionOrigin>[0] & Pick<JobPlanVersion, 'number'>,
+  now: Date,
+  timeZone?: string,
+) =>
+  `Version ${version.number}, ${versionOrigin(version, now, timeZone).replace(/^proposed/, 'prepared')}`;
+
+/** One row of "How it works". `was` is a short form of the old value, where one reads better. */
+export type VersionRow = {
+  key:
+    | 'goal'
+    | 'uses'
+    | 'done'
+    | 'stops'
+    | 'pace'
+    | 'asks'
+    | 'acts'
+    | 'messages'
+    | 'calendar'
+    | 'records'
+    | 'limits';
+  group: 'does' | 'can';
+  label: string;
+  lines: string[];
+  short?: string;
+};
+
+/** How a version works, one plain row per question a reader has. */
+export function versionRows(
+  version: JobPlanVersion,
+  {
+    objects,
+    tools,
+    focus,
+    member,
+    accounts = [],
+  }: {
+    objects: JobObjects;
+    tools: Parameters<typeof messageLines>[1];
+    focus: FocusWords;
+    /** Who it acts for, when the version itself does not say. */
+    member?: string | undefined;
+    accounts?: readonly string[] | undefined;
+  },
+): VersionRow[] {
+  const grant = version.grantCeiling;
+  const send = sendNoun(grant);
+  const stops = stopsWhenText(version.rules, objects);
+  const pace = paceText(version.rules, send);
+  const asks = inputQuestions(version.inputSchema);
+  const calendar = calendarText(grant, version.consent?.member);
+  const who = version.consent?.member ?? member ?? 'Whoever starts the job';
+  const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
+  const uses = [
+    ...grant.tools
+      .filter(({ effectClass, operation }) => effectClass !== 'send' && !isCalendar(operation))
+      .map(
+        ({ operation }) =>
+          tools?.find((tool) => tool.operation === operation)?.label ??
+          operation.replaceAll('_', ' '),
+      ),
+    ...(grant.model ? ['an AI model'] : []),
+  ];
+  const messages = messageLines(grant, tools, focus, version.access);
+  const row = (
+    group: VersionRow['group'],
+    key: VersionRow['key'],
+    label: string,
+    lines: string[],
+    short?: string,
+  ): VersionRow[] => (lines.length ? [{ group, key, label, lines, ...(short && { short }) }] : []);
+  return [
+    ...row('does', 'goal', 'Goal', [version.goal]),
+    ...row('does', 'done', 'Done when', [version.completionCriteria]),
+    ...row('does', 'stops', 'Stops when', stops ? [stops] : []),
+    ...row('does', 'pace', 'Pace', pace ? [pace] : [], hours(version.rules?.sendGapHours ?? 0)),
+    ...row('does', 'asks', `Asks for each ${focus.one}`, asks),
+    ...row('can', 'acts', 'Acts for', [from.length ? `${who} (${from.join(', ')})` : who]),
+    ...row('can', 'messages', 'Messages', messages.length ? messages : ['Sends no messages']),
+    ...row('can', 'calendar', 'Calendar', calendar ? [calendar] : []),
+    ...row('can', 'records', 'Records', [recordsText(grant, objects, focus)]),
+    ...row('can', 'uses', 'Also uses', uses.length ? [capital(listWords(uses))] : []),
+    ...row('can', 'limits', 'Limits', [perJobLimitsText(version.limits, send, focus)]),
+  ];
+}
+
+/** The rows that differ between two versions, each with its old value ("Nothing" for a new row). */
+export function changedRows(before: VersionRow[], after: VersionRow[]) {
+  const changed = new Map<
+    VersionRow['key'],
+    Pick<VersionRow, 'label' | 'group'> & { was: string }
+  >();
+  for (const { key, label, group } of [...after, ...before]) {
+    const [old, next] = [before, after].map((rows) => rows.find((row) => row.key === key));
+    if (!changed.has(key) && old?.lines.join('\n') !== next?.lines.join('\n'))
+      changed.set(key, {
+        label,
+        group,
+        was: old ? (old.short ?? old.lines.join(' ')) : 'nothing',
+      });
+  }
+  return changed;
 }
 
 /** A live job's row on the plan page: why it waits, in words. */

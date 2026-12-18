@@ -49,8 +49,7 @@ export const TASK_LIMITS = {
 
 /** Who waits for a task's answer. */
 export type TaskParent =
-  | { kind: 'extension'; jobId: string; installationId: string }
-  | JobAgentParent;
+  { kind: 'extension'; jobId: string; installationId: string } | JobAgentParent;
 
 export type TaskRow = {
   session_id: string;
@@ -77,8 +76,7 @@ export type TaskRow = {
 
 /** A task's ending: its answer, or the code `ai.agent` throws. */
 export type TaskResult =
-  | { status: 'completed'; answer: unknown }
-  | { status: 'failed'; code: string };
+  { status: 'completed'; answer: unknown } | { status: 'failed'; code: string };
 
 /** The second system block of a task: fixed framing, then the caller's instructions (§3.5, §9.1). */
 export function taskSystemBlock(instructions: string): string {

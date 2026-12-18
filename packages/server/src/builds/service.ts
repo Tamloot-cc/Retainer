@@ -87,9 +87,7 @@ export const prepareBuildSchema = z.discriminatedUnion('feature', [
 type Prepare = z.infer<typeof prepareBuildSchema>;
 type Target = z.infer<typeof revision> | VoiceEditTarget;
 type Definition =
-  | z.infer<typeof dashboardDefinition>
-  | StoredViewBuild
-  | z.infer<typeof voiceAgentDefinition>;
+  z.infer<typeof dashboardDefinition> | StoredViewBuild | z.infer<typeof voiceAgentDefinition>;
 type Feature = Prepare['feature'];
 
 export const buildAction = z.enum([

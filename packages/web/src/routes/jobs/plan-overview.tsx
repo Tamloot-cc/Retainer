@@ -8,7 +8,7 @@ import type {
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { ListChecks } from 'lucide-react';
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
@@ -21,28 +21,25 @@ import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { byCursor, QueryError } from '../state.js';
+import { buttonLinkClass, linkClass, Strip } from './decision.js';
+import { Fact, VersionGroups } from './how.js';
 import { jobsKey, notAllowed, useJobWords, useRefreshJobs } from './model.js';
 import {
   blockedText,
-  calendarText,
   continuesText,
   count,
   countOf,
   endedJobText,
   type FocusWords,
   focusWords,
-  inputQuestions,
   liveJobText,
-  messageLines,
-  perJobLimitsText,
   planFacts,
   planFocus,
-  recordsText,
   sendNoun,
-  stopEarlyText,
-  triggerText,
+  startText,
   versionChangeText,
   versionLine,
+  versionRows,
 } from './plain.js';
 import { usePlanControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
@@ -242,7 +239,7 @@ export function PlanOverview({
             >
               {detail.data?.setupRequestId ? (
                 <Link
-                  className={stripLink}
+                  className={buttonLinkClass}
                   to="/automations/decide/$requestId"
                   params={{ requestId: detail.data.setupRequestId }}
                 >
@@ -250,7 +247,7 @@ export function PlanOverview({
                 </Link>
               ) : draft.reviewDraftId ? (
                 <Link
-                  className={stripLink}
+                  className={buttonLinkClass}
                   to="/jobs/drafts/$draftId"
                   params={{ draftId: draft.reviewDraftId }}
                 >
@@ -258,7 +255,7 @@ export function PlanOverview({
                 </Link>
               ) : (
                 <Link
-                  className={stripLink}
+                  className={buttonLinkClass}
                   to="/jobs/plans/$planId"
                   params={{ planId: plan.id }}
                   search={{ version: draft.id }}
@@ -326,25 +323,6 @@ export function PlanOverview({
         </aside>
       )}
     </div>
-  );
-}
-
-const stripLink =
-  'inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
-
-/** A decision waiting on this automation: what it is, one sentence, and its action. */
-function Strip({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
-  return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-3 rounded-xl bg-muted p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-    >
-      <div className="min-w-0 text-sm">
-        <h2 className="font-semibold">{title}</h2>
-        <p className="text-muted-foreground">{text}</p>
-      </div>
-      {children ? <div className="flex shrink-0 flex-col gap-2 sm:flex-row">{children}</div> : null}
-    </section>
   );
 }
 
@@ -567,79 +545,6 @@ function EndedRow({ job, now }: { job: JobView; now: Date }) {
   );
 }
 
-/** A label in a 180px column beside its value, stacked on narrow screens. */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1 text-sm md:grid-cols-[180px_minmax(0,1fr)] md:gap-x-6">
-      <dt className="font-medium">{label}</dt>
-      <dd className="min-w-0 text-muted-foreground">{children}</dd>
-    </div>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-3">
-      <h2 className="border-b border-border pb-2 text-base font-semibold">{title}</h2>
-      <dl className="flex flex-col gap-5">{children}</dl>
-    </section>
-  );
-}
-
-function Bullets({ items }: { items: string[] }) {
-  if (items.length === 1) return <p className="wrap-anywhere">{items[0]}</p>;
-  return (
-    <ul className="flex list-disc flex-col gap-1 ps-4.5">
-      {items.map((item) => (
-        <li key={item} className="wrap-anywhere">
-          {item}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Long text clamped to three lines, with Show all when it overflows. */
-function Clamped({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
-  const id = useId();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measure again when the text changes.
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element || open) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(element);
-    return () => observer?.disconnect();
-  }, [text, open]);
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <p
-        ref={ref}
-        id={id}
-        dir="auto"
-        className={`wrap-anywhere whitespace-pre-line ${open ? '' : 'line-clamp-3'}`}
-      >
-        {text}
-      </p>
-      {overflows || open ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
-        >
-          {open ? 'Show less' : 'Show all'}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 /** How the plan works, in words: what it does and what it may do. */
 function PlanHow({
   plan,
@@ -661,11 +566,6 @@ function PlanHow({
   const { session } = useWorkspace();
   const { disable, reviewId } = useDisableTrigger(plan.id);
   const grant = version.grantCeiling;
-  const noun = sendNoun(grant);
-  const questions = inputQuestions(version.inputSchema);
-  const messages = messageLines(grant, tools);
-  const calendar = calendarText(grant, version.consent?.member);
-  const stop = stopEarlyText(version.rules, objects);
   const sweeps =
     plan.kind === 'shared' &&
     plan.triggers.some(({ source }) => source.kind === 'schedule' && source.records);
@@ -677,120 +577,96 @@ function PlanHow({
           {version.description}
         </p>
       ) : null}
-      <Group title="What it does">
-        <Fact label="Goal">
-          <Clamped text={version.goal} />
-        </Fact>
-        {plan.triggers.length ? (
-          <Fact label="Starts">
-            <ul className="flex flex-col gap-2">
-              {plan.triggers.map((trigger) => {
-                const [first, ...rest] = triggerText(
-                  trigger.source,
-                  objects,
-                  trigger.mode,
-                  trigger.keyMode,
-                );
-                return (
-                  <li key={trigger.id} className="flex flex-col gap-0.5">
-                    <div className="flex min-h-8 items-start justify-between gap-3">
-                      <span className="wrap-anywhere">
-                        {trigger.source.kind === 'inbound_call' && trigger.sourceLabel ? (
-                          <>
-                            <bdi dir="ltr">{trigger.sourceLabel}</bdi>:{' '}
-                          </>
+      <VersionGroups
+        rows={versionRows(version, { objects, tools, focus })}
+        extra={
+          grant.calls
+            ? {
+                messages: (
+                  <AutomationLink
+                    target={{ kind: 'voice_agent', id: grant.calls.agentId }}
+                    className={linkClass}
+                  >
+                    Voice settings
+                  </AutomationLink>
+                ),
+              }
+            : {}
+        }
+        start={
+          plan.triggers.length ? (
+            <Fact label="Starts">
+              <ul className="flex flex-col gap-2">
+                {plan.triggers.map((trigger) => {
+                  const { title, text } = startText(
+                    trigger.source,
+                    objects,
+                    trigger.mode,
+                    trigger.keyMode,
+                  );
+                  return (
+                    <li key={trigger.id} className="flex flex-col gap-0.5">
+                      <div className="flex min-h-8 items-start justify-between gap-3">
+                        <span className="wrap-anywhere">
+                          {trigger.source.kind === 'inbound_call' && trigger.sourceLabel ? (
+                            <>
+                              <bdi dir="ltr">{trigger.sourceLabel}</bdi>:{' '}
+                            </>
+                          ) : null}
+                          <span className="font-medium text-foreground">{title}</span>
+                          {trigger.status === 'disabled' ? ' (Off)' : ''}
+                        </span>
+                        {trigger.status === 'enabled' && canTurnOff ? (
+                          <button
+                            type="button"
+                            disabled={disable.isPending}
+                            onClick={() => disable.mutate(trigger.id)}
+                            className={`shrink-0 whitespace-nowrap ${linkClass}`}
+                          >
+                            {trigger.source.kind === 'inbound_call'
+                              ? automationCopy().disableFollowUp
+                              : 'Turn off'}
+                          </button>
                         ) : null}
-                        {first}
-                        {trigger.status === 'disabled' ? ' (Off)' : ''}
-                      </span>
-                      {trigger.status === 'enabled' && canTurnOff ? (
-                        <button
-                          type="button"
-                          disabled={disable.isPending}
-                          onClick={() => disable.mutate(trigger.id)}
-                          className="shrink-0 whitespace-nowrap font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
-                        >
-                          {trigger.source.kind === 'inbound_call'
-                            ? automationCopy().disableFollowUp
-                            : 'Turn off'}
-                        </button>
+                      </div>
+                      <span className="wrap-anywhere">{text}</span>
+                      {trigger.status === 'enabled' ? (
+                        <TriggerMatches
+                          planId={plan.id}
+                          source={trigger.source}
+                          objects={objects}
+                        />
                       ) : null}
-                    </div>
-                    {rest.length ? <span className="text-xs">{rest.join(' ')}</span> : null}
-                    {trigger.status === 'blocked' ? (
-                      <span className="text-destructive">{blockedText(trigger.blockedCode)}</span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-            {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
-            {reviewId ? <AutomationSetup requestId={reviewId} /> : null}
-            {sweeps || plan.triggers.some(({ source }) => source.kind === 'schedule') ? (
-              <details className="mt-2">
-                <summary className="w-fit cursor-pointer text-foreground underline underline-offset-4 pointer-coarse:min-h-11">
-                  Recent checks
-                </summary>
-                <div className="mt-3 flex flex-col gap-4">
-                  <TimeZoneLine />
-                  {plan.triggers
-                    .filter(({ status }) => status === 'enabled')
-                    .map((trigger) => (
-                      <TriggerMatches
-                        key={trigger.id}
-                        planId={plan.id}
-                        source={trigger.source}
-                        objects={objects}
-                      />
-                    ))}
-                  {sweeps ? <PlanSweeps plan={plan} /> : null}
-                </div>
-              </details>
-            ) : null}
-          </Fact>
-        ) : null}
-        <Fact label="Done when">
-          <p dir="auto" className="wrap-anywhere">
-            {version.completionCriteria}
-          </p>
-          {stop ? <p className="mt-1 wrap-anywhere">{stop}</p> : null}
-        </Fact>
-        {questions.length ? (
-          <Fact label={`Asks for each ${focus.one}`}>
-            <Bullets items={questions} />
-          </Fact>
-        ) : null}
-      </Group>
-      <Group title="What it can do">
-        <Fact label="Messages">
-          {messages.length ? <Bullets items={messages} /> : <p>Sends no messages</p>}
-          {grant.calls ? (
-            <AutomationLink
-              target={{ kind: 'voice_agent', id: grant.calls.agentId }}
-              className="mt-1 inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
-            >
-              Voice settings
-            </AutomationLink>
-          ) : null}
-        </Fact>
-        {calendar ? (
-          <Fact label="Calendar">
-            <p className="wrap-anywhere">{calendar}</p>
-          </Fact>
-        ) : null}
-        <Fact label="Records">
-          <p className="wrap-anywhere">{recordsText(grant, objects, focus)}</p>
-        </Fact>
-        <Fact label="Limits">
-          <p>{perJobLimitsText(version.limits, version.rules, noun, focus)}</p>
-        </Fact>
-      </Group>
+                      {trigger.status === 'blocked' ? (
+                        <span className="text-destructive">{blockedText(trigger.blockedCode)}</span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
+              {reviewId ? <AutomationSetup requestId={reviewId} /> : null}
+              {sweeps || plan.triggers.some(({ source }) => source.kind === 'schedule') ? (
+                <details className="mt-2">
+                  <summary className="w-fit cursor-pointer text-foreground underline underline-offset-4 pointer-coarse:min-h-11">
+                    Recent checks
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-4">
+                    <TimeZoneLine />
+                    {sweeps ? <PlanSweeps plan={plan} /> : null}
+                  </div>
+                </details>
+              ) : null}
+            </Fact>
+          ) : null
+        }
+      />
       <p className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2 text-sm">
         <span className="text-muted-foreground">{versionLine(version, now)}</span>
         <span className="flex gap-4">
           {previous ? (
             <Link
-              className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
+              className={linkClass}
               to="/jobs/plans/$planId"
               params={{ planId: plan.id }}
               search={{ version: previous.id }}
@@ -799,7 +675,7 @@ function PlanHow({
             </Link>
           ) : null}
           <Link
-            className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
+            className={linkClass}
             to="/jobs/plans/$planId"
             params={{ planId: plan.id }}
             search={{ version: version.id }}

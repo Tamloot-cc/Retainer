@@ -324,8 +324,10 @@ Categories (existing `tab` URL values remain compatible):
    a deleted record (1.2). Read-only in v1, with links to the event.
 
 6. **Questions** (`jobQuestions`, when Jobs are available). What a job asked a
-   person. The answer goes to the job's next run. The direct link is
-   `/app/review/questions/:id`.
+   person. Its options are buttons, and **Answer in your own words** opens a
+   box. The answer goes to the job's next run; until that run reads it, **Undo**
+   takes that answer back (`DELETE /v1/review/requests/:id/answers/:answerId`). The job's page and
+   the direct link, `/app/review/questions/:id`, show the same card.
 
 ### 5.3 Object list — `/app/o/:object`
 
@@ -964,12 +966,15 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   Hebrew, right to left.
 - **New automation** starts a chat (5.10). The agent prepares a draft; it can
   never publish one.
-- **Review and publish.** One review shows what changed, who acts, the accounts
-  and channels, the recipients, the start rules and the effect on live work. An
-  editor or admin publishes it. A member whose own account it uses allows that
-  access first
-  ([publishing spec](docs/specs/automation-publishing.md)). Drafts open at
-  `/app/jobs/drafts/:id`.
+- **One way to decide.** Every decision is a short question, one plain
+  sentence, a few rows and one primary button, with Decline beside it
+  (`routes/jobs/decision.tsx`, `draft-decision.tsx`). Afterwards a strip says
+  what happened, with **Undo** where there is one and a link onward. The chat
+  card, the decision page (`/app/automations/decide/:id`) and Details
+  (`/app/jobs/drafts/:id`) share it. An editor or admin turns an automation on
+  or applies a change. A member whose own account it uses allows that access
+  first ([publishing spec](docs/specs/automation-publishing.md)). After
+  **Turn on** in a chat, the live automation opens with the chat beside it.
 - **Plan** (`/app/jobs/plans/:id`): a status badge and a facts line (the
   last send and the sends in 30 days, or on a paused plan what is held), with
   Pause or Resume at a fixed width and a ⋯ menu (Dry run, Past versions, Stop
@@ -982,22 +987,30 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   continues; and **How it works**: what it does (goal, starts, done when,
   what it asks for each record) and what it can do (messages, calendar,
   records, limits), then the approved version. Every sentence is built from
-  the plan's data (`routes/jobs/plain.ts`). `?version=` opens one version
-  with its review and controls.
-- **Job** (`/app/jobs/:id`): its state, what it did, what it waits for, and any
-  question for a person.
-- **Voice agent** (`/app/voice-agents/:id`): the published version, phone
-  numbers, web links, conversations and the automations that use it. The build
-  review lets an editor try a call as an unknown or a matching visible
-  customer, or type a message; the typed preview shows its actions and marks
-  simulated results. An operator assigns numbers.
+  the plan's data (`routes/jobs/plain.ts`), never from the server's access
+  list. `?version=` opens one version in the same layout: each changed row says
+  **Changed** and what it was, and a proposed version has its decision on top.
+  `?bulkReview=` asks to start several jobs.
+- **Job** (`/app/jobs/:id`): any question for a person first, then **What
+  happened**, newest first with the next look on top. Each run is a sentence
+  and its results, with the tool steps behind **What the agent did**. **Send a
+  note** opens a box in place, and the note can be taken back until a run reads
+  it. Stop and the record are in the ⋯ menu.
+- **Voice agent** (`/app/voice-agents/:id`): the automation header, with
+  **Pause answering**, which applies at once and can be undone. Two tabs:
+  **Calls** (Conversations when it also answers WhatsApp), each a sentence with
+  its trace, and **How it works** (`tab=how`): what it says, where it answers,
+  what starts after each call, and its versions. The review of a draft lets an
+  editor try a call as an unknown or a matching visible customer, or type a
+  message; the typed preview shows its actions and marks simulated results. An
+  operator assigns numbers.
 
 **What the agent did** shows one conversation as a timeline: what the agent
 knew at the start, what was said, each hand-off to its backend model, each
 action with its input and result, and waits of three seconds or more before a
 reply. A hand-off that ran no action stands out. It is closed until opened, and
-sits on the conversation's event (5.6). A conversation with no event has it in
-the Conversations list.
+sits on the conversation's event (5.6). The voice
+agent's Calls tab shows it for every conversation.
 
 ### Not in v1
 

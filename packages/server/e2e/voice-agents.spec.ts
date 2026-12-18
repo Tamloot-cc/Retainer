@@ -51,19 +51,25 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.getByRole('button', { name: 'End test call' }).click();
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await page.getByRole('link', { name: 'Open voice settings' }).click();
-  await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+  const how = page.getByRole('button', { name: 'How it works' });
+  await expect(page.getByRole('button', { name: 'Calls 0' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await how.click();
+  await expect(page).toHaveURL(/tab=how/);
+  const says = page.getByRole('region', { name: 'What it says' });
+  await expect(says.getByText('“Hello, welcome to the help desk.”')).toBeVisible();
   const agentDetails = '**/v1/voice-agents/*';
   await page.route(agentDetails, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh these voice settings')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh this phone agent')).toBeVisible();
   await page.unroute(agentDetails);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
-  await expect(
-    page.getByText('An operator can assign a phone number to this automation.'),
-  ).toBeVisible();
+  await expect(says).toBeVisible();
+  await expect(page.getByText('No number yet. An operator assigns one.')).toBeVisible();
 
   const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`
     select id, workspace_id from voice_agents where name = 'Help desk'`;
@@ -103,22 +109,28 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.getByRole('button', { name: 'Add web link' }).click();
   const link = page.getByRole('link', { name: /\/call\// });
   await expect(link).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
-  await expect(page.getByText(/uncertain/i).first()).toBeVisible();
-  await expect(page.getByText('1 action outcome to check')).toBeVisible();
-  const shots = process.env.RETAINER_SCREENSHOT_DIR;
-  if (shots) await page.screenshot({ path: `${shots}/voice-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
+  const shots = process.env.RETAINER_SCREENSHOT_DIR;
+  if (shots) await page.screenshot({ path: `${shots}/voice-agent-how.png`, fullPage: true });
+  // Each number is said once here, and once in the header.
+  await expect(page.getByText(number)).toHaveCount(2);
+  await expect(page.getByText('1 conversation in the last 30 days')).toBeVisible();
+  const chats = page.getByRole('button', { name: 'Conversations 1' });
+  await chats.click();
+  await expect(page.getByText('1 reply may not have arrived')).toBeVisible();
+  await expect(page.getByText('1 to check')).toBeVisible();
+  await expect(page.getByText('WhatsApp messages, 2 sent.')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/voice-agent-page.png`, fullPage: true });
   const conversations = '**/v1/customer-conversations?*';
-  const conversationRow = page.getByText('1 action outcome to check');
+  const conversationRow = page.getByText('1 to check');
   await page.route(conversations, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh conversations')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh the calls')).toBeVisible();
   await expect(conversationRow).toBeVisible();
   await page.unroute(conversations);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Couldn’t refresh conversations')).toHaveCount(0);
+  await expect(page.getByText('Couldn’t refresh the calls')).toHaveCount(0);
   await expect(conversationRow).toBeVisible();
 
   await page.goto(`${retainer.url}/app/automations`);
@@ -219,8 +231,8 @@ for (const role of ['user', 'writer'] as const) {
     await signIn(page, r.url, r.keys[role]);
     await page.setViewportSize({ width: 320, height: 760 });
     await page.goto(`${r.url}${draft.previewPath}`);
-    await expect(page.getByText('What a caller or sender can access')).toBeVisible();
-    const more = page.getByRole('button', { name: 'Show full instructions' });
+    await expect(page.getByText('What a caller can reach')).toBeVisible();
+    const more = page.getByRole('button', { name: 'Show all' });
     await more.press('Enter');
     await expect(page.getByRole('button', { name: 'Show less' })).toHaveAttribute(
       'aria-expanded',
@@ -228,7 +240,7 @@ for (const role of ['user', 'writer'] as const) {
     );
     await page.getByRole('button', { name: 'Show less' }).click();
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
-    const publish = page.getByRole('button', { name: 'Publish', exact: true });
+    const publish = page.getByRole('button', { name: 'Turn on', exact: true });
     const shots = process.env.RETAINER_SCREENSHOT_DIR;
     if (shots) await more.blur();
     if (role === 'writer') {
@@ -256,11 +268,9 @@ for (const role of ['user', 'writer'] as const) {
         r.keys[role],
       );
       await page.goto(`${r.url}${edit.previewPath}`);
-      await expect(
-        page.getByRole('button', { name: 'Publish changes', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toBeVisible();
       if (shots) await page.screenshot({ path: `${shots}/voice-edit-phone.png`, fullPage: true });
-      await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Apply changes', exact: true }).click();
       await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
       return;
     }
@@ -280,13 +290,15 @@ for (const role of ['user', 'writer'] as const) {
     await page.reload();
     await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Open voice settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+    await expect(page.getByText('No calls in the last 30 days')).toBeVisible();
+    // Pausing applies at once, and says how to take it back.
     await page.getByRole('button', { name: 'Pause answering', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: 'Pause answering?' })
-      .getByRole('button', { name: 'Pause answering' })
-      .click();
-    await page.getByRole('button', { name: 'Resume answering', exact: true }).click();
+    const paused = page.getByRole('region', { name: 'Not answering' });
+    await expect(paused.getByText(/wait until you resume/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Resume answering', exact: true })).toBeEnabled();
+    if (shots) await page.screenshot({ path: `${shots}/voice-paused-phone.png`, fullPage: true });
+    await paused.getByRole('button', { name: 'Undo' }).click();
+    await expect(paused).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pause answering', exact: true })).toBeEnabled();
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
@@ -333,7 +345,7 @@ test('a failed publish leaves the same review available for retry', async ({
     if (attempts.length === 1) return route.abort();
     await route.continue();
   });
-  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  const publish = page.getByRole('button', { name: 'Turn on', exact: true });
   await publish.click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText('Voice published')).toHaveCount(0);
@@ -362,7 +374,7 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   );
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}${draft.previewPath}`);
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
   const [agent] = await r.owner<{ id: string; workspace_id: string }[]>`
     select id, workspace_id from voice_agents where name = 'מרפאת השרון'`;
@@ -472,10 +484,15 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${r.url}/app/voice-agents/${agent.id}`);
   await expect(page.getByRole('link', { name: 'Open conversation' })).toBeVisible();
-  // Only the call without an event opens here. The other one opens its event.
-  await expect(open).toHaveCount(1);
+  await expect(page.getByText('Phone call, 1 minute.')).toBeVisible();
+  await expect(page.getByText('Phone call. The call failed.')).toBeVisible();
+  await expect(open).toHaveCount(2);
   expect(read).toHaveLength(0);
-  await open.click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'The call failed' })
+    .getByRole('button', { name: 'What the agent did' })
+    .click();
   await expect(steps.getByText('Handed off, no action ran')).toBeVisible();
   await expect(steps.getByText('6.2 s wait for a reply')).toBeVisible();
   await expect(page.getByText(finish.summary)).toBeVisible();
@@ -484,6 +501,8 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   if (shots) await page.screenshot({ path: `${shots}/voice-trace-list.png`, fullPage: true });
 
   await page.getByRole('link', { name: 'Open conversation' }).click();
+  // The list has one per call; the conversation's own page has one.
+  await expect(open).toHaveCount(1);
   await open.focus();
   await page.keyboard.press('Enter');
   await expect(steps.getByText('Handed off to the backend')).toBeVisible();

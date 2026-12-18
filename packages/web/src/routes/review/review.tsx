@@ -1,5 +1,5 @@
 import type { RetainerApiError } from '@retainer/sdk';
-import type { AssertionView, SchemaChange } from '@retainer/shared';
+import type { AssertionView, JobQuestion, SchemaChange } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronFirst,
@@ -205,7 +205,8 @@ export function ReviewPage() {
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     { search, setSearch } = useView();
-  const [answerStatus, setAnswerStatus] = useState('');
+  // Answered questions leave the server's list; they stay here, where each was, to be taken back.
+  const [answered, setAnswered] = useState<{ item: JobQuestion; at: number }[]>([]);
   const scroll = useRef<HTMLDivElement>(null);
   const jobsAvailable = session.jobsAvailable === true;
   const categories = reviewCategories(jobsAvailable);
@@ -397,7 +398,7 @@ export function ReviewPage() {
   function changeFilter(next: ReviewFilter) {
     scroll.current?.scrollTo({ top: 0 });
     setSelected([]);
-    setAnswerStatus('');
+    setAnswered([]);
     setActiveId(undefined);
     lastActive.current = null;
     setOutcomes([]);
@@ -437,14 +438,20 @@ export function ReviewPage() {
     (filter === 'schema'
       ? changes.isSuccess && changes.data.changes.length === 0
       : filter !== 'all' && review.isSuccess && (review.data[filter]?.length ?? 0) === 0);
-  const question = (item: Parameters<typeof AgentQuestionCard>[0]['item']) => (
+  const questions = [...(review.data?.jobQuestions ?? [])];
+  for (const { item, at } of answered)
+    if (!questions.some(({ id }) => id === item.id)) questions.splice(at, 0, item);
+  const question = (item: JobQuestion, at: number) => (
     <AgentQuestionCard
       key={item.id}
       item={item}
       writable={canWrite}
       onAnswered={() => {
-        const name = item.job?.name;
-        setAnswerStatus(name ? `Answered the question for ${name}.` : 'Answer sent.');
+        setAnswered((current) => [...current, { item, at }].sort((a, b) => a.at - b.at));
+        void refresh();
+      }}
+      onWithdrawn={() => {
+        setAnswered((current) => current.filter((entry) => entry.item.id !== item.id));
         void refresh();
       }}
     />
@@ -560,7 +567,7 @@ export function ReviewPage() {
             description="Go to the first page to see what still needs review."
           />
         ) : null}
-        {empty ? (
+        {empty && !questions.length ? (
           <Empty
             title={
               filter === 'all' || total === 0 ? "You're all caught up" : 'No items in this category'
@@ -797,13 +804,10 @@ export function ReviewPage() {
             </Stack>
           </ReviewGroup>
         ) : null}
-        <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
-          {answerStatus}
-        </p>
-        {jobsAvailable && show('jobQuestions') && review.data?.jobQuestions?.length ? (
+        {jobsAvailable && show('jobQuestions') && questions.length ? (
           <ReviewGroup category="jobQuestions">
             <Stack>
-              {review.data.jobQuestions.map(question)}
+              {questions.map(question)}
               {more('jobQuestions')}
             </Stack>
           </ReviewGroup>
@@ -818,6 +822,7 @@ export function ReviewPage() {
               setActiveId(undefined);
               lastActive.current = null;
               setSelected([]);
+              setAnswered([]);
               void setSearch({ tab: filter, cursor: page, assertion: undefined });
             }}
           />

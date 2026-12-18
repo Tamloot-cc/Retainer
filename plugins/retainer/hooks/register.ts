@@ -25,12 +25,7 @@ export const LATEST_MANIFEST =
   'https://raw.githubusercontent.com/Tamloot-cc/Retainer/main/plugins/retainer/.claude-plugin/plugin.json';
 
 export type ServerState =
-  | 'connected'
-  | 'pending'
-  | 'failed'
-  | 'needs-auth'
-  | 'disabled'
-  | undefined;
+  'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled' | undefined;
 
 /** The neon pink of Retainer's logo (packages/web/public/logo.svg). */
 export const BRAND_PINK = '#ff35bb';

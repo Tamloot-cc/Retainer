@@ -258,43 +258,28 @@ describe('ChatPage', () => {
     });
 
     await waitFor(() => expect(receipt).toHaveBeenCalledWith(planId, requestId, expect.anything()));
-    expect(await screen.findByText('Checking the job plan…')).toBeTruthy();
+    expect(await screen.findByText('Checking it…')).toBeTruthy();
     expect(prepare).not.toHaveBeenCalled();
     await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()), {
       timeout: 3000,
     });
     const submit = await screen.findByRole('button', { name: 'Start job' });
-    expect(screen.getByText('Works on', { selector: 'dt' }).nextElementSibling?.textContent).toBe(
-      'Dana Reed',
+    const card = within(screen.getByRole('region', { name: 'Dana follow-up' }));
+    expect(card.getByText('One-off job for', { exact: false }).textContent).toBe(
+      'One-off job for Dana Reed',
     );
-    expect(screen.getByText('Ada')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Dana follow-up' })).toBeTruthy();
-    expect(screen.getByText('Asks Dana to confirm Friday and stops when she does.')).toBeTruthy();
-    expect(screen.getByText('Follow up with Dana', { selector: 'dd' })).toBeTruthy();
-    // The Access list names the mailbox, so the account is not listed twice.
-    expect(screen.getByText(`${permissions} from ada@example.test`)).toBeTruthy();
-    expect(screen.queryByText('Connected accounts')).toBeNull();
-    expect(screen.getByText('Up to 1 email, 4 runs, 2 days')).toBeTruthy();
+    expect(
+      card.getByText('Runs once, now. Asks Dana to confirm Friday and stops when she does.'),
+    ).toBeTruthy();
+    const row = (term: string) =>
+      card.getByText(term, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(row('Contact')).toBe(input.contact);
+    expect(row('Message')).toBe(input.message);
+    expect(row('Uses')).toBe('Ada (ada@example.test)');
+    expect(row('Limits')).toMatch(/^Up to .+ over 2 days\.$/);
+    // The code and the raw permission stay behind Details.
+    expect(card.queryByText(permissions, { exact: false })).toBeNull();
     const user = userEvent.setup();
-    const inputSummary = screen.getByText('Starting inputs');
-    const codeSummary = screen.getByText('Plan code');
-    expect(inputSummary.closest('details')?.open).toBe(true);
-    expect(
-      within(inputSummary.closest('details') as HTMLElement).getByText('Contact'),
-    ).toBeTruthy();
-    expect(
-      within(inputSummary.closest('details') as HTMLElement).getByText(input.contact),
-    ).toBeTruthy();
-    expect(
-      within(inputSummary.closest('details') as HTMLElement).getByText(input.message),
-    ).toBeTruthy();
-    expect(inputSummary.closest('details')?.querySelector('pre')).toBeNull();
-    expect(codeSummary.closest('details')?.open).toBe(false);
-    expect(codeSummary.closest('details')?.querySelector('code')?.textContent).toBe(source);
-    await user.click(codeSummary);
-    expect(codeSummary.closest('details')?.open).toBe(true);
-    await user.click(codeSummary);
-    expect(codeSummary.closest('details')?.open).toBe(false);
     const reviewLink = (screen.getByRole('link', { name: 'Details' }) as HTMLAnchorElement).href;
     expect(new URL(reviewLink).searchParams.get('version')).toBe(start.expectedVersionId);
     expect(begin).not.toHaveBeenCalled();
@@ -307,6 +292,10 @@ describe('ChatPage', () => {
     expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
       '/jobs/job-1',
     );
+    const stop = vi.spyOn(api, 'stopJob').mockResolvedValue({} as never);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Stopped. Anything it already sent stays sent.')).toBeTruthy();
+    expect(stop).toHaveBeenCalledWith('job-1');
   });
 
   it('shows compiler diagnostics for the pinned invalid draft without preparing a Start', async () => {
@@ -321,9 +310,9 @@ describe('ChatPage', () => {
 
     show(<ChatPage />, { session: { jobsAvailable: true } });
 
-    expect(await screen.findByText('Checking the job plan…')).toBeTruthy();
+    expect(await screen.findByText('Checking it…')).toBeTruthy();
     expect(await screen.findByText(problem, {}, { timeout: 3000 })).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain('Ask the assistant to revise it.');
+    expect(screen.getByText('The check found a problem. Ask the agent to fix it.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toContain(
       `version=${versionId}`,
     );

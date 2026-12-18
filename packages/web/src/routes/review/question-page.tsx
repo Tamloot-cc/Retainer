@@ -3,7 +3,7 @@ import { useParams } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
-import { Loading, Notice, Page } from '../../ui/index.js';
+import { Loading, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
@@ -15,12 +15,12 @@ export function QuestionPage() {
   const query = useQuery({
     queryKey: [session.workspace.id, 'review', 'question', id, session.actor, session.scopes],
     queryFn: (context) => readWithStaleData(context, () => api.agentQuestion(id, context.signal)),
+    // An answered question is gone from the server; its strip stays until you leave.
+    enabled: answered !== id,
   });
   return (
-    <Page title="Review question" breadcrumbs={<AutomationBreadcrumbs current="Review question" />}>
-      {answered === id ? (
-        <Notice>Answer sent.</Notice>
-      ) : query.error ? (
+    <Page title="Question" breadcrumbs={<AutomationBreadcrumbs current="Question" />}>
+      {query.error && answered !== id ? (
         <QueryError
           error={query.error}
           title="Couldn’t load the question"
@@ -34,6 +34,7 @@ export function QuestionPage() {
           writable={canMutate(session)}
           inline
           onAnswered={() => setAnswered(id)}
+          onWithdrawn={() => setAnswered(undefined)}
         />
       ) : (
         <Loading>Loading the question…</Loading>

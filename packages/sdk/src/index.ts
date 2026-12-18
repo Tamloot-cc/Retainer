@@ -240,8 +240,7 @@ export type UpsertRecordsItem = Omit<UpsertInput, 'values'> & {
 export type { MoveEventsInput, MoveEventsResult };
 export type LogEventInput = EventInput & { bindings?: BindingWriteStamp };
 export type RecordActionInput =
-  | { kind: 'delete'; recordId: string }
-  | { kind: 'merge'; recordId: string; mergedId: string };
+  { kind: 'delete'; recordId: string } | { kind: 'merge'; recordId: string; mergedId: string };
 type ReviewedRecord = { id: string; label: string | null; updatedAt: string };
 export type RecordActionPreview = {
   record: ReviewedRecord;
@@ -306,6 +305,8 @@ export type VoicePublicationReview = {
 };
 export type VoiceAgentDetail = {
   agent: VoiceAgentItem;
+  /** Conversations with customers, without tests: all of them, and the last 30 days'. */
+  calls: { total: number; last30Days: number };
   phoneNumbers: string[];
   /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
   whatsappNumbers: string[];
@@ -315,6 +316,7 @@ export type VoiceAgentDetail = {
   versions: Array<{
     id: string;
     created_at?: string;
+    published_by?: Actor;
     note?: string | null;
     definition: import('@retainer/shared').VoiceAgentDefinition;
   }>;
@@ -377,13 +379,7 @@ export type CustomerPreviewReply = {
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
 };
 export type FeatureBuildAction =
-  | 'pin'
-  | 'save_view'
-  | 'update'
-  | 'save_as_new'
-  | 'propose'
-  | 'publish'
-  | 'request_access';
+  'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose' | 'publish' | 'request_access';
 export type FeatureBuildReceipt = {
   draftId: string;
   action: FeatureBuildAction;
@@ -436,8 +432,7 @@ export type PrepareBuildResult =
       };
     };
 export type VoicePublication =
-  | { state: 'awaiting_publication' | 'changed' }
-  | { state: 'published'; versionId: string };
+  { state: 'awaiting_publication' | 'changed' } | { state: 'published'; versionId: string };
 export type BuildStatus =
   | { status: 'pending' | 'expired' }
   | { status: 'kept'; receipt: FeatureBuildReceipt; voicePublication?: VoicePublication };
@@ -2211,6 +2206,10 @@ export class RetainerClient {
       input,
     );
   }
+  /** Declines a draft nobody has decided yet. What is live stays as it is. */
+  declineJobDraft(draftId: string) {
+    return this.post<void>(`/v1/job-drafts/${encodeURIComponent(draftId)}/decline`, {});
+  }
   decideJobDraftAccess(draftId: string, action: 'request' | 'decline') {
     return this.post<{ status: string }>(`/v1/job-drafts/${encodeURIComponent(draftId)}/access`, {
       action,
@@ -2370,6 +2369,13 @@ export class RetainerClient {
       signal,
     );
   }
+  /** Closes the review. Nothing starts. */
+  declineJobBulkReview(planId: string, reviewId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
+    );
+  }
   confirmJobBulkReview(planId: string, reviewId: string, approvalProof: string) {
     return this.post<JobBulkStartReceipt>(
       `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/confirm`,
@@ -2445,6 +2451,13 @@ export class RetainerClient {
       { text },
       undefined,
       idempotencyKey,
+    );
+  }
+  /** Takes back a note you sent, while the job has not read it. */
+  withdrawJobNote(jobId: string, receiptId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/jobs/${encodeURIComponent(jobId)}/deliveries/${encodeURIComponent(receiptId)}`,
     );
   }
   stopJob(jobId: string) {
@@ -2556,9 +2569,16 @@ export class RetainerClient {
     );
   }
   answerAgentQuestion(id: string, answer: { text?: string; option?: string }) {
-    return this.post<{ id: string; status: 'answered' }>(
+    return this.post<{ id: string; status: 'answered'; answerId: string }>(
       `/v1/review/requests/${encodeURIComponent(id)}/answer`,
       answer,
+    );
+  }
+  /** Takes back one answer, while the job has not read it. The question opens again. */
+  withdrawAgentAnswer(id: string, answerId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/review/requests/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}`,
     );
   }
   workspaceTimeZone(signal?: AbortSignal) {

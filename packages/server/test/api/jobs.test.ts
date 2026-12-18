@@ -254,6 +254,22 @@ it('exposes Jobs plan controls and browser-held bulk approval through REST and t
     receipt,
   );
   expect(await (await req(reviewPath)).json()).toMatchObject({ status: 'confirmed', receipt });
+  await expect(client.declineJobBulkReview(plan.id, link.reviewId)).rejects.toMatchObject({
+    status: 409,
+  });
+
+  const second = (await (
+    await req(`${path}/jobs/bulk-reviews`, input)
+  ).json()) as JobBulkReviewLink;
+  const started = await db.owner`select id from jobs where plan_id=${plan.id}`;
+  await client.declineJobBulkReview(plan.id, second.reviewId);
+  await client.declineJobBulkReview(plan.id, second.reviewId);
+  expect(await client.jobBulkReview(plan.id, second.reviewId)).toMatchObject({ status: 'expired' });
+  const refused = await req(`${path}/jobs/bulk-reviews/${second.reviewId}/confirm`, {
+    approvalProof: summary.approvalProof,
+  });
+  expect(refused.status).toBe(410);
+  expect(await db.owner`select id from jobs where plan_id=${plan.id}`).toHaveLength(started.length);
 });
 
 async function setup() {

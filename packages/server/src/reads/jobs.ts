@@ -88,6 +88,8 @@ export type JobVersionProjection = {
   approved_by?: Actor | null;
   note?: string | null;
   withdrawn_at: Date | null;
+  created_at: Date;
+  created_by: Actor;
 };
 type JobRow = {
   id: string;
@@ -265,6 +267,8 @@ export function presentJobVersion(
     approvedAt: row.approved_at?.toISOString() ?? null,
     ...(row.approved_by !== undefined ? { approvedBy: row.approved_by?.name ?? null } : {}),
     withdrawnAt: row.withdrawn_at?.toISOString() ?? null,
+    createdAt: row.created_at.toISOString(),
+    createdBy: { type: row.created_by.type, name: row.created_by.name ?? null },
     ...(triggerMember
       ? {
           consent: {
@@ -539,7 +543,7 @@ export class JobReads {
         case when ${canReviewCode}
           or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
-        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.approved_by,v.note,v.withdrawn_at,m.user_name as member_name,
+        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.approved_by,v.note,v.withdrawn_at,v.created_at,v.created_by,m.user_name as member_name,
         accounts.accounts,case when ${canReview} or d.member_id=${consentingViewer}
           or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer} then d.id end as draft_id
         from job_plan_versions v

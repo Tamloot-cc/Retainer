@@ -17,11 +17,12 @@ import {
   retireAutomationPlan,
 } from '../jobs/automation-controls.js';
 import { routingWork } from '../jobs/edit-routing.js';
+import { planTarget } from '../jobs/plan-target.js';
 import { inspectJobPlanPurge } from '../jobs/purge.js';
 import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { voiceControlImpact } from '../voice-agents/automation-controls.js';
 import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
-import { planDefinition, planTarget } from './targets.js';
+import { planDefinition } from './targets.js';
 
 type Scope = Pick<AutomationChangeInput, 'action' | 'component' | 'target'>;
 type Identity = { userId: string; role: string; caller?: import('../caller.js').Caller };

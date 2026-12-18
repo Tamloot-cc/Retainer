@@ -541,7 +541,7 @@ export function Page({
                 </>
               ) : null}
               {icon}
-              {fill || titleInHeader ? (
+              {fill || (titleInHeader && !breadcrumbs) ? (
                 <h1
                   className={
                     titleInHeader ? 'truncate text-base font-semibold' : 'truncate font-medium'

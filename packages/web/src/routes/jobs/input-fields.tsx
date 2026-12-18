@@ -62,6 +62,20 @@ export function fieldLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+function inputText(value: unknown) {
+  if (value === null) return 'No value';
+  if (typeof value === 'string') return value || 'Empty text';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
+}
+
+/** The inputs a job starts with, each in words under its own name. */
+export const inputRows = (input: Record<string, unknown> | undefined) =>
+  Object.entries(input ?? {}).map(([key, value]) => ({
+    label: fieldLabel(key),
+    value: inputText(value),
+  }));
+
 function readValue(key: string, field: InputSchema, value: string): unknown {
   switch (field.type) {
     case 'boolean':

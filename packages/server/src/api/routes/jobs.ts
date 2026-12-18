@@ -101,6 +101,7 @@ export interface JobsApi {
     id: string,
     input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined },
   ): Promise<{ versionId: string }>;
+  declineDraft(caller: Caller, draftId: string): Promise<void>;
   decideDraftAccess(
     caller: Caller,
     id: string,
@@ -184,6 +185,7 @@ export interface JobsApi {
     input: JobBulkPrepareInput,
   ): Promise<JobBulkReviewLink>;
   getBulkStartReview(caller: Caller, planId: string, id: string): Promise<JobBulkReview>;
+  declineBulkStartReview(caller: Caller, planId: string, id: string): Promise<void>;
   confirmBulkStartReview(
     caller: Caller,
     planId: string,
@@ -224,7 +226,9 @@ export interface JobsApi {
     caller: Caller,
     questionId: string,
     answer: z.infer<typeof jobAnswerSchema>,
-  ): Promise<unknown>;
+  ): Promise<{ id: string }>;
+  withdrawAnswer(caller: Caller, questionId: string, receiptId: string): Promise<void>;
+  withdrawNote(caller: Caller, jobId: string, receiptId: string): Promise<void>;
   retryAction(
     caller: Caller,
     jobId: string,
@@ -239,8 +243,12 @@ export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const caller = c.get('caller');
     const id = idParam(c);
     const input = await readBody(c, jobAnswerSchema, maxDeliveryBody);
-    await jobs.answer(caller, id, input);
-    return c.json({ id, status: 'answered' as const });
+    const receipt = await jobs.answer(caller, id, input);
+    return c.json({ id, status: 'answered' as const, answerId: receipt.id });
+  });
+  app.delete('/review/requests/:id/answers/:answerId', requireScope('write'), async (c) => {
+    await jobs.withdrawAnswer(c.get('caller'), idParam(c), idParam(c, 'answerId'));
+    return c.body(null, 204);
   });
 }
 
@@ -349,6 +357,11 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       maxDeliveryBody,
     );
     return c.json(await jobs.publishDraft(c.get('caller'), idParam(c, 'draftId'), input));
+  });
+  app.post('/job-drafts/:draftId/decline', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    await jobs.declineDraft(c.get('caller'), idParam(c, 'draftId'));
+    return c.body(null, 204);
   });
   app.post('/job-drafts/:draftId/access', requireScope('write'), async (c) => {
     const { action } = await readBody(
@@ -526,6 +539,14 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       await jobs.getBulkStartReview(c.get('caller'), idParam(c, 'planId'), idParam(c, 'reviewId')),
     );
   });
+  app.delete('/job-plans/:planId/jobs/bulk-reviews/:reviewId', requireScope('write'), async (c) => {
+    await jobs.declineBulkStartReview(
+      c.get('caller'),
+      idParam(c, 'planId'),
+      idParam(c, 'reviewId'),
+    );
+    return c.body(null, 204);
+  });
   app.post(
     '/job-plans/:planId/jobs/bulk-reviews/:reviewId/start',
     requireScope('write'),
@@ -600,6 +621,10 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const key = requestKey(c);
     const { text } = await readBody(c, jobNoteInput, maxDeliveryBody);
     return c.json(await jobs.deliver(c.get('caller'), idParam(c, 'jobId'), text, key), 202);
+  });
+  app.delete('/jobs/:jobId/deliveries/:receiptId', requireScope('write'), async (c) => {
+    await jobs.withdrawNote(c.get('caller'), idParam(c, 'jobId'), idParam(c, 'receiptId'));
+    return c.body(null, 204);
   });
   app.post('/jobs/:jobId/stop', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);

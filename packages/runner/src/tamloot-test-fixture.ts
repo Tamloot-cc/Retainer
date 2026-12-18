@@ -33,14 +33,7 @@ export type Fault =
   /** Processes after `release` resolves. */
   | { kind: 'hold'; release: Promise<void> };
 export type Route =
-  | 'token'
-  | 'me'
-  | 'head'
-  | 'changes'
-  | 'sessions'
-  | 'session'
-  | 'tasks'
-  | 'access';
+  'token' | 'me' | 'head' | 'changes' | 'sessions' | 'session' | 'tasks' | 'access';
 type Session = {
   id: string;
   user: string;

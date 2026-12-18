@@ -1257,10 +1257,7 @@ export type ExtensionInstallation = {
   bindingsRevision?: number;
 };
 export type ExtensionUpgradeHoldReason =
-  | 'input_required'
-  | 'upgrade_conflict'
-  | 'downgraded'
-  | 'ai_review_required';
+  'input_required' | 'upgrade_conflict' | 'downgraded' | 'ai_review_required';
 export type ExtensionAvailableUpgrade = {
   version: string;
   digest: string;

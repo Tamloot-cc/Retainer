@@ -122,14 +122,14 @@ test('reviews the sender and template and shows delivery on the job and event', 
   };
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
   await expect(
-    page.getByText('Send WhatsApp messages from +12025550137 (Clinic reception)').first(),
+    page.getByText(/Sends WhatsApp messages from \+12025550137 \(Clinic reception\)/).first(),
   ).toBeVisible();
   await expect(page.getByText('הפגישה שלך נקבעה ליום {{1}}.').first()).toBeVisible();
   await expect(page.getByText(/https:\/\/clinic.example\/visit\/\{\{2\}\}/).first()).toBeVisible();
-  await expect(page.getByText(/3 WhatsApp messages/)).toBeVisible();
+  await expect(page.getByText(/up to 3 WhatsApp messages/).first()).toBeVisible();
   await capture('template-approval');
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Published', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByText('On since just now.')).toBeVisible();
 
   const { jobId } = await request<JobStartReceipt>(
     `/v1/job-plans/${draft.planId}/jobs`,
@@ -161,7 +161,8 @@ test('reviews the sender and template and shows delivery on the job and event', 
       ${sql.json({ status: 'failed', eventId, reason: 'twilio_63016' })})`;
   await sql`update jobs set state='waiting',runs_started=1,send_count=1,next_run_at=null where id=${jobId}`;
   await page.goto(`${accounts.url}/app/w/clinic-wa/jobs/${jobId}`);
-  await expect(page.getByText('Send a WhatsApp template')).toBeVisible();
+  await expect(page.getByText('Sent a WhatsApp message · It wasn’t delivered')).toBeVisible();
+  await page.getByText('What the agent did', { exact: true }).click();
   await expect(page.getByText('Delivery failed (Twilio 63016)')).toBeVisible();
   await capture('job-delivery');
   await page.getByRole('link', { name: 'Open message' }).click();
