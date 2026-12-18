@@ -1,15 +1,30 @@
-import type { SchemaDescription } from '@retainer/shared';
+import type { JobGrantCeiling, JobPlanVersion, SchemaDescription } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import {
   actionErrorText,
   actionText,
+  calendarText,
+  continuesText,
+  dayText,
+  endedJobText,
+  focusWords,
+  inputQuestions,
   jobObjects,
   limitsText,
+  liveJobText,
+  messageLines,
+  perJobLimitsText,
+  planFacts,
+  planFocus,
+  recordsText,
   reenterText,
   rulesText,
   scheduleText,
   sendNoun,
+  stopEarlyText,
   triggerText,
+  versionChangeText,
+  versionLine,
   wokeText,
 } from './plain.js';
 
@@ -296,5 +311,215 @@ describe('runs and actions in words', () => {
     expect(actionErrorText('stop_rule')).toBe('Not sent: the record matches the stop rule');
     expect(actionErrorText('provider_500')).toBe('It failed');
     expect(actionErrorText(null)).toBeNull();
+  });
+});
+
+describe('the one-automation page in words', () => {
+  const patients = focusWords(objects, PATIENT);
+  const now = new Date('2026-12-18T10:00:00Z');
+  const version = {
+    id: 'v1',
+    planId: 'plan',
+    number: 11,
+    name: 'Follow-up after a visit',
+    description: null,
+    goal: 'Look after each patient until treatment is booked.',
+    completionCriteria: 'Treatment is booked.',
+    inputSchema: {},
+    grantCeiling: { records: [], tools: [], model: false },
+    limits: { maxRuns: 150, maxDays: 180, maxSends: 40, runSeconds: 600 },
+    rules: { sendGapHours: 72 },
+    intentSteps: {},
+    validation: { status: 'valid' as const },
+    permissions: [],
+    access: [],
+    approvalDigest: 'd',
+    approvedAt: '2026-12-17T13:53:14Z',
+    approvedBy: 'Maya Chen',
+    withdrawnAt: null,
+  } satisfies JobPlanVersion;
+
+  it('finds the object a plan works on: record action, trigger focus, then stop rule', () => {
+    const sweep = {
+      kind: 'schedule',
+      cron: '0 9 * * *',
+      records: { objectTypeId: TASK, focusField: 'f4', reenter: 'never' },
+    } as const;
+    expect(planFocus(undefined, [{ source: sweep }], objects)).toBe(PATIENT);
+    expect(
+      planFocus(
+        { rules: { stopWhen: { objectTypeId: PATIENT, filter: {} } } },
+        [{ source: { kind: 'record_event', objectTypeId: EMAIL } }],
+        objects,
+      ),
+    ).toBe(PATIENT);
+    expect(planFocus({ recordAction: { objectTypeId: TASK, label: 'x' } }, [], objects)).toBe(TASK);
+    expect(focusWords(objects, undefined)).toEqual({
+      one: 'record',
+      many: 'records',
+      title: 'Records',
+    });
+    expect(patients).toEqual({ one: 'patient', many: 'patients', title: 'Patients' });
+  });
+
+  it('says the days around today in words, in a time zone', () => {
+    const zone = 'Asia/Jerusalem';
+    expect(dayText('2026-12-18T22:30:00Z', now, zone)).toBe('tomorrow');
+    expect(dayText('2026-12-18T07:00:00Z', now, zone)).toBe('today');
+    expect(dayText('2026-12-17T07:00:00Z', now, zone)).toBe('yesterday');
+    expect(dayText('2026-12-03T07:00:00Z', now, zone)).toBe('Dec 3');
+    expect(dayText('2025-12-03T07:00:00Z', now, zone)).toBe('Dec 3, 2025');
+  });
+
+  it('gives an active plan its last send and a paused one what it holds', () => {
+    const stats = {
+      live: { running: 0, waiting: 3, needs_you: 0, stuck: 1 },
+      sendsLast30Days: 8,
+      lastSendAt: '2026-12-18T07:12:00Z',
+    };
+    const base = { stats, focus: patients, now, timeZone: 'UTC' };
+    expect(planFacts({ ...base, status: 'active', noun: 'email' })).toEqual([
+      'Last email today at 7:12 AM',
+      '8 emails in the last 30 days',
+    ]);
+    expect(planFacts({ ...base, status: 'paused', noun: 'email' })).toEqual([
+      'No emails go out',
+      '4 patients on hold',
+    ]);
+    expect(
+      planFacts({
+        ...base,
+        status: 'active',
+        noun: 'message or call',
+        stats: { ...stats, sendsLast30Days: 0, lastSendAt: '2026-11-02T07:12:00Z' },
+      }),
+    ).toEqual(['Last message or call Nov 2', 'No messages or calls in the last 30 days']);
+    expect(planFacts({ ...base, status: 'active', noun: null })).toEqual([
+      '4 patients in progress',
+    ]);
+    expect(planFacts({ ...base, status: 'active', noun: 'email', stats: undefined })).toEqual([]);
+  });
+
+  it('says what a waiting version changes, at most two things, and whom it applies to', () => {
+    const words = { noun: 'message', focus: patients, live: 4 };
+    expect(versionChangeText(version, { ...version, rules: { sendGapHours: 96 } }, words)).toBe(
+      'Waits 4 days between messages instead of 3 days. Applies to 4 patients in progress.',
+    );
+    expect(
+      versionChangeText(
+        version,
+        {
+          ...version,
+          goal: 'New',
+          completionCriteria: 'New',
+          limits: { ...version.limits, maxSends: 50 },
+        },
+        { ...words, live: 0 },
+      ),
+    ).toBe(
+      'Allows up to 50 messages per patient instead of 40. Changes when it is done. And 1 more change.',
+    );
+    expect(versionChangeText(version, { ...version }, { ...words, live: 1 })).toBe(
+      'Changes how it works. Applies to 1 patient in progress.',
+    );
+  });
+
+  it('reads what a plan asks for each record from its input schema', () => {
+    expect(
+      inputQuestions({
+        type: 'object',
+        properties: {
+          guidance: { type: 'string', description: 'anything to keep in mind' },
+          whatsAppConsent: { type: 'boolean' },
+          checkIn: { type: 'string', title: 'A check-in date' },
+        },
+      }),
+    ).toEqual(['Anything to keep in mind', 'Whats app consent', 'A check-in date']);
+    expect(inputQuestions({})).toEqual([]);
+    expect(inputQuestions(null)).toEqual([]);
+  });
+
+  it('says what a plan can do: messages, calendar, records, limits and its stop rule', () => {
+    const tool = (operation: string, effectClass: 'send' | 'write' = 'send') =>
+      ({ operation, effectClass }) as JobGrantCeiling['tools'][number];
+    const grant: JobGrantCeiling = {
+      records: [
+        { operation: 'records.get', objectTypeId: PATIENT },
+        { operation: 'records.query', objectTypeId: TASK },
+        { operation: 'records.patch', objectTypeId: PATIENT },
+        { operation: 'records.remember', objectTypeId: PATIENT },
+      ],
+      tools: [
+        tool('inbox_send_email'),
+        tool('google_calendar_create_event'),
+        tool('google_calendar_update_event'),
+      ],
+      model: true,
+      fence: { family: ['parent'] },
+      messages: { numberId: 'n', templates: ['a', 'b'] },
+    };
+    expect(
+      messageLines(grant, [{ operation: 'inbox_send_email', label: 'sends email from the inbox' }]),
+    ).toEqual(['Sends email from the inbox', 'Sends 2 approved WhatsApp templates']);
+    expect(messageLines({ tools: [] })).toEqual([]);
+    expect(calendarText(grant, 'Maya Chen')).toBe(
+      'Books and moves appointments in Maya Chen’s calendar',
+    );
+    expect(calendarText({ tools: [], calendar: true }, undefined)).toBe(
+      'Checks free and busy times in the calendar',
+    );
+    expect(calendarText({ tools: [] }, undefined)).toBeNull();
+    expect(recordsText(grant, objects, patients)).toBe(
+      'Reads patients and tasks. Updates patients, and saves facts. Only the patient and their family.',
+    );
+    expect(perJobLimitsText(version.limits, version.rules, 'message', patients)).toBe(
+      'Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes. At least 3 days between messages it starts itself.',
+    );
+    expect(
+      stopEarlyText({ stopWhen: { objectTypeId: PATIENT, filter: { f2: 'consulted' } } }, objects),
+    ).toBe('Stops early if the patient matches: Status is Consulted');
+    expect(stopEarlyText(undefined, objects)).toBeNull();
+    expect(versionLine(version, now, 'UTC')).toBe('Version 11, approved yesterday by Maya Chen');
+    expect(versionLine({ ...version, approvedBy: null, approvedAt: null }, now)).toBe(
+      'Version 11, not approved yet',
+    );
+  });
+
+  it('says why each job waits, when it continues and how it ended', () => {
+    const timer = { at: '2026-12-19T09:00:00Z', reason: 'No answer to the first reminder' };
+    const live = { state: 'waiting' as const, stateReason: null, timer };
+    expect(liveJobText(live, true)).toBe('No answer to the first reminder');
+    expect(continuesText(live, true, now, 'UTC')).toBe('Continues tomorrow');
+    expect(continuesText(live, false, now, 'UTC')).toBeNull();
+    const stuck = { state: 'stuck' as const, stateReason: 'run_failed', timer };
+    expect(liveJobText(stuck, true)).toBe(
+      'Two runs failed in a row. Retry once the cause is fixed.',
+    );
+    expect(liveJobText(stuck, false)).toBe('Two runs failed in a row.');
+    expect(continuesText(stuck, true, now)).toBeNull();
+    expect(
+      endedJobText(
+        {
+          state: 'done',
+          stateReason: null,
+          outcome: 'All tasks are done',
+          endedAt: now.toISOString(),
+        },
+        now,
+        'UTC',
+      ),
+    ).toEqual({ reason: 'All tasks are done', when: 'Finished today' });
+    expect(
+      endedJobText(
+        {
+          state: 'stopped',
+          stateReason: 'stop_rule',
+          outcome: null,
+          endedAt: '2026-12-03T10:00:00Z',
+        },
+        now,
+        'UTC',
+      ),
+    ).toEqual({ reason: 'Matched a rule that stops the automation', when: 'Stopped Dec 3' });
   });
 });

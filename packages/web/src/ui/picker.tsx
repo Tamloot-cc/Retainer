@@ -281,6 +281,8 @@ type SelectMenuProps = {
   onOpenChange?: (open: boolean) => void;
   /** Shown on the button when the value isn't among `options`. */
   fallback?: ReactNode;
+  /** Shown before the value on the button only, such as "Status:"; the label already names it. */
+  prefix?: ReactNode;
 } & (
   | { multiple?: false; value: string | null; onChange: (value: string) => void }
   | { multiple: true; value: readonly string[]; onChange: (value: string[]) => void }
@@ -306,6 +308,7 @@ export function SelectMenu(props: SelectMenuProps) {
     searching,
     onOpenChange,
     fallback,
+    prefix,
   } = props;
   const id = useId();
   const [open, setOpenState] = useState(false);
@@ -364,6 +367,7 @@ export function SelectMenu(props: SelectMenuProps) {
           )}
         >
           {triggerIcon}
+          {prefix ? <span className="shrink-0 text-muted-foreground">{prefix}</span> : null}
           <span id={`${id}-value`} className="flex min-w-0 flex-1 items-center truncate">
             {shown}
           </span>

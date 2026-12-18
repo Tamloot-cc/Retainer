@@ -8,19 +8,36 @@ import {
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Archive, Ellipsis, Pause, Play, Trash2 } from 'lucide-react';
+import { Ellipsis, Pause, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { JobAccess } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
-import { PlanStatusBadge } from './state.js';
+import { countFocus, type FocusWords } from './plain.js';
 
-export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
+/**
+ * The plan page's controls beside its title: Run now where a plain schedule
+ * allows it, Pause or Resume at a fixed width so nothing moves when it toggles,
+ * and the ⋯ menu. `feedback` is what they report, for the page body.
+ */
+export function usePlanControls({
+  plan,
+  live,
+  focus,
+  onDryRun,
+  onPastVersions,
+}: {
+  plan: JobPlanDetail;
+  live: number;
+  focus: FocusWords;
+  onDryRun?: () => void;
+  onPastVersions?: () => void;
+}) {
   const { session, accounts } = useWorkspace();
   const editable = plan.canEdit === true && canMutate(session);
   const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
@@ -44,7 +61,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
     },
     onSuccess: ({ requestId }) => setReviewId(requestId),
   });
-  const [selection, setSelection] = useState<'discard' | 'archive'>();
+  const [selection, setSelection] = useState<'discard' | 'archive' | 'stop'>();
   const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
     mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
@@ -63,8 +80,15 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
     editable &&
     plan.status !== 'archived' &&
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
+  const canStop =
+    plan.kind === 'shared' &&
+    canMutate(session, 'admin') &&
+    !!plan.activeVersionId &&
+    plan.status !== 'archived' &&
+    live > 0;
   const paused = control && plan.status === 'paused';
   const active = control && plan.status === 'active';
+  const stopLabel = `Stop all ${countFocus(focus, live)}`;
   const confirmation: Confirmation | undefined =
     selection === 'discard' && paused
       ? {
@@ -86,80 +110,95 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
               await client.invalidateQueries({ queryKey });
             },
           }
-        : undefined;
+        : selection === 'stop' && canStop && plan.activeVersionId
+          ? {
+              label: stopLabel,
+              description: `All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
+              decide: async () => {
+                const result = await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '');
+                setMessage(`${countFocus(focus, result.affectedJobs)} stopped`);
+                await Promise.all([
+                  client.invalidateQueries({ queryKey }),
+                  // Stopping a job closes its open questions.
+                  client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] }),
+                ]);
+              },
+            }
+          : undefined;
   if (selection && !confirmation) setSelection(undefined);
+  const toggle = (pause: boolean) => {
+    if (!version) return;
+    if (accounts) review.mutate(pause ? 'pause' : 'resume');
+    else setActive.mutate({ versionId: version.id, pause });
+  };
+  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || canArchive;
 
-  return (
-    <div className="space-y-3">
-      <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
-        <legend className="sr-only">Plan actions</legend>
-        <div className="me-auto">
-          <PlanStatusBadge plan={plan} />
-        </div>
-        {paused ? (
-          <Button
-            variant="primary"
-            touch
-            disabled={setActive.isPending || review.isPending}
-            onClick={() =>
-              accounts
-                ? review.mutate('resume')
-                : setActive.mutate({ versionId: version.id, pause: false })
-            }
-          >
-            <Play size={15} aria-hidden />
-            {followUp ? automationCopy().resumeFollowUp : 'Resume'}
-          </Button>
-        ) : null}
-        {active &&
-        plan.triggers.some(
-          ({ source, status }) =>
-            source.kind === 'schedule' && !source.records && status === 'enabled',
-        ) ? (
-          <RunSchedule key={version.id} version={version} />
-        ) : null}
-        {active && (
-          <Button
-            touch
-            disabled={setActive.isPending || review.isPending}
-            onClick={() =>
-              accounts
-                ? review.mutate('pause')
-                : setActive.mutate({ versionId: version.id, pause: true })
-            }
-          >
-            <Pause size={15} aria-hidden />
-            {followUp ? automationCopy().pauseFollowUp : 'Pause'}
-          </Button>
-        )}
-        {paused || canArchive ? (
-          <Menu
-            label="More plan actions"
-            align="end"
-            trigger={
-              <Button ref={menu} size="icon" variant="ghost" aria-label="More plan actions" touch>
-                <Ellipsis size={18} aria-hidden />
-              </Button>
-            }
-          >
-            {paused ? (
-              <MenuAction destructive onSelect={() => setSelection('discard')}>
-                <Trash2 size={15} aria-hidden />
-                Discard held work…
-              </MenuAction>
-            ) : null}
-            {canArchive ? (
-              <MenuAction
-                destructive
-                onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
-              >
-                <Archive size={15} aria-hidden />
-                Archive plan…
-              </MenuAction>
-            ) : null}
-          </Menu>
-        ) : null}
-      </fieldset>
+  const controls = (
+    <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+      <legend className="sr-only">Plan actions</legend>
+      {active &&
+      plan.triggers.some(
+        ({ source, status }) =>
+          source.kind === 'schedule' && !source.records && status === 'enabled',
+      ) ? (
+        <RunSchedule key={version.id} version={version} />
+      ) : null}
+      {paused || active ? (
+        <Button
+          touch
+          className="min-w-[6.5rem]"
+          disabled={setActive.isPending || review.isPending}
+          onClick={() => toggle(!!active)}
+        >
+          {active ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
+          {active
+            ? followUp
+              ? automationCopy().pauseFollowUp
+              : 'Pause'
+            : followUp
+              ? automationCopy().resumeFollowUp
+              : 'Resume'}
+        </Button>
+      ) : null}
+      {hasMenu ? (
+        <Menu
+          label="More plan actions"
+          align="end"
+          trigger={
+            <Button ref={menu} size="icon" variant="ghost" aria-label="More plan actions" touch>
+              <Ellipsis size={18} aria-hidden />
+            </Button>
+          }
+        >
+          {onDryRun ? <MenuAction onSelect={onDryRun}>Dry run</MenuAction> : null}
+          {onPastVersions ? <MenuAction onSelect={onPastVersions}>Past versions</MenuAction> : null}
+          {(onDryRun || onPastVersions) && (canStop || paused || canArchive) ? (
+            <MenuSeparator />
+          ) : null}
+          {canStop ? (
+            <MenuAction destructive onSelect={() => setSelection('stop')}>
+              {stopLabel}…
+            </MenuAction>
+          ) : null}
+          {paused ? (
+            <MenuAction destructive onSelect={() => setSelection('discard')}>
+              Discard held work…
+            </MenuAction>
+          ) : null}
+          {canArchive ? (
+            <MenuAction
+              destructive
+              onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
+            >
+              Archive…
+            </MenuAction>
+          ) : null}
+        </Menu>
+      ) : null}
+    </fieldset>
+  );
+  const feedback = (
+    <>
       {confirmation ? (
         <PlanConfirmationDialog
           {...confirmation}
@@ -171,8 +210,9 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
       {review.error && <Notice error>{review.error.message}</Notice>}
       {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
-    </div>
+    </>
   );
+  return { controls, feedback };
 }
 
 function heldResult(result: JobHeldResult): string {

@@ -428,10 +428,13 @@ export function Page({
   apiName,
   description,
   actions,
+  titleActions,
   layout = 'default',
   children,
 }: {
   breadcrumbs?: ReactNode;
+  /** Controls beside the title in the page body, such as Pause and a menu. */
+  titleActions?: ReactNode;
   dir?: 'ltr' | 'rtl';
   lang?: string;
   eyebrow?: string;
@@ -563,7 +566,7 @@ export function Page({
           {(!titleInHeader || description || avatar) && (
             <div className="flex min-w-0 items-start gap-3">
               {avatar}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {!titleInHeader && (
                   <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
                     {title}
@@ -573,6 +576,9 @@ export function Page({
                   <p className="mt-1 max-w-2xl text-sm text-secondary-foreground">{description}</p>
                 ) : null}
               </div>
+              {titleActions ? (
+                <div className="flex shrink-0 items-center gap-1">{titleActions}</div>
+              ) : null}
             </div>
           )}
           {children}

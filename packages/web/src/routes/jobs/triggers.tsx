@@ -77,7 +77,34 @@ export function TriggerMatches({
   );
 }
 
-const statusWords = { enabled: 'On', disabled: 'Off', blocked: 'Blocked' } as const;
+/** Turns off one of a plan's triggers; in accounts mode it prepares a change to review. */
+export function useDisableTrigger(planId: string) {
+  const { session, accounts } = useWorkspace();
+  const [reviewId, setReviewId] = useState<string>();
+  const client = useQueryClient();
+  const disable = useMutation({
+    mutationFn: async (triggerId: string) => {
+      if (!accounts) {
+        await api.disableJobTrigger(planId, triggerId);
+        return;
+      }
+      const target = { kind: 'plan', id: planId } as const;
+      const detail = await api.getAutomation(target);
+      const review = await api.requestAutomationChange({
+        target,
+        action: 'disable',
+        component: { kind: 'rule', triggerId },
+        expectedRevision: detail.revision,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setReviewId(review.requestId);
+    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+  });
+  return { disable, reviewId };
+}
+
+export const statusWords = { enabled: 'On', disabled: 'Off', blocked: 'Blocked' } as const;
 
 const skippedCallText: Record<string, string> = {
   authority_unavailable: 'The acting member or an approved account was unavailable.',
@@ -103,29 +130,9 @@ export function JobTriggers({
   triggers: JobTrigger[];
   title?: string;
 }) {
-  const { session, accounts } = useWorkspace();
-  const [reviewId, setReviewId] = useState<string>();
-  const client = useQueryClient();
+  const { session } = useWorkspace();
   const { objects } = useJobWords();
-  const disable = useMutation({
-    mutationFn: async (triggerId: string) => {
-      if (!accounts) {
-        await api.disableJobTrigger(planId, triggerId);
-        return;
-      }
-      const target = { kind: 'plan', id: planId } as const;
-      const detail = await api.getAutomation(target);
-      const review = await api.requestAutomationChange({
-        target,
-        action: 'disable',
-        component: { kind: 'rule', triggerId },
-        expectedRevision: detail.revision,
-        idempotencyKey: crypto.randomUUID(),
-      });
-      setReviewId(review.requestId);
-    },
-    onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-  });
+  const { disable, reviewId } = useDisableTrigger(planId);
   return (
     <section className="space-y-2" aria-label={title}>
       <h2 className="font-semibold">{title}</h2>

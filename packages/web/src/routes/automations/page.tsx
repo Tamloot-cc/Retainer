@@ -4,44 +4,30 @@ import type {
   AutomationReview,
   AutomationWorkspaceSetup,
 } from '@retainer/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  ChevronRight,
-  CircleHelp,
-  FilePenLine,
-  ListFilter,
-  Phone,
-  Search,
-  Workflow,
-} from 'lucide-react';
+import { Phone, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { api, useWorkspace } from '../../api/client.js';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import { Badge, Empty, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { Badge, Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
 import { SelectMenu } from '../../ui/picker.js';
 import { NewAutomation } from '../agent/automation.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
+import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
 import { automationCopy, automationLanguage } from './copy.js';
 import type { AutomationsSearch } from './search.js';
 import { AutomationSetup } from './setup.js';
 
-const tabs = ['active', 'attention', 'completed'] as const;
-const secondaryFilters = ['paused', 'archived', 'off'] as const;
-const rowLink =
-  'flex min-h-11 min-w-0 items-start gap-3 rounded-lg px-3 py-3.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:items-center sm:px-4';
-const rowChevron = 'mt-2.5 shrink-0 text-muted-foreground sm:mt-0 rtl:rotate-180';
-const rowAction =
-  'inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-2 rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring';
-
-function RowIcon({ icon: Icon }: { icon: typeof Phone }) {
-  return (
-    <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-      <Icon size={17} aria-hidden />
-    </span>
-  );
-}
+const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as const;
+/** Groups shown before "Show N more". */
+const FIRST_GROUPS = 4;
+const actionClass =
+  'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
+const nameLink =
+  'rounded-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
+const columns = 'md:grid md:grid-cols-[minmax(0,1fr)_96px_88px_136px] md:gap-x-4';
 
 export function AutomationsPage() {
   const copy = automationCopy();
@@ -53,8 +39,8 @@ export function AutomationsPage() {
   const lastQuery = useRef(search.q);
   const restoreItem = useLocation({ select: ({ state }) => state?.automationItem });
   const restored = useRef(false);
-  const filter = search.filter ?? 'active';
-  const secondary = secondaryFilters.find((value) => value === filter);
+  // Needs attention has its own section now, so its old URL opens the list of active ones.
+  const filter = statusFilters.find((value) => value === search.filter) ?? 'active';
   useEffect(() => {
     // URL changes made by the input must not overwrite newer text or trailing spaces.
     if (search.q === lastQuery.current) return;
@@ -75,15 +61,22 @@ export function AutomationsPage() {
     return () => clearTimeout(timer);
   }, [typed, search.q, navigate]);
 
+  const key = [session.workspace.id, 'automations', session.actor, session.scopes];
+  const attention = useInfiniteQuery({
+    queryKey: [...key, 'attention'],
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        api.listAutomations({
+          view: 'attention',
+          cursor: context.pageParam,
+          signal: context.signal,
+        }),
+      ),
+    ...byCursor,
+    refetchOnMount: 'always',
+  });
   const query = useInfiniteQuery({
-    queryKey: [
-      session.workspace.id,
-      'automations',
-      session.actor,
-      session.scopes,
-      filter,
-      search.q ?? '',
-    ],
+    queryKey: [...key, filter, search.q ?? ''],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.listAutomations({
@@ -99,14 +92,16 @@ export function AutomationsPage() {
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const setups = data?.pages.flatMap((page) => page.workspaceSetups ?? []) ?? [];
-  const attentionCount = data?.pages[0]?.attentionCount;
   const unavailable = data?.pages[0]?.unavailable ?? [];
   const canCreate = canStart('automation', session);
+  const attentionData =
+    !attention.error || isTransientReadError(attention.error) ? attention.data : undefined;
   const { data: zone } = useQuery({
     queryKey: [session.workspace.id, 'time-zone'],
     queryFn: ({ signal }) => api.workspaceTimeZone(signal),
-    enabled: items.length > 0 || setups.length > 0,
+    enabled: items.length > 0 || setups.length > 0 || !!attentionData,
   });
+  const timeZone = zone?.timeZone ?? 'UTC';
 
   useEffect(() => {
     if (restored.current || !restoreItem || !data) return;
@@ -123,35 +118,18 @@ export function AutomationsPage() {
       {...(hebrew && { dir: 'rtl', lang: 'he' })}
       actions={canCreate && <NewAutomation origin={search} />}
     >
-      <Stack>
-        <div className="grid gap-3">
-          <nav
-            aria-label={copy.filter}
-            className="flex items-center gap-2 border-b border-border sm:gap-5"
-          >
-            {tabs.map((value) => (
-              <Link
-                key={value}
-                to="/automations"
-                search={{
-                  ...(typed.trim() ? { q: typed.trim() } : {}),
-                  filter: value,
-                }}
-                resetScroll={false}
-                aria-current={filter === value ? 'page' : undefined}
-                className={`-mb-px inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 border-b-2 px-1.5 text-center text-[13px] font-medium hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:px-2 sm:text-sm ${filter === value ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}
-              >
-                {copy.filters[value]}
-                {value === 'attention' && attentionCount !== undefined && (
-                  <bdi className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums">
-                    {new Intl.NumberFormat(automationLanguage()).format(attentionCount)}
-                  </bdi>
-                )}
-              </Link>
-            ))}
-          </nav>
-          <search className="flex flex-wrap items-center gap-2" aria-label={copy.search}>
-            <label className="flex min-h-11 min-w-40 flex-1 items-center gap-2 rounded-md border border-input px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-80">
+      <div className="flex flex-col gap-8 text-sm">
+        {search.setup && <AutomationSetup requestId={search.setup} />}
+        <AttentionSection
+          query={attention}
+          data={attentionData}
+          origin={search}
+          // One failure, one recovery: when both reads fail, the list's error retries both.
+          quietError={!!query.error && !query.isFetchNextPageError}
+        />
+        <section aria-label={copy.title} className="flex flex-col gap-3">
+          <search className="flex gap-2" aria-label={copy.search}>
+            <label className="flex min-h-11 min-w-0 flex-[1_1_10rem] items-center gap-2 rounded-md border border-input px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-80">
               <Search size={16} aria-hidden className="shrink-0 text-muted-foreground" />
               <input
                 type="search"
@@ -165,95 +143,689 @@ export function AutomationsPage() {
               />
             </label>
             <SelectMenu
-              label={copy.otherStates}
-              placeholder={copy.otherStates}
-              className={`min-h-11 gap-2 px-3 ${secondary ? 'border-primary' : ''}`}
-              triggerIcon={<ListFilter size={16} aria-hidden className="shrink-0" />}
-              value={secondary ?? null}
-              options={secondaryFilters.map((value) => ({ value, label: copy.filters[value] }))}
+              label={copy.status}
+              className="min-h-11 w-auto shrink-0 gap-2 px-3"
+              value={filter}
+              prefix={`${copy.status}:`}
+              options={statusFilters.map((value) => ({ value, label: copy.filters[value] }))}
               onChange={(value) => {
-                const filter = secondaryFilters.find((entry) => entry === value);
-                if (filter)
+                const next = statusFilters.find((entry) => entry === value);
+                if (next)
                   void navigate({
-                    search: { filter, q: typed.trim() || undefined },
+                    search: {
+                      ...(next === 'active' ? {} : { filter: next }),
+                      q: typed.trim() || undefined,
+                    },
                     resetScroll: false,
                   });
               }}
             />
           </search>
-        </div>
-        {unavailable.length > 0 && (
-          <Notice announce={false}>
-            {unavailable.map((source) => copy.unavailable[source]).join(' ')}
-          </Notice>
-        )}
-        {query.error && !query.isFetchNextPageError && (
-          <QueryError
-            error={query.error}
-            title={data ? copy.refreshError : copy.loadError}
-            stale={data ? copy.lastResults : undefined}
-            retry={() => void query.refetch()}
-            retrying={query.isFetching}
-          />
-        )}
-        {query.isPending && <Loading>{copy.loading}</Loading>}
-        {search.setup && <AutomationSetup requestId={search.setup} />}
-        {(items.length > 0 || setups.length > 0) && (
-          <ul
-            aria-label={copy.title}
-            className="divide-y divide-border rounded-xl border border-border"
-          >
-            {setups.map((setup) => (
-              <li key={setup.requestId}>
-                <Link
-                  className={rowLink}
-                  to="/automations"
-                  search={{ ...search, setup: setup.requestId }}
-                  aria-current={search.setup === setup.requestId ? 'true' : undefined}
-                >
-                  <RowIcon icon={FilePenLine} />
-                  <div className="min-w-0 flex-1">
-                    <p className="wrap-anywhere font-medium">
-                      <bdi>{setup.title}</bdi>
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground">
-                      <span>{copy.setupSteps[setup.step]}</span>
-                      <Dated
-                        label={copy.created}
-                        at={setup.createdAt}
-                        zone={zone?.timeZone ?? 'UTC'}
-                      />
-                    </p>
-                  </div>
-                  <ChevronRight size={16} aria-hidden className={rowChevron} />
-                </Link>
-              </li>
-            ))}
-            {items.map((item) => (
-              <AutomationRow
-                key={`${item.ref.kind}:${item.ref.id}`}
-                item={item}
-                origin={search}
-                timeZone={zone?.timeZone ?? 'UTC'}
+          {unavailable.length > 0 && (
+            <Notice announce={false}>
+              {unavailable.map((source) => copy.unavailable[source]).join(' ')}
+            </Notice>
+          )}
+          {query.error && !query.isFetchNextPageError && (
+            <QueryError
+              error={query.error}
+              title={data ? copy.refreshError : copy.loadError}
+              stale={data ? copy.lastResults : undefined}
+              retry={() => {
+                void query.refetch();
+                if (attention.error) void attention.refetch();
+              }}
+              retrying={query.isFetching}
+            />
+          )}
+          {query.isPending && <Loading>{copy.loading}</Loading>}
+          {(items.length > 0 || setups.length > 0) && (
+            <div>
+              <div
+                aria-hidden
+                className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
+              >
+                <div>{copy.columns.automation}</div>
+                <div>{copy.columns.progress}</div>
+                <div>{copy.columns.lastRan}</div>
+                <div>{copy.columns.next}</div>
+              </div>
+              <ul
+                aria-label={copy.title}
+                className="divide-y divide-border rounded-xl border border-border"
+              >
+                {setups.map((setup) => (
+                  <li key={setup.requestId} className={`px-3 py-3 md:px-4 ${columns}`}>
+                    <div className="min-w-0">
+                      <Link
+                        className={nameLink}
+                        to="/automations"
+                        search={{ ...search, setup: setup.requestId }}
+                        aria-current={search.setup === setup.requestId ? 'true' : undefined}
+                      >
+                        <bdi className="wrap-anywhere">{setup.title}</bdi>
+                      </Link>
+                      <p className="text-muted-foreground">{copy.setupSteps[setup.step]}</p>
+                    </div>
+                  </li>
+                ))}
+                {items.map((item) => (
+                  <AutomationRow
+                    key={`${item.ref.kind}:${item.ref.id}`}
+                    item={item}
+                    origin={search}
+                    timeZone={timeZone}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+          {query.isSuccess && !items.length && !setups.length && (
+            <Empty
+              title={search.q ? copy.noMatch : copy.empty[filter]}
+              description={
+                search.q
+                  ? copy.changeSearch
+                  : filter === 'active' && canCreate
+                    ? copy.gettingStarted
+                    : undefined
+              }
+            />
+          )}
+          <ReadMore query={query} label={copy.more} failure={copy.moreError} />
+        </section>
+      </div>
+    </Page>
+  );
+}
+
+/** Phone automations carry a small label beside their name. */
+function PhoneLabel() {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+      <Phone size={14} aria-hidden />
+      {automationCopy().phone}
+    </span>
+  );
+}
+
+/**
+ * What needs a person, one group per automation, one action per line. The
+ * first few groups show; the rest wait behind "Show N more".
+ */
+function AttentionSection({
+  query,
+  data,
+  origin,
+  quietError,
+}: {
+  quietError: boolean;
+  query: ReturnType<typeof useInfiniteQuery<Awaited<ReturnType<typeof api.listAutomations>>>>;
+  data: { pages: Awaited<ReturnType<typeof api.listAutomations>>[] } | undefined;
+  origin: AutomationsSearch;
+}) {
+  const copy = automationCopy();
+  const [expanded, setExpanded] = useState(false);
+  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  const setups = data?.pages.flatMap((page) => page.workspaceSetups ?? []) ?? [];
+  const total = data?.pages[0]?.attentionCount;
+  const groups = items
+    .map((item) => ({ item, lines: attentionLines(item) }))
+    .filter(({ lines }) => lines.length > 0);
+  const count = groups.length + setups.length;
+  const shownGroups = expanded
+    ? groups
+    : groups.slice(0, Math.max(0, FIRST_GROUPS - setups.length));
+  const hidden = count - (setups.length + shownGroups.length);
+  return (
+    <section aria-labelledby="needs-attention" className="flex flex-col gap-3">
+      <h2 id="needs-attention" className="flex items-center gap-2 text-base font-semibold">
+        {copy.needsAttention}
+        {total ? (
+          <bdi className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums">
+            {new Intl.NumberFormat(automationLanguage()).format(total)}
+          </bdi>
+        ) : null}
+      </h2>
+      {query.error && !query.isFetchNextPageError && !quietError ? (
+        <QueryError
+          error={query.error}
+          title={data ? copy.refreshError : copy.loadError}
+          stale={data ? copy.lastResults : undefined}
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : null}
+      {query.isPending ? <Loading>{copy.loading}</Loading> : null}
+      {query.isSuccess && !count ? (
+        <p className="text-muted-foreground">{copy.nothingNeedsYou}</p>
+      ) : null}
+      {count ? (
+        <ul
+          aria-label={copy.needsAttention}
+          className="divide-y divide-border rounded-xl border border-border"
+        >
+          {setups.map((setup) => (
+            <li key={setup.requestId} className="px-3 py-3 md:px-4">
+              <h3 className="flex min-h-7 items-center">
+                <bdi className="wrap-anywhere font-medium">{setup.title}</bdi>
+              </h3>
+              <AttentionRow
+                title={copy.setupSteps[setup.step]}
+                text={copy.continueSetupText}
+                action={
+                  <Link
+                    className={actionClass}
+                    to="/automations"
+                    search={{ ...origin, setup: setup.requestId }}
+                    aria-current={origin.setup === setup.requestId ? 'true' : undefined}
+                  >
+                    {copy.continueSetup}
+                  </Link>
+                }
               />
-            ))}
-          </ul>
-        )}
-        {query.isSuccess && !items.length && !setups.length && !search.setup && (
-          <Empty
-            title={search.q ? copy.noMatch : copy.empty[filter]}
-            description={
-              search.q
-                ? copy.changeSearch
-                : filter === 'active' && !attentionCount && canCreate
-                  ? copy.gettingStarted
-                  : undefined
+            </li>
+          ))}
+          {shownGroups.map(({ item, lines }) => (
+            <li key={`${item.ref.kind}:${item.ref.id}`} className="px-3 py-3 md:px-4">
+              <h3 className="flex min-h-7 flex-wrap items-center gap-x-2">
+                <AutomationLink target={item.ref} origin={origin} className={nameLink}>
+                  <bdi className="wrap-anywhere">
+                    {item.name ??
+                      (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
+                  </bdi>
+                </AutomationLink>
+                {item.ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
+              </h3>
+              <ul>
+                {lines.map((line) => (
+                  <AttentionLineRow key={lineKey(line)} item={item} line={line} origin={origin} />
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hidden > 0 || expanded ? (
+        <div>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {expanded ? copy.showFewer : copy.showMore(hidden)}
+          </button>
+        </div>
+      ) : null}
+      {expanded ? <ReadMore query={query} label={copy.more} failure={copy.moreError} /> : null}
+    </section>
+  );
+}
+
+function lineKey(line: AttentionLine) {
+  switch (line.kind) {
+    case 'review':
+      return `review:${line.review.kind}`;
+    case 'setup':
+      return `setup:${line.setup.requestId}`;
+    case 'follow_up':
+      return `follow:${line.followUp.planId}`;
+    case 'jobs':
+    case 'plan':
+    case 'other':
+      return `${line.kind}:${line.reason}`;
+  }
+}
+
+/** One line: what it is and one sentence on the left, its one action on the right. */
+function AttentionRow({
+  title,
+  text,
+  action,
+}: {
+  title: ReactNode;
+  text?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <li className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-3 py-2">
+      <div className="min-w-0 flex-[1_1_20rem]">
+        <p className="wrap-anywhere">{title}</p>
+        {text ? <p className="wrap-anywhere text-muted-foreground">{text}</p> : null}
+      </div>
+      {action ? <div className="flex max-md:w-full">{action}</div> : null}
+    </li>
+  );
+}
+
+/** "Omar Haddad and 11 others": the first record links to its job. */
+function JobNames({
+  jobs,
+  total,
+  origin,
+}: {
+  jobs: AttentionJob[];
+  total: number | null;
+  origin: AutomationsSearch;
+}) {
+  const copy = automationCopy();
+  const [first] = jobs;
+  if (!first) return null;
+  const others = total === null ? null : total - 1;
+  return (
+    <AutomationLink
+      target={first.ref}
+      origin={origin}
+      className="font-medium text-foreground underline underline-offset-4"
+    >
+      <bdi>{first.label ?? copy.aJob}</bdi>
+      {others ? ` ${copy.others(others)}` : others === null ? ` ${copy.andMore}` : null}
+    </AutomationLink>
+  );
+}
+
+function AttentionLineRow({
+  item,
+  line,
+  origin,
+}: {
+  item: AutomationItem;
+  line: AttentionLine;
+  origin: AutomationsSearch;
+}) {
+  const copy = automationCopy();
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'jobs'] }),
+    ]);
+  const retry = useMutation({
+    mutationFn: async (jobs: AttentionJob[]) => {
+      if (jobs.length === 1 && jobs[0] && line.kind === 'jobs' && line.total === 1) {
+        await api.retryJob(jobs[0].ref.id);
+        return;
+      }
+      const plan = await api.jobPlan(item.ref.id);
+      if (!plan.activeVersionId) throw new Error(copy.reasons.stuck);
+      await api.retryJobPlanJobs(item.ref.id, plan.activeVersionId);
+    },
+    onSuccess: refresh,
+  });
+  const reviews = item.reviews ?? (item.review ? [item.review] : []);
+  switch (line.kind) {
+    case 'review': {
+      const { review } = line;
+      const draft = item.state === 'draft' || item.state === 'awaiting_publication';
+      const title =
+        review.kind === 'job' && review.action === 'access'
+          ? copy.accessToAllow
+          : review.kind === 'voice'
+            ? copy.voiceChanges
+            : draft
+              ? copy.draftToReview
+              : copy.changesToApprove;
+      const text =
+        review.kind === 'job' && review.action === 'access'
+          ? copy.accessText
+          : draft
+            ? (item.description ?? undefined)
+            : copy.changesText;
+      return (
+        <AttentionRow
+          title={title}
+          text={text}
+          action={
+            <AutomationReviewLink
+              review={review}
+              origin={origin}
+              target={item.ref}
+              label={reviewLabel(review, item.state, reviews.length > 1)}
+            />
+          }
+        />
+      );
+    }
+    case 'setup':
+      return (
+        <AttentionRow
+          title={copy.setupSteps[line.setup.step]}
+          text={copy.continueSetupText}
+          action={
+            <Link
+              className={actionClass}
+              to="/automations"
+              search={{ ...origin, setup: line.setup.requestId }}
+            >
+              {setupAction(line.setup, reviews)}
+            </Link>
+          }
+        />
+      );
+    case 'plan':
+      return (
+        <AttentionRow
+          title={line.reason === 'failure_pause' ? copy.pausedAfterFailures : copy.blockedRule}
+          text={line.reason === 'failure_pause' ? copy.pausedText : copy.blockedText}
+          action={
+            <AutomationLink target={item.ref} origin={origin} className={actionClass}>
+              {line.reason === 'failure_pause' ? copy.seeWhatFailed : copy.seeWhy}
+            </AutomationLink>
+          }
+        />
+      );
+    case 'jobs': {
+      const many = line.total !== 1;
+      const names = <JobNames jobs={line.jobs} total={line.total} origin={origin} />;
+      if (line.reason === 'stuck') {
+        // A paused plan holds its jobs: retrying waits for the plan to be fixed.
+        const canRetry =
+          canMutate(session, many ? 'admin' : undefined) &&
+          (item.ref.kind === 'plan' || item.ref.kind === 'job') &&
+          !item.attention.includes('failure_pause') &&
+          item.state !== 'paused';
+        const target = many || item.ref.kind === 'job' ? line.jobs : line.jobs.slice(0, 1);
+        return (
+          <AttentionRow
+            title={
+              retry.isSuccess ? (
+                <>
+                  {names} · {copy.retried}
+                </>
+              ) : (
+                <>
+                  {names} {copy.isStuck(many)}
+                </>
+              )
+            }
+            text={
+              retry.error ? (
+                <span className="text-destructive">{retry.error.message}</span>
+              ) : retry.isSuccess ? undefined : (
+                copy.stuckText(many)
+              )
+            }
+            action={
+              canRetry && !retry.isSuccess ? (
+                <Button touch disabled={retry.isPending} onClick={() => retry.mutate(target)}>
+                  {retry.isPending ? copy.retrying : many ? copy.retryAll(line.total) : copy.retry}
+                </Button>
+              ) : (
+                <AutomationLink
+                  target={line.jobs[0]?.ref ?? item.ref}
+                  origin={origin}
+                  className={actionClass}
+                >
+                  {copy.open}
+                </AutomationLink>
+              )
             }
           />
-        )}
-        <ReadMore query={query} label={copy.more} failure={copy.moreError} />
-      </Stack>
-    </Page>
+        );
+      }
+      if (line.reason === 'external_action')
+        return (
+          <AttentionRow
+            title={
+              <>
+                {copy.wasSent(many)} {names} {copy.sentQuestion}
+              </>
+            }
+            text={copy.sentText(many)}
+            action={
+              <AutomationLink
+                target={line.jobs[0]?.ref ?? item.ref}
+                origin={origin}
+                className={actionClass}
+              >
+                {copy.checkMessage(line.total ?? 0)}
+              </AutomationLink>
+            }
+          />
+        );
+      if (line.reason === 'question')
+        return (
+          <AttentionRow
+            title={
+              <>
+                {names} {copy.hasQuestion(many)}
+              </>
+            }
+            text={copy.questionText}
+            action={
+              <AutomationLink
+                target={line.jobs[0]?.ref ?? item.ref}
+                origin={origin}
+                className={actionClass}
+              >
+                {copy.answer}
+              </AutomationLink>
+            }
+          />
+        );
+      return (
+        <AttentionRow
+          title={
+            <>
+              {names} {copy.missedStart(many)}
+            </>
+          }
+          text={copy.missedText}
+          action={
+            <AutomationLink
+              target={line.jobs[0]?.ref ?? item.ref}
+              origin={origin}
+              className={actionClass}
+            >
+              {copy.review}
+            </AutomationLink>
+          }
+        />
+      );
+    }
+    case 'follow_up': {
+      const { followUp } = line;
+      const name = followUp.name ?? copy.untitled;
+      const target = { kind: 'plan', id: followUp.planId } as const;
+      return (
+        <AttentionRow
+          title={
+            followUp.review
+              ? `${copy.afterCall}: ${name}`
+              : followUp.state === 'paused'
+                ? copy.followUpPaused(name)
+                : followUp.state === 'blocked'
+                  ? copy.followUpBlocked(name)
+                  : copy.followUpNeeds(name)
+          }
+          text={followUp.review ? copy.changesText : copy.followUpText}
+          action={
+            followUp.review ? (
+              <AutomationReviewLink
+                review={followUp.review}
+                origin={origin}
+                target={target}
+                label={
+                  followUp.review.action === 'access' ? copy.reviewAccess : copy.reviewFollowUp
+                }
+              />
+            ) : (
+              <AutomationLink target={target} origin={origin} className={actionClass}>
+                {followUp.attention.includes('failure_pause') ? copy.seeWhatFailed : copy.open}
+              </AutomationLink>
+            )
+          }
+        />
+      );
+    }
+    case 'other':
+      return (
+        <AttentionRow
+          title={copy.reasons[line.reason]}
+          action={
+            <AutomationLink target={item.ref} origin={origin} className={actionClass}>
+              {copy.open}
+            </AutomationLink>
+          }
+        />
+      );
+  }
+}
+
+/** "Today", "Yesterday" or "Dec 15", in the workspace's time zone. */
+function dayLabel(at: string, timeZone: string) {
+  const copy = automationCopy();
+  const key = (date: Date) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  const days = (date: Date) => {
+    const [y = 0, m = 1, d = 1] = key(date).split('-').map(Number);
+    return Date.UTC(y, m - 1, d) / 86_400_000;
+  };
+  const diff = days(new Date(at)) - days(new Date());
+  if (diff === 0) return copy.today;
+  if (diff === -1) return copy.yesterday;
+  return new Intl.DateTimeFormat(automationLanguage(), {
+    month: 'short',
+    day: 'numeric',
+    timeZone,
+  }).format(new Date(at));
+}
+
+function Cell({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="text-muted-foreground tabular-nums max-md:text-[13px]">
+      {children ? (
+        <>
+          <span className="md:hidden">{label}: </span>
+          {children}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** One automation: its name and how it starts, how many are in progress, when it last ran and runs next. */
+function AutomationRow({
+  item,
+  origin,
+  timeZone,
+}: {
+  item: AutomationItem;
+  origin: AutomationsSearch;
+  timeZone: string;
+}) {
+  const { ref, start, state, name, recordLabel } = item;
+  const copy = automationCopy();
+  const startLabel =
+    start.kind === 'record_change' && start.operation === 'create'
+      ? copy.onCreate
+      : copy.starts[start.kind];
+  const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
+  const quiet = ['active', 'running', 'waiting', 'scheduled', 'queued', 'ready'].includes(state);
+  const inProgress =
+    item.counts?.active ?? ((item.activity?.running ?? 0) + (item.activity?.waiting ?? 0) || 0);
+  const lastRan = item.lastRunAt ?? item.lastConversationAt;
+  const originalZone = start.timeZone && start.timeZone !== timeZone ? start.timeZone : undefined;
+  return (
+    <li className="min-w-0">
+      <div
+        className={`flex flex-wrap gap-x-4 gap-y-1 px-3 py-3 md:items-center md:px-4 ${columns}`}
+      >
+        <div className="min-w-0 basis-full">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <AutomationLink target={ref} origin={origin} className={nameLink}>
+              <bdi className="wrap-anywhere">{title}</bdi>
+            </AutomationLink>
+            {ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
+            {start.missed && state !== 'archived' ? (
+              <Badge tone="pending">{copy.reasons.missed_start}</Badge>
+            ) : !quiet || origin.filter ? (
+              <Badge
+                tone={
+                  state === 'done' || state === 'active'
+                    ? 'success'
+                    : state === 'blocked' || state === 'paused' || state === 'needs_you'
+                      ? 'pending'
+                      : state === 'stuck'
+                        ? 'error'
+                        : undefined
+                }
+              >
+                {copy.states[state]}
+              </Badge>
+            ) : null}
+          </p>
+          <p className="wrap-anywhere text-muted-foreground">
+            {start.kind === 'schedule' && start.label ? null : startLabel}
+            {start.label && start.kind === 'schedule' ? <bdi>{start.label}</bdi> : null}
+            {start.label && start.kind !== 'schedule' ? (
+              <>
+                {' · '}
+                <bdi>{start.label}</bdi>
+              </>
+            ) : null}
+            {recordLabel ? (
+              <>
+                {' · '}
+                <bdi>{recordLabel}</bdi>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
+        <Cell label={copy.columns.lastRan}>
+          {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
+        </Cell>
+        <Cell label={copy.columns.next}>
+          {start.at ? (
+            <AutomationTime
+              at={start.at}
+              zone={originalZone ?? timeZone}
+              showZone={!!originalZone}
+            />
+          ) : null}
+        </Cell>
+      </div>
+      {item.followUps?.map((followUp) => (
+        <div
+          key={followUp.planId}
+          className={`flex flex-wrap gap-x-4 gap-y-1 px-3 pb-3 md:items-center md:px-4 ${columns}`}
+        >
+          <p className="min-w-0 basis-full">
+            <span className="text-muted-foreground">{copy.afterCall}: </span>
+            <AutomationLink
+              target={{ kind: 'plan', id: followUp.planId }}
+              origin={origin}
+              className={nameLink}
+            >
+              <bdi className="wrap-anywhere">{followUp.name ?? copy.untitled}</bdi>
+            </AutomationLink>
+            {followUp.state !== 'active' ? (
+              <>
+                {' '}
+                <Badge tone={followUp.state === 'disabled' ? undefined : 'pending'}>
+                  {copy.followUpState[followUp.state]}
+                </Badge>
+              </>
+            ) : null}
+          </p>
+          <Cell label={copy.columns.progress}>
+            {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
+          </Cell>
+          <Cell label={copy.columns.lastRan}>
+            {followUp.lastRunAt ? <bdi>{dayLabel(followUp.lastRunAt, timeZone)}</bdi> : null}
+          </Cell>
+          <div className="max-md:hidden" />
+        </div>
+      ))}
+    </li>
   );
 }
 
@@ -326,251 +898,6 @@ export function AutomationLink({
   }
 }
 
-function AutomationRow({
-  item,
-  origin,
-  timeZone,
-}: {
-  item: AutomationItem;
-  origin: AutomationsSearch;
-  timeZone: string;
-}) {
-  const { ref, start, state, attention, counts, name, description, recordLabel, exceptions } = item;
-  const copy = automationCopy();
-  const reviews = item.reviews ?? (item.review ? [item.review] : []);
-  const multipleReviews = reviews.length > 1 || !!item.followUps?.some(({ review }) => review);
-  const otherAttention = attention.filter(
-    (reason) =>
-      reason !== 'missed_start' &&
-      reason !== 'follow_up' &&
-      !(reason === 'voice_review' && reviews.some(({ kind }) => kind === 'voice')) &&
-      !(reason === 'review' && reviews.some(({ kind }) => kind === 'job')) &&
-      !(reason === 'assignment' && state === 'unassigned'),
-  );
-  const originalZone = start.timeZone !== timeZone ? start.timeZone : undefined;
-  const startLabel =
-    start.kind === 'record_change' && start.operation === 'create'
-      ? copy.onCreate
-      : copy.starts[start.kind];
-  const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
-  const hasDetails = Boolean(
-    reviews.length || item.setupRequests?.length || item.followUps?.length || otherAttention.length,
-  );
-  return (
-    <li className="min-w-0">
-      <AutomationLink target={ref} origin={origin} className={rowLink}>
-        <RowIcon
-          icon={
-            ref.kind === 'voice_agent' ? Phone : ref.kind === 'question' ? CircleHelp : Workflow
-          }
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-center md:gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="wrap-anywhere font-medium">
-              <bdi>{title}</bdi>
-            </p>
-            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-              <span>{startLabel}</span>
-              {start.label && (
-                <span className="wrap-anywhere">
-                  · <bdi>{start.label}</bdi>
-                </span>
-              )}
-              {recordLabel && (
-                <span className="wrap-anywhere">
-                  · <bdi>{recordLabel}</bdi>
-                </span>
-              )}
-              {start.at && (
-                <>
-                  <span>
-                    ·{' '}
-                    {!start.timeZone &&
-                      (start.kind === 'schedule' ? copy.nextStart : copy.nextCheck)}{' '}
-                    <AutomationTime at={start.at} zone={timeZone} showZone={!!originalZone} />
-                  </span>
-                  {originalZone && (
-                    <span>
-                      · <AutomationTime at={start.at} zone={originalZone} showZone />
-                    </span>
-                  )}
-                </>
-              )}
-            </p>
-            {description && (
-              <p dir="auto" className="line-clamp-1 wrap-anywhere text-sm text-muted-foreground">
-                {description}
-              </p>
-            )}
-          </div>
-          <div className="flex min-w-0 flex-col gap-1 md:items-end">
-            <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-              {(attention.length > 0 || !!item.setupRequests?.length) &&
-                origin.filter !== 'attention' && (
-                  <Badge tone="pending">
-                    {counts?.attention ? (
-                      <>
-                        <bdi>{counts.attention}</bdi> {copy.attentionCount(counts.attention)}
-                      </>
-                    ) : (
-                      copy.filters.attention
-                    )}
-                  </Badge>
-                )}
-              {!(
-                state === 'needs_you' &&
-                (attention.length > 0 || origin.filter === 'attention')
-              ) && (
-                <Badge
-                  tone={
-                    state === 'done' || state === 'active'
-                      ? 'success'
-                      : state === 'blocked'
-                        ? 'pending'
-                        : undefined
-                  }
-                >
-                  {start.missed && state !== 'archived'
-                    ? copy.reasons.missed_start
-                    : copy.states[state]}
-                </Badge>
-              )}
-              <RunActivity activity={item.activity} />
-            </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:justify-end">
-              {item.createdAt && <Dated label={copy.created} at={item.createdAt} zone={timeZone} />}
-              {item.lastConversationAt && (
-                <Dated label={copy.lastConversation} at={item.lastConversationAt} zone={timeZone} />
-              )}
-              {item.lastRunAt && <Dated label={copy.lastRun} at={item.lastRunAt} zone={timeZone} />}
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={16} className={rowChevron} aria-hidden />
-      </AutomationLink>
-      {hasDetails && (
-        <div className="ms-[3.75rem] me-3 pb-2 sm:me-4 sm:ms-16">
-          {reviews.length || item.setupRequests?.length ? (
-            <div className="flex flex-wrap items-center gap-x-4">
-              {reviews.map((review) => (
-                <AutomationReviewLink
-                  key={review.kind}
-                  review={review}
-                  origin={origin}
-                  target={ref}
-                  label={reviewLabel(review, state, multipleReviews)}
-                />
-              ))}
-              {item.setupRequests?.map((setup) => (
-                <Link
-                  key={setup.requestId}
-                  className={rowAction}
-                  to="/automations"
-                  search={{ ...origin, setup: setup.requestId }}
-                  aria-current={origin.setup === setup.requestId ? 'true' : undefined}
-                >
-                  {setupAction(setup, reviews)}
-                  {(item.setupRequests?.length ?? 0) > 1 && (
-                    <bdi className="wrap-anywhere">{setup.title}</bdi>
-                  )}
-                </Link>
-              ))}
-            </div>
-          ) : null}
-          {item.followUps?.length ? (
-            <ul className="border-s border-border ps-3">
-              {item.followUps.map((followUp) => (
-                <li key={followUp.planId} className="flex min-w-0 flex-wrap items-center gap-x-4">
-                  <AutomationLink
-                    target={{ kind: 'plan', id: followUp.planId }}
-                    origin={origin}
-                    className={rowAction}
-                  >
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {copy.afterCall}
-                    </span>
-                    <bdi className="wrap-anywhere">{followUp.name ?? copy.untitled}</bdi>
-                    {followUp.attention.some(
-                      (reason) => reason !== 'review' || !followUp.review,
-                    ) && <Badge tone="pending">{copy.filters.attention}</Badge>}
-                    {followUp.state !== 'active' && (
-                      <Badge>{copy.followUpState[followUp.state]}</Badge>
-                    )}
-                    <RunActivity activity={followUp.activity} />
-                    {followUp.lastRunAt && (
-                      <Dated label={copy.lastRun} at={followUp.lastRunAt} zone={timeZone} />
-                    )}
-                  </AutomationLink>
-                  {followUp.review && (
-                    <AutomationReviewLink
-                      review={followUp.review}
-                      origin={origin}
-                      target={{ kind: 'plan', id: followUp.planId }}
-                      label={
-                        followUp.review.action === 'access'
-                          ? copy.reviewAccess
-                          : copy.reviewFollowUp
-                      }
-                      describedBy={`automation-plan-${followUp.planId}`}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {otherAttention.length > 0 && (
-            <div className="text-sm">
-              {exceptions.length > 0 &&
-                otherAttention.some((reason) =>
-                  [
-                    'blocked_trigger',
-                    'failure_pause',
-                    'review',
-                    'voice_blocked',
-                    'voice_review',
-                  ].includes(reason),
-                ) && (
-                  <p className="mb-1 text-muted-foreground">
-                    {otherAttention
-                      .filter((reason) =>
-                        [
-                          'blocked_trigger',
-                          'failure_pause',
-                          'review',
-                          'voice_blocked',
-                          'voice_review',
-                        ].includes(reason),
-                      )
-                      .map((reason) => copy.reasons[reason])
-                      .join(' · ')}
-                  </p>
-                )}
-              {exceptions.length > 0 ? (
-                <ul className="border-s border-border ps-3">
-                  {exceptions.map((entry) => (
-                    <li key={entry.ref.id}>
-                      <AutomationLink target={entry.ref} origin={origin} className={rowAction}>
-                        {entry.recordLabel && <bdi>{entry.recordLabel}</bdi>}
-                        <span>
-                          {entry.attention.map((reason) => copy.reasons[reason]).join(' · ')}
-                        </span>
-                      </AutomationLink>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-muted-foreground">
-                  {otherAttention.map((reason) => copy.reasons[reason]).join(' · ')}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
 function AutomationReviewLink({
   review,
   origin,
@@ -591,7 +918,7 @@ function AutomationReviewLink({
   if (review.kind === 'job') {
     return (
       <Link
-        className={rowAction}
+        className={actionClass}
         to="/jobs/drafts/$draftId"
         params={{ draftId: review.draftId }}
         state={state}
@@ -603,7 +930,7 @@ function AutomationReviewLink({
   }
   return (
     <Link
-      className={rowAction}
+      className={actionClass}
       to="/voice-agents/$id"
       params={{ id: review.id }}
       search={{ proposal: review.proposalId }}
@@ -633,24 +960,6 @@ function setupAction(setup: AutomationWorkspaceSetup, reviews: AutomationReview[
   )
     return copy.setupDetails;
   return copy.setupSteps[setup.step];
-}
-
-function RunActivity({ activity }: { activity: AutomationItem['activity'] }) {
-  const copy = automationCopy();
-  return (
-    <>
-      {!!activity?.running && <Badge>{copy.runningCount(activity.running)}</Badge>}
-      {!!activity?.waiting && <Badge>{copy.waitingCount(activity.waiting)}</Badge>}
-    </>
-  );
-}
-
-function Dated({ label, at, zone }: { label: string; at: string; zone: string }) {
-  return (
-    <span className="text-xs text-muted-foreground">
-      {label} <AutomationTime at={at} zone={zone} dateOnly />
-    </span>
-  );
 }
 
 function AutomationTime({

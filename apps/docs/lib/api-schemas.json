@@ -11143,6 +11143,9 @@
                 }
               ]
             },
+            "approvedBy": {
+              "type": ["string", "null"]
+            },
             "withdrawnAt": {
               "anyOf": [
                 {

@@ -868,6 +868,7 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
       live: { running: 0, waiting: 1, needs_you: 0, stuck: 0 },
       ended: [],
       sendsLast30Days: 1,
+      lastSendAt: expect.any(String),
     });
   });
 

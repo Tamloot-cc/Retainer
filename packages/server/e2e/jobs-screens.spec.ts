@@ -535,29 +535,74 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       values(${workspaceId},${planId},${sweepTrigger.id},${hours(-ago)},${matched},${started},${live},${stop},
         ${reentry},0,${hours(-ago)},${hours(-ago)})`;
 
-  // The plan page: the triggers and rules in words, the last checks, Stuck jobs and the controls.
+  // The plan page: its facts, the patients in progress with Stuck first, then how it works.
   await page.goto(`${app}/jobs/plans/${planId}`);
   await expect(
     page.getByRole('heading', { name: 'Pre-treatment follow-up', level: 1 }),
   ).toBeVisible();
-  const jobsSection = page.getByRole('region', { name: 'Jobs' });
-  await expect(jobsSection.getByText('1 stuck', { exact: true })).toBeVisible();
-  await expect(jobsSection.getByText('3 waiting', { exact: true })).toBeVisible();
+  const tabs = page.getByRole('tablist', { name: 'Show' });
+  await expect(tabs.getByRole('tab', { name: 'Patients 4' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('4 patients in progress', { exact: true })).toBeVisible();
+  const people = page.getByRole('list', { name: 'Patients in progress' });
+  const [first] = await people.getByRole('listitem').all();
+  await expect(first ?? people).toContainText('Avi Mizrahi');
+  await expect(first ?? people).toContainText(
+    'Two runs failed in a row. Retry once the cause is fixed.',
+  );
+  await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(1);
+  await expect(people.getByRole('listitem').filter({ hasText: 'Dana Levi' })).toContainText(
+    /X-ray on Thursday; hygienist still open\s*Continues /,
+  );
   await capture(page, '3-plan-page');
-  await jobsSection.getByText(/View outcomes/).click();
+  await page.getByRole('button', { name: 'Ended 3' }).click();
+  await expect(page).toHaveURL(/show=ended/);
+  const ended = page.getByRole('list', { name: 'Patients that ended' });
+  await expect(ended.getByRole('listitem').filter({ hasText: 'Maya Shapiro' })).toContainText(
+    /All pre-treatment tasks are done\s*Finished (today|yesterday)/,
+  );
+  await expect(ended.getByRole('listitem').filter({ hasText: 'Yoni Katz' })).toContainText(
+    'Matched a rule that stops the automation',
+  );
+  await expect(ended.getByRole('listitem')).toHaveCount(3);
+  await capture(page, '3-plan-ended');
+  await page.getByRole('button', { name: 'In progress 4' }).click();
+
+  await tabs.getByRole('tab', { name: 'How it works' }).click();
+  await expect(page).toHaveURL(/tab=how/);
+  const does = page.getByRole('region', { name: 'What it does' });
+  await expect(does.getByText(version.goal, { exact: true })).toBeVisible();
   await expect(
-    jobsSection.getByText('2 done: All pre-treatment tasks are done', { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    jobsSection.getByText('1 done: All pre-treatment tasks are done', { exact: true }),
+    does.getByText(
+      'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done: one job for the task’s patient.',
+    ),
   ).toBeVisible();
-  await expect(jobsSection.getByText('1 stopped', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry 1 stuck job' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop 4 live jobs' })).toBeVisible();
-  const stuck = page.getByRole('list', { name: 'Stuck jobs' });
-  await expect(stuck.getByText('Avi Mizrahi')).toBeVisible();
-  await expect(stuck.getByText(/Its runs failed twice in a row/)).toBeVisible();
-  await page.getByText(/Triggers and recent checks/).click();
+  await expect(
+    does.getByText(
+      'Stops early if the patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding',
+    ),
+  ).toBeVisible();
+  await expect(
+    does.getByText(
+      'Anything to keep in mind for this patient, such as tone, pace or what to avoid.',
+    ),
+  ).toBeVisible();
+  const can = page.getByRole('region', { name: 'What it can do' });
+  await expect(
+    can.getByText(
+      'Reads patients and tasks. Updates patients, and saves facts. Only the patient and their own records.',
+    ),
+  ).toBeVisible();
+  await expect(
+    can.getByText(
+      'Per patient: up to 40 runs and 45 days. Each run up to 5 minutes. At least 3 days between messages it starts itself.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/^Version 1, approved today by Ada Front$/)).toBeVisible();
+  await capture(page, '3-plan-how');
+  await does.getByText('Recent checks', { exact: true }).click();
   const checks = page.getByRole('list', { name: 'Recent checks' });
   await expect(checks.getByText('Started 2 jobs', { exact: true })).toBeVisible();
   await expect(
@@ -568,7 +613,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     page.getByText(/run_failed|stop_rule|send_gap|records\.remember|0 9 \* \* 0-4/),
   ).toHaveCount(0);
-  await page.getByRole('link', { name: 'Details' }).click();
+  await page.getByRole('link', { name: 'Full plan' }).click();
   await expect(page.getByRole('button', { name: 'Dry run v1' })).toBeVisible();
   await expect(page.getByText('Remember facts about Patients').first()).toBeVisible();
   await capture(page, '3-version');
@@ -576,30 +621,33 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   // The plan pauses itself after failures: the list and the plan say why.
   await request(`/v1/job-plans/${planId}/pause`, { expectedVersionId: versionId });
   await sql`update job_plans set paused_reason='failures' where id=${planId}`;
-  await page.goto(`${app}/automations?filter=attention`);
-  const group = page.getByRole('list', { name: 'Automations' });
-  await expect(group.getByRole('link', { name: /Pre-treatment follow-up.*Paused/ })).toBeVisible();
-  await expect(group.getByRole('link', { name: /Avi Mizrahi.*Review stuck job/ })).toBeVisible();
+  await page.goto(`${app}/automations`);
+  const group = page
+    .getByRole('list', { name: 'Needs attention' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Pre-treatment follow-up' }) });
+  await expect(group.getByText('Paused after five failed runs')).toBeVisible();
+  await expect(group.getByRole('link', { name: 'See what failed' })).toBeVisible();
+  await expect(group.getByText(/Avi Mizrahi\s*is stuck/)).toBeVisible();
   await capture(page, '2-jobs-list');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(page.getByText('Paused after five failed runs.')).toBeVisible();
+  await expect(page.getByText('Five runs failed, so it paused itself')).toBeVisible();
+  await expect(page.getByText('4 patients on hold', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(0);
   await capture(page, '3-plan-page-paused');
   const planActions = page.getByRole('group', { name: 'Plan actions' });
-  const versionTools = page.getByRole('group', { name: 'Version tools' });
   const more = planActions.getByRole('button', { name: 'More plan actions' });
   const sampleName = `Viewportproof ${'W'.repeat(70)}`;
   await request('/v1/objects/patient/records', { values: { name: sampleName } });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const planRow = await planActions.boundingBox();
-    const versionRow = await versionTools.boundingBox();
     expect(planRow?.height).toBeLessThanOrEqual(44);
-    expect(versionRow?.height).toBeLessThanOrEqual(44);
-    expect((planRow?.y ?? 0) + (planRow?.height ?? 0)).toBeLessThan(versionRow?.y ?? 0);
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
 
-    await versionTools.getByRole('button', { name: 'Dry run v1' }).click();
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Dry run' }).click();
     const preview = page.getByRole('region', { name: 'Dry run' });
     await preview.getByRole('textbox', { name: 'Sample record (optional)' }).fill('Viewportproof');
     const match = preview.getByRole('button', { name: new RegExp(sampleName) });
@@ -610,10 +658,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
     await preview.getByRole('button', { name: 'Remove sample' }).click();
     await preview.getByRole('button', { name: 'Cancel' }).click();
+    await expect(preview).toHaveCount(0);
   }
   await more.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: 'Archive plan…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Stop all 4 patients…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
   const confirmDiscard = page.getByRole('dialog', { name: 'Discard held work' });
   await expect(
@@ -624,7 +674,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.keyboard.press('Escape');
   await expect(confirmDiscard).toHaveCount(0);
   await expect(more).toBeFocused();
-  await expect(planActions.getByText('Paused after failures')).toBeVisible();
+  const status = page.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]');
+  await expect(status.getByText('Paused', { exact: true })).toBeVisible();
 
   await more.click();
   await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
@@ -632,15 +683,23 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   // A plan resumed elsewhere no longer offers this confirmation.
   await request(`/v1/job-plans/${planId}/resume`, { expectedVersionId: versionId });
   await page.evaluate('window.dispatchEvent(new Event("visibilitychange"))');
-  await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
+  await expect(status.getByText('Active', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
   await expect(planActions.getByRole('button', { name: 'Run now' })).toHaveCount(0);
-  await planActions.getByRole('button', { name: 'Pause', exact: true }).click();
+  const pause = planActions.getByRole('button', { name: 'Pause', exact: true });
+  const pauseBox = await pause.boundingBox();
+  await pause.click();
   const pauseReview = page.getByRole('region', { name: 'Pause', exact: true });
   await pauseReview.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(pauseReview.getByRole('status')).toHaveText('Change applied.');
-  await expect(planActions.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(status.getByText('Paused', { exact: true })).toBeVisible();
   await expect(confirmDiscard).toHaveCount(0);
+  // Pause and Resume share a place and a size, so a second click lands on the same control.
+  const resumeBox = await planActions
+    .getByRole('button', { name: 'Resume', exact: true })
+    .boundingBox();
+  expect(resumeBox?.x).toBe(pauseBox?.x);
+  expect(resumeBox?.width).toBe(pauseBox?.width);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await planActions.getByRole('button', { name: 'Resume', exact: true }).click();
@@ -649,7 +708,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await resumeReview.getByRole('radio', { name: 'Run held work' }).check();
   await resumeReview.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(resumeReview.getByRole('status')).toHaveText('Change applied.');
-  await expect(planActions.getByText('Active', { exact: true })).toBeVisible();
+  await expect(status.getByText('Active', { exact: true })).toBeVisible();
 
   // Dana's job: one record's story.
   await page.goto(`${app}/jobs/${jobs.Dana}`);
@@ -687,8 +746,18 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
   await capture(page, '1-review-card-revision');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v1');
-  await page.getByRole('link', { name: 'Review latest draft' }).click();
+  const changes = page.getByRole('region', { name: 'Changes to approve' });
+  await expect(
+    changes.getByText(
+      'Waits 4 days between messages instead of 3 days. Applies to 4 patients in progress.',
+    ),
+  ).toBeVisible();
+  await expect(changes.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
+    'href',
+    new RegExp(`/jobs/drafts/${revision.draftId}$`),
+  );
+  await capture(page, '3-plan-changes');
+  await page.goto(`${app}/jobs/plans/${planId}?version=${revision.versionId}`);
   await expect(page.getByRole('button', { name: /Dry run/ })).toHaveAccessibleName('Dry run v2');
   await page.getByText('Instructions and rules').click();
   await expect(page.getByText(/At least 4 days between messages/)).toBeVisible();

@@ -212,31 +212,36 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await job(digest, 'done');
 
   const list = page.getByRole('list', { name: 'Automations' });
-  const tabs = page.getByRole('navigation', { name: 'Filter automations' });
-  const active = tabs.getByRole('link', { name: 'Active', exact: true });
-  const attention = tabs.getByRole('link', { name: /Needs attention/ });
-  const completed = tabs.getByRole('link', { name: 'Completed', exact: true });
+  const needs = page.getByRole('list', { name: 'Needs attention' });
+  const status = page.getByRole('button', { name: /^Status / });
+  const group = (name: string) =>
+    needs.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
   await page.goto(`${app}/automations`);
-  await expect(active).toHaveAttribute('aria-current', 'page');
-  await expect(tabs.getByRole('link')).toHaveCount(3);
-  await expect(attention).toHaveText(/Needs attention\s*3/);
+  await expect(page.getByRole('heading', { name: /Needs attention\s*3/ })).toBeVisible();
+  await expect(status).toHaveText(/Status:\s*Active/);
   await expect(list.getByRole('link', { name: 'Review changes' })).toHaveCount(0);
-  await expect(
-    list.getByRole('link', { name: /Reception.*Active.*Last conversation/ }),
-  ).toBeVisible();
-  const nested = list.getByRole('link', { name: /After the call.*Patient follow-up/ });
-  await expect(nested).toHaveText(/1 waiting/);
-  await expect(nested).not.toContainText('running');
+  const reception = list.getByRole('listitem').filter({
+    has: page.getByRole('link', { name: 'Reception · קבלה' }),
+  });
+  await expect(reception).toContainText('Phone');
+  await expect(reception).toContainText('Dec 12');
+  const nested = list.getByRole('link', { name: 'Patient follow-up · מעקב' });
+  await expect(reception).toContainText(/After the call:\s*Patient follow-up · מעקב/);
   const reminder = list.getByRole('link', { name: /Appointment reminder/ });
-  await expect(reminder).toHaveText(/From a record.*Appointment.*Active/);
-  await expect(reminder).not.toContainText('Last run');
+  await expect(
+    list.getByRole('listitem').filter({
+      has: page.getByRole('link', { name: /Appointment reminder/ }),
+    }),
+  ).toContainText(/From a record · Appointment/);
   await captureState(page, 'list-active');
 
-  await attention.click();
-  await expect(list.getByText(version.name, { exact: true })).toBeVisible();
-  await expect(list.getByText('Paused after failures')).toBeVisible();
-  const draft = list.getByRole('listitem').filter({ hasText: 'Referral intake' });
+  const insurance = group('Insurance details · בדיקת ביטוח');
+  await expect(insurance.getByText('Paused after five failed runs')).toBeVisible();
+  await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
+  await expect(insurance.getByText(/A job\s*is stuck/)).toBeVisible();
+  const draft = group('Referral intake');
   await expect(draft).toHaveCount(1);
+  await expect(draft.getByText('Draft to review')).toBeVisible();
   await expect(draft.getByRole('link', { name: 'Review draft' })).toHaveAttribute(
     'href',
     new RegExp(`/jobs/drafts/${referralSetup.steps[0]?.draftId}$`),
@@ -245,7 +250,11 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const reviewStart = page
     .getByRole('region', { name: version.name, exact: true })
     .getByRole('link', { name: 'Review Start', exact: true });
-  await list.getByRole('link', { name: /Review next week’s appointments/ }).click();
+  await needs
+    .getByRole('listitem')
+    .filter({ hasText: 'Review next week’s appointments' })
+    .getByRole('link', { name: 'Continue setup' })
+    .click();
   await expect(page).toHaveURL(new RegExp(`setup=${setup.requestId}`));
   await expect(reviewStart).toBeVisible();
   await expect(reviewStart).toHaveAttribute(
@@ -255,31 +264,45 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await page.goto(`${accounts.url}${setup.statusPath}`);
   await expect(reviewStart).toBeVisible();
   await page.goto(`${app}/automations?filter=setups`);
-  await expect(attention).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: /Needs attention\s*3/ })).toBeVisible();
+  await expect(status).toHaveText(/Status:\s*Active/);
 
-  await completed.click();
-  await expect(list.getByRole('link', { name: /December handoff.*Done/ })).toBeVisible();
-  await expect(list.getByRole('link', { name: /Morning intake digest.*Done/ })).toBeVisible();
+  await status.click();
+  await page.getByRole('option', { name: 'Completed' }).click();
+  await expect(page).toHaveURL(/filter=completed/);
+  await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
+    'Done',
+  );
+  await expect(
+    list.getByRole('listitem').filter({ hasText: 'Morning intake digest' }),
+  ).toContainText('Done');
   await captureState(page, 'list-completed');
-  await page.getByRole('button', { name: 'Other states' }).click();
+  await status.click();
   await page.getByRole('option', { name: 'Archived' }).click();
-  await expect(list.getByRole('link', { name: /December handoff.*Archived/ })).toBeVisible();
+  await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
+    'Archived',
+  );
   await expect(list.getByText('Done', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Other states Archived' }).click();
+  await status.click();
   await page.getByRole('option', { name: 'Paused' }).click();
-  await expect(list.getByRole('link', { name: /New patient welcome.*Paused/ })).toBeVisible();
+  await expect(list.getByRole('listitem').filter({ hasText: 'New patient welcome' })).toContainText(
+    'Paused',
+  );
 
   await page.route('**/v1/automations?**', (route) => {
     const url = new URL(route.request().url());
-    url.searchParams.set('limit', '2');
+    if (url.searchParams.get('view') !== 'attention') url.searchParams.set('limit', '2');
     return route.continue({ url: url.href });
   });
-  await active.click();
+  await status.click();
+  await page.getByRole('option', { name: 'Active' }).click();
+  await expect(page).not.toHaveURL(/filter=/);
+  await page.reload();
   const more = page.getByRole('button', { name: 'More automations' });
   await expect(more).toBeVisible();
   await more.click();
   await expect(more).toHaveCount(0);
-  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(list.locator(':scope > li')).toHaveCount(3);
   await page.getByRole('searchbox', { name: 'Search automations' }).fill('Patient follow-up');
   await expect(nested).toBeVisible();
   await expect(reminder).toHaveCount(0);
@@ -339,13 +362,15 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     expect(requested.ok(), await requested.text()).toBe(true);
 
     const ownerQueue = await editor.newPage();
-    const queueUrl = `${app}/automations?filter=attention&q=Reception`;
+    const queueUrl = `${app}/automations`;
     await ownerQueue.goto(queueUrl);
-    const reception = ownerQueue.getByRole('listitem').filter({
-      has: ownerQueue.getByRole('link', { name: /Reception.*Active/ }),
-    });
+    const reception = ownerQueue
+      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('listitem')
+      .filter({ has: ownerQueue.getByRole('heading', { name: 'Reception · קבלה' }) });
     await expect(reception).toHaveCount(1);
-    await expect(reception.getByRole('link', { name: 'Review Voice changes' })).toHaveAttribute(
+    await expect(reception.getByText('Voice changes to approve')).toBeVisible();
+    await expect(reception.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
       'href',
       new RegExp(`proposal=${proposal}$`),
     );
@@ -422,12 +447,13 @@ test('dismisses stale and blocked change requests without changing the automatio
   });
 
   async function dismiss(setup: AutomationStatus, notice: string) {
-    await page.goto(`${accounts.url}/app/w/control-reviews/automations?filter=attention`);
-    const attention = page.getByRole('link', { name: /Needs attention\s*1/ });
+    await page.goto(`${accounts.url}/app/w/control-reviews/automations`);
+    const attention = page.getByRole('heading', { name: /Needs attention\s*1/ });
     await expect(attention).toBeVisible();
     await page
-      .getByRole('list', { name: 'Automations' })
+      .getByRole('list', { name: 'Needs attention' })
       .locator(`a[href*="setup=${setup.requestId}"]`)
+      .first()
       .click();
     await expect(page.getByText(notice, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
@@ -435,7 +461,7 @@ test('dismisses stale and blocked change requests without changing the automatio
     await page.getByRole('button', { name: 'Dismiss review', exact: true }).click();
     const outcome = page.getByRole('status').filter({ hasText: 'Review closed.' });
     await expect(outcome).toBeFocused();
-    await expect(page.getByRole('link', { name: /Needs attention\s*0/ })).toBeVisible();
+    await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
     await page.reload();
     await expect(page.getByText('Review closed.', { exact: true })).toBeVisible();
   }
@@ -462,12 +488,10 @@ async function checkHebrew(context: BrowserContext, app: string) {
   const title = page.getByRole('heading', { name: 'אוטומציות' });
   await expect(title).toBeVisible();
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
-  await expect(page.getByText('1 ממתינות', { exact: true })).toBeVisible();
-  const tabs = page.getByRole('navigation', { name: 'סינון אוטומציות' });
-  await expect(tabs.getByRole('link', { name: /דורש טיפול.*3/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /דורש טיפול\s*3/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
   await captureState(page, 'list-active-hebrew');
-  await tabs.getByRole('link', { name: /דורש טיפול/ }).click();
   await expect(page.getByText('הטיוטה בבדיקה')).toHaveCount(0);
-  await expect(page.getByText('סקירת התחלה', { exact: true })).toBeVisible();
+  await expect(page.getByText('סקירת התחלה', { exact: true }).first()).toBeVisible();
   await captureState(page, 'list-attention-hebrew');
 }
