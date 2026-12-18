@@ -41,6 +41,8 @@ export type RequestRow = {
   control?: SavedControl | null;
   note?: string | null;
   chat_id?: string | null;
+  unattended_window_id?: string | null;
+  journey?: boolean;
   undo?:
     | {
         voiceId: string;
@@ -65,7 +67,7 @@ export type RequestRow = {
 
 export async function loadRequest(tx: Tx, workspaceId: string, ownerId: string, id: string) {
   const [row] = await tx<RequestRow[]>`
-    select * from automation_requests where workspace_id=${workspaceId} and owner_id=${ownerId} and id=${id}`;
+    select * from automation_requests where workspace_id=${workspaceId} and owner_id=${ownerId} and id=${id} and journey`;
   if (!row) throw notFound('automation request');
   return row;
 }

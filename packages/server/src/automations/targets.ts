@@ -61,7 +61,7 @@ export async function setupForResource(
     select a.id from automation_requests a
     left join feature_build_drafts voice on voice.workspace_id=a.workspace_id and voice.id=a.voice_draft_id
     left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-    where a.workspace_id=${workspaceId} and a.owner_id=${ownerId} and a.cancelled_at is null and a.intent<>'change'
+    where a.workspace_id=${workspaceId} and a.owner_id=${ownerId} and a.journey and a.cancelled_at is null and a.intent<>'change'
       and ${setupMatches(tx, tx`${target.kind}::text`, tx`${target.id}::uuid`)}
     order by a.updated_at desc,a.id desc limit 1`;
   return row?.id;

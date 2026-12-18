@@ -1036,7 +1036,7 @@ export class Jobs {
       const scope =
         named && ready && (await jobConsentScope(tx, workspaceId, version, publicationRules));
       const [journey] =
-        await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${draft.id} and cancelled_at is null`;
+        await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${draft.id} and journey and cancelled_at is null`;
       const reusable =
         !(journey && named?.userId !== draft.member_id) &&
         !!(scope && (await reusableJobConsent(tx, workspaceId, version, scope)));
@@ -1336,6 +1336,10 @@ export class Jobs {
       if (!named || named.userId !== userId)
         throw forbidden('the named member must decide consent');
       if (!withdraw) {
+        const [publisher] = await tx<{ member_id: string }[]>`select d.member_id from job_drafts d
+          join automation_requests a on a.workspace_id=d.workspace_id and a.job_draft_id=d.id
+          where d.workspace_id=${caller.workspaceId} and d.version_id=${versionId} and a.journey and a.cancelled_at is null`;
+        if (publisher) await lockJobMember(tx, caller.workspaceId, publisher.member_id);
         const accountChanged = (provider: string) =>
           conflict(
             'job_account_changed',
@@ -1390,9 +1394,8 @@ export class Jobs {
         if (review && current.consent_requested_by) {
           const [journey] =
             await tx`select id from automation_requests where workspace_id=${caller.workspaceId}
-            and job_draft_id=${review.id} and cancelled_at is null`;
+            and job_draft_id=${review.id} and journey and cancelled_at is null`;
           if (journey) {
-            await lockJobMember(tx, caller.workspaceId, review.member_id);
             const publisher = await liveJobMember(tx, caller.workspaceId, review.member_id);
             if (!publisher || publisher.role === 'viewer')
               throw forbidden('The publisher no longer has write access.');
@@ -1604,7 +1607,7 @@ export class Jobs {
       const scope = await jobConsentScope(tx, workspaceId, version, publicationRules);
       if (!version.consented_by) {
         const [journey] =
-          await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${review.id} and cancelled_at is null`;
+          await tx`select id from automation_requests where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;
         const existing =
           journey && named.userId !== review.member_id
             ? undefined
@@ -1670,24 +1673,44 @@ export class Jobs {
     const live = await this.version(tx, workspace, draft.plan_id, liveId);
     if (live.consent_withdrawn_at || addsJobPower(live, candidate)) return true;
     const rules = await jobPublicationRules(tx, workspace, draft.plan_id, draft);
-    const historical = await tx<
-      { consent_scope: JobVersion['consent_scope'] }[]
-    >`select consent_scope
-      from job_plan_versions where workspace_id=${workspace} and plan_id=${draft.plan_id}
-      and approved_at is not null and withdrawn_at is null and consent_withdrawn_at is null`;
-    const known = new Set(historical.flatMap(({ consent_scope }) => consent_scope?.rules ?? []));
+    if (new Set(rules.rules.map(ruleScope)).size !== rules.rules.length) return true;
+    // A disabled start rule may be re-enabled within the live version's approved scope.
+    // Each active or disabled rule can justify at most one candidate rule.
+    const disabled = await tx<
+      { id: string; mode: 'start' | 'wake'; source: JobTriggerSource; keyMode: KeyMode | null }[]
+    >`select id,mode,source_spec as source,key_mode as "keyMode" from job_triggers
+      where workspace_id=${workspace} and plan_id=${draft.plan_id} and status='disabled'`;
     const current = await currentRouting(tx, workspace, draft.plan_id);
-    return rules.rules.some(
-      (rule) =>
-        !known.has(ruleScope(rule)) &&
-        !current.triggers.some(
-          (previous) =>
-            previous.status === 'enabled' &&
-            previous.mode === rule.mode &&
-            previous.keyMode === (rule.keyMode ?? previous.keyMode) &&
-            withinTriggerPower(previous.source, normalizeTrigger(rule)),
-        ),
-    );
+    const approved = new Set(live.consent_scope?.rules ?? []);
+    const available = current.triggers.filter(({ status }) => status === 'enabled');
+    const used = new Set<string>();
+    const unmatched = rules.rules.filter((rule) => {
+      const exact = available.find(
+        (prior) => !used.has(prior.id) && ruleScope(prior) === ruleScope(rule),
+      );
+      if (!exact) return true;
+      used.add(exact.id);
+      return false;
+    });
+    return unmatched.some((rule) => {
+      const previous =
+        available.find(
+          (prior) =>
+            !used.has(prior.id) &&
+            prior.mode === rule.mode &&
+            prior.keyMode === (rule.keyMode ?? prior.keyMode) &&
+            withinTriggerPower(prior.source, normalizeTrigger(rule)),
+        ) ??
+        disabled.find(
+          (prior) =>
+            !used.has(prior.id) &&
+            approved.has(ruleScope(rule)) &&
+            ruleScope(prior) === ruleScope(rule),
+        );
+      if (!previous) return true;
+      used.add(previous.id);
+      return false;
+    });
   }
 
   /** A no-new-power edit may be published by its member's admitted authoring credential. */
@@ -1697,18 +1720,24 @@ export class Jobs {
     surface: BuildSurface,
     draft: JobDraftRow,
     origin: Actor = caller.actor,
+    unattended = false,
   ) {
     const access = await this.authoringAccess(tx, caller, surface, true);
     if (draft.member_id !== access.userId || draft.start_request_id)
       throw forbidden('The draft belongs to another member.');
     const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
     if (version.validation.status !== 'valid') return false;
-    if (!access.cli?.windowId && (await this.automationPower(tx, caller.workspaceId, draft)))
+    const plan = await this.plan(tx, caller, draft.plan_id);
+    if (
+      draft.base_version_id !== plan.active_version_id ||
+      (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
+    )
       return false;
+    if (!unattended && (await this.automationPower(tx, caller.workspaceId, draft))) return false;
     if (draft.routing_review?.pending === 'discard') return false;
     const named = version.grant_ceiling.triggerMember;
     if (named && named.userId !== access.userId) {
-      if (access.cli?.windowId && !version.consent_requested_by && !version.consent_declined_at) {
+      if (unattended && !version.consent_requested_by && !version.consent_declined_at) {
         const plan = await this.plan(tx, caller, draft.plan_id);
         if (
           draft.base_version_id !== plan.active_version_id ||
@@ -1739,6 +1768,14 @@ export class Jobs {
     return true;
   }
 
+  async lockAutomationStart(tx: Tx, caller: Caller, planId: string, versionId: string) {
+    const version = await this.version(tx, caller.workspaceId, planId, versionId);
+    for (const id of [
+      ...new Set(version.grant_ceiling.tools.map((tool) => tool.registrationId)),
+    ].sort())
+      await lockExtension(tx, caller.workspaceId, id, true);
+  }
+
   async startAutomationBatch(
     tx: Tx,
     caller: Caller,
@@ -1758,7 +1795,7 @@ export class Jobs {
         'job_live_limit',
         'Starting these jobs would exceed the plan’s live jobs limit.',
       );
-    const prepared = await this.prepareRecordBatch(tx, caller, planId, input, identity);
+    const prepared = await this.prepareRecordBatch(tx, caller, planId, input, identity, false);
     return this.startRecordBatch(
       tx,
       caller,
@@ -1782,6 +1819,8 @@ export class Jobs {
     const plan = await this.plan(tx, caller, planId);
     if (plan.active_version_id !== expectedVersion || plan.status === 'archived')
       throw staleVersion();
+    const live = await this.version(tx, caller.workspaceId, planId, expectedVersion);
+    if (live.consent_withdrawn_at) throw staleVersion();
     const version = await this.version(tx, caller.workspaceId, planId, versionId);
     if (!version.approved_at || version.withdrawn_at || version.consent_withdrawn_at)
       throw staleVersion();
@@ -1801,6 +1840,7 @@ export class Jobs {
     planId: string,
     versionId: string,
     ruleIds: string[],
+    status: 'active' | 'paused',
   ) {
     const workspace = caller.workspaceId;
     const version = await this.version(tx, workspace, planId, versionId);
@@ -1810,7 +1850,7 @@ export class Jobs {
     await requireReviewedVoice(tx, workspace, version);
     if (version.grant_ceiling.triggerMember && !(await triggerAvailable(tx, workspace, version)))
       throw conflict('job_account_changed', 'The approved account is unavailable.');
-    await tx`update job_plans set status='active',stop_on_retirement=false,updated_at=clock_timestamp() where workspace_id=${workspace} and id=${planId}`;
+    await tx`update job_plans set status=${status},stop_on_retirement=false,updated_at=clock_timestamp() where workspace_id=${workspace} and id=${planId}`;
     await this.restoreAutomationRules(tx, caller, planId, versionId, ruleIds);
   }
 
@@ -2937,7 +2977,7 @@ export class Jobs {
     };
     const accepted = await replay();
     if (accepted) return accepted;
-    const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity);
+    const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity, !portable);
     await lockPlanRouting(tx, workspaceId, planId);
     const concurrent = await replay();
     if (concurrent) return concurrent;

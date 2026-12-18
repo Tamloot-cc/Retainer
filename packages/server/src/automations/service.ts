@@ -395,7 +395,7 @@ export class Automations {
       const { userId } = await this.access(tx, caller, surface);
       const [candidate] = await tx<
         { job_draft_id: string | null }[]
-      >`select job_draft_id from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id}`;
+      >`select job_draft_id from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id} and journey`;
       if (candidate?.job_draft_id)
         await this.jobs.lockAutomationGrant(tx, caller.workspaceId, candidate.job_draft_id);
       await lockJobConfiguration(tx, caller.workspaceId, true);
@@ -404,7 +404,7 @@ export class Automations {
         left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
         left join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
         left join voice_agent_proposals p on p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
-        where a.workspace_id=${caller.workspaceId} and a.id=${id} and
+        where a.workspace_id=${caller.workspaceId} and a.id=${id} and a.journey and
           (a.owner_id=${userId} or (v.consent_requested_by is not null and v.grant_ceiling->'triggerMember'->>'userId'=${userId}) or (p.access_requested_by is not null and exists(select 1 from jsonb_array_elements(p.definition->'actions') action where action->>'accountOwner'=${userId})))`;
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
@@ -432,10 +432,12 @@ export class Automations {
     key: string,
     payload: unknown,
     work: (tx: Tx, ownerId: string, role: string) => Promise<{ row: RequestRow; result: T }>,
+    beforeConfiguration?: (tx: Tx) => Promise<void>,
   ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const workspace = caller.workspaceId;
       const { userId, cli } = await this.access(tx, caller, surface, true);
+      await beforeConfiguration?.(tx);
       // Steps, source selection and Jobs/Voice configuration use one lock order.
       await lockJobConfiguration(tx, workspace, true);
       const { role } = await this.access(tx, caller, surface, true);
@@ -505,14 +507,15 @@ export class Automations {
           digest: requestHash([current.configuration, current.impact]),
         };
         const [row] = await tx<RequestRow[]>`insert into automation_requests
-        (workspace_id,owner_id,origin,title,intent,revision,target,expected_revision,control,control_plan_id,note)
+        (workspace_id,owner_id,origin,title,intent,revision,target,expected_revision,control,control_plan_id,note,journey)
         values(${workspace},${userId},${tx.json(caller.actor)},${current.title},'change',${randomUUID()},
-          ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null},${input.note ?? null}) returning *`;
+          ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null},${input.note ?? null},true) returning *`;
         if (!row) throw new Error('Automation change insertion returned no row');
         row.note = input.note ?? null;
         if (
           !current.impact.blockers.length &&
           action !== 'delete' &&
+          !current.impact.finishResumesLive &&
           !(action === 'remove_follow_up' && current.impact.live > 0) &&
           !(
             ['archive', 'disable', 'remove_follow_up'].includes(action) &&
@@ -531,7 +534,6 @@ export class Automations {
             idempotencyKey: input.idempotencyKey,
             ...(current.impact.heldChoice && { held: 'run' as const }),
             ...(current.impact.liveChoice && { live: 'finish' as const }),
-            ...(current.impact.finishResumesLive && { resumeLive: true as const }),
           };
           const result = await current.apply(decision);
           control.receipt = {
@@ -898,10 +900,10 @@ export class Automations {
           cancelled_at,
         } = automation;
         await tx`insert into automation_requests(id,workspace_id,owner_id,origin,title,intent,revision,target,
-        expected_revision,job_setup,job_draft_id,voice_draft_id,voice_receipt,bulk_review_id,cancelled_at)
+        expected_revision,job_setup,job_draft_id,voice_draft_id,voice_receipt,bulk_review_id,cancelled_at,journey)
         values(${id},${workspace},${owner},${tx.json(caller.actor)},${title},${automation.intent},${revision},
           ${target && tx.json(target)},${expected_revision},${job_setup && tx.json(job_setup)},
-          ${job_draft_id},${voice_draft_id},${voice_receipt && tx.json(jsonValue(voice_receipt))},${bulk_review_id},${cancelled_at})
+          ${job_draft_id},${voice_draft_id},${voice_receipt && tx.json(jsonValue(voice_receipt))},${bulk_review_id},${cancelled_at},true)
         on conflict(id) do update set title=excluded.title,revision=excluded.revision,target=excluded.target,
           job_draft_id=excluded.job_draft_id,voice_draft_id=excluded.voice_draft_id,voice_receipt=excluded.voice_receipt,
           cancelled_at=excluded.cancelled_at,updated_at=clock_timestamp()`;
@@ -911,10 +913,17 @@ export class Automations {
           caller.agent && !caller.agent.cli && surface === 'chat'
             ? caller.agent.sessionId
             : automation.chat_id;
+        automation.unattended_window_id =
+          (await this.access(tx, caller, surface, true)).cli?.windowId ?? null;
         await tx`update automation_requests set note=${automation.note ?? null}, chat_id=${automation.chat_id ?? null},
+          unattended_window_id=${automation.unattended_window_id},
           undo=${automation.undo ? tx.json(jsonValue(automation.undo)) : null} where id=${id}`;
-        if (automation.voice_receipt && automation.chat_id)
-          await tx`update voice_agents set chat_id=${automation.chat_id} where workspace_id=${workspace} and id=${automation.voice_receipt.savedId} and chat_id is null`;
+        if (automation.voice_receipt && automation.chat_id) {
+          const voiceId = automation.voice_receipt.savedId;
+          await tx`update voice_agents set chat_id=${automation.chat_id} where workspace_id=${workspace} and id=${voiceId} and chat_id is null`;
+          await tx`update agent_sessions set automation_voice_ids=array_append(automation_voice_ids,${voiceId}::uuid)
+            where workspace_id=${workspace} and id=${automation.chat_id} and not (${voiceId}::uuid=any(automation_voice_ids))`;
+        }
         if (automation.job_draft_id && !automation.cancelled_at) {
           const draft = await findJobDraft(tx, workspace, { id: automation.job_draft_id });
           if (draft) {
@@ -930,6 +939,15 @@ export class Automations {
           result: await requestStatus(tx, workspace, automation, this.publicOrigin),
         };
       },
+      input.intent === 'start'
+        ? (tx) =>
+            this.jobs.lockAutomationStart(
+              tx,
+              caller,
+              input.target.id,
+              input.candidate.expectedVersionId,
+            )
+        : undefined,
     );
   }
 
@@ -943,7 +961,26 @@ export class Automations {
     if (draft.start_request_id || jobDraftState(draft) !== 'pending') return;
     const workspace = caller.workspaceId;
     const before = await planTarget(tx, workspace, draft.plan_id);
-    if (!(await this.jobs.applyAutomationDraft(tx, caller, surface, draft, row.origin))) {
+    const access = await this.access(tx, caller, surface, true);
+    const unattended = !!access.cli?.windowId && access.cli.windowId === row.unattended_window_id;
+    let applied = false;
+    try {
+      applied = await tx.savepoint((sp) =>
+        this.jobs.applyAutomationDraft(
+          sp as unknown as Tx,
+          caller,
+          surface,
+          draft,
+          row.origin,
+          unattended,
+        ),
+      );
+    } catch (error) {
+      // The decision/status page remains readable when a candidate goes stale or loses access.
+      if (!(error instanceof AppError) || ![403, 409, 422].includes(error.status)) throw error;
+      return;
+    }
+    if (!applied) {
       if (draft.validation.status === 'valid' && draft.base_version_id === before.active_version_id)
         await this.automaticPreview(tx, caller, surface, row, draft);
       return;
@@ -959,7 +996,6 @@ export class Automations {
         rules: before.routing.triggers.filter((r) => r.status === 'enabled').map((r) => r.id),
       };
     await tx`update automation_requests set undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, updated_at=clock_timestamp() where id=${row.id}`;
-    const access = await this.access(tx, caller, surface, true);
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
       detail: row.note ?? row.title,
@@ -1058,6 +1094,8 @@ export class Automations {
   private async attachChat(tx: Tx, workspace: string, planId: string, chatId: string) {
     await tx`update job_plans set chat_id=${chatId} where workspace_id=${workspace} and id=${planId} and
       (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=job_plans.chat_id and status='open'))`;
+    await tx`update agent_sessions set automation_plan_ids=array_append(automation_plan_ids,${planId}::uuid)
+      where workspace_id=${workspace} and id=${chatId} and not (${planId}::uuid=any(automation_plan_ids))`;
   }
 
   undo(caller: Caller, surface: BuildSurface, id: string) {

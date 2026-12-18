@@ -1068,6 +1068,8 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByText('Dry run · No eligible records for a dry run.')).toBeVisible();
     await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+    const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+    if (reviewShots) await page.screenshot({ path: join(reviewShots, 'decision-phone.png') });
     await page.getByRole('button', { name: 'Ask Riley Chen for access', exact: true }).click();
     await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
 
@@ -1081,7 +1083,6 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await approvalQueue.getByRole('link', { name: 'Review access' }).click();
     await expect(consent).toHaveURL(decisionPath);
     await expect(consent.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
-    const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
     await expect(consent.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
     if (reviewShots)
       await consent.screenshot({ path: `${reviewShots}/follow-up-allow-access.png` });
@@ -1103,6 +1104,8 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(
       page.getByText(/Every day at 08:00: starts one job each time\. \(Off\)/),
     ).toBeVisible();
+    if (reviewShots)
+      await page.screenshot({ path: join(reviewShots, 'trigger-off-with-undo.png') });
     await page
       .getByRole('region', { name: 'Automation change applied' })
       .getByRole('button', { name: 'Undo' })
@@ -1354,6 +1357,7 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   >`select id from workspaces where slug='browser-jobs'`;
   if (!workspace || !accounts.anthropic) throw new Error('Missing automation fixture');
   const app = `${accounts.url}/app/w/browser-jobs`;
+  const screenshots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
   const request = workspaceRequest(context, accounts.url, workspace.id);
   const original = {
     ...version,
@@ -1363,6 +1367,7 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   };
   await page.goto(`${app}/automations`);
   await expect(page.getByRole('link', { name: 'New automation', exact: true })).toHaveCount(2);
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'empty-automations.png') });
   await page.getByRole('link', { name: 'New automation', exact: true }).last().click();
   accounts.anthropic.enqueue(
     tool('prepare_automation', {
@@ -1391,11 +1396,15 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   while (await accounts.runJobPreview(workspace.id)) {
     /* Run each sampled job. */
   }
-  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  const turnOn = page.getByRole('button', { name: 'Turn on', exact: true });
+  await expect(turnOn).toBeEnabled();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'inline-decision.png') });
+  await turnOn.click();
   await expect(page).toHaveURL(/jobs\/plans\//);
   const planId = new URL(page.url()).pathname.split('/').at(-1);
   const panel = page.getByRole('complementary', { name: 'Appointment reminder chat' });
   await expect(panel.getByText('The reminder is ready.')).toBeVisible();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'live-plan-chat.png') });
   const [attached] = await accounts.owner<
     { chat_id: string }[]
   >`select chat_id from job_plans where id=${planId ?? ''}`;
@@ -1426,6 +1435,14 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   await accounts.checkJobDrafts(workspace.id);
   await expect(panel.getByText('Applied', { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
+  if (screenshots) {
+    await page.screenshot({ path: join(screenshots, 'applied-with-undo.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('html').evaluate((root) => root.setAttribute('dir', 'rtl'));
+    await page.screenshot({ path: join(screenshots, 'automation-chat-mobile-rtl.png') });
+    await page.locator('html').evaluate((root) => root.setAttribute('dir', 'ltr'));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   await panel.getByRole('button', { name: 'Undo' }).click();
   await expect(panel.getByText('Undone', { exact: true })).toBeVisible();
   expect(
@@ -1435,6 +1452,9 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
     await accounts.owner`select id from agent_sessions where workspace_id=${workspace.id}`,
   ).toHaveLength(1);
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('option', { name: 'New automation', exact: false }).click();
+  const command = page.getByRole('option', { name: 'New automation', exact: false });
+  await expect(command).toBeVisible();
+  if (screenshots) await page.screenshot({ path: join(screenshots, 'new-automation-command.png') });
+  await command.click();
   await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
 });

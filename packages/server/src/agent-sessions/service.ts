@@ -299,7 +299,7 @@ export class AgentSessions {
             { chat_id: string | null; plan_id: string | null; voice_id: string | null }[]
           >`select a.chat_id,d.plan_id,a.voice_receipt->>'savedId' as voice_id from automation_requests a
         left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-        where a.workspace_id=${workspace} and a.owner_id=${owned.personId} and a.id=${id} and a.cancelled_at is null for update of a`
+        where a.workspace_id=${workspace} and a.owner_id=${owned.personId} and a.id=${id} and a.journey and a.cancelled_at is null for update of a`
         : [];
       if (request && !setup) throw notFound('automation request');
       const planId = request ? setup?.plan_id : kind === 'plan' ? id : undefined;
@@ -315,23 +315,26 @@ export class AgentSessions {
           >`select chat_id from voice_agents where workspace_id=${workspace} and id=${voiceId} for update`
         : [];
       if (!request && !voice && plan?.kind !== 'shared') throw notFound('automation');
-      const chatId = plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id;
-      if (chatId) {
-        const [chat] = await tx<
-          SessionRow[]
-        >`select * from agent_sessions where id=${chatId} and status='open'`;
-        if (chat) {
-          if (chat.owner !== owned.owner)
-            throw forbidden('This automation’s chat belongs to another member.');
-          await recheckBrowserWrite(tx, caller);
-          return { id: chat.id, title: chat.title, createdAt: chat.created_at.toISOString() };
-        }
+      const primaryChat = plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id;
+      const [chat] = await tx<
+        SessionRow[]
+      >`select * from agent_sessions where workspace_id=${workspace}
+        and owner=${owned.owner} and status='open' and (id=${primaryChat ?? null}
+        or ${planId ?? null}::uuid=any(automation_plan_ids) or ${voiceId ?? null}::uuid=any(automation_voice_ids))
+        order by (id=${setup?.chat_id ?? primaryChat ?? null}) desc nulls last,created_at limit 1`;
+      const row = chat ?? (await this.insertChat(tx, caller, owned, 'web'));
+      if (plan && planId) {
+        await tx`update agent_sessions set automation_plan_ids=array_append(automation_plan_ids,${planId}::uuid)
+          where workspace_id=${workspace} and id=${row.id} and not (${planId}::uuid=any(automation_plan_ids))`;
+        await tx`update job_plans set chat_id=${row.id} where workspace_id=${workspace} and id=${planId ?? null}
+          and (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=job_plans.chat_id and status='open'))`;
       }
-      const row = await this.insertChat(tx, caller, owned, 'web');
-      if (plan)
-        await tx`update job_plans set chat_id=${row.id} where workspace_id=${workspace} and id=${planId ?? null}`;
-      if (voice)
-        await tx`update voice_agents set chat_id=${row.id} where workspace_id=${workspace} and id=${voiceId ?? null}`;
+      if (voice && voiceId) {
+        await tx`update agent_sessions set automation_voice_ids=array_append(automation_voice_ids,${voiceId}::uuid)
+          where workspace_id=${workspace} and id=${row.id} and not (${voiceId}::uuid=any(automation_voice_ids))`;
+        await tx`update voice_agents set chat_id=${row.id} where workspace_id=${workspace} and id=${voiceId ?? null}
+          and (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=voice_agents.chat_id and status='open'))`;
+      }
       if (request)
         await tx`update automation_requests set chat_id=${row.id} where workspace_id=${workspace} and id=${id}`;
       await recheckBrowserWrite(tx, caller);
@@ -852,14 +855,16 @@ export class AgentSessions {
       { id: string; name: string; note: string | null }[]
     >`select p.id,v.name,v.note from job_plans p
       left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-      where p.workspace_id=${session.workspace_id} and p.chat_id=${session.id}`;
+      where p.workspace_id=${session.workspace_id} and (p.chat_id=${session.id} or exists(
+        select 1 from agent_sessions s where s.workspace_id=p.workspace_id and s.id=${session.id} and p.id=any(s.automation_plan_ids)))`;
     const automationContext = plans.map(
       (plan) =>
         `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
     );
     const voices = await tx<
       { id: string; name: string; note: string | null }[]
-    >`select a.id,a.name,v.note from voice_agents a left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id where a.workspace_id=${session.workspace_id} and a.chat_id=${session.id}`;
+    >`select a.id,a.name,v.note from voice_agents a left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id where a.workspace_id=${session.workspace_id} and (a.chat_id=${session.id} or exists(
+      select 1 from agent_sessions s where s.workspace_id=a.workspace_id and s.id=${session.id} and a.id=any(s.automation_voice_ids)))`;
     for (const voice of voices)
       automationContext.push(
         `Automation in this chat: ${voice.name} (voice_agent:${voice.id}). Read get_automation before changing it.${voice.note ? ` Latest version note: ${voice.note}` : ''}`,

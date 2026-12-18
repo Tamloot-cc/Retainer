@@ -1979,22 +1979,8 @@
     {
       "idx": 282,
       "version": "7",
-      "when": 1797601085307,
+      "when": 1797605874831,
       "tag": "0282_automation_journey",
-      "breakpoints": true
-    },
-    {
-      "idx": 283,
-      "version": "7",
-      "when": 1797601631731,
-      "tag": "0283_voice_automation_notes",
-      "breakpoints": true
-    },
-    {
-      "idx": 284,
-      "version": "7",
-      "when": 1797602515929,
-      "tag": "0284_automation_voice_chat",
       "breakpoints": true
     }
   ]

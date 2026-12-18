@@ -73,7 +73,7 @@ export function AutomationSetup({
         className="rounded-lg border border-border p-3 text-sm space-y-2"
         aria-label="Automation change applied"
       >
-        <p>
+        <p role="status">
           <strong>{undo.isSuccess || result.undone ? 'Undone' : 'Applied'}</strong> ·{' '}
           {result.note ?? result.summary ?? result.title}
         </p>
@@ -209,7 +209,7 @@ function Decision({
     },
     onSuccess: async () => {
       await refresh();
-      if (!ask && !draft.baseVersionId)
+      if (!ask && !ownerDecision && !draft.baseVersionId)
         void navigate({
           to: '/jobs/plans/$planId',
           params: { planId: draft.planId },

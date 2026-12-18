@@ -314,8 +314,8 @@ export async function inspectControl(
         state = action === 'archive' ? 'archived' : 'removed';
       } else if (action === 'restore_archive' && plan.active_version_id) {
         const [archive] = await tx<
-          { rules: string[] }[]
-        >`select undo->'rules' as rules from automation_requests where workspace_id=${workspace} and control_plan_id=${planId} and control->'scope'->>'action'='archive' and control->'receipt'->>'decision'='approve' order by updated_at desc limit 1`;
+          { rules: string[]; status: string | null }[]
+        >`select undo->'rules' as rules,undo->>'beforeStatus' as status from automation_requests where workspace_id=${workspace} and control_plan_id=${planId} and control->'scope'->>'action'='archive' and control->'receipt'->>'decision'='approve' order by updated_at desc limit 1`;
         if (!identity.caller) throw forbidden('A workspace member must restore this automation.');
         await resources.jobs.restoreArchivedAutomation(
           tx,
@@ -323,8 +323,9 @@ export async function inspectControl(
           planId,
           plan.active_version_id,
           archive?.rules ?? [],
+          archive?.status === 'paused' ? 'paused' : 'active',
         );
-        state = 'active';
+        state = archive?.status === 'paused' ? 'paused' : 'active';
       } else if (purge) {
         await scrubDeletedPlan(tx, workspace, planId);
         await purge.remove();
@@ -432,13 +433,13 @@ async function inspectVoice(
 async function scrubRequests(tx: Tx, workspace: string, requestIds: string[]) {
   if (!requestIds.length) return;
   await tx`update automation_requests set title='Deleted automation', job_setup=null,voice_draft_id=null,
-    voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,cancelled_at=clock_timestamp()
+    voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,note=null,undo=null,chat_id=null,cancelled_at=clock_timestamp()
     where workspace_id=${workspace} and id=any(${requestIds}::uuid[])`;
   await tx`update automation_request_steps s set result=case when s.operation='preview'
     then jsonb_build_object('component',s.result->'component','state','unavailable','explanation','This automation was deleted.')
     else jsonb_build_object(
     'requestId',s.request_id,'revision',s.revision,'ownerId',s.owner_id,'title','Deleted automation',
-    'intent',a.intent,'statusPath','/app/w/'||w.slug||'/automations?setup='||s.request_id,
+    'intent',a.intent,'statusPath','/app/w/'||w.slug||'/automations/decide/'||s.request_id,
     'target',a.target,'next','This automation was deleted.','jobSetup',null,'complete',true,
     'steps','[]'::jsonb,'decisions','[]'::jsonb,'receipts','[]'::jsonb,'preview',null) end
     from automation_requests a join workspaces w on w.id=a.workspace_id

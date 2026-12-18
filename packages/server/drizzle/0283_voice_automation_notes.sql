@@ -1,1 +1,0 @@
-ALTER TABLE "voice_agent_versions" ADD COLUMN "note" text;

@@ -26,6 +26,7 @@ import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { lockWhatsAppAuthorization } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
 import { jobSdkDescription } from '../../src/jobs/check.js';
@@ -1825,6 +1826,53 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   expect(
     await db.owner`select active_version_id from voice_agents where id=${pending.savedId}`,
   ).toEqual([{ active_version_id: updated }]);
+  const target = { kind: 'voice_agent', id: saved.savedId } as const;
+  const journeyEdit = async (instructions: string) => {
+    const detail = await json<AutomationDetail>(
+      f.browser(`/v1/automations/voice_agent/${target.id}`, undefined, f.named.cookie),
+    );
+    return json<AutomationStatus>(
+      f.browser(
+        '/v1/automations/prepare',
+        {
+          intent: 'edit',
+          target,
+          component: { kind: 'voice_agent' },
+          expectedRevision: detail.revision,
+          candidate: { kind: 'voice_agent', definition: { ...greeting, instructions } },
+          idempotencyKey: randomUUID(),
+        },
+        f.named.cookie,
+      ),
+      202,
+    );
+  };
+  const a = await journeyEdit('Offer a consultation and answer scheduling questions.');
+  expect(a.applied).toBe(true);
+  await json(f.browser(`/v1/automations/requests/${a.requestId}/undo`, {}, f.named.cookie));
+  expect(await db.owner`select active_version_id from voice_agents where id=${target.id}`).toEqual([
+    { active_version_id: updated },
+  ]);
+  const b = await journeyEdit('Offer a consultation during reception hours.');
+  expect(b.applied).toBe(true);
+  const [live] = await db.owner<
+    { active_version_id: string }[]
+  >`select active_version_id from voice_agents where id=${target.id}`;
+  if (!live) throw new Error('Missing voice version');
+  await json(
+    f.app.v1(`/v1/voice-agents/${target.id}/versions/${live.active_version_id}/access`, {
+      method: 'DELETE',
+      cookie: f.named.cookie,
+      workspace: f.workspace.id,
+    }),
+  );
+  await json(f.browser(`/v1/automations/requests/${b.requestId}/undo`, {}, f.named.cookie), 409);
+  const revoked = await journeyEdit('Offer a consultation in the mornings.');
+  expect(revoked.applied).toBeUndefined();
+  expect(revoked.needsDecision).toBeDefined();
+  expect(await db.owner`select active_version_id from voice_agents where id=${target.id}`).toEqual([
+    live,
+  ]);
 });
 
 it('binds scheduled account access to the reviewed zone and keeps published ticks in that zone', async () => {
@@ -2078,6 +2126,23 @@ it('starts eighteen approved record actions, pauses and resumes through MCP, and
       undo: { requestId: result.body.requestId },
     });
     expect(await db.owner`select id from jobs where plan_id=${draft.planId}`).toHaveLength(18);
+    expect((await change('pause')).body).toMatchObject({ applied: true });
+    const paused = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${draft.planId}`));
+    const archive = await json<AutomationStatus>(
+      f.browser('/v1/automations/changes', {
+        target,
+        component: { kind: 'plan' },
+        action: 'archive',
+        expectedRevision: paused.revision,
+        idempotencyKey: randomUUID(),
+      }),
+      202,
+    );
+    expect(archive.needsDecision).toBeDefined();
+    expect(archive.change?.impact.finishResumesLive).toBe(true);
+    expect(await db.owner`select status from job_plans where id=${draft.planId}`).toEqual([
+      { status: 'paused' },
+    ]);
     await setWorkspaceMember(db.owner, {
       workspace: f.workspace.id,
       email: f.named.profile.email,
@@ -2132,13 +2197,40 @@ it('publishes a requested automation as soon as the other account owner allows i
       await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
     ).toEqual([{ active_version_id: null }]);
     const consent = await review(f, draft, f.named.cookie);
-    await json(
+    const allow = () =>
       f.browser(
         `/v1/job-plans/${draft.planId}/versions/${draft.versionId}/consent`,
         { bindingDigest: consent.version.consent?.bindingDigest },
         f.named.cookie,
-      ),
+      );
+    const held = await holdLock(
+      db,
+      (tx) => lockWhatsAppAuthorization(tx, f.workspace.id, f.admin.userId, false),
+      (tx) =>
+        tx`update workspace_members set role='viewer' where workspace_id=${f.workspace.id} and user_id=${f.admin.userId}`,
     );
+    const approval = allow();
+    try {
+      await lockWaiters(db, 1);
+      await db.owner.begin(async (tx) => {
+        const [configuration] = await tx<
+          { available: boolean }[]
+        >`select pg_try_advisory_xact_lock(21435,hashtext(${f.workspace.id})) as available`;
+        expect(configuration?.available).toBe(true);
+      });
+    } finally {
+      await held.release();
+    }
+    expect((await approval).status).toBe(403);
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: null }]);
+    await setWorkspaceMember(db.owner, {
+      workspace: f.workspace.id,
+      email: f.admin.profile.email,
+      role: 'admin',
+    });
+    await json(allow());
     expect(
       await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
     ).toEqual([{ active_version_id: draft.versionId }]);
@@ -2151,6 +2243,32 @@ it('publishes a new automation in a CLI unattended window and records its notice
   const f = await fixture(undefined, true);
   const cli = await cliAccess(f);
   const approval = await cli.elevate(true);
+  const web = await json<AutomationStatus>(
+    f.browser('/v1/automations/prepare', {
+      intent: 'create',
+      candidate: { kind: 'shared', version },
+      idempotencyKey: randomUUID(),
+    }),
+    202,
+  );
+  const webStep = web.steps[0];
+  if (!webStep?.draftId || !webStep.ref || !webStep.revisionId)
+    throw new Error('Missing web draft');
+  await validate(f, {
+    draftId: webStep.draftId,
+    planId: webStep.ref.id,
+    versionId: webStep.revisionId,
+    reviewPath: '',
+    validation: { status: 'pending' },
+  });
+  expect((await cli.client.getAutomationStatus(web.requestId)).needsDecision).toBeDefined();
+  expect(
+    await db.owner`select active_version_id from job_plans where id=${webStep.ref.id}`,
+  ).toEqual([{ active_version_id: null }]);
+  await db.owner`update automation_requests set journey=false where id=${web.requestId}`;
+  await expect(cli.client.getAutomationStatus(web.requestId)).rejects.toMatchObject({
+    status: 404,
+  });
   const result = await cli.client.prepareAutomation({
     intent: 'create',
     idempotencyKey: randomUUID(),
@@ -2203,7 +2321,11 @@ it('reenables a previously live start rule without a decision and asks before ex
         })
       ).body.applied,
     ).toBe(true);
-    const edit = async (cron: string) => {
+    const edit = async (
+      cron: string | string[],
+      goal = version.goal,
+      beforeStatus?: () => Promise<void>,
+    ) => {
       const current = await read();
       const result = await callTool<AutomationStatus>(agent.client, 'prepare_automation', {
         request: {
@@ -2212,10 +2334,13 @@ it('reenables a previously live start rule without a decision and asks before ex
           component: { kind: 'plan' },
           expectedRevision: current.revision,
           idempotencyKey: randomUUID(),
-          candidate: { kind: 'shared', version: planVersion },
+          candidate: { kind: 'shared', version: { ...planVersion, goal } },
           routing: {
             kind: 'replace',
-            triggers: [{ ...rule, source: { ...rule.source, cron } }],
+            triggers: (Array.isArray(cron) ? cron : [cron]).map((time) => ({
+              ...rule,
+              source: { ...rule.source, cron: time },
+            })),
             pending: 'drain',
           },
         },
@@ -2230,6 +2355,7 @@ it('reenables a previously live start rule without a decision and asks before ex
         reviewPath: '',
         validation: { status: 'pending' },
       });
+      await beforeStatus?.();
       return (
         await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
           requestId: result.body.requestId,
@@ -2237,12 +2363,42 @@ it('reenables a previously live start rule without a decision and asks before ex
       ).body;
     };
     expect(await edit(rule.source.cron)).toMatchObject({ applied: true });
+    const stale = await edit(rule.source.cron, 'Stale wording change', async () => {
+      const refreshed = await read();
+      const disable = refreshed.controls?.find((control) => control.action === 'disable');
+      if (!disable) throw new Error('Missing rule control');
+      const disabled = await callTool<AutomationStatus>(agent.client, 'request_automation_change', {
+        ...disable,
+        target,
+        idempotencyKey: randomUUID(),
+      });
+      expect(disabled.body.applied).toBe(true);
+    });
+    expect(stale.steps[0]?.state).toBe('superseded');
+    expect(stale.applied).toBeUndefined();
+    expect(await edit(rule.source.cron)).toMatchObject({ applied: true });
+    expect((await edit(['0 9 * * 1', '0 10 * * 1'])).needsDecision).toBeDefined();
     expect(await edit('0 9 * * *')).toMatchObject({
       needsDecision: { path: expect.stringContaining('/automations/decide/') },
     });
     expect((await read()).plan?.routing).toMatchObject([
       { status: 'enabled', source: rule.source },
     ]);
+    const wording = await edit(rule.source.cron, 'A new instruction');
+    expect(wording.applied).toBe(true);
+    const live = (await read()).plan?.plan.activeVersionId;
+    if (!live) throw new Error('Missing live version');
+    const revoke = await f.app.v1(`/v1/job-plans/${initial.planId}/versions/${live}/consent`, {
+      method: 'DELETE',
+      cookie: f.admin.cookie,
+      workspace: f.workspace.id,
+    });
+    expect(revoke.status).toBe(204);
+    const undo = await callTool(agent.client, 'undo_automation_change', {
+      requestId: wording.requestId,
+    });
+    expect(undo.isError).toBe(true);
+    expect((await read()).plan?.plan.activeVersionId).toBe(live);
   } finally {
     await agent.client.close();
   }
@@ -2285,6 +2441,12 @@ it('reuses one automation chat concurrently and reattaches only after deletion',
   expect(await db.owner`select chat_id from job_plans where id=${planId}`).toEqual([
     { chat_id: next.id },
   ]);
+  expect((await open()).id).toBe(next.id);
+  const openOther = () =>
+    json<{ id: string }>(f.browser(`/v1/agent/automation-chats/${planId}`, {}, f.named.cookie));
+  const [other, otherRetry] = await Promise.all([openOther(), openOther()]);
+  expect(other.id).toBe(otherRetry.id);
+  expect(other.id).not.toBe(next.id);
   expect((await open()).id).toBe(next.id);
 });
 

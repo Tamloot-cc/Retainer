@@ -397,7 +397,7 @@ export class VoiceAgents {
               automationRequestId: (
                 await tx<
                   { id: string }[]
-                >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and cancelled_at is null limit 1`
+                >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and journey and cancelled_at is null limit 1`
               )[0]?.id,
               definition: proposal.definition,
               proposed_by: proposal.proposed_by,
@@ -517,7 +517,8 @@ export class VoiceAgents {
     )
       return;
     if (!unattended) {
-      if (!previous) return;
+      if (!previous || !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, previous)))
+        return;
       const current = previous.definition;
       const same = (a: unknown, b: unknown) => requestHash(a ?? null) === requestHash(b ?? null);
       const subset = (before: string[], after: string[]) =>
@@ -570,6 +571,13 @@ export class VoiceAgents {
     return { ...saved, versionId };
   }
 
+  private async hasVoiceAccountAccess(tx: Tx, workspace: string, version: VersionRow) {
+    for (const owner of Object.values(version.contracts.owners)) {
+      if (!owner.consentId || !(await customerOwnerConnection(tx, workspace, owner))) return false;
+    }
+    return true;
+  }
+
   async undoAutomationVoice(
     tx: Tx,
     caller: Caller,
@@ -582,9 +590,12 @@ export class VoiceAgents {
     if (agent.active_version_id !== versionId) {
       const version = await loadCustomerVersion(tx, versionId);
       const review = await this.accessFor(tx, caller.workspaceId, version.definition, id);
+      const live = agent.active_version_id
+        ? await loadCustomerVersion(tx, agent.active_version_id)
+        : undefined;
       if (
-        review.missing.length ||
-        review.declined.length ||
+        !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, version)) ||
+        (live && !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, live))) ||
         !sameVoiceAccountUse(version, {
           definition: version.definition,
           contracts: review.contracts,
@@ -1004,6 +1015,9 @@ export class VoiceAgents {
 
   decideAccess(caller: Caller, id: string, proposalId: string, scope: string, allow: boolean) {
     return this.decision(caller, false, async (tx) => {
+      const [request] = await tx<{ owner_id: string }[]>`select owner_id from automation_requests
+        where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId} and journey and cancelled_at is null`;
+      if (request) await lockJobMember(tx, caller.workspaceId, request.owner_id);
       const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
       if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
         throw new AppError(409, 'build_target_changed', 'Open the current Voice review.');
@@ -1032,9 +1046,8 @@ export class VoiceAgents {
         const [journey] = await tx<
           { owner_id: string; note: string | null }[]
         >`select owner_id,note from automation_requests
-          where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and cancelled_at is null`;
+          where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id} and journey and cancelled_at is null`;
         if (journey) {
-          await lockJobMember(tx, caller.workspaceId, journey.owner_id);
           const publisher = await liveJobMember(tx, caller.workspaceId, journey.owner_id);
           if (!publisher || publisher.role === 'viewer')
             throw forbidden('The publisher no longer has write access.');

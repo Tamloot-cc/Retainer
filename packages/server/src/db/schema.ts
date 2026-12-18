@@ -3440,6 +3440,8 @@ export const agentSessions = pgTable(
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
     personId: uuid('person_id'),
+    automationPlanIds: uuid('automation_plan_ids').array().notNull().default([]),
+    automationVoiceIds: uuid('automation_voice_ids').array().notNull().default([]),
     title: text('title').notNull().default(''),
     status: text('status').notNull().default('open'),
     /** The pinned tool definitions, in order, as the runtime builds them. */
@@ -5288,6 +5290,8 @@ export const automationRequests = pgTable(
     control: jsonb('control'),
     note: text('note'),
     undo: jsonb('undo'),
+    unattendedWindowId: uuid('unattended_window_id'),
+    journey: boolean('journey').notNull().default(false),
     undoneAt: timestamptz('undone_at'),
     chatId: uuid('chat_id'),
     controlPlanId: uuid('control_plan_id'),

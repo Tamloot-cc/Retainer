@@ -1,5 +1,5 @@
 {
-  "id": "0a968b3e-8df2-4021-a5b1-8d4ac02391d3",
+  "id": "89e15b43-957f-436f-a655-7b8182fa1ca7",
   "prevId": "9de5be92-6af4-4654-8bb4-df5f21af66f0",
   "version": "7",
   "dialect": "postgresql",
@@ -128,6 +128,20 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "automation_plan_ids": {
+          "name": "automation_plan_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "automation_voice_ids": {
+          "name": "automation_voice_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "title": {
           "name": "title",
@@ -2834,6 +2848,19 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "unattended_window_id": {
+          "name": "unattended_window_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "journey": {
+          "name": "journey",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "undone_at": {
           "name": "undone_at",
@@ -24438,6 +24465,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "contracts": {
           "name": "contracts",
           "type": "jsonb",
@@ -24533,6 +24566,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "name": {
           "name": "name",

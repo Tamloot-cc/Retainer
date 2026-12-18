@@ -861,6 +861,9 @@ export class FeatureBuilds {
       if (draft.feature === 'voice_agent') {
         await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
         await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id}`;
+        await tx`update agent_sessions s set automation_voice_ids=array_append(s.automation_voice_ids,${saved.id}::uuid)
+          from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id}
+          and s.id=a.chat_id and not (${saved.id}::uuid=any(s.automation_voice_ids))`;
       }
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);
     });
