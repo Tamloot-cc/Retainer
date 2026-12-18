@@ -596,7 +596,7 @@ export class FeatureBuilds {
         draft.feature === 'voice_agent'
           ? await tx<
               { id: string }[]
-            >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and cancelled_at is null`
+            >`select id from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`
           : [];
       const base = {
         ...(journey && { automationRequestId: journey.id }),
@@ -780,7 +780,7 @@ export class FeatureBuilds {
         if (action === 'publish') {
           const [journey] = await tx<
             { note: string | null }[]
-          >`select note from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
+          >`select note from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
           await this.customerService().publishInTransaction(
             tx,
             caller,
@@ -860,10 +860,10 @@ export class FeatureBuilds {
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
       if (draft.feature === 'voice_agent') {
-        await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id}`;
-        await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id}`;
+        await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
+        await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null`;
         await tx`update agent_sessions s set automation_voice_ids=array_append(s.automation_voice_ids,${saved.id}::uuid)
-          from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id}
+          from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null
           and s.id=a.chat_id and not (${saved.id}::uuid=any(s.automation_voice_ids))`;
       }
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);

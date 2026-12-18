@@ -871,7 +871,7 @@ export class AgentSessions {
       );
     const [setup] = await tx<
       { id: string; title: string }[]
-    >`select id,title from automation_requests where workspace_id=${session.workspace_id} and chat_id=${session.id} and cancelled_at is null order by created_at desc limit 1`;
+    >`select id,title from automation_requests where workspace_id=${session.workspace_id} and chat_id=${session.id} and journey and cancelled_at is null order by created_at desc limit 1`;
     if (setup)
       automationContext.push(
         `Automation request ${setup.id} for ${setup.title}. Read get_automation_status before continuing.`,

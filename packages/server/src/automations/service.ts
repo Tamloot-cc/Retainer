@@ -275,7 +275,7 @@ export class Automations {
             (a.undo is not null and a.undone_at is null and a.owner_id=${access?.userId ?? null} and a.undo->>'expectedRevision'=${current.revision}) as can_undo
           from automation_requests a left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
           where a.workspace_id=${workspace} and (a.control_plan_id=${id} and a.control->'receipt'->>'decision'='approve' or d.plan_id=${id} and d.version_id=${current.active_version_id})
-            and a.cancelled_at is null order by a.updated_at desc,a.id desc limit 1`;
+            and a.journey and a.cancelled_at is null order by a.updated_at desc,a.id desc limit 1`;
         const setupRequestId = await setupForResource(
           tx,
           workspace,

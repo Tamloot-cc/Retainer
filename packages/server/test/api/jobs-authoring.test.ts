@@ -1900,8 +1900,17 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   const bothDraft = both.steps[0]?.draftId;
   if (!bothDraft) throw new Error('Missing voice draft');
   const bothReview = await json<{
+    automationRequestId?: string;
     publicationReview: { accessDigest: string; missingOwners: { id: string }[] };
   }>(f.browser(`/v1/builds/${bothDraft}`));
+  expect(bothReview.automationRequestId).toBe(both.requestId);
+  await db.owner`update automation_requests set journey=false where id=${both.requestId}`;
+  expect(
+    (await json<{ automationRequestId?: string }>(f.browser(`/v1/builds/${bothDraft}`)))
+      .automationRequestId,
+  ).toBeUndefined();
+  expect((await f.browser(`/v1/automations/requests/${both.requestId}/status`)).status).toBe(404);
+  await db.owner`update automation_requests set journey=true where id=${both.requestId}`;
   expect(bothReview.publicationReview.missingOwners.map(({ id }) => id).sort()).toEqual(
     [f.admin.userId, f.named.userId].sort(),
   );
@@ -2549,4 +2558,6 @@ it('emails the server-built automation decision link to the CLI member', async (
   expect(
     await db.owner`select recipient,link from cli_mail where recipient=${f.admin.profile.email}`,
   ).toContainEqual({ recipient: f.admin.profile.email, link: url });
+  await db.owner`update automation_requests set journey=false where id=${prepared.requestId}`;
+  expect((await cli.remoteDecision(prepared.requestId)).status).toBe(404);
 });

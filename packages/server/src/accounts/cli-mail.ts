@@ -128,7 +128,7 @@ export async function screenExpiry(
     case 'automation decide': {
       const [request] = await scoped(
         () =>
-          tx`select id from automation_requests where id=${screen.target} and owner_id=${personId}`,
+          tx`select id from automation_requests where id=${screen.target} and owner_id=${personId} and journey and cancelled_at is null`,
       );
       if (!request) throw notFound('automation decision');
       return undefined;
