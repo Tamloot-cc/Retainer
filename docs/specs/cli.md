@@ -370,8 +370,8 @@ of §4.4, elevated or not.
 **Ordinary agent writes.** Record creation, upserts and patches, event logging
 and linking, facts, schema proposals, automation authoring and safe controls
 use the CLI agent actor whether an elevation exists or not. They recheck the
-login and required role in their transaction, after domain locks. Assertion
-precedence is the same as for MCP. An unattended request also records its
+login and required role in their transaction, after domain locks. The role
+and login are fenced through commit. Assertion precedence is the same as for MCP. An unattended request also records its
 notice and checks its window through commit.
 
 **Workspace agent chat** (agent spec §6.7). `retainer agent chat` reads and

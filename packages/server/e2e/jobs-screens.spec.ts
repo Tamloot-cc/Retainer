@@ -889,4 +889,13 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
     { input: { guidance: 'עדיף בבוקר' } },
   ]);
+
+  await request(`/v1/jobs/${jobId}/stop`, {});
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${app}/jobs/${jobId}`);
+  await expect(page.getByText(/Stopped on request/).first()).toBeVisible();
+  if (process.env.RETAINER_CLI_SCREENSHOT_DIR)
+    await page.screenshot({
+      path: join(process.env.RETAINER_CLI_SCREENSHOT_DIR, 'job-stopped-on-request.png'),
+    });
 });

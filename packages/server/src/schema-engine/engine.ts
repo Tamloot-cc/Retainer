@@ -5,7 +5,7 @@ import type {
   WorkspaceBindingsInput,
 } from '@retainer/shared';
 import { canApproveDestructive } from '../caller.js';
-import { type CliDecision, recheckElevation } from '../db/cli.js';
+import { type ActionNotice, type CliDecision, recheckElevation } from '../db/cli.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import type {
   ApiKeyScope,
@@ -67,6 +67,23 @@ export type SchemaChangeResult = {
   /** For a failed change: records that conflict with it. */
   recordIds?: string[];
 };
+
+/** A request in an unattended CLI window reports the actual schema outcome. */
+export function schemaRequestNotice(result: SchemaChangeResult): ActionNotice | false {
+  const { change } = result;
+  if (!change) return false;
+  const action = {
+    proposed: 'Proposed',
+    applied: 'Applied',
+    failed: 'Failed',
+    rejected: 'Rejected',
+  }[change.status];
+  return {
+    kind: `${action} schema changes`,
+    detail: `${action} schema change ${change.id}${change.template ? ` (template ${change.template})` : ''}${change.error ? `: ${change.error}` : ''}`,
+    workspacePath: 'schema',
+  };
+}
 
 export function ownerFor(actor: Actor): SchemaOwner {
   if (actor.type === 'system') return 'system';

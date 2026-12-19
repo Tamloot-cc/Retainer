@@ -134,7 +134,7 @@ export async function lockMemberExclusive(
     hashtext(${memberKey(workspaceId, userId)}))`;
 }
 
-/** Fence WhatsApp's non-retryable external effects against workspace role changes. */
+/** Fence role-sensitive work (WhatsApp, Jobs and CLI writes) against workspace role changes. */
 export async function lockWhatsAppAuthorization(
   tx: Tx,
   workspaceId: string,

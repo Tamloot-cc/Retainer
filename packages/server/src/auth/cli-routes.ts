@@ -68,10 +68,6 @@ function writeNotice(method: string, path: string) {
     case 'automations':
       kind = 'Prepared automation work';
       break;
-    case 'schema':
-    case 'templates':
-      kind = 'Requested schema changes';
-      break;
     case 'job-plans':
       kind = 'Changed job plans';
       break;
@@ -103,7 +99,6 @@ export function admitCliRoutes() {
       c.set('caller', {
         ...caller,
         scopes: ['read', 'write', 'schema:write'],
-        ...(cli.windowId ? { cli: { ...cli, notice: writeNotice(method, path) } } : {}),
       });
       return next();
     }

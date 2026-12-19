@@ -1,6 +1,6 @@
 import type { WorkspaceRole } from '@retainer/shared';
 import { AppError, forbidden } from '../errors.js';
-import { lockMemberShared, type Tx, validateAtCommit } from './tx.js';
+import { lockMemberShared, lockWhatsAppAuthorization, type Tx, validateAtCommit } from './tx.js';
 
 export const CLI_CLIENT_ID = 'retainer-cli';
 export const CLI_LOGIN_CLAIM = 'cli_login';
@@ -139,6 +139,14 @@ export async function recheckCliDecisionWrite(
   });
 }
 
+/** Fences normal CLI writes with logout, without requiring an approval row. */
+export async function lockCliLoginFence(tx: Tx, loginId: string, shared = true) {
+  const lockClass = 0x524c; // "RL"
+  if (shared)
+    await tx`select pg_advisory_xact_lock_shared(${lockClass}::int4, hashtext(${loginId}))`;
+  else await tx`select pg_advisory_xact_lock(${lockClass}::int4, hashtext(${loginId}))`;
+}
+
 /** An ordinary agent write needs a live login and the required workspace role. */
 export async function recheckCliDataWrite(
   tx: Tx,
@@ -150,7 +158,9 @@ export async function recheckCliDataWrite(
   if (!cli) return;
   // An explicitly unattended request still records its notice atomically.
   if (cli.windowId) return recheckCliDecisionWrite(tx, workspaceId, cli, requiredRole, notice);
+  await lockWhatsAppAuthorization(tx, workspaceId, cli.userId);
   await lockMemberShared(tx, workspaceId, cli.userId);
+  await lockCliLoginFence(tx, cli.loginId);
   const check = async () => {
     const role = await currentCliRole(tx, workspaceId, cli);
     if (role !== 'admin' && role !== requiredRole)

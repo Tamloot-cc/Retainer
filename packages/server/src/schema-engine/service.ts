@@ -10,7 +10,7 @@ import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { getSchema } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
-import { runSchemaChange, type SchemaChangeResult } from './engine.js';
+import { runSchemaChange, type SchemaChangeResult, schemaRequestNotice } from './engine.js';
 import { schemaOperationSchema, stripUniversalIds } from './operations.js';
 import { presentSchema, presentValueFormats } from './present.js';
 
@@ -94,7 +94,13 @@ export async function requestSchemaChange(
       workspaceBindings: body.workspaceBindings,
       ...(body.reason ? { reason: body.reason } : {}),
     });
-    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'admin');
+    await recheckCliDataWrite(
+      tx,
+      caller.workspaceId,
+      caller.cli,
+      'admin',
+      schemaRequestNotice(result),
+    );
     return result;
   });
 }
