@@ -2,32 +2,21 @@ import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { AppError, forbidden, notFound } from '../errors.js';
-import { requestHash } from '../idempotency.js';
 import { recheckBrowserWrite } from '../memory/profiles.js';
 import { MergeRaceError, mergeRecords } from '../records/merge.js';
 import { findLiveRecord } from '../records/read.js';
-import {
-  deleteRecordInTransaction,
-  deletionCounts,
-  withRead,
-  withWrite,
-} from '../records/service.js';
-import { deletionPlan } from '../records/write.js';
+import { withRead, withWrite } from '../records/service.js';
 
-const deleteInput = z.strictObject({ kind: z.literal('delete'), recordId: z.uuid() });
 export const mergeInput = z.strictObject({
   kind: z.literal('merge'),
   recordId: z.uuid(),
   mergedId: z.uuid(),
 });
-export const recordActionInput = z.discriminatedUnion('kind', [deleteInput, mergeInput]);
-export const confirmRecordInput = z.discriminatedUnion('kind', [
-  deleteInput.extend({
-    expectedUpdatedAt: z.iso.datetime(),
-    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
-  mergeInput.extend({ keptUpdatedAt: z.iso.datetime(), mergedUpdatedAt: z.iso.datetime() }),
-]);
+export const recordActionInput = mergeInput;
+export const confirmRecordInput = mergeInput.extend({
+  keptUpdatedAt: z.iso.datetime(),
+  mergedUpdatedAt: z.iso.datetime(),
+});
 
 export async function previewRecordAction(
   sql: Sql,
@@ -51,20 +40,6 @@ export async function previewRecordAction(
       previewPath,
       ...(publicOrigin ? { previewUrl: new URL(previewPath, publicOrigin).href } : {}),
     });
-    if (input.kind === 'delete') {
-      const plan = await deletionPlan(tx, caller.workspaceId, schema, record.id);
-      return {
-        kind: input.kind,
-        record: current,
-        records: await deletionCounts(
-          tx,
-          schema,
-          plan.filter((id) => id !== record.id),
-        ),
-        fingerprint: requestHash(plan),
-        ...link(`${basePath}/delete`),
-      };
-    }
     const merged = await findLiveRecord(tx, caller.workspaceId, schema, input.mergedId);
     const object = schema.objectsById.get(record.object_type_id);
     if (
@@ -104,17 +79,14 @@ export function confirmRecordAction(
     throw notFound('record action');
   const exact = { ...input, recordId: input.recordId.toLowerCase() };
   return withWrite(sql, caller, async (tx, context) => {
-    const result =
-      input.kind === 'delete'
-        ? await deleteRecordInTransaction(tx, context, exact.recordId, undefined, input)
-        : await mergeRecords(
-            tx,
-            context,
-            exact.recordId,
-            { recordId: input.mergedId.toLowerCase() },
-            undefined,
-            input,
-          );
+    const result = await mergeRecords(
+      tx,
+      context,
+      exact.recordId,
+      { recordId: input.mergedId.toLowerCase() },
+      undefined,
+      input,
+    );
     await recheckBrowserWrite(tx, caller);
     return result;
   }).catch((error: unknown) => {

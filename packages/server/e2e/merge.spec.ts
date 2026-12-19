@@ -130,7 +130,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('reviews exact record actions before changing data', async ({ page, retainer: r }) => {
+test('reviews an exact record merge before changing data', async ({ page, retainer: r }) => {
   const kept = await r.request('/objects/company/records', { values: { name: 'Keep Company' } });
   const away = await r.request('/objects/company/records', { values: { name: 'Merge Company' } });
   const merge = await r.request(
@@ -150,21 +150,6 @@ test('reviews exact record actions before changing data', async ({ page, retaine
   await page.getByRole('button', { name: 'Merge records' }).click();
   await expect(page.getByRole('link', { name: 'Open merged record' })).toBeVisible();
   expect((await r.request(`/records/${away.id}`)).id).toBe(kept.id);
-
-  const deletion = await r.request(
-    '/record-actions',
-    {
-      kind: 'delete',
-      recordId: kept.id,
-    },
-    r.keys.agent,
-  );
-  await page.goto(`${r.url}${deletion.previewPath}`);
-  await expect(page.getByRole('heading', { name: 'Review record deletion' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Delete record' })).toBeVisible();
-  expect((await r.request(`/records/${kept.id}`)).id).toBe(kept.id);
-  await page.getByRole('button', { name: 'Delete record' }).click();
-  await expect(page.getByText('Record deleted.', { exact: true })).toBeVisible();
 });
 
 test('decides a deletion request from the review inbox and its direct link', async ({

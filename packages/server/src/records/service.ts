@@ -54,7 +54,6 @@ import {
   lockRecord,
   markDeleted,
   objectOf,
-  type ReviewedDeletion,
   resolveRecordId,
   softDeleteRecord,
   UniqueConflictError,
@@ -636,13 +635,12 @@ export async function deleteRecordInTransaction(
   context: WriteContext,
   id: string,
   bindings?: BindingWriteStamp,
-  reviewed?: ReviewedDeletion,
 ): Promise<DeleteRecordResult> {
   if (bindings && (context.installation || context.run)) {
     const record = await lockRecord(tx, context.workspaceId, id);
     await checkWriteStamp(tx, context, objectOf(context.schema, record), [], bindings);
   }
-  const deletedRecordIds = await softDeleteRecord(tx, context, id, reviewed);
+  const deletedRecordIds = await softDeleteRecord(tx, context, id);
   const events = await eventsAmong(tx, context.schema, deletedRecordIds);
   // Deleting an event retracts what cites it, and says how much (6.4).
   const retraction = events.length > 0 ? await retractEventClaims(tx, context, events) : {};

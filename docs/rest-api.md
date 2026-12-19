@@ -511,15 +511,12 @@ and leave approval to an admin, on the agent's page.
 ### Record action review
 
 `POST /v1/record-actions` with `read` takes
-`{ kind: "delete", recordId }` or `{ kind: "merge", recordId, mergedId }`.
-For a merge, `recordId` identifies the survivor. The response includes
-the exact targets, revisions, impact, and a review link or path. The web
-app sends the reviewed IDs and revisions to `POST /v1/record-actions/confirm`
-with a writable user browser session. A delete also sends the preview's
-`fingerprint` of the exact deletion set, which includes related records
-and the remaining messages in an event thread. The transaction rejects
-a changed target or deletion set. Existing authorized single-record direct
-delete and merge routes remain available to their eligible callers.
+`{ kind: "merge", recordId, mergedId }`. The `recordId` identifies the
+survivor. The response includes the exact targets, revisions, impact, and a
+review link or path. The web app sends the reviewed IDs and revisions to
+`POST /v1/record-actions/confirm` with a writable user browser session.
+The transaction rejects changed targets. Existing authorized single-record
+direct delete and merge routes remain available to their eligible callers.
 `POST /v1/records/delete-impact` estimates bulk impact. Public workspace
 surfaces offer bulk preview only.
 
@@ -528,8 +525,8 @@ surfaces offer bulk preview only.
 `POST /v1/deletion-requests` with `read` takes `{ recordIds, reason }` for
 1–200 live records. Nothing is deleted: the request waits in the Review
 inbox (`deletionRequests` in `GET /v1/review`) and the response has its
-`id`, the records, the related records that would go with them, a
-`fingerprint`, and a review link or path. `GET /v1/deletion-requests/:id`
+`id`, the records, the related records that would go with them (including remaining messages in
+an event thread), a `fingerprint`, and a review link or path. `GET /v1/deletion-requests/:id`
 returns the same request as it stands now; `changed` is true when the
 records or the affected set differ from when it was filed.
 

@@ -101,71 +101,6 @@ describe('GET /v1/records/:id/delete-impact', () => {
   });
 });
 
-async function reviewDeletion(id: string) {
-  const preview = () =>
-    t.request('/v1/record-actions', { key: keys.reader, body: { kind: 'delete', recordId: id } });
-  const session = await t.request('/auth/session', {
-    headers: { 'X-Retainer-Client': 'web' },
-    body: { key: keys.writer },
-  });
-  expect(session.status).toBe(200);
-  const confirm = (draft: { record: { updatedAt: string }; fingerprint: string }) =>
-    t.request('/v1/record-actions/confirm', {
-      headers: {
-        'X-Retainer-Client': 'web',
-        cookie: session.headers.get('set-cookie')?.split(';')[0] ?? '',
-      },
-      body: {
-        kind: 'delete',
-        recordId: id,
-        expectedUpdatedAt: draft.record.updatedAt,
-        fingerprint: draft.fingerprint,
-      },
-    });
-  return { preview, confirm };
-}
-
-it('requires a fresh deletion preview when an incoming cascade changes the exact set', async () => {
-  const id = await create('company', { name: 'Review changes' });
-  const { preview, confirm } = await reviewDeletion(id);
-  const initial = await preview();
-  expect(initial.body.records).toEqual([]);
-  const child = await create('person', { name: 'New staff', employer: id });
-  expect((await confirm(initial.body)).body.error.code).toBe('record_changed');
-  expect((await t.request(`/v1/records/${child}`, { key: keys.reader })).status).toBe(200);
-  const current = await preview();
-  expect(current.body.records).toEqual([{ object: 'person', count: 1 }]);
-  expect((await confirm(current.body)).body.deletedRecordIds.toSorted()).toEqual(
-    [id, child].sort(),
-  );
-});
-
-it('includes the rest of an event thread in the reviewed deletion set', async () => {
-  const event = async (title: string) => {
-    const result = await t.request('/v1/events', {
-      key: keys.agent,
-      body: {
-        type: 'conversation',
-        channel: 'gmail',
-        title,
-        occurredAt: new Date().toISOString(),
-      },
-    });
-    expect(result.status).toBe(201);
-    return result.body.id as string;
-  };
-  const first = await event('First message');
-  const second = await event('Second message');
-  const thread = randomUUID();
-  await db.owner`insert into event_bodies(event_id,workspace_id,thread_id,occurred_at,body,search)
-    select id,${workspace},${thread},clock_timestamp(),'Body',to_tsvector('simple','Body') from records where id=any(${[first, second]}::uuid[])`;
-  const { preview, confirm } = await reviewDeletion(first);
-  const draft = await preview();
-  expect(draft.body.records).toEqual([{ object: 'conversation', count: 1 }]);
-  const deleted = await confirm(draft.body);
-  expect(deleted.body.deletedRecordIds.toSorted()).toEqual([first, second].sort());
-});
-
 describe('deletion requests', () => {
   const browser = async (key: string) => {
     const session = await t.request('/auth/session', {
@@ -188,6 +123,53 @@ describe('deletion requests', () => {
     ).map(({ id }) => id);
   const live = async (id: string) =>
     (await t.request(`/v1/records/${id}`, { key: keys.reader })).status === 200;
+
+  it('rejects the removed single-record delete action', async () => {
+    const recordId = await create('company', { name: 'Old preview' });
+    const input = { kind: 'delete', recordId };
+    const preview = await t.request('/v1/record-actions', { key: keys.reader, body: input });
+    expect(preview.status).toBe(400);
+    const post = await browser(keys.writer);
+    const confirm = await post('/v1/record-actions/confirm', {
+      ...input,
+      expectedUpdatedAt: new Date().toISOString(),
+      fingerprint: '0'.repeat(64),
+    });
+    expect(confirm.status).toBe(400);
+    expect(await live(recordId)).toBe(true);
+  });
+
+  it('includes the rest of an event thread in the reviewed deletion set', async () => {
+    const event = async (title: string) => {
+      const result = await t.request('/v1/events', {
+        key: keys.agent,
+        body: {
+          type: 'conversation',
+          channel: 'gmail',
+          title,
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(result.status).toBe(201);
+      return result.body.id as string;
+    };
+    const first = await event('First message');
+    const second = await event('Second message');
+    const thread = randomUUID();
+    await db.owner`insert into event_bodies(event_id,workspace_id,thread_id,occurred_at,body,search)
+      select id,${workspace},${thread},clock_timestamp(),'Body',to_tsvector('simple','Body') from records where id=any(${[first, second]}::uuid[])`;
+    const filed = await file([first]);
+    expect(filed.status).toBe(201);
+    expect(filed.body.related).toEqual([{ object: 'conversation', count: 1 }]);
+    expect(await live(first)).toBe(true);
+    expect(await live(second)).toBe(true);
+    const post = await browser(keys.writer);
+    const deleted = await post(`/v1/deletion-requests/${filed.body.id}/approve`, {
+      fingerprint: filed.body.fingerprint,
+    });
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.deletedRecordIds.toSorted()).toEqual([first, second].sort());
+  });
 
   it('waits in the review inbox until a person approves the whole request', async () => {
     const acme = await create('company', { name: 'Request Acme' });

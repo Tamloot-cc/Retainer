@@ -4,6 +4,18 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## Unreleased
+
+### Breaking changes
+
+- **Single-record delete previews are removed.** The `delete` kind of
+  `POST /v1/record-actions` and `POST /v1/record-actions/confirm` and the
+  corresponding SDK inputs and preview page are removed. Upgrade CLI
+  versions 2.0.0 and older to 4.0.0 before upgrading the server.
+  `retainer record delete <record> [<record> ...] --reason <reason>` now
+  files a deletion request in the Review inbox. SDK callers can use
+  `requestDeletion({ recordIds, reason })`.
+
 ## 4.0.0
 
 ### Breaking changes

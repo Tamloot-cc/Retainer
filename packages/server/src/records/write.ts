@@ -12,7 +12,6 @@ import { jsonValue, lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
-import { requestHash } from '../idempotency.js';
 import { stopJobsForRecords } from '../job-runtime/delivery.js';
 import { lockLinkedInThreadsOf, retractLinkedInThreadsOf } from '../memory/linkedin-threads.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -784,8 +783,6 @@ export async function deletionPlan(
   return [...ids].sort();
 }
 
-export type ReviewedDeletion = { expectedUpdatedAt: string; fingerprint: string };
-
 export async function requireReviewedRecord(tx: Tx, id: string, expectedUpdatedAt: string) {
   const [row] = await tx<{ unchanged: boolean }[]>`
     select updated_at=${expectedUpdatedAt}::timestamptz as unchanged from records
@@ -849,31 +846,9 @@ export async function softDeleteRecord(
   tx: Tx,
   context: WriteContext,
   id: string,
-  reviewed?: ReviewedDeletion,
 ): Promise<string[]> {
   const rootId = await resolveRecordId(tx, context.workspaceId, id);
-  if (reviewed && rootId !== id)
-    throw new AppError(
-      409,
-      'record_changed',
-      'The record was merged. Review the current record first.',
-    );
   const { sorted, locked } = await lockDeletion(tx, context, rootId);
-  if (reviewed) {
-    await requireReviewedRecord(tx, id, reviewed.expectedUpdatedAt);
-    const current = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
-    if (
-      requestHash(sorted) !== reviewed.fingerprint ||
-      requestHash(current) !== reviewed.fingerprint ||
-      locked.some((row) => row.deleted_at || row.merged_into_id) ||
-      locked.length !== sorted.length
-    )
-      throw new AppError(
-        409,
-        'record_changed',
-        'The deletion impact changed. Refresh the preview and review it again.',
-      );
-  }
   const root = locked.find((r) => r.id === rootId);
   if (root) objectOf(context.schema, root);
   if (root?.deleted_at) {

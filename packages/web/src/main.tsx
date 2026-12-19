@@ -514,14 +514,6 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: '/record-actions/$workspaceId/$recordId/delete',
-    component: lazyRouteComponent(
-      () => import('./routes/records/action-review.js'),
-      'RecordActionReviewPage',
-    ),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
     path: '/deletion-requests/$workspaceId/$requestId',
     component: lazyRouteComponent(
       () => import('./routes/review/deletion-request.js'),
@@ -978,7 +970,7 @@ const LazyCliApproval = lazy(() =>
   })),
 );
 const WORKSPACE_REVIEW_PATH =
-  /^\/app(?:\/staff)?(\/(?:builds|record-actions|deletion-requests)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
+  /^\/app(?:\/staff)?(\/(?:builds|record-actions|deletion-requests)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/merge\/[0-9a-f-]{36})?)\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
   loadModule('WorkspaceAccountPage', () => import('./accounts/your-account.js')).then((m) => ({
