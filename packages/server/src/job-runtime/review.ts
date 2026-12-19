@@ -176,7 +176,7 @@ export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'a
     return {
       canWrite: (scope === 'write' || elevated) && (role === 'editor' || role === 'admin'),
       // Just as controlMember, job-level CLI controls act on its own jobs.
-      admin: elevated && scope === 'admin' && role === 'admin',
+      admin: elevated && role === 'admin',
       userId: cli.userId,
     };
   }

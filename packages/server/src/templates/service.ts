@@ -1,9 +1,8 @@
 import type { Caller } from '../caller.js';
-import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { type SchemaChangeResult, schemaRequestNotice } from '../schema-engine/engine.js';
+import { recheckSchemaRequest, type SchemaChangeResult } from '../schema-engine/engine.js';
 import { applyTemplate } from './apply.js';
 import { listTemplates, type TemplateView } from './catalog.js';
 
@@ -37,13 +36,7 @@ export async function applyTemplateFor(
       scopes: caller.scopes,
       name,
     });
-    await recheckCliDataWrite(
-      tx,
-      caller.workspaceId,
-      caller.cli,
-      'admin',
-      schemaRequestNotice(result),
-    );
+    await recheckSchemaRequest(tx, caller, result);
     return result;
   });
 }

@@ -158,9 +158,9 @@ export class Automations {
   private async permissions(caller: Caller, surface: BuildSurface) {
     if (!this.accounts || !caller.person || caller.apiKey || caller.staff) return null;
     try {
-      return await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-        return this.access(tx, caller, surface, true);
-      });
+      return await inWorkspace(this.sql, caller.workspaceId, (tx) =>
+        this.access(tx, caller, surface, true),
+      );
     } catch (error) {
       if (error instanceof AppError && error.status === 403) return null;
       throw error;

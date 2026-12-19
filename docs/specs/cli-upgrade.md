@@ -103,7 +103,7 @@ of action, not every command; §6 maps the jobs and extension commands.
 | Kind of action | Present | Remote (`--remote`) | Unattended |
 | --- | --- | --- | --- |
 | Read and ordinary agent writes | Logged in, within the role | Logged in, within the role | Logged in; writes produce notices |
-| Everyday decision (duplicates, pending values, schema changes, pause and resume, workspace roles) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, notified per §5.3 |
+| Everyday decision (duplicates, pending values, schema changes, workspace roles) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, notified per §5.3 |
 | Click each time (delete a workspace, archive a job plan, enable an extension) | A page per action | The same page, from the email | Done at once, notified per §5.3 |
 | Done on a web app screen (approve a job plan or routine version, start jobs, install or configure an extension) | Link to the screen | The same link, by email | Approving a job plan and starting jobs: done at once, emailed at once (§6). The rest: screen link, emailed with `--remote` |
 | Still needs the person (§5.4) | As today | Existing approval link by email, where available | The person decides; email with `--remote` |

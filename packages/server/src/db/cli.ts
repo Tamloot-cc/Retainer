@@ -139,12 +139,14 @@ export async function recheckCliDecisionWrite(
   });
 }
 
+/** Advisory-lock class for CLI login fences. */
+const CLI_LOGIN_LOCK_CLASS = 0x524f; // "RO"
+
 /** Fences normal CLI writes with logout, without requiring an approval row. */
 export async function lockCliLoginFence(tx: Tx, loginId: string, shared = true) {
-  const lockClass = 0x524c; // "RL"
   if (shared)
-    await tx`select pg_advisory_xact_lock_shared(${lockClass}::int4, hashtext(${loginId}))`;
-  else await tx`select pg_advisory_xact_lock(${lockClass}::int4, hashtext(${loginId}))`;
+    await tx`select pg_advisory_xact_lock_shared(${CLI_LOGIN_LOCK_CLASS}::int4, hashtext(${loginId}))`;
+  else await tx`select pg_advisory_xact_lock(${CLI_LOGIN_LOCK_CLASS}::int4, hashtext(${loginId}))`;
 }
 
 /** An ordinary agent write needs a live login and the required workspace role. */
