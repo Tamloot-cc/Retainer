@@ -3070,12 +3070,25 @@ it('publishes a requested automation as soon as the other account owner allows i
         ORIGIN,
       );
     await Promise.all([deliver(), deliver()]);
-    expect(sent).toEqual([
+    // The mail worker is global; other scenarios in this file have their own workspaces.
+    expect(
+      sent.filter(({ recipient }) =>
+        [f.admin.profile.email, f.named.profile.email].includes(recipient),
+      ),
+    ).toEqual([
       expect.objectContaining({
         recipient: f.named.profile.email,
         link: `${ORIGIN}${ownerHome.items[0]?.path}`,
       }),
     ]);
+    expect(
+      await db.owner`select owner_id,queued_at is not null as queued from automation_access_notices
+      where workspace_id=${f.workspace.id} and candidate_id=${draft.draftId}`,
+    ).toEqual([{ owner_id: f.named.userId, queued: true }]);
+    expect(
+      await db.owner`select count(*)::int as count from cli_mail where recipient=${f.named.profile.email}
+      and link=${ORIGIN + ownerHome.items[0]?.path}`,
+    ).toEqual([{ count: 1 }]);
     const waiting = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
       requestId: result.body.requestId,
     });
