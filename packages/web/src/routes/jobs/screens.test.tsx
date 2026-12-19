@@ -41,7 +41,7 @@ const admin = {
 } as Session;
 
 function show(children: ReactNode, session: Session = admin) {
-  render(
+  return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -568,7 +568,7 @@ it('names a waiting version’s changes and how many it applies to', async () =>
     ),
   ).toBeTruthy();
   expect(within(strip).getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(
-    '/jobs/drafts/draft-2',
+    '/automations/decide/draft-2?kind=job',
   );
   const people = await screen.findByRole('list', { name: 'Records in progress' });
   expect(people.textContent).toContain('No answer to the first reminder');
@@ -716,7 +716,7 @@ it.each([
   },
 );
 
-it('shows a proposed version’s changes, applies them in place and offers the way back', async () => {
+it('shows a proposed version read-only and applies it from its decision card with Undo', async () => {
   router.params = { planId: 'clinic' };
   router.search = { version: 'clinic-v2' };
   const [first] = detail().versions;
@@ -770,16 +770,23 @@ it('shows a proposed version’s changes, applies them in place and offers the w
     return {} as never;
   });
   const undo = vi.spyOn(api, 'undoAutomationChange').mockResolvedValue({} as never);
-  show(<JobPlanPage />);
+  const details = show(<JobPlanPage />);
+  const readOnly = within(await screen.findByRole('region', { name: 'Changes to approve' }));
+  expect(readOnly.getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(
+    '/automations/decide/request',
+  );
+  expect(readOnly.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+  expect(screen.getByText('Proposed by the agent today')).toBeTruthy();
+  expect(screen.getByText('Changed')).toBeTruthy();
+  expect(screen.getByText('Was: 3 days')).toBeTruthy();
+  details.unmount();
+  show(<StoredJobDraftCard draftId="draft-2" />);
   const strip = within(await screen.findByRole('region', { name: '1 change from version 1' }));
   expect(
     strip.getByText(
       'Waits 4 days between messages instead of 3 days. Applies to the 4 records in progress at their next look.',
     ),
   ).toBeTruthy();
-  expect(screen.getByText('Proposed by the agent today')).toBeTruthy();
-  expect(screen.getByText('Changed')).toBeTruthy();
-  expect(screen.getByText('Was: 3 days')).toBeTruthy();
   expect(strip.getByRole('button', { name: 'Decline' })).toBeTruthy();
   fireEvent.click(strip.getByRole('button', { name: 'Apply changes' }));
   expect(await screen.findByText('Applied just now.')).toBeTruthy();

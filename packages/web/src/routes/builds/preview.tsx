@@ -75,6 +75,7 @@ function KeptBuild({
   publication,
   review,
   reviewing,
+  detailsOnly = false,
 }: {
   feature: FeatureBuildKind;
   receipt: FeatureBuildReceipt;
@@ -82,6 +83,7 @@ function KeptBuild({
   publication?: VoicePublication;
   review?: VoicePublicationReview;
   reviewing?: boolean;
+  detailsOnly?: boolean;
 }) {
   const { savedId } = receipt;
   const { session } = useWorkspace();
@@ -119,16 +121,28 @@ function KeptBuild({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span role="status">{statusText()}</span>
-      {feature === 'voice_agent' && publication?.state === 'awaiting_publication' && review && (
-        <VoiceDecisionButtons
-          review={review}
-          edit={!!review.baseVersionId}
-          others={otherOwners.map(({ name }) => name).join(', ')}
-          busy={decision.isPending}
-          reviewing={reviewing}
-          onAction={(action) => decision.mutate(action)}
-        />
-      )}
+      {feature === 'voice_agent' &&
+        publication?.state === 'awaiting_publication' &&
+        review &&
+        (detailsOnly && savedId ? (
+          <Link
+            className={linkClass}
+            to="/automations/decide/$requestId"
+            params={{ requestId: review.requestId ?? savedId }}
+            search={review.requestId ? {} : { kind: 'voice', proposal: receipt.revision }}
+          >
+            Open decision
+          </Link>
+        ) : (
+          <VoiceDecisionButtons
+            review={review}
+            edit={!!review.baseVersionId}
+            others={otherOwners.map(({ name }) => name).join(', ')}
+            busy={decision.isPending}
+            reviewing={reviewing}
+            onAction={(action) => decision.mutate(action)}
+          />
+        ))}
       {decision.error && <Notice error>{decision.error.message}</Notice>}
       {savedId && feature === 'dashboard' && (
         <Link to="/dashboards/$id" params={{ id: savedId }}>
@@ -244,7 +258,7 @@ export function BuildPreview({
   const target = useId();
   const targetName = actions.includes('update') ? data?.target?.name : undefined;
   const others = otherOwners.map(({ name }) => name).join(', ');
-  if (journey && data?.voiceAgent && !data.receipt)
+  if (!standalone && data?.voiceAgent && !data.receipt)
     return (
       <VoiceDecisionCard
         definition={data.voiceAgent}
@@ -332,32 +346,45 @@ export function BuildPreview({
                 Open
               </Link>
             )}
-            {data?.feature === 'voice_agent'
-              ? voiceButtons
-              : actions.map((action) => (
-                  <Button
-                    key={action}
-                    size="small"
-                    variant={action === 'save_as_new' ? 'outline' : 'primary'}
-                    disabled={keep.isPending}
-                    aria-describedby={[
-                      heading,
-                      sharesWithWorkspace ? audience : null,
-                      action === 'update' && targetName ? target : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onClick={() => keep.mutate(action)}
-                  >
-                    {action === 'update' && targetName
-                      ? data?.feature === 'dashboard'
-                        ? 'Update dashboard'
-                        : 'Update view'
-                      : action === 'propose' && data?.target
-                        ? 'Propose new version'
-                        : labels[action]}
-                  </Button>
-                ))}
+            {data?.feature === 'voice_agent' ? (
+              standalone ? (
+                <Link
+                  className={linkClass}
+                  to="/automations/decide/$requestId"
+                  params={{ requestId: review?.requestId ?? draftId }}
+                  search={review?.requestId ? {} : { kind: 'build' }}
+                >
+                  Open decision
+                </Link>
+              ) : (
+                voiceButtons
+              )
+            ) : (
+              actions.map((action) => (
+                <Button
+                  key={action}
+                  size="small"
+                  variant={action === 'save_as_new' ? 'outline' : 'primary'}
+                  disabled={keep.isPending}
+                  aria-describedby={[
+                    heading,
+                    sharesWithWorkspace ? audience : null,
+                    action === 'update' && targetName ? target : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => keep.mutate(action)}
+                >
+                  {action === 'update' && targetName
+                    ? data?.feature === 'dashboard'
+                      ? 'Update dashboard'
+                      : 'Update view'
+                    : action === 'propose' && data?.target
+                      ? 'Propose new version'
+                      : labels[action]}
+                </Button>
+              ))
+            )}
           </>
         )
       }
@@ -389,6 +416,7 @@ export function BuildPreview({
           publication={data.voicePublication}
           review={review}
           reviewing={journey}
+          detailsOnly={standalone}
         />
       ) : (
         <>

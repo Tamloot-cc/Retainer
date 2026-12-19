@@ -192,7 +192,7 @@ endpoint never turns free text into executable code.
 
 | Intent | Required input |
 | --- | --- |
-| Create | `intent: "create"` and a typed one-off, shared plan or Voice candidate. A new Voice may include a dependent `jobSetup` with goal, start description and direction. |
+| Create | `intent: "create"` and a typed one-off, shared plan or Voice candidate. A new telephone Voice on the author’s own accounts may include the complete `followUp` shared candidate with no triggers. For a separate review, use `jobSetup` with goal, start description and direction. |
 | Continue or refine | `intent: "continue"`, `requestId`, `expectedRevision`, step and complete candidate for the step. A revision identifies the exact predecessor draft. |
 | Edit | `intent: "edit"`, target reference, component, `expectedRevision` and complete replacement definition for that component. Include the routing decision from §5. |
 | Reuse or run again | `intent: "reuse"` or `"repeat"`, owned source reference, expected revision and a fresh candidate. Expose the owner's minimal goal/criteria through detail, including to eligible MCP callers. |
@@ -200,7 +200,10 @@ endpoint never turns free text into executable code.
 
 Reuse the existing Jobs version, trigger, Start and Voice schemas. For an
 already published Voice, supply its exact current identifiers directly.
-Resolve the real IDs for a new Voice only after publication. For inbound
+Resolve the real IDs for a separate new Voice after publication. In a
+combined inbound setup, Retainer reserves the exact Voice version and line
+while staging the checked Job. An operator assigns that reserved line
+before the single decision publishes both parts. For separate inbound
 work, build the dedicated rule from the selected capability. For an outbound
 grant include the reviewed Voice version, agent and number. Validate the
 entire dependency set, including a Job that also places a call.
@@ -382,7 +385,9 @@ routing locks. Revalidate the approved source, line, version, named member,
 consent and accounts. Commit the version switch and continued routing
 together. Keep the existing trigger ID, original call cutoff, feed cursor,
 receipts and captured occurrences. Do not reset the feed to its head.
-Keep paused work paused. A failed transaction leaves the previous working
+Keep explicitly paused work paused. A checked journey edit that repairs
+a failure-paused plan resumes it; Undo restores the old version and pause.
+A failed transaction leaves the previous working
 configuration intact.
 
 - A call logged late, including one spanning the switch, still qualifies

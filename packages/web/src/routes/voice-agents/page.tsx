@@ -35,10 +35,8 @@ import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
-import { VoiceDecisionButtons } from './decision-card.js';
 import {
   CustomerPreview,
-  missingVoiceOwners,
   VoiceDefinition,
   VoiceSays,
   voiceAgentsKey,
@@ -91,8 +89,6 @@ export function VoiceAgentPage() {
     mutationFn: () => api.voiceAutomationChat(id),
     onSuccess: (chat) => setChatId(chat.id),
   });
-  // What was just published, said until you leave, since its proposal is gone by then.
-  const [published, setPublished] = useState<'first' | 'change'>();
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
     <QueryError
@@ -246,12 +242,7 @@ export function VoiceAgentPage() {
           {changes.applied && !isAnswering(changes.applied) ? changes.feedback : changes.failure}
           {pause.error && <Notice error>{pause.error.message}</Notice>}
           {edit.error && <Notice error>{edit.error.message}</Notice>}
-          {published ? (
-            <DoneStrip>
-              {published === 'first' ? 'On since just now.' : 'Applied just now.'}
-            </DoneStrip>
-          ) : null}
-          {selected && !shown.length && !published ? (
+          {selected && !shown.length ? (
             <DoneStrip>This change is already decided, or is out of date.</DoneStrip>
           ) : null}
           {active && !selected
@@ -260,23 +251,7 @@ export function VoiceAgentPage() {
               ))
             : null}
           {shown.map((proposal) => (
-            <ProposalReview
-              key={proposal.id}
-              id={id}
-              proposal={proposal}
-              edit={!!active}
-              refresh={refresh}
-              onPublished={() => {
-                setPublished(active ? 'change' : 'first');
-                if (selected)
-                  void navigate({
-                    to: '/voice-agents/$id',
-                    params: { id },
-                    search: {},
-                    replace: true,
-                  });
-              }}
-            />
+            <ProposalReview key={proposal.id} id={id} proposal={proposal} edit={!!active} />
           ))}
           {active && !shown.length ? (
             <div className="flex flex-col gap-4">
@@ -356,9 +331,9 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
       ) : (
         <Link
           className={buttonLinkClass}
-          to="/voice-agents/$id"
-          params={{ id }}
-          search={{ proposal: proposal.id }}
+          to="/automations/decide/$requestId"
+          params={{ requestId: id }}
+          search={{ kind: 'voice', proposal: proposal.id }}
         >
           Review changes
         </Link>
@@ -368,92 +343,30 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
 }
 
 /** One proposal: its decision, then what it says, what callers can reach, and a test. */
-function ProposalReview({
-  id,
-  proposal,
-  edit,
-  refresh,
-  onPublished,
-}: {
-  id: string;
-  proposal: Proposal;
-  edit: boolean;
-  refresh: () => Promise<unknown>;
-  onPublished: () => void;
-}) {
+function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal; edit: boolean }) {
   const { session } = useWorkspace();
-  const client = useQueryClient();
   const { review, definition, check } = proposal;
-  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
-  const digest = review?.accessDigest ?? undefined;
-  const publish = useMutation({
-    mutationFn: () =>
-      api.publishVoiceAgent(
-        id,
-        proposal.id,
-        ownAccess ? digest : undefined,
-        review?.impactDigest ?? undefined,
-      ),
-    onSuccess: async () => {
-      onPublished();
-      await Promise.all([
-        refresh(),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'build'] }),
-      ]);
-    },
+  const setup = useQuery({
+    queryKey: [session.workspace.id, 'automations', 'decision', review?.requestId],
+    queryFn: ({ signal }) => api.getAutomationStatus(review?.requestId ?? '', signal),
+    enabled: !!review?.requestId,
   });
-  const access = useMutation({
-    mutationFn: ({
-      action,
-      digest,
-    }: {
-      action: 'allow' | 'decline' | 'request';
-      digest?: string | undefined;
-    }) => api.decideVoiceAccess(id, proposal.id, action, digest),
-    onSettled: refresh,
-  });
-  const own = !!review?.actions.allow.ok;
-  const pending = publish.isPending || access.isPending;
-  const others = otherOwners.map(({ name }) => name).join(', ');
-  const error = publish.error ?? access.error;
-  const title = own
-    ? `Let ${definition.name} use your account?`
-    : edit
-      ? `Apply changes to ${definition.name}?`
-      : `Turn on ${definition.name}?`;
-  const text = own
-    ? 'It acts with your connected account whenever it answers.'
-    : others
-      ? review?.requested
-        ? `Waiting for ${others} to allow it to use their account.`
-        : `It uses an account of ${others}, who must allow it first.`
-      : edit
-        ? 'It answers this way from the next call. Calls in progress finish as they are.'
-        : review?.lines.length
-          ? `It starts answering ${review.lines.join(', ')}.${ownAccess ? ' It uses your connected account.' : ''}`
-          : `It answers once a phone number or web link is added.${ownAccess ? ' It uses your connected account.' : ''}`;
-  const buttons = (
-    <VoiceDecisionButtons
-      review={review}
-      edit={edit}
-      others={others}
-      busy={pending}
-      onAction={(action) =>
-        action === 'publish'
-          ? publish.mutate()
-          : access.mutate({
-              action,
-              digest: action === 'request' && !ownAccess ? undefined : digest,
-            })
-      }
-    />
-  );
+  const job = setup.data?.jobSetup?.combined
+    ? setup.data.steps.find((step) => step.kind === 'job')
+    : undefined;
+  const title = edit ? `Apply changes to ${definition.name}?` : `Turn on ${definition.name}?`;
   return (
     <section aria-label={definition.name} className="flex flex-col gap-5">
-      <Strip title={title} text={text}>
-        {buttons}
+      <Strip title={title} text="Review the exact proposed changes on the decision card.">
+        <Link
+          className={buttonLinkClass}
+          to="/automations/decide/$requestId"
+          params={{ requestId: review?.requestId ?? id }}
+          search={review?.requestId ? {} : { kind: 'voice', proposal: proposal.id }}
+        >
+          Open decision
+        </Link>
       </Strip>
-      {error && <Notice error>{error.message}</Notice>}
       {review?.blocker && <Notice error>{voiceBlockerText(review.blocker)}</Notice>}
       {!!review?.declinedOwners.length && (
         <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
@@ -465,6 +378,17 @@ function ProposalReview({
           disclosure={check.disclosure}
           warnings={check.warnings}
         />
+        {job?.draftId && (
+          <Group title="After-call automation">
+            <Link
+              className={linkClass}
+              to="/jobs/drafts/$draftId"
+              params={{ draftId: job.draftId }}
+            >
+              After-call details and dry run
+            </Link>
+          </Group>
+        )}
         {!check.problems.length && canMutate(session) && (
           <Group title="Try it">
             <CustomerPreview id={id} proposalId={proposal.id} definition={definition} />

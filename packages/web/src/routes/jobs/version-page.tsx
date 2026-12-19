@@ -11,7 +11,7 @@ import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { linkClass, ProblemList, StatusLine, Strip } from './decision.js';
-import { DraftStrip, useDraftDecision } from './draft-decision.js';
+import { useDraftDecision } from './draft-decision.js';
 import { DraftError, DraftStarts, DryRun, useDraft } from './draft-review.js';
 import { PlanCode, VersionGroups } from './how.js';
 import { useJobWords } from './model.js';
@@ -49,10 +49,7 @@ type Shared = {
 export function PlanVersionPage(props: Shared) {
   const { plan, version } = props;
   const undecided = !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
-  // Once shown, a decision stays through what it did.
-  const [deciding, setDeciding] = useState<string>();
-  if (undecided && version.reviewDraftId && deciding !== version.id) setDeciding(version.id);
-  return version.reviewDraftId && (undecided || deciding === version.id) ? (
+  return version.reviewDraftId && undecided ? (
     <ProposedVersion key={version.id} {...props} draftId={version.reviewDraftId} />
   ) : (
     <VersionLayout key={version.id} {...props} />
@@ -74,7 +71,18 @@ function DecidableVersion({ draft, ...props }: Shared & { draft: JobDraftReview 
       {...props}
       badge={decision.pending ? decision.badge : undefined}
       changes={decision.changes}
-      decision={<DraftStrip decision={decision} />}
+      decision={
+        <Strip title="Changes to approve" text={decision.text} details={decision.details}>
+          <Link
+            className={linkClass}
+            to="/automations/decide/$requestId"
+            params={{ requestId: draft.automationRequestId ?? draft.draftId }}
+            search={draft.automationRequestId ? {} : { kind: 'job' }}
+          >
+            Review changes
+          </Link>
+        </Strip>
+      }
       starts={decision.pending ? <DraftStarts draft={draft} decision={decision} /> : undefined}
     />
   );

@@ -25,3 +25,27 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
     ))
   )`;
 }
+
+/** A combined publication can only go live through its own decision. */
+export async function combinedAutomationRequest(
+  tx: Tx,
+  workspaceId: string,
+  component: { draftId: string } | { proposalId: string } | { voiceId: string },
+) {
+  const [request] = await tx<{ id: string; owner_id: string }[]>`
+    select id,owner_id from automation_requests
+    where workspace_id=${workspaceId} and journey and job_setup->>'combined'='true'
+      and ${
+        'draftId' in component
+          ? tx`job_draft_id=${component.draftId}`
+          : 'proposalId' in component
+            ? tx`voice_receipt->>'revision'=${component.proposalId}`
+            : tx`voice_receipt->>'savedId'=${component.voiceId}
+              and exists(select 1 from voice_agent_proposals p
+                where p.workspace_id=automation_requests.workspace_id
+                  and p.id::text=automation_requests.voice_receipt->>'revision'
+                  and p.published_version_id is null and p.withdrawn_at is null)`
+      }
+      and cancelled_at is null`;
+  return request;
+}

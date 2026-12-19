@@ -1,21 +1,22 @@
 import type { AutomationStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Loading, Notice, Page } from '../../ui/index.js';
+import { Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
 import {
   buttonLinkClass,
+  Decide,
   DecisionCard,
   DoneStrip,
   linkClass,
   ProblemList,
 } from '../jobs/decision.js';
-import { StoredJobDraftCard } from '../jobs/draft-review.js';
+import { StoredJobDraftCard, useDraft } from '../jobs/draft-review.js';
 import { useJobWords, useRefreshJobs } from '../jobs/model.js';
-import { count, dryRunText } from '../jobs/plain.js';
+import { count, dryRunText, versionRows } from '../jobs/plain.js';
 import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decision-card.js';
 import { missingVoiceOwners } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
@@ -23,14 +24,37 @@ import { AutomationLink, ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
   const { requestId } = useParams({ from: '/automations/decide/$requestId' });
+  const { kind, proposal } = useSearch({ from: '/automations/decide/$requestId' });
   return (
     // The title sits in the card's own column, so the page shows none of its own.
     <Page title="Decision" titleInHeader breadcrumbs={<AutomationBreadcrumbs current="Decision" />}>
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5">
         <h1 className="text-xl font-semibold tracking-tight">Automation decision</h1>
-        <AutomationSetup key={requestId} requestId={requestId} standalone />
+        {kind === 'job' ? (
+          <StandaloneJobDecision key={requestId} draftId={requestId} />
+        ) : kind === 'voice' && proposal ? (
+          <VoiceAccessDecision key={proposal} id={requestId} proposalId={proposal} legacy />
+        ) : kind === 'build' ? (
+          <BuildPreview key={requestId} draftId={requestId} feature="voice_agent" />
+        ) : (
+          <AutomationSetup key={requestId} requestId={requestId} standalone />
+        )}
       </div>
     </Page>
+  );
+}
+
+/** Old draft links still reach the same card; a journey draft delegates
+ * to its request rather than a second independent decision. */
+function StandaloneJobDecision({ draftId }: { draftId: string }) {
+  const query = useDraft(draftId);
+  if (query.error) return <Notice error>{query.error.message}</Notice>;
+  if (!query.data) return <Loading>Loading decision…</Loading>;
+  const requestId = query.data.automationRequestId;
+  return requestId ? (
+    <AutomationSetup requestId={requestId} standalone />
+  ) : (
+    <StoredJobDraftCard draftId={draftId} />
   );
 }
 
@@ -83,7 +107,8 @@ export function AutomationSetup({
   const result = query.data;
   if (redirectDecision && result.needsDecision) return <Loading>Opening decision…</Loading>;
   // A draft's card stays through the decision made on it, with what it did and its Undo.
-  if (deciding) return <JobDecision result={result} draftId={deciding} inline={inline} />;
+  if (deciding && !result.jobSetup?.combined)
+    return <JobDecision result={result} draftId={deciding} inline={inline} />;
   if (
     result.change &&
     (result.change.action === 'delete' ||
@@ -117,6 +142,20 @@ export function AutomationSetup({
   }
   if (result.change)
     return <AutomationChangeCard key={result.revision} setup={result} review={result.change} />;
+  if (result.jobSetup?.combined && !result.complete) {
+    const voice = result.steps.find((step) => step.kind === 'voice_agent');
+    const job = result.steps.find((step) => step.kind === 'job');
+    if (voice?.ref && voice.proposalId && job?.draftId)
+      return (
+        <CombinedDecision
+          result={result}
+          voiceId={voice.ref.id}
+          proposalId={voice.proposalId}
+          draftId={job.draftId}
+          inline={inline}
+        />
+      );
+  }
   const voice = result.steps.find(
     (step) => step.kind === 'voice_agent' && step.state === 'waiting_for_review',
   );
@@ -257,7 +296,6 @@ function JobDecision({
     <StoredJobDraftCard
       draftId={draftId}
       newTab={inline}
-      blocked={running}
       // A chat that made an automation goes on beside the live automation.
       onTurnedOn={
         inline && planId
@@ -277,7 +315,7 @@ function JobDecision({
 
 /** The job draft a setup asks about now: its access, turning it on, or starting it. */
 function jobDecision(result: AutomationStatus | undefined) {
-  if (!result || result.change || result.applied) return undefined;
+  if (!result || result.change || result.applied || result.jobSetup?.combined) return undefined;
   const voiceFirst = result.steps.some(
     ({ kind, state }) =>
       kind === 'voice_agent' &&
@@ -285,11 +323,164 @@ function jobDecision(result: AutomationStatus | undefined) {
   );
   const step = result.steps.find(({ kind }) => kind === 'job');
   if (!step?.draftId) return undefined;
-  if (step.state === 'needs_approval' || step.state === 'needs_consent') return step.draftId;
+  if (
+    step.state === 'needs_approval' ||
+    step.state === 'needs_consent' ||
+    step.state === 'needs_activation'
+  )
+    return step.draftId;
   return step.state === 'needs_start' && !voiceFirst ? step.draftId : undefined;
 }
 
-function VoiceAccessDecision({ id, proposalId }: { id: string; proposalId: string }) {
+function CombinedDecision({
+  result,
+  voiceId,
+  proposalId,
+  draftId,
+  inline,
+}: {
+  result: AutomationStatus;
+  voiceId: string;
+  proposalId: string;
+  draftId: string;
+  inline: boolean;
+}) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { objects, tools } = useJobWords();
+  const voice = useQuery({
+    queryKey: [session.workspace.id, 'voice-agents', voiceId],
+    queryFn: ({ signal }) => api.voiceAgent(voiceId, signal),
+    refetchInterval: result.complete ? false : 1500,
+  });
+  const job = useDraft(draftId);
+  const proposal = voice.data?.proposals.find((item) => item.id === proposalId);
+  const review = proposal?.review;
+  const draft = job.data;
+  const publish = useMutation({
+    mutationFn: (decision: 'approve' | 'decline') =>
+      api.decideAutomationSetup(result.requestId, {
+        decision,
+        expectedRevision: result.revision,
+        idempotencyKey: crypto.randomUUID(),
+        voiceAccess: review?.accessDigest ?? null,
+        voiceImpact: review?.impactDigest ?? null,
+        jobAccess: draft?.version.consent?.bindingDigest ?? null,
+      }),
+    onSuccess: async (status) => {
+      await client.invalidateQueries({ queryKey: [session.workspace.id] });
+      if (status.applied && inline)
+        void navigate({
+          to: '/voice-agents/$id',
+          params: { id: voiceId },
+          state: { automationChatId: result.chatId },
+        });
+    },
+  });
+  if (voice.error || job.error) return <Notice error>{(voice.error ?? job.error)?.message}</Notice>;
+  if (!voice.data || !draft) return <Loading>Checking phone agent and after-call work…</Loading>;
+  if (!proposal) return <DoneStrip>This setup is no longer open.</DoneStrip>;
+  const { version } = draft;
+  const { ownAccess } = missingVoiceOwners(review, session.actor);
+  const own = result.ownerId === session.actor.id;
+  const ready =
+    own &&
+    !!result.needsDecision &&
+    draft.canApprove &&
+    draft.validation.status === 'valid' &&
+    !!review?.actions.publish.ok &&
+    !!version.consent?.bindingDigest;
+  const preview = result.preview;
+  const reports = preview?.reports ?? (preview?.report ? [preview.report] : []);
+  const waiting =
+    preview?.state === 'queued' ||
+    reports.some((item) => item.status === 'queued' || item.status === 'running');
+  return (
+    <VoiceDecisionCard
+      definition={proposal.definition}
+      review={review}
+      edit={false}
+      access={null}
+      others=""
+      uses={ownAccess ? 'Your connected account' : undefined}
+      error={publish.error}
+      afterCallRows={[
+        {
+          label: 'After each answered call',
+          value: <bdi>{version.description ?? version.goal}</bdi>,
+        },
+        ...versionRows(version, {
+          objects,
+          tools,
+          focus: { one: 'contact', many: 'contacts', title: 'Contacts' },
+          member: draft.member.name,
+          accounts: draft.accounts,
+        })
+          .filter((row) => row.group === 'can')
+          .map((row) => ({
+            label:
+              row.key === 'acts' ? 'After-call account' : `After-call ${row.label.toLowerCase()}`,
+            value: row.lines.join(' '),
+          })),
+        ...(preview
+          ? [
+              {
+                label: 'Tried',
+                value: waiting ? (
+                  'Trying it now…'
+                ) : (
+                  <span role="status">
+                    {reports.length
+                      ? reports.map((report) => dryRunText(report, tools)).join(' ')
+                      : preview.explanation}
+                  </span>
+                ),
+              },
+            ]
+          : []),
+      ]}
+      primary={
+        own ? (
+          <Decide disabled={!ready || publish.isPending} onClick={() => publish.mutate('approve')}>
+            Turn on both
+          </Decide>
+        ) : null
+      }
+      secondary={
+        own ? (
+          <Button touch disabled={publish.isPending} onClick={() => publish.mutate('decline')}>
+            Decline
+          </Button>
+        ) : null
+      }
+      details={
+        <Link
+          className={linkClass}
+          to="/voice-agents/$id"
+          params={{ id: voiceId }}
+          search={{ proposal: proposalId }}
+          target={inline ? '_blank' : undefined}
+        >
+          Details
+        </Link>
+      }
+    >
+      {!ready ? <p role="status">{result.next}</p> : null}
+      <ProblemList problems={draft.validation.problems} />
+    </VoiceDecisionCard>
+  );
+}
+
+function VoiceAccessDecision({
+  id,
+  proposalId,
+  legacy = false,
+}: {
+  id: string;
+  proposalId: string;
+  legacy?: boolean;
+}) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const query = useQuery({
@@ -312,8 +503,22 @@ function VoiceAccessDecision({ id, proposalId }: { id: string; proposalId: strin
   });
   if (query.error) return <Notice error>{query.error.message}</Notice>;
   if (!query.data) return <Loading>Loading the decision…</Loading>;
+  if (decide.isSuccess && decide.variables === 'publish')
+    return (
+      <DoneStrip
+        after={
+          <Link className={linkClass} to="/voice-agents/$id" params={{ id }} search={{}}>
+            Open phone agent
+          </Link>
+        }
+      >
+        Applied. The phone agent is live.
+      </DoneStrip>
+    );
   if (!proposal || !review)
     return <DoneStrip>This change is no longer open. Ask the agent to prepare it again.</DoneStrip>;
+  if (legacy && review.requestId)
+    return <AutomationSetup requestId={review.requestId} standalone />;
   const own = review.actions.allow.ok;
   const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
   const others = otherOwners.map((owner) => owner.name).join(', ');

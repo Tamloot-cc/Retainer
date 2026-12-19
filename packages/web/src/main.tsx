@@ -664,6 +664,14 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/automations/decide/$requestId',
+    validateSearch: (
+      input: Record<string, unknown>,
+    ): { kind?: 'job' | 'voice' | 'build'; proposal?: string } => ({
+      ...(input.kind === 'job' || input.kind === 'voice' || input.kind === 'build'
+        ? { kind: input.kind }
+        : {}),
+      ...(typeof input.proposal === 'string' ? { proposal: input.proposal } : {}),
+    }),
     component: lazyRouteComponent(
       () => import('./routes/automations/setup.js'),
       'AutomationDecisionPage',

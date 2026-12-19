@@ -128,6 +128,7 @@ test('reviews the sender and template and shows delivery on the job and event', 
   await expect(page.getByText(/https:\/\/clinic.example\/visit\/\{\{2\}\}/).first()).toBeVisible();
   await expect(page.getByText(/up to 3 WhatsApp messages/).first()).toBeVisible();
   await capture('template-approval');
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.getByText('On since just now.')).toBeVisible();
 

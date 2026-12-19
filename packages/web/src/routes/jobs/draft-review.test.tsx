@@ -179,7 +179,11 @@ it('asks to turn a draft on, with when it starts, whose account it uses and its 
   expect(within(card).queryByText(/Search Tasks|Read Patients|0 9 \* \* 0-4/)).toBeNull();
 });
 
-function showPage(review: JobDraftReview, extra: Partial<typeof capabilities> = {}) {
+function showPage(
+  review: JobDraftReview,
+  extra: Partial<typeof capabilities> = {},
+  details = false,
+) {
   router.params = { draftId: review.draftId };
   vi.spyOn(api, 'jobDraftReview').mockResolvedValue(review);
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({ ...capabilities, ...extra });
@@ -197,13 +201,24 @@ function showPage(review: JobDraftReview, extra: Partial<typeof capabilities> = 
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
       >
-        <JobDraftReviewPage />
+        {details ? <JobDraftReviewPage /> : <StoredJobDraftCard draftId={review.draftId} />}
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
 }
 
-it('turns a first version on from Details, then says so with a way to pause it', async () => {
+it('keeps Details read-only and opens the single decision card', async () => {
+  showPage(draft, {}, true);
+  await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
+  for (const title of ['When it starts', 'What it does', 'What it can do'])
+    expect(screen.getByRole('region', { name: title })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open decision' }).getAttribute('href')).toBe(
+    `/automations/decide/${draft.draftId}?kind=job`,
+  );
+});
+
+it('turns a first version on from the decision card, then offers Pause', async () => {
   const review = { ...draft };
   const publish = vi.spyOn(api, 'publishJobDraft').mockImplementation(async () => {
     Object.assign(review, { state: 'approved', activeVersionId: versionId });
@@ -213,9 +228,6 @@ it('turns a first version on from Details, then says so with a way to pause it',
   showPage(review);
   vi.mocked(api.jobDraftReview).mockImplementation(async () => ({ ...review }));
   const strip = await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
-  expect(screen.getByText('Waiting for you')).toBeTruthy();
-  for (const title of ['When it starts', 'What it does', 'What it can do'])
-    expect(screen.getByRole('region', { name: title })).toBeTruthy();
   fireEvent.click(within(strip).getByRole('button', { name: 'Turn on' }));
   expect(await screen.findByText('On since just now.')).toBeTruthy();
   expect(publish).toHaveBeenCalledOnce();

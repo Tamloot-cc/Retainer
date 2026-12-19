@@ -1,7 +1,7 @@
 # A lighter automation journey
 
-**Status** · PR 1 server rules implemented, 2026-12-19. Remaining journey
-changes proposed. Changes
+**Status** · PR 1 server rules and PR 2 decision flows implemented. Client-side
+decisions and owner notifications remain proposed. Changes
 [Simpler automation publishing](automation-publishing.md) and
 [Authoring and managing Automations](automation-authoring.md). Where they
 differ, this spec wins. The journey map it starts from is on the
@@ -43,6 +43,30 @@ would send 3 emails · At most 40 emails a day". Ariel clicks **Turn on**.
 A week later she types "send it 48 hours before instead" in the plan
 page's chat. The agent applies it and replies "Applied · Undo".
 
+## A phone agent and its after-call automation
+
+For a new telephone Voice and its after-call plan on the author's own
+accounts, the agent supplies both candidates in one `prepare_automation`
+create. The `followUp` is the full shared Job definition, without start
+rules or a record button. Retainer reserves the exact Voice version and a
+line and checks the Job. An operator can assign the reserved number
+before the decision. The line cannot answer while the Voice is unpublished.
+
+When the line is assigned and the Job is valid, the same card in chat and
+on the decision page shows the Voice and after-call work, accounts and
+limits. **Turn on both** publishes the exact Voice and enables the checked
+Job and its dedicated answered-call rule in one transaction. A failed
+publication rolls back both. Decline closes both drafts. Details retains
+the Voice test call and links to Job details and dry run. If the reserved
+line is removed before publication, decline and prepare a fresh setup. A queued dry run
+does not prevent the person from deciding.
+
+For an outbound setup or a combination requiring another person's account,
+use the separate review flow with `jobSetup`. It remains available so that
+only the account owner can allow first or wider access. The combined path
+may be refined at the Job step while pending; replacing its Voice requires a
+fresh combined request.
+
 ## One chat per automation
 
 - Each automation keeps one chat thread. A new automation's chat is
@@ -76,7 +100,12 @@ with no new power is applied at once:
   a family fence or removing its calendar-entry permission is narrowing.
   Changes to the family relations themselves can change related-record
   access and require review unless the set is unchanged.
-- Pause and resume. Stop one job. Turn a start rule off, or turn one back
+- Pause and resume. A checked edit of a plan paused for five failed runs
+  resumes it and resets the failure streak. Undo restores the previous
+  version and its failure pause. Explicitly paused plans stay paused. A
+  routing replacement with pending starts cannot drain while paused. A fix
+  can preserve the old rules or explicitly request and confirm discard.
+  Stop one job. Turn a start rule off, or turn one back
   on that was on in an earlier live version.
 - Archive. An archived automation can be restored with its last version and
   the start rules that were on.
@@ -196,7 +225,9 @@ Claude Code for Ariel, 2 min ago · Undo".
   A card has one button and a Details link.
 - The change review for Pause, Archive and Turn off when the workspace
   uses accounts.
-- The draft review as a step. It stays only as the Details page.
+- The draft review as a step. It stays only as the Details page, with a
+  link back to its single decision card. Proposed versions also link to
+  that card. Routing replacements drain queued starts by default.
 - The rule "An agent can prepare a draft. A person must deliberately
   publish it", and "No agent can confirm its own pending review", for
   changes with no new power.

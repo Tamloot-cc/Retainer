@@ -940,6 +940,7 @@ function AutomationReviewLink({
         className={actionClass}
         to="/automations/decide/$requestId"
         params={{ requestId: review.requestId }}
+        search={{}}
         state={state}
       >
         {label}
@@ -949,8 +950,9 @@ function AutomationReviewLink({
     return (
       <Link
         className={actionClass}
-        to="/jobs/drafts/$draftId"
-        params={{ draftId: review.draftId }}
+        to="/automations/decide/$requestId"
+        params={{ requestId: review.draftId }}
+        search={{ kind: 'job' }}
         state={state}
       >
         {label}
@@ -960,9 +962,9 @@ function AutomationReviewLink({
   return (
     <Link
       className={actionClass}
-      to="/voice-agents/$id"
-      params={{ id: review.id }}
-      search={{ proposal: review.proposalId }}
+      to="/automations/decide/$requestId"
+      params={{ requestId: review.id }}
+      search={{ kind: 'voice', proposal: review.proposalId }}
       state={state}
     >
       {label}

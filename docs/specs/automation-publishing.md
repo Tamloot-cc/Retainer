@@ -64,17 +64,19 @@ available on demand. Testing is optional. Validation runs automatically.
 
 When publishing enables automatic outreach, say who will be contacted
 and when beside the button. Show material increases in reach prominently.
-For changed routing, show the new cutoff and let the publisher explicitly
-choose what happens to pending work in the same review. Publishing a
-manual action never starts a job. Publishing a paused automation keeps it
-paused. A missing phone assignment is an Admin task with a direct link.
+For changed routing, show the new cutoff and let pending starts drain by
+default. If a request explicitly discards held work, keep the separate
+confirmation. Publishing a
+manual action never starts a job. Publishing an explicitly paused automation keeps it paused. A checked
+journey edit of a failure-paused plan resumes it with Undo. A missing phone assignment is an Admin task with a direct link.
 Never imply the agent is taking calls before it has a line.
 
 Remove intermediate **Propose**, **Continue setup**, **Review publication**
 and **Activate** screens for decisions already covered by this review.
 In Web Chat, CLI, MCP and SDK, return the same review or a direct link to
 the next decision. Reopening a link shows the outstanding action or receipt.
-An agent can prepare a draft. A person must deliberately publish it.
+An agent can prepare a draft. New authority needs the person’s decision;
+changes within existing authority follow the journey rules.
 
 ## When to ask for consent again
 

@@ -107,6 +107,124 @@ const reply = (text: string) => ({
 test.describe('Calls and follow-up', () => {
   test.use({ phoneFixture: true });
 
+  test('shows one phone and after-call decision in chat and on its link, without blocking on a dry run', async ({
+    accounts,
+    context,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const [ws] = await accounts.owner<
+      { id: string }[]
+    >`select id from workspaces where slug='browser-jobs'`;
+    const [event] = await accounts.owner<
+      { id: string }[]
+    >`select universal_id as id from object_types where name_singular='conversation'`;
+    const [member] = await accounts.owner<
+      { id: string }[]
+    >`select id from users where email=${profile.email}`;
+    if (!ws || !event || !member || !accounts.anthropic)
+      throw new Error('Missing phone setup fixtures');
+    const app = `${accounts.url}/app/w/browser-jobs`;
+    const request = workspaceRequest(context, accounts.url, ws.id);
+    accounts.anthropic.enqueue(
+      tool('prepare_automation', {
+        request: {
+          intent: 'create',
+          idempotencyKey: randomUUID(),
+          candidate: {
+            kind: 'voice_agent',
+            definition: {
+              name: 'Joint reception',
+              language: 'English',
+              instructions: 'Answer calls for the clinic.',
+              event: event.id,
+              voice: { greeting: 'Hello from reception.' },
+            },
+            followUp: {
+              kind: 'shared',
+              version: {
+                ...version,
+                name: 'After-call check',
+                goal: 'Check the booking after the call.',
+                grantCeiling: { ...version.grantCeiling, triggerMember: { userId: member.id } },
+              },
+            },
+          },
+        },
+      }),
+      reply('I prepared reception and the follow-up together.'),
+    );
+    await page.goto(`${app}/automations`);
+    await page.locator('header').getByRole('link', { name: 'New automation', exact: true }).click();
+    await send(page, 'Set up reception and a booking check after incoming calls.');
+    await expect(page.getByText('I prepared reception and the follow-up together.')).toBeVisible();
+    const setup = (await request<AutomationPage>('/v1/automations?filter=setups')).setups?.[0];
+    if (!setup) throw new Error('Missing joint setup');
+    const turnOn = page.getByRole('button', { name: 'Turn on both', exact: true });
+    await expect(turnOn).toBeDisabled();
+    const [agent] = await accounts.owner<
+      { id: string }[]
+    >`select id from voice_agents where workspace_id=${ws.id} and name='Joint reception'`;
+    if (!agent) throw new Error('Missing staged Voice');
+    await accounts.checkJobDrafts(ws.id);
+    await assignCustomerNumber(accounts.owner, {
+      number: '+12025550157',
+      workspace: ws.id,
+      confirmWorkspace: ws.id,
+      agent: agent.id,
+      providerId: `PN${'d'.repeat(32)}`,
+    });
+    await expect(turnOn).toBeEnabled();
+    const link = await context.newPage();
+    await link.goto(`${accounts.url}${setup.statusPath}`);
+    const card = link.getByRole('region', { name: 'Turn on Joint reception?' });
+    await expect(card.getByText('After each answered call')).toBeVisible();
+    await expect(card).toContainText('Check the booking after the call.');
+    const details = await context.newPage();
+    const href = await card.getByRole('link', { name: 'Details' }).getAttribute('href');
+    if (!href) throw new Error('Missing Details link');
+    await details.goto(new URL(href, accounts.url).href);
+    await expect(details.getByRole('button', { name: 'Start test call' })).toBeVisible();
+    await expect(
+      details.getByRole('link', { name: 'After-call details and dry run' }),
+    ).toBeVisible();
+    await expect(details.getByRole('button', { name: 'Turn on both' })).toHaveCount(0);
+    await details.close();
+    await request(`/v1/automations/requests/${setup.requestId}/preview`, {
+      expectedRevision: setup.revision,
+      component: 'job',
+      idempotencyKey: randomUUID(),
+      callSample: { outcome: 'answered', identified: true },
+      sample: { input: {} },
+    });
+    await expect(card.getByText('Trying it now…')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Turn on both' })).toBeEnabled();
+    const shots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+    if (shots) {
+      await card.screenshot({ path: `${shots}/joint-decision-page.png` });
+      await page
+        .getByRole('region', { name: 'Turn on Joint reception?' })
+        .screenshot({ path: `${shots}/joint-decision-chat.png` });
+      await link.setViewportSize({ width: 390, height: 860 });
+      await expect.poll(() => link.locator('html').evaluate((root) => root.scrollWidth)).toBe(390);
+      await card.screenshot({ path: `${shots}/joint-decision-mobile.png` });
+    }
+    await card.getByRole('button', { name: 'Turn on both' }).click();
+    await expect(link.getByRole('region', { name: 'Automation change applied' })).toContainText(
+      'Applied',
+    );
+    await expect(page.getByRole('region', { name: 'Automation change applied' })).toContainText(
+      'Applied',
+    );
+    expect(
+      await accounts.owner`select id from voice_agent_versions where agent_id=${agent.id}`,
+    ).toHaveLength(1);
+    expect(
+      await accounts.owner`select status from job_triggers where workspace_id=${ws.id}`,
+    ).toEqual([{ status: 'enabled' }]);
+    await link.close();
+  });
+
   test('opens Voice and follow-up publication directly and preserves the rule on an edit', async ({
     accounts,
     browser,
@@ -508,6 +626,7 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   };
   const review = new URL(cancelled.reviewPath, accounts.url).href;
   await page.goto(review);
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toBeEnabled();
   await expect(page.getByText('Asia/Jerusalem', { exact: true })).toBeVisible();
   await expect(page.getByText(/Start before/)).toBeVisible();
@@ -560,6 +679,7 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
     const hebrew = await rtl.newPage();
     await hebrew.addInitScript(onRootElement("document.documentElement.dir = 'rtl';"));
     await hebrew.goto(new URL(missed.reviewPath, accounts.url).href);
+    await hebrew.getByRole('link', { name: 'Open decision' }).click();
     await expect(hebrew.getByText(/התחלה לפני/)).toBeVisible();
     await assertLayout(hebrew);
     await captureState(hebrew, 'schedule-once-review-rtl');
@@ -715,6 +835,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     );
     await adminRequest(`/v1/job-plans/${archived.planId}/archive`, {});
     await page.goto(new URL(oneOff.reviewPath, accounts.url).href);
+    await page.getByRole('link', { name: 'Open decision' }).click();
     await page.getByRole('button', { name: 'Schedule job', exact: true }).click();
     await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
     await page.goto(`${app}/automations`);
@@ -919,6 +1040,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(page.getByText('Trying it now…')).toBeVisible();
   expect(await accounts.runJobPreview(workspaceId)).toBe(true);
   await expect(page.getByText(/Nothing was sent\.$/)).toBeVisible();
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await page.getByRole('button', { name: 'Start job' }).click();
   await expect(page.getByText('Started just now.')).toBeVisible();
   expect(await accounts.owner`select input from jobs where workspace_id=${workspaceId}`).toEqual([
@@ -1272,6 +1394,7 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(base.validation.status).toBe('pending');
     await accounts.checkJobDrafts(workspace.id);
     await page.goto(new URL(base.reviewPath, accounts.url).href);
+    await page.getByRole('link', { name: 'Open decision' }).click();
     await page.getByRole('button', { name: 'Turn on', exact: true }).click();
     await expect(page.getByText('On since just now.')).toBeVisible();
     const lookup = JSON.parse(
@@ -1343,6 +1466,7 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await accounts.checkJobDrafts(workspace.id);
     await page.goto(new URL(output.reviewPath, accounts.url).href);
     await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
+    await page.getByRole('link', { name: 'Open decision' }).click();
     await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
 
     const detail = JSON.parse(await run(['automation', 'show', `plan:${base.planId}`, ...sequence]))

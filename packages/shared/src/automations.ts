@@ -115,6 +115,7 @@ const workspaceSetup = automationSetupSummary.extend({
   step: z.enum([
     'voice',
     'publish',
+    'joint',
     'continue',
     'checking',
     'fix',
@@ -212,6 +213,7 @@ export const automationJobSetup = z.strictObject({
   goal: z.string().trim().min(1).max(1500),
   start: z.string().trim().min(1).max(500),
   direction: z.enum(['inbound', 'outbound']),
+  combined: z.literal(true).optional(),
 });
 // A setup keeps its own revision and target, so its candidates carry only the definition.
 const [oneOffDraft, sharedDraft] = jobAuthoringInput.options;
@@ -237,7 +239,8 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
       sharedPlan,
       oneOff,
       voice.extend({
-        jobSetup: automationJobSetup.optional(),
+        jobSetup: automationJobSetup.omit({ combined: true }).optional(),
+        followUp: sharedPlan.omit({ triggers: true }).optional(),
       }),
     ]),
     idempotencyKey: requestKey,
@@ -295,6 +298,17 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
   }),
 ]);
 export type AutomationPrepareInput = z.input<typeof automationPrepareInput>;
+
+/** One decision on a staged phone agent and its after-call plan. */
+export const automationSetupDecision = z.strictObject({
+  expectedRevision: z.uuid(),
+  decision: z.enum(['approve', 'decline']),
+  voiceAccess: z.string().nullable(),
+  voiceImpact: z.string().nullable(),
+  jobAccess: z.string().nullable(),
+  idempotencyKey: requestKey,
+});
+export type AutomationSetupDecision = z.infer<typeof automationSetupDecision>;
 
 export const automationControlAction = z.enum([
   'pause',

@@ -8,7 +8,7 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { automationCopy } from '../automations/copy.js';
 import { QueryError } from '../state.js';
 import { DecisionCard, linkClass, StatusLine, Strip } from './decision.js';
-import { DraftStrip, PendingStarts, useDraftDecision } from './draft-decision.js';
+import { useDraftDecision } from './draft-decision.js';
 import { Fact, Group, PlanCode, VersionGroups } from './how.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useRefreshJobs } from './model.js';
@@ -64,7 +64,7 @@ export function JobDraftReviewPage() {
 function DraftPage({ draft }: { draft: JobDraftReview }) {
   const decision = useDraftDecision(draft);
   const { version } = draft;
-  const { objects, focus, rows, changes, badge } = decision;
+  const { focus, rows, changes, badge } = decision;
   return (
     <Page
       breadcrumbs={
@@ -81,8 +81,20 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
         </StatusLine>
       }
     >
-      <DraftStrip decision={decision} />
-      {draft.canActivate ? <RemainingStarts draft={draft} objects={objects} /> : null}
+      {decision.pending || draft.canActivate ? (
+        <Strip title={decision.title} text={decision.text} details={decision.details}>
+          <Link
+            className={linkClass}
+            to="/automations/decide/$requestId"
+            params={{ requestId: draft.automationRequestId ?? draft.draftId }}
+            search={draft.automationRequestId ? {} : { kind: 'job' }}
+          >
+            Open decision
+          </Link>
+        </Strip>
+      ) : (
+        decision.done
+      )}
       <FollowUpNotices draft={draft} />
       <div className="flex max-w-[860px] flex-col gap-8">
         {version.note ? (
@@ -258,7 +270,7 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
   const refresh = useRefreshJobs();
   const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
   const replace = draft.routing?.kind === 'replace';
-  const [pendingWork, setPendingWork] = useState<'drain' | 'discard'>();
+  const pendingWork = 'drain';
   const publish = useMutation({
     mutationFn: () => api.publishJobDraft(draft.draftId, { pendingWork }),
     onSettled: refresh,
@@ -273,16 +285,12 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
             {triggerText(input.source, objects, input.mode, input.keyMode)}{' '}
           </Fragment>
         ))}
-        details={
-          replace ? (
-            <PendingStarts draftId={draft.draftId} value={pendingWork} onChange={setPendingWork} />
-          ) : null
-        }
+        details={replace ? <p>Starts already waiting still run.</p> : null}
       >
         <Button
           touch
           variant="primary"
-          disabled={publish.isPending || (replace && !pendingWork)}
+          disabled={publish.isPending}
           onClick={() => publish.mutate()}
         >
           Turn on
@@ -306,8 +314,6 @@ type CardOptions = {
   newTab?: boolean;
   /** What a dry run already showed, when the agent tried it. */
   tried?: ReactNode;
-  /** Holds the decision, for example while a dry run is still going. */
-  blocked?: boolean;
   /** Runs once a first version is on, such as opening the live automation. */
   onTurnedOn?: (() => void) | undefined;
   /** What it is part of, such as a phone agent's after-call work. */
@@ -318,11 +324,10 @@ function DraftDecisionCard({
   draft,
   newTab = false,
   tried,
-  blocked = false,
   onTurnedOn,
   eyebrow,
 }: { draft: JobDraftReview } & CardOptions) {
-  const decision = useDraftDecision(draft, { blocked, onTurnedOn });
+  const decision = useDraftDecision(draft, { onTurnedOn });
   const { version, start } = draft;
   const { objects, focus, starts, pending } = decision;
   const [dryRun, setDryRun] = useState(false);

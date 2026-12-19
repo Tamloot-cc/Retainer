@@ -11,6 +11,7 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { liveJobMember } from '../job-runtime/authority.js';
+import { inboundSource } from '../job-runtime/inbound-calls.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { loadBulkReview } from '../jobs/bulk-reviews.js';
 import {
@@ -60,6 +61,7 @@ export type RequestRow = {
         beforeVersion: string | null;
         afterVersion: string | null;
         beforeStatus: string;
+        beforeFailureStreak?: number;
         expectedRevision: string;
         rules?: string[];
         jobs?: string[];
@@ -132,7 +134,7 @@ export async function requestStatus(
     role: AutomationStatus['decisions'][number]['role'],
     path: string,
   ) => {
-    if (kind !== 'start') path = `${base}/automations/decide/${row.id}`;
+    if (kind !== 'start' || row.job_draft_id) path = `${base}/automations/decide/${row.id}`;
     decisions.push({
       kind,
       role,
@@ -496,6 +498,35 @@ export async function requestStatus(
     if (preview.report.status !== 'queued' && preview.report.status !== 'running')
       preview.state = 'available';
   }
+  const combined = !!row.job_setup?.combined;
+  const voice = steps.find(({ kind }) => kind === 'voice_agent');
+  const job = steps.find(({ kind }) => kind === 'job');
+  let jointReady = false;
+  if (combined && !row.cancelled_at && voice?.state === 'waiting_for_publication' && draft && job) {
+    const source = inboundSource(draft.proposed_triggers);
+    const [line] = source
+      ? await tx<
+          { assigned: boolean }[]
+        >`select coalesce(l.detached_at is null and n.unassigned_at is null
+        and n.provider='twilio',false) as assigned from voice_agent_lines l
+        join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
+        where l.workspace_id=${workspaceId} and l.id=${source.lineId} and l.agent_id=${source.agentId}`
+      : [];
+    jointReady = !!line?.assigned && job.state === 'needs_approval';
+    if (!line?.assigned && job.state === 'needs_approval') {
+      job.state = line ? 'unavailable' : 'waiting_for_line';
+      next = line
+        ? 'The reserved number was removed. Decline this setup and prepare both parts again.'
+        : 'An operator must assign the reserved telephone number before deciding both parts.';
+    } else if (job.state === 'checking') next = 'Wait for Jobs to check the after-call plan.';
+    else if (jointReady) next = 'Turn on the phone agent and its checked after-call plan together.';
+    else next = 'Fix or prepare the after-call plan again before deciding both parts.';
+  }
+  // One decision for a complete, checked setup, even if one component is stale.
+  if (combined) {
+    decisions.length = 0;
+    if (jointReady) decide('approve', 'owner', '');
+  }
   const publication =
     draft && steps.some(({ state }) => state === 'needs_approval' || state === 'needs_consent');
   const decisionPath = `${base}/automations/decide/${row.id}`;
@@ -513,7 +544,7 @@ export async function requestStatus(
         from job_plan_versions where workspace_id=${workspaceId} and id=${draft.version_id}`
     : [];
   const summary = definition
-    ? `${definition.description ?? definition.goal} · Up to ${definition.limits.maxSends} sends and ${definition.limits.maxRuns} runs per job.`
+    ? `${combined ? `${row.title} answers calls. After a call: ` : ''}${definition.description ?? definition.goal} · Up to ${definition.limits.maxSends} sends and ${definition.limits.maxRuns} runs per job.`
     : (row.note ?? row.title);
   const pendingOwner = publication ? definition?.pending_owner : undefined;
   const waiting = pendingOwner && (await liveJobMember(tx, workspaceId, pendingOwner));
@@ -534,12 +565,16 @@ export async function requestStatus(
       ? { waitingFor: voiceWaiting }
       : waiting
         ? { waitingFor: { userId: pendingOwner, name: waiting.user_name } }
-        : publication ||
-            steps.some(
-              (step) =>
-                step.state === 'waiting_for_review' ||
-                step.state === 'waiting_for_publication' ||
-                (!!draft?.start_request_id && step.state === 'needs_start'),
+        : (
+              combined
+                ? jointReady
+                : publication ||
+                  steps.some(
+                    (step) =>
+                      step.state === 'waiting_for_review' ||
+                      step.state === 'waiting_for_publication' ||
+                      (!!draft?.start_request_id && step.state === 'needs_start'),
+                  )
             )
           ? {
               needsDecision: {

@@ -42,7 +42,10 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
+import {
+  automationDecisionAudience,
+  combinedAutomationRequest,
+} from '../db/automation-decisions.js';
 import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -811,6 +814,8 @@ export class Jobs {
       portable?: boolean;
       expectedRoutingDigest?: string;
       replaceClosed?: boolean;
+      /** A server-reserved line for a staged new Voice, checked on joint publication. */
+      pendingVoiceProposal?: string;
     } = {},
   ) {
     const { workspaceId } = caller;
@@ -948,7 +953,8 @@ export class Jobs {
         throw fieldError('a call follow-up starts one job per contact');
       if (!version.grantCeiling.triggerMember)
         throw fieldError('a call follow-up needs a member to act for');
-      await requireInboundLine(tx, workspaceId, inbound, !preserved);
+      if (options.pendingVoiceProposal !== inbound.voiceVersionId)
+        await requireInboundLine(tx, workspaceId, inbound, !preserved);
     }
     const saved = await this.insertVersion(tx, caller, plan, version);
     const requestId = isOneOff ? randomUUID() : null;
@@ -1530,6 +1536,11 @@ export class Jobs {
       if (!draft) throw notFound('job draft');
       const plan = await this.plan(tx, caller, draft.plan_id, false, identity.userId);
       if (!this.canDeclineDraft(draft, plan.kind, identity)) throw notFound('job draft');
+      if (await combinedAutomationRequest(tx, workspace, { draftId }))
+        throw conflict(
+          'automation_combined_decision',
+          'Decline the phone agent and after-call automation together.',
+        );
       if (jobDraftState(draft) !== 'pending')
         throw conflict('job_draft_decided', 'This was already decided or replaced.');
       await tx`update job_drafts set cancelled_at=clock_timestamp()
@@ -1626,6 +1637,34 @@ export class Jobs {
     });
   }
 
+  /** A human has decided the entire phone and after-call setup. */
+  async publishCombinedDraft(
+    tx: Tx,
+    caller: Caller,
+    draftId: string,
+    requestId: string,
+    allowAccess: string,
+  ) {
+    const publisher = await this.human(tx, caller, 'write');
+    const draft = await findJobDraft(tx, caller.workspaceId, { id: draftId });
+    if (!draft || draft.member_id !== publisher.userId) throw notFound('combined Job draft');
+    const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
+    const scope = await jobConsentScope(
+      tx,
+      caller.workspaceId,
+      version,
+      await jobPublicationRules(tx, caller.workspaceId, draft.plan_id, draft),
+    );
+    if (allowAccess !== scopedJobDigest(jobReviewDigest(version), scope)) throw staleVersion();
+    return this.publishCandidateInTransaction(
+      tx,
+      caller,
+      publisher,
+      { draftId },
+      { allowAccess, pendingWork: 'drain', combinedRequestId: requestId },
+    );
+  }
+
   /** Called with the authoring or human decision identity, never payload authority. */
   private async publishCandidateInTransaction(
     tx: Tx,
@@ -1637,6 +1676,7 @@ export class Jobs {
     publication?: {
       allowAccess?: string | undefined;
       pendingWork?: 'drain' | 'discard' | undefined;
+      combinedRequestId?: string;
     },
   ) {
     const { workspaceId } = caller;
@@ -1650,6 +1690,13 @@ export class Jobs {
     await lockJobConfiguration(tx, workspaceId, true);
 
     const review = await findJobDraft(tx, workspaceId, { versionId });
+    const combined =
+      review && (await combinedAutomationRequest(tx, workspaceId, { draftId: review.id }));
+    if (combined && combined.id !== publication?.combinedRequestId)
+      throw conflict(
+        'automation_combined_decision',
+        'Review the phone agent and after-call automation together.',
+      );
     await lockPlanRouting(tx, workspaceId, planId);
     const plan = await this.plan(tx, caller, planId, true);
     let version = await this.version(tx, workspaceId, planId, versionId);
@@ -1777,6 +1824,14 @@ export class Jobs {
     if (binding?.kind !== 'replace') await this.selectVersion(tx, workspaceId, planId, versionId);
     if (publication && review) {
       await this.publishDraftRules(tx, caller, review, publication.pendingWork);
+      // Publishing an edited version of a failure-paused journey plan repairs and
+      // resumes it together. An explicitly paused plan stays paused.
+      if (before?.paused_reason === 'failures' && before.status === 'paused') {
+        const [journey] = await tx`select id from automation_requests
+          where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;
+        if (journey)
+          await setPlanPause(tx, workspaceId, { id: planId, status: 'paused' }, 'active');
+      }
       // A directly applied first version gets a Pause undo below.
       if (before)
         await this.saveAutomationUndo(
@@ -1935,6 +1990,8 @@ export class Jobs {
     cli?: AuthoringAccess['cli'],
   ) {
     const userId = draft.member_id;
+    if (await combinedAutomationRequest(tx, caller.workspaceId, { draftId: draft.id }))
+      return false;
     const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
     if (version.validation.status !== 'valid' || jobDraftState(draft) !== 'pending') return false;
     if (!(await this.automationAuthorAvailable(tx, caller.workspaceId, draft))) return false;
@@ -2132,8 +2189,7 @@ export class Jobs {
     pending?: 'drain' | 'discard',
   ) {
     if (draft.routing_review?.kind === 'replace') {
-      if (!pending) throw fieldError('Choose what should happen to pending starts.');
-      const routing = { ...draft.routing_review, pending };
+      const routing = { ...draft.routing_review, pending: pending ?? ('drain' as const) };
       await this.replaceDraftRouting(tx, caller, { ...draft, routing_review: routing }, 0);
       await tx`update job_drafts set routing_review=${tx.json(routing)}
         where workspace_id=${caller.workspaceId} and id=${draft.id}`;
@@ -2464,7 +2520,9 @@ export class Jobs {
         throw new AppError(
           409,
           'job_routing_work_pending',
-          'Let the previous rule finish dispatching before switching.',
+          plan.status === 'paused'
+            ? 'Pending starts cannot drain while the plan is paused. Prepare a fix preserving start rules, or explicitly request a confirmed discard.'
+            : 'Let the previous rule finish dispatching before switching.',
           work,
         );
       await this.sources.discardHeld(tx, workspaceId, plan.id);

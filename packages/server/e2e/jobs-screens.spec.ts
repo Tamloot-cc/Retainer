@@ -277,8 +277,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   // The review card: the sweep in words with what it matches now, and the rules.
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
   const decision = page.getByRole('region', { name: 'Turn on Pre-treatment follow-up?' });
-  await expect(decision.getByRole('button', { name: 'Turn on' })).toBeVisible();
-  await expect(decision.getByRole('button', { name: 'Decline' })).toBeVisible();
+  await expect(decision.getByRole('link', { name: 'Open decision' })).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
   const startRules = page.getByRole('region', { name: 'When it starts' });
   await expect(startRules.getByText('Every Sun–Thu at 9:00', { exact: true })).toBeVisible();
   await expect(
@@ -306,6 +306,8 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText(/Family only|Search Tasks|Read Patients|sweep/i)).toHaveCount(0);
   await independentOfStructuredText(page, '**/v1/job-drafts/*/review', decision);
   await capture(page, '1-details');
+  await decision.getByRole('link', { name: 'Open decision' }).click();
+  await expect(decision.getByRole('button', { name: 'Decline' })).toBeVisible();
   await decision.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('On since just now.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open automation' })).toBeVisible();
@@ -767,21 +769,25 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(changes.getByText(changed)).toBeVisible();
   await expect(changes.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
     'href',
-    new RegExp(`/jobs/drafts/${revision.draftId}$`),
+    new RegExp(`/automations/decide/${revision.draftId}\\?kind=job$`),
   );
   await capture(page, '3-plan-changes');
   await page.goto(`${app}/jobs/plans/${planId}?version=${revision.versionId}`);
-  await expect(edit.getByRole('button', { name: 'Apply changes' })).toBeVisible();
-  await expect(edit.getByRole('button', { name: 'Decline' })).toBeVisible();
+  const proposed = page.getByRole('region', { name: 'Changes to approve' });
+  await expect(proposed.getByRole('link', { name: 'Review changes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
   await expect(page.getByText(/At least 4 days between/)).toBeVisible();
   await expect(page.getByText('Changed', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Version 1 is live')).toBeVisible();
   const versions = page.getByRole('region', { name: 'Versions' });
   await expect(versions.getByText(/^Version 1 · approved today by Ada Front$/)).toBeVisible();
   await capture(page, '3-version-proposed');
+  await proposed.getByRole('link', { name: 'Review changes' }).click();
+  await expect(edit.getByRole('button', { name: 'Decline' })).toBeVisible();
   await edit.getByRole('button', { name: 'Apply changes' }).click();
   await expect(page.getByText('Applied just now.')).toBeVisible();
   await capture(page, '3-version-applied');
+  await page.goto(`${app}/jobs/plans/${planId}?version=${revision.versionId}`);
   await page.getByRole('button', { name: /^Version/ }).click();
   await page.getByRole('option', { name: 'Version 1 · Past' }).click();
   await expect(page.getByRole('region', { name: 'Restore this version?' })).toBeVisible();
