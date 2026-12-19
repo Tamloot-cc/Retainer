@@ -612,7 +612,7 @@ function AttentionLineRow({
                 {names} {copy.hasQuestion(many)}
               </>
             }
-            text={copy.questionText}
+            text={copy.questionText(many)}
             action={
               <AutomationLink target={open(true)} origin={origin} className={actionClass}>
                 {copy.answer}

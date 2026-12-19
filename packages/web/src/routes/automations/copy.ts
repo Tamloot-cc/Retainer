@@ -165,7 +165,8 @@ const english = {
   checkMessage: (n: number): string => (n > 1 ? `Check ${n} messages` : 'Check message'),
   hasQuestion: (many: boolean): string =>
     many ? 'have questions for you' : 'has a question for you',
-  questionText: 'It waits for your answer.',
+  questionText: (many: boolean): string =>
+    many ? 'They wait for your answer.' : 'It waits for your answer.',
   answer: 'Answer',
   missedStart: (many: boolean): string => (many ? 'missed their start' : 'missed its start'),
   missedText: 'It didn’t start at its time. Start it again or dismiss it.',
@@ -345,7 +346,7 @@ const hebrew: typeof english = {
       : 'החיבור נותק בזמן השליחה. היא ממתינה לתשובה שלך.',
   checkMessage: (n) => (n > 1 ? `בדיקת ${n} הודעות` : 'בדיקת ההודעה'),
   hasQuestion: (many) => (many ? 'ממתינות לתשובה שלך' : 'ממתין לתשובה שלך'),
-  questionText: 'יש שאלה שממתינה לתשובה שלך.',
+  questionText: (many) => (many ? 'יש שאלות שממתינות לתשובה שלך.' : 'יש שאלה שממתינה לתשובה שלך.'),
   answer: 'מענה',
   missedStart: (many) => (many ? 'החמיצו את מועד ההתחלה' : 'החמיץ את מועד ההתחלה'),
   missedText: 'היא לא התחילה בזמן. אפשר להפעיל שוב או לסגור.',
