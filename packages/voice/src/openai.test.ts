@@ -131,7 +131,10 @@ it('starts with the agent’s model and voice, and gives its actions to the back
     type: 'session.start',
     session: {
       model: 'voice-fixture',
-      instructions: expect.stringMatching(/^Answer customer questions\.[\s\S]*until hang_up runs/),
+      speech_eagerness: 'low',
+      instructions: expect.stringMatching(
+        /^Answer customer questions\.[\s\S]*delegate hang_up in that same turn/,
+      ),
       audio: { format: { type: 'audio/pcm', rate: 24_000 }, output: { voice: 'gleam' } },
       delegation: {
         responses: { tools: [{ name: 'book' }, { name: 'note' }, { name: 'hang_up' }] },

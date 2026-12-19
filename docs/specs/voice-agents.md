@@ -242,6 +242,11 @@ For each channel:
 - **Style is the only prose that differs by channel.** A call needs short
   spoken sentences and one question at a time. A message needs paragraphs
   and no stage directions.
+- **Turn-taking on a call is Retainer's, not the agent's.** Every live voice
+  gets the same rules for interruptions, pauses and when a call is over
+  (`liveInstructions`), under the headings OpenAI recommends for GPT-Live,
+  and starts with `speech_eagerness` at `low`. A workspace's instructions
+  say what must happen before the end, not how to hang up.
 - **The models are the operator's** (§13). A version stores the voice it
   wants. Each conversation records the provider and model it started with,
   so a conversation never changes model midway, and the operator can change
