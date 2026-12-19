@@ -549,7 +549,7 @@ export function questionParts(question: string): { ask: string; context: string 
 
 const reasonWords: Record<string, string> = {
   stop_rule: 'Its record matches the plan’s stop rule.',
-  person_stopped: 'A person stopped it.',
+  person_stopped: 'Stopped on request.',
   discarded_by_admin: 'An admin discarded its held work.',
   focus_deleted: 'Its record was deleted.',
   focus_merged_into_active_job: 'Its record was merged into one that already had a job.',

@@ -144,8 +144,49 @@ async function fixture(publicOrigin?: string) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  return { person, workspace, installation, server, cli, request };
+  return { person, workspace, installation, server, cli, request, config };
 }
+
+it('updates a phone using the logged-in CLI and proposes a schema change without elevation', async () => {
+  const t = await fixture();
+  const file = join(t.config, 'input.json');
+  await writeFile(file, JSON.stringify({ values: { name: { first: 'Contact' } } }));
+  const created = await t.cli('record', 'create', 'person', '--file', file);
+  expect(created).toMatchObject({ code: 0, data: { result: { id: expect.any(String) } } });
+  const phones = { primary: { number: '+972501234567' } };
+  await writeFile(file, JSON.stringify({ values: { phones } }));
+  const updated = await t.cli('record', 'update', created.data.result.id, '--file', file);
+  expect(updated).toMatchObject({
+    code: 0,
+    data: { result: { record: { fields: { phones }, updatedBy: { type: 'agent' } } } },
+  });
+  await writeFile(
+    file,
+    JSON.stringify({
+      operations: [
+        {
+          op: 'create_field',
+          object: 'company',
+          field: { name: 'cliNotes', label: 'CLI notes', type: 'text' },
+        },
+      ],
+    }),
+  );
+  expect(await t.cli('schema-changes', 'propose', '--file', file)).toMatchObject({
+    code: 0,
+    data: { result: { status: 'applied', change: { requestedBy: { type: 'agent' } } } },
+  });
+  expect(await t.cli('templates')).toMatchObject({
+    code: 0,
+    data: {
+      result: { templates: expect.arrayContaining([expect.objectContaining({ name: 'sales' })]) },
+    },
+  });
+  expect(await t.cli('template', 'apply', 'sales')).toMatchObject({
+    code: 1,
+    data: { error: 'workspace_not_empty' },
+  });
+});
 
 it('reads extensions with a CLI login', async () => {
   const t = await fixture();
@@ -288,11 +329,14 @@ it('asks for a new login once the login has ended', async () => {
 
 it('takes the same workspace from the global flag and elevate, and keeps the link open 30 minutes', async () => {
   const t = await fixture();
+  const [before] = await db.owner<{ stamp: Date }[]>`select clock_timestamp() as stamp`;
   const elevate = await t.cli('--workspace', t.workspace.slug, 'elevate', '--reason', 'review');
+  const [after] = await db.owner<{ stamp: Date }[]>`select clock_timestamp() as stamp`;
+  if (!before || !after) throw new Error('Missing database clock sample');
   expect(elevate).toMatchObject({ code: 6, data: { id: expect.any(String) } });
-  const minutes = (Date.parse(elevate.data.expiresAt) - Date.now()) / 60_000;
-  expect(minutes).toBeGreaterThan(29);
-  expect(minutes).toBeLessThanOrEqual(30);
+  const expiry = Date.parse(elevate.data.expiresAt);
+  expect(expiry).toBeGreaterThanOrEqual(before.stamp.getTime() + 30 * 60_000);
+  expect(expiry).toBeLessThanOrEqual(after.stamp.getTime() + 30 * 60_000);
   expect(await t.cli('--workspace', randomUUID(), 'elevate', '--reason', 'review')).toMatchObject({
     data: { error: 'invalid_usage', message: 'Give one --workspace.' },
   });

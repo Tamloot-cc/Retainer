@@ -18,7 +18,7 @@ import { connect, fetchClientMetadata } from '../helpers/oauth.js';
 /**
  * The workspace agent with people signed in (agent spec §6.7, §7): a chat
  * works for its person, at agent rank within their role, and stops the
- * moment their access or the CLI login's elevation ends.
+ * moment their access or CLI login ends.
  */
 const db = useTestDatabase();
 /** One extension with a `read` tool, for the CLI chat's extension calls. */
@@ -174,6 +174,19 @@ it('works for the signed-in person at agent rank, and stops when they lose acces
     role: 'editor',
   });
   const theirs = await t.turn(t.web(colleague.cookie));
+  const login = await connect(app.accounts, {
+    cookie: colleague.cookie,
+    clientId: 'retainer-cli',
+    redirectUri: redir,
+    scope: 'read offline_access',
+    resource: `${ORIGIN}/cli`,
+    state: `${randomBytes(32).toString('base64url')}.VGVzdCBNYWM`,
+  });
+  const cli = await t.turn({
+    authorization: `Bearer ${login.access_token}`,
+    'x-retainer-workspace': t.workspace.id,
+  });
+  expect((await cli.tool('upsert_record', person('CliEditor'))).body.ok).toBe(true);
   // The owner can't see the colleague's chat.
   expect((await t.request(`/v1/agent/chats/${theirs.id}`)).status).toBe(404);
   expect((await theirs.tool('upsert_record', person('Tal'))).body.ok).toBe(true);
@@ -185,6 +198,8 @@ it('works for the signed-in person at agent rank, and stops when they lose acces
   // A viewer's agent reads but no longer writes.
   expect((await theirs.tool('describe_schema', {})).body.ok).toBe(true);
   expect((await theirs.tool('upsert_record', person('Viewer'))).body.ok).toBe(false);
+  expect((await cli.tool('describe_schema', {})).body.ok).toBe(true);
+  expect((await cli.tool('upsert_record', person('CliViewer'))).body.ok).toBe(false);
   await db.owner`delete from workspace_members where user_id = ${colleague.userId}`;
   await db.owner`delete from organization_members where user_id = ${colleague.userId}`;
   expect((await theirs.tool('describe_schema', {})).body).toMatchObject({
@@ -214,7 +229,7 @@ it('refuses chats to keys and connected apps once people sign in', async () => {
   expect(created.status).toBe(403);
 });
 
-it('writes from a CLI chat only while the login is elevated, as the agent', async () => {
+it('writes from a CLI chat as the agent without elevation', async () => {
   const t = await fixture();
   const login = await connect(app.accounts, {
     cookie: t.person.cookie,
@@ -230,10 +245,7 @@ it('writes from a CLI chat only while the login is elevated, as the agent', asyn
   };
   const chat = await t.turn(cli);
   expect((await chat.tool('describe_schema', {})).body.ok).toBe(true);
-  expect((await chat.tool('upsert_record', person('Before'))).body).toMatchObject({
-    ok: false,
-    error: { code: 'elevation_required' },
-  });
+  expect((await chat.tool('upsert_record', person('Before'))).body.ok).toBe(true);
 
   const started = await t.request(
     '/account/cli/approvals',
@@ -266,14 +278,11 @@ it('writes from a CLI chat only while the login is elevated, as the agent', asyn
     id: `retainer-agent:${t.person.userId}`,
   });
 
-  // The window ends mid-turn: the next write is refused.
+  // Ending a normal elevation does not change the chat's ordinary write access.
   expect((await t.request(`${approval}/end`, 'POST', undefined, cli)).status).toBe(204);
-  expect((await chat.tool('upsert_record', person('After'))).body).toMatchObject({
-    ok: false,
-    error: { code: 'elevation_required' },
-  });
+  expect((await chat.tool('upsert_record', person('After'))).body.ok).toBe(true);
 
-  // A passkey-approved window grants this same chat write access, with an atomic notice.
+  // A passkey-approved window records an atomic notice for this same write.
   await db.owner`update cli_approvals set status='approved',action=jsonb_set(action,'{arguments,unattended}','true') where id=${started.body.id}`;
   await db.owner`insert into cli_windows(approval_id,recipient,origin) values(${started.body.id},'chat@example.test',${ORIGIN})`;
   expect((await chat.tool('upsert_record', person('Overnight'))).body.ok).toBe(true);
@@ -288,8 +297,14 @@ it('writes from a CLI chat only while the login is elevated, as the agent', asyn
     (await t.request(`/v1/agent/chats/${chat.id}/cancel`, 'POST', undefined, cli)).body,
   ).toEqual({ cancelled: true });
 
-  // Signing the login out stops the chat's next turn at the stream token.
+  // Signing the login out stops both an active turn and the next stream token.
+  const active = await t.turn(cli);
+  expect((await active.tool('upsert_record', person('Active'))).body.ok).toBe(true);
   expect((await t.request('/account/cli/login', 'DELETE', undefined, cli)).status).toBe(204);
+  expect((await active.tool('upsert_record', person('Revoked'))).body).toMatchObject({
+    ok: false,
+    error: { code: 'role' },
+  });
   expect((await t.request(`/v1/agent/chats/${chat.id}/token`, 'POST', undefined, cli)).status).toBe(
     401,
   );
@@ -311,7 +326,7 @@ it('sends a CLI chat the same tools block before and after an elevation (§8.3)'
   };
   const chat = await t.turn(cli);
   const before = JSON.stringify(chat.claimed.session.tools);
-  // Read-only, the write tools are still pinned: they answer elevation_required.
+  // The ordinary write tools are pinned independent of elevation.
   expect(before).toContain('"upsert_record"');
   const closed = await t.request(
     `/v1/agent/runtime/sessions/${chat.id}/close`,
@@ -385,7 +400,7 @@ it('calls read extension tools from a CLI chat without an elevation (§6.7)', as
     authorization: `Bearer ${login.access_token}`,
     'x-retainer-workspace': t.workspace.id,
   });
-  // Not elevated: the read tool runs as its job, and writes still wait for an elevation.
+  // The read extension tool and ordinary Retainer writes both work without elevation.
   expect((await chat.tool('ext_check_address', { address: '1 Main St' })).body).toEqual({
     pending: true,
   });
@@ -393,8 +408,5 @@ it('calls read extension tools from a CLI chat without an elevation (§6.7)', as
     await db.owner`select 1 from extension_jobs
       where workspace_id=${t.workspace.id} and trigger_kind <> 'install'`,
   ).toHaveLength(1);
-  expect((await chat.tool('upsert_record', person('Still'))).body).toMatchObject({
-    ok: false,
-    error: { code: 'elevation_required' },
-  });
+  expect((await chat.tool('upsert_record', person('Still'))).body.ok).toBe(true);
 });

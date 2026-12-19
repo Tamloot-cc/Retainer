@@ -79,7 +79,7 @@ export type PersonCheck =
  * One claimed turn of a workspace agent session (agent spec §6.3). Writes
  * re-check it in their own transaction: a cancelled, timed-out or replaced
  * turn writes nothing more. A turn minted from the CLI login also needs that
- * login's elevation for each write (§6.7).
+ * login's current write access (§6.7).
  */
 export type AgentBinding = {
   sessionId: string;

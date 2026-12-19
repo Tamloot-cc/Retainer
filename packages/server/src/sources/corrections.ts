@@ -1,6 +1,6 @@
 import type { Actor, SourceEventCorrection, SourceEventCorrectionResult } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
-import { recheckCliDataWrite } from '../db/cli.js';
+import { recheckCliDecisionWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -63,7 +63,7 @@ export async function correctSourceEvent(
         );
 
       const { record, object, core } = await lockSyncedEvent(tx, context, current.event_id);
-      if (caller.cli) await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'admin');
+      if (caller.cli) await recheckCliDecisionWrite(tx, caller.workspaceId, caller.cli, 'admin');
       else await recheckBrowserWrite(tx, caller, 'admin');
 
       const initial = await tx<{ field_id: string; value: unknown }[]>`

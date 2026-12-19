@@ -9,7 +9,7 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
@@ -23,18 +23,18 @@ const v1Decisions = new RegExp(
 );
 // Browser-session review routes stay outside CLI decision admission.
 const jobDecisions = new RegExp(
-  `^/v1/(job-plans/${id}/(?:versions/${id}/preview|archive|pause|resume|held|run-now|jobs/stop|jobs/retry)|jobs/${id}/(?:stop|retry|deliveries))$`,
+  `^/v1/(job-plans/${id}/(?:archive|held|run-now|jobs/stop|jobs/retry))$`,
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
+const schemaPosts = new RegExp(`^/v1/(schema/changes|templates/${object}/apply)$`);
 const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
 
 /**
  * Chats with the workspace agent (agent spec §6.7): the CLI reaches them as
- * itself, never as the person. The agent writes only while the login is
- * elevated, checked at each write, and never reaches a decision route.
+ * itself, with the current member role. The agent never reaches a decision route.
  */
 const agentChats = new RegExp(`^/v1/agent/chats(?:/${id}(?:/(token|cancel))?)?$`);
 function agentChatRoute(method: string, path: string): boolean {
@@ -68,6 +68,16 @@ function writeNotice(method: string, path: string) {
     case 'automations':
       kind = 'Prepared automation work';
       break;
+    case 'schema':
+    case 'templates':
+      kind = 'Requested schema changes';
+      break;
+    case 'job-plans':
+      kind = 'Changed job plans';
+      break;
+    case 'jobs':
+      kind = 'Changed jobs';
+      break;
     case 'job-drafts':
       kind = 'Prepared job plans';
       break;
@@ -88,6 +98,15 @@ export function admitCliRoutes() {
     const cli = caller.cli;
     if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
+    if (method === 'POST' && schemaPosts.test(path)) {
+      if (cli.role !== 'admin') throw forbidden('This action needs schema write access');
+      c.set('caller', {
+        ...caller,
+        scopes: ['read', 'write', 'schema:write'],
+        ...(cli.windowId ? { cli: { ...cli, notice: writeNotice(method, path) } } : {}),
+      });
+      return next();
+    }
     if (
       (method === 'POST' && v1WritePosts.test(path)) ||
       (method === 'PATCH' && v1WritePatches.test(path))

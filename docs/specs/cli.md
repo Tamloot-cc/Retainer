@@ -4,9 +4,9 @@
 > mentions routines, enrollments or their runner, those parts are gone.
 
 Current automation authoring uses `retainer automation list|show|capabilities|prepare|status|preview`.
-Discovery works with an ordinary CLI login. Preparing and previewing require
-workspace elevation. The same member can use the saved request from another
-authorized client. See the [command reference](../cli/commands.mdx#automations).
+Discovery, preparation, preview, safe changes and undo work with an ordinary
+CLI login within the member’s role. New power follows the automation decision
+flow. The same member can use the saved request from another authorized client. See the [command reference](../cli/commands.mdx#automations).
 
 Status: **built**, 2026-11-23 (#168), and extended since: the
 [command reference](../cli/commands.mdx) lists today's commands, and
@@ -25,20 +25,18 @@ An admin who works with an agent should be able to say "invite Ben as an
 editor", "go through the duplicate suggestions with me" or "approve the Deals
 schema change" and have the agent do it from the terminal.
 
-Today the agent can't. MCP gives it records, events and facts, but every
-decision a person makes is closed to agents on purpose: reviewing duplicates
-and pending values, approving schema changes, extensions and routines,
-managing people and keys (accounts spec 4.3, routines spec 5.3). Those
-decisions happen only in the web app.
+MCP and the CLI both give an agent ordinary data write access under the
+workspace role and credential. Person-attributed decisions such as reviewing
+duplicates and pending values, approving destructive schema changes, managing
+people and managing keys use the approval flow.
 
-The CLI opens some of them to an agent **while its person is working with
-it**:
+The CLI also lets the person delegate some decisions for a limited time:
 
 1. **`retainer login`** connects the CLI to the person's account through the
    browser, like `gh auth login`. With that login the agent can read, within
    the person's role: members, invitations, keys, connections, extensions,
-   routines, and what is waiting for a decision. It writes nothing; records
-   stay with MCP.
+   Jobs, and what is waiting for a decision. It can also write ordinary
+   records, events and facts as the CLI agent within the person's role.
 2. **`retainer elevate`** asks the person, in the browser, to let the agent
    decide for them in one workspace for a short time (30 minutes by default).
    Within that window the agent can make the everyday decisions the person
@@ -56,9 +54,8 @@ one, and every window ends by itself. One limit: an agent that drives the
 person's signed-in browser could click Allow itself, unless the person has a
 passkey, which every approval then requires (§5.1).
 
-The CLI covers what MCP leaves out: people, keys, workspaces, connections,
-extensions and decisions. It has no commands for records; agents use MCP for
-those (§6.4).
+The CLI covers the common workspace data operations as well as people, keys,
+workspaces, connections, extensions and decisions (§6.4).
 
 ## 2. Why a CLI, and why this shape
 
@@ -109,26 +106,32 @@ the workspace or organization the action is in.
 | List workspaces, members, invitations, keys, connections, extensions      | Yes       | Yes      |                 |
 | See what is waiting: duplicates, pending values, schema changes, routine versions, extension approvals | Yes | Yes |   |
 | Print a workspace's MCP address (pinned address, accounts spec 4.7)       | Yes       | Yes      |                 |
-| Chat with the workspace agent (agent spec §6.7): it reads; it writes as the agent while elevated | Reads | Writes |  |
+| Ordinary record create, upsert, update, event log and link, remember facts | Agent write | Agent write | |
+| Propose schema changes and templates (admin) | Agent write | Agent write | Destructive changes and templates require admin approval |
+| Prepare, preview, safely change or undo automations and prepare Jobs | Agent write | Agent write | New power uses the automation decision flow |
+| Stop, retry, or note an owned Job; pause or resume an approved shared plan | Agent write | Agent write | |
+| Chat with the workspace agent (agent spec §6.7) | Reads and agent writes | Extension sends | |
+| Correct a synced event (admin) | | Yes | |
 | Invite a teammate (any role but owner), revoke an invitation              |           | Yes      |                 |
 | Change a member's role, remove a member (not to or from owner)            |           | Yes      |                 |
 | Create or rename a workspace                                              |           | Yes      |                 |
 | Merge or dismiss duplicates; accept or reject pending values              |           | Yes      |                 |
 | Approve or reject a schema change                                         |           | Yes      |                 |
-| Reject a routine version; pause or resume a routine                       |           | Yes      |                 |
+| Run an approved schedule now, decide held work, stop or retry all plan jobs (admin) | | Yes | |
 | Disable or remove an extension                                            |           | Yes      |                 |
 | Revoke an API key; disconnect an app                                      |           | Yes      |                 |
 | Make someone an owner, invite an owner, or change an owner's role         |           |          | Yes             |
 | Delete a workspace                                                        |           |          | Yes             |
 | Create an API key                                                         |           |          | Yes             |
-| Approve a routine version                                                 |           |          | In the web app  |
+| Approve a Job plan version or grant new automation power | | | Automation decision flow |
 | Install, upgrade or configure an extension                                |           |          | In the web app  |
-| Delete an organization; enable an extension; archive a routine; move events | | | Web app only |
+| Enable an extension or archive a Job plan | | | Yes |
+| Delete an organization; move events | | | Web app only |
 
-"Logged in" means reading only: a CLI token never has `write` or
-`schema:write`. Proposing schema changes and routines, previewing extensions
-and writing records stay with MCP. "Click each time" works whether or not the
-CLI is elevated. "In the web app" means the CLI returns a link to the
+"Logged in" grants reads and allowlisted agent writes within the member’s
+role, including `schema:write` for an admin’s schema proposals. "Click each time" works whether or not the
+CLI is elevated, subject to the explicitly approved unattended mode in
+`cli-upgrade.md`. "In the web app" means the CLI returns a link to the
 existing screen and the person does the whole thing there (§5.3).
 
 ## 4. Logging in
@@ -248,8 +251,8 @@ today; the CLI's `workspace create` needs an organization to put it in.
 
 Logged in, the caller is an agent,
 `{ type: 'agent', id: 'cli:<login ID>', name: 'Retainer CLI for Dana' }`,
-with `connectedBy` set to the person and the scope `read` only. It writes
-nothing, so the actor shows only in logs.
+with `connectedBy` set to the person. Route admission grants the ordinary
+write scopes only on the matching allowlisted routes, capped by the role.
 
 The caller also carries `cli = { loginId, elevationId? }`, and a new
 `PersonCheck` kind, `cli`, which checks the login through
@@ -364,22 +367,18 @@ workspace, including `admin`. The existing checks (`requireScope`,
 because they see the person. On every other route the caller stays the agent
 of §4.4, elevated or not.
 
-**Records stay with MCP.** The CLI writes no records, events or facts,
-elevated or not, so no agent value can be ranked as a person's because it was
-written during a window.
+**Ordinary agent writes.** Record creation, upserts and patches, event logging
+and linking, facts, schema proposals, automation authoring and safe controls
+use the CLI agent actor whether an elevation exists or not. They recheck the
+login and required role in their transaction, after domain locks. Assertion
+precedence is the same as for MCP. An unattended request also records its
+notice and checks its window through commit.
 
-**One exception: the workspace agent's chat** (agent spec §6.7). `retainer
-agent chat` opens a chat with the workspace agent. Logged in, the agent can
-search, read records, read the person's `me` memory and search the web;
-while this login is elevated in that workspace it may also write records,
-log events, remember facts and call extension `read` tools, within the
-person's role. Its writes are the chat agent's (`retainer-agent:<person>`,
-agent spec §7.1), never the person's, so an elevation never makes a model's
-value rank as a person's. Access follows the credential that mints each turn:
-a stream token minted from the CLI carries the login and its elevation, and
-each write re-checks that window in its own transaction
-(`recheckElevation`, §5.1), so a window that ends mid-turn stops the next
-write. The chat agent never reaches a decision route, elevated or not.
+**Workspace agent chat** (agent spec §6.7). `retainer agent chat` reads and
+writes ordinary workspace data within the member's role, as
+`retainer-agent:<person>`. Each write checks the live turn and login. An
+extension send still requires elevation, while extension reads use the
+existing connected access. The chat agent reaches no decision route.
 
 **Duplicates are decided by suggestion.** `POST /v1/records/:id/merge`
 merges any two records with field values the caller chooses, which is a
@@ -496,7 +495,8 @@ retainer review                        Everything waiting for a decision
 retainer review show <id>
 retainer duplicates merge <suggestion> --keep <record> | dismiss <suggestion>
 retainer pending accept <id> | reject <id>
-retainer schema-changes | approve <id> | reject <id>
+retainer schema-changes | propose --file <path|-> | approve <id> | reject <id>
+retainer templates | retainer template apply <name>
 
 retainer extensions | extension show <id>
 retainer extension install <name> | configure <id> | upgrade <id>   In the web app
@@ -519,10 +519,10 @@ one-off Start also happen in the browser. `retainer review` lists your open job
 questions and links to the workspace's Jobs page for plan review. Use `jobs`,
 `job show`, `job runs`, and `job actions` to follow the result.
 
-Use workspace elevation to queue a sandbox preview or to stop, retry, or add
-a note to a job you own. Workspace admins can use elevation to pause or
-resume a shared plan, decide what to do with held work, or run an approved
-schedule now. Run Now uses the schedule's approved member and leaves its next
+A member with write access can queue a sandbox preview, stop, retry, or add a
+note to an owned job, or pause and resume an approved shared plan. Workspace
+admins use elevation to decide held work, run an approved schedule now,
+or stop or retry all jobs of a plan. Run Now uses the schedule's approved member and leaves its next
 tick in place. Legacy routine and enrollment commands remain available
 during the rollout.
 
@@ -577,20 +577,20 @@ The CLI works only with servers in accounts mode (accounts spec 4.1). A
 server in key mode has no people to log in as: `retainer login` there says
 so and points to `retainer-ops` (§8).
 
-### 6.4 What the CLI leaves to MCP
+### 6.4 Workspace data
 
-No commands for records, events, facts, search or memory. Agents already
-have MCP for those, with its instructions and guides; a second way to write
-records would need its own rules for sources, precedence and review.
-Developers who script data work use the REST API or `@retainer/sdk`.
+The CLI and MCP use the same services for records, events, facts, search
+and memory. Use `retainer --help` for the data commands and `schema-changes
+propose --file` for schema requests. The schema engine applies additive
+changes and stages destructive changes and template proposals for a person's approval.
 
 ## 7. The skill
 
 The Claude Code plugin (`plugins/retainer`) gets a skill, `retainer-cli`,
 that teaches an agent:
 
-- use MCP for records and the CLI for people, keys, workspaces, extensions
-  and decisions;
+- use MCP or the CLI for ordinary data and automation work; elevate only
+  for person-attributed decisions and actions that require it;
 - pass `--workspace` (or set `RETAINER_WORKSPACE`) for each session rather
   than relying on `retainer use`, since other sessions share that file;
 - when a command returns a URL, show it to the person and wait for them to
@@ -675,10 +675,10 @@ cookie-only, with the web app's CSRF header, and never accepts a CLI token.
 and `DELETE /v1/agent/chats/:id`, and `POST /v1/agent/chats/:id/token` and
 `/cancel` ([agent.md](agent.md) §6.7). The chat's agent acts as
 `retainer-agent:<user>` within the person's role, never as the person; it
-writes only while the login is elevated in that workspace, checked at each
-write, and it reaches no decision route.
+writes within the person's current role, checks the live login and turn on
+writes, and reaches no decision route. Extension sends require elevation.
 
-**Logged in (as the agent, `read` only).**
+**Logged in (as the agent, within the current role).**
 
 - `/account`: `GET /account`, `GET /account/organizations/:id`, the
   organization's invitation list, `GET /account/workspaces/:id/members`,
@@ -686,15 +686,40 @@ write, and it reaches no decision route.
   `GET /account/connections`.
 - `/v1`: `GET /review`, `GET /assertions/:id`, `GET /schema`,
   `GET /schema/changes`, `GET /schema/changes/:id`, `GET /extensions`,
-  `GET /extensions/:id`, `GET /extensions/catalog`, `GET /routines`,
-  `GET /routines/:id`, and the record reads `review show` needs to explain a
-  case (`GET /records/:id`, `GET /records/:id/assertions`).
+  `GET /extensions/:id`, `GET /extensions/catalog`, `GET /agent-briefing`,
+  `GET /templates`,
+  `GET /deletion-requests/:id`, record detail, assertions, events, related
+  records, delete impact, context, timeline and facts (including personal and
+  workspace profiles where supported), event detail and content, build status,
+  dashboards, views, automation list, capabilities, detail and request status.
+- Job reads include record actions, capabilities, plans, plan authoring,
+  stats, sweeps, preview status, draft status, job detail, runs and actions.
+- Read-scoped POST routes include search, record and event queries, aggregates,
+  delete impact, view checks, build preparation, record action preparation,
+  deletion requests, bulk job-review preparation and trigger previews.
 - The workspace agent's chats (agent spec §6.1), the person's own only:
   `POST /v1/agent/chats`, `GET /v1/agent/chats`, `GET /v1/agent/chats/:id`,
   `POST /v1/agent/chats/:id/token`, `POST /v1/agent/chats/:id/cancel`,
-  `DELETE /v1/agent/chats/:id`. The stream token minted here carries the
-  login and its elevation; the agent writes, as the chat agent, only while
-  that elevation is open (§5.2).
+  `DELETE /v1/agent/chats/:id`. The chat checks the live credential and
+  role (§5.2).
+
+**Ordinary write routes (agent actor, editor or admin).**
+
+- `POST /v1/objects/:object/records`, `…/upsert`, `POST /v1/records/upsert`,
+  `PATCH /v1/records/:id`.
+- `POST /v1/events`, `POST /v1/events/:id/links`,
+  `POST /v1/records/:id/facts` (including `me` and `workspace`).
+- `POST /v1/schema/changes`, `POST /v1/templates/:name/apply` (admins only,
+  with `schema:write`).
+- `POST /v1/automations/prepare`, `…/changes`,
+  `…/requests/:id/preview`, `…/requests/:id/undo`, and
+  `POST /v1/job-drafts`.
+- `POST /v1/job-plans/:id/versions/:versionId/preview`,
+  `…/:id/pause`, `…/:id/resume`, and
+  `POST /v1/jobs/:id/stop`, `…/retry`, `…/deliveries` (owned Jobs).
+
+The deletion request, build preparation, and job bulk-review preparation
+routes stage work and retain their own role and confirmation checks.
 
 **Decision routes (as the person, when elevated in that workspace or
 organization).**
@@ -703,8 +728,9 @@ organization).**
 | -------------------------------- | ---------------------------------------------------------------------- |
 | Accept or reject a pending value | `POST /v1/assertions/:id/accept`, `…/reject`                           |
 | Merge or dismiss a duplicate     | `POST /v1/review/merges/:id/merge` (new, §5.2), `POST /v1/review/merges/:id/dismiss` |
+| Correct a synced event | `POST /v1/events/:id/correction` (admin) |
+| Run now, decide held work, stop or retry all plan jobs | `POST /v1/job-plans/:id/run-now`, `…/held`, `…/jobs/stop`, `…/jobs/retry` |
 | Approve or reject a schema change | `POST /v1/schema/changes/:id/approve`, `…/reject`                     |
-| Reject, pause, resume a routine  | `POST /v1/routines/:id/versions/:version/reject`, `…/:id/pause`, `…/:id/resume` |
 | Disable or remove an extension   | `POST /v1/extensions/:id/disable`, `…/uninstall`                       |
 | Workspaces                       | `POST /account/workspaces`, `PATCH /account/workspaces/:id`            |
 | Members                          | `PUT`, `DELETE /account/workspaces/:id/members/:userId`; `PATCH`, `DELETE /account/organizations/:id/members/:userId` (not to or from owner) |
@@ -712,9 +738,11 @@ organization).**
 | Keys and connections             | `DELETE /account/workspaces/:id/keys/:keyId`, `DELETE /account/workspaces/:id/connections/:connectionId`, `DELETE /account/connections/:connectionId` |
 
 **With an approval** (`action`, §5.3), as the person:
-`DELETE /account/workspaces/:id`, `POST /account/workspaces/:id/keys`, and
+`DELETE /account/workspaces/:id`, `POST /account/workspaces/:id/keys`,
+`POST /v1/extensions/:id/enable`, `POST /v1/job-plans/:id/archive`, and
 the member and invitation routes above when they grant or remove the owner
-role.
+role. See `cli-upgrade.md` for explicit unattended approval and the limited
+bulk-start path.
 
 **Never**, elevated or not, including everything not listed above:
 `/account/auth/*`, `/account/oauth/*` (consent and the client lookup),
@@ -722,10 +750,12 @@ role.
 /account/organizations/:id`, anything that changes sign-in methods or
 passkeys or deletes the person's account, the browser's decide endpoint,
 `POST /v1/records/:id/merge`,
-routine version approval, the extension commit routes (`POST /v1/extensions`,
-`…/:id/upgrade`, `…/:id/configure`, `…/:id/bindings`,
-`…/:id/enable`), routine `archive`, event moves, and every `/v1`
-write not in the decision table.
+browser-only Job approval and automation decision routes, the extension
+install and configuration routes (`POST /v1/extensions`, `…/:id/upgrade`,
+`…/:id/configure`, `…/:id/bindings`), event moves, and every `/v1` write
+outside the explicit allowlist. Direct record deletes, deletion-request
+approval, schema decisions from agent credentials, and direct publication
+without the existing decision flow remain forbidden.
 
 This list is the riskiest part of the change, so §11 tests every kind of
 credential against every one of these routes.
@@ -756,8 +786,10 @@ Integration tests against real Postgres, as everywhere:
   elevated or not: refused. Operator-created user admin keys keep the access
   they have today (routine approval, `adminIdentity`).
 - **Logged in, not elevated:** every decision route refused with
-  `elevation_required`; the listed reads allowed; an unlisted `/v1` write
-  that an agent key with `write` could make (a saved view, a record) refused.
+  `elevation_required`; ordinary listed agent writes succeed within the role.
+  Viewers cannot write, agent assertions never outrank a person's assertions,
+  and an unlisted write is refused. Check ordinary writes after elevation
+  expiry and after a role downgrade or login revocation while blocked.
 - **Elevated:** each decision allowed and recorded with `via`; the person's
   role still caps everything (a viewer who elevates can't approve); a window
   in one workspace allows nothing in another; a workspace window allows no
@@ -800,10 +832,10 @@ Integration tests against real Postgres, as everywhere:
 - **Key mode:** CLI tokens refused; `retainer login` explains why.
 - **The agent's chat (agent spec §6.7):** a CLI login reaches the
   `/v1/agent/chats` routes for its own chats only. A chat turn minted from
-  it writes only while the login is elevated in that workspace; a window
-  that ends mid-turn refuses the next write with `elevation_required`; the
-  chat agent is refused on every decision route; its writes carry the actor
-  `retainer-agent:<person>`.
+  it writes with the member's current write access even without elevation;
+  ending an ordinary window leaves that access intact. Revoking the login
+  stops it. Extension sends require elevation; decision routes remain closed
+  to the chat agent. Its writes carry the actor `retainer-agent:<person>`.
 
 The CLI itself gets unit tests for its output contract (§6.2), run with a
 runner that buffers output until exit, and an e2e test with Playwright: log

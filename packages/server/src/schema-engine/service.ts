@@ -1,6 +1,7 @@
 import { type SchemaDescription, WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { readWorkspace } from '../db/workspaces.js';
@@ -82,8 +83,8 @@ export async function requestSchemaChange(
   caller: Caller,
   body: SchemaChangeRequestBody,
 ): Promise<SchemaChangeResult> {
-  return inWorkspace(sql, caller.workspaceId, (tx) =>
-    runSchemaChange(tx, {
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    const result = await runSchemaChange(tx, {
       workspaceId: caller.workspaceId,
       actor: caller.actor,
       ...(caller.staff ? { staff: caller.staff } : {}),
@@ -92,6 +93,8 @@ export async function requestSchemaChange(
       operations: stripUniversalIds(body.operations),
       workspaceBindings: body.workspaceBindings,
       ...(body.reason ? { reason: body.reason } : {}),
-    }),
-  );
+    });
+    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'admin');
+    return result;
+  });
 }

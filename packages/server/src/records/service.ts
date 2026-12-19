@@ -142,7 +142,7 @@ export async function withWrite<T>(
           // Merge and deletion lock records before fencing their Jobs. Take both
           // the parent and extension row fences after the record locks as well.
           if (extensionParent) await admitCaller(tx, caller, true);
-          // Check after CRM locks and before commit so a downgrade or expiry
+          // Check after CRM locks and before commit so a downgrade or revoked login
           // while a data write waits rolls back the entire transaction.
           if (caller.actor.type === 'agent' && (caller.cli || caller.agent?.cli)) {
             if (caller.agent?.cli) await admitCaller(tx, caller);

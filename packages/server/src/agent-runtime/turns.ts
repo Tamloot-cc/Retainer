@@ -304,8 +304,7 @@ export async function timeOutTurns(tx: Tx): Promise<number> {
 /**
  * Re-checks the turn inside a write's own transaction (§5.2): a write from a
  * cancelled, timed-out or replaced turn is refused. A turn minted from the
- * CLI login also needs that login's elevation in the workspace for each
- * write (§6.7), checked by the caller with `recheckElevation`.
+ * CLI login also needs that login's live workspace write access (§6.7).
  */
 export async function admitAgentTurn(tx: Tx, binding: AgentBinding): Promise<void> {
   if (binding.task?.kind === 'job') await admitJobAgentParent(tx, binding.task);

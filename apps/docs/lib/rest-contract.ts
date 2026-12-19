@@ -1537,7 +1537,7 @@ endpoint({
   access: 'write',
   security: jobAuthorSecurity,
   description:
-    'Send a complete candidate. Target the current active version for a shared edit or supply revisesDraftId to refine a pending draft. CLI preparation requires elevation.',
+    'Send a complete candidate. Target the current active version for a shared edit or supply revisesDraftId to refine a pending draft. CLI preparation requires editor or admin access.',
   parameters: [idempotency],
   request: {},
   response: { status: 202, schema: ref('JobDraftReference') },
@@ -1638,7 +1638,7 @@ endpoint({
   summary: 'Queue a dry run of an exact Job plan version',
   access: 'write',
   security: jobAuthorSecurity,
-  description: 'The sandbox reports reached effects. CLI previews require elevation.',
+  description: 'The sandbox reports reached effects. CLI previews require editor or admin access.',
   request: { example: { input: {} } },
   response: { status: 202, schema: ref('JobPreviewReport') },
 });

@@ -1,5 +1,5 @@
 import type { Caller } from '../caller.js';
-import { type CliIdentity, cliVia, hasElevation } from '../db/cli.js';
+import { type CliIdentity, cliVia, currentCliRole } from '../db/cli.js';
 import type { Tx } from '../db/tx.js';
 
 export function jobCliIdentity(caller: Caller): CliIdentity | undefined {
@@ -33,7 +33,8 @@ export function isJobCliDecision(caller: Caller, cli: CliIdentity) {
 }
 
 /** Projects controls on an owned Job without granting any browser-only actions. */
-export async function hasJobCliElevation(tx: Tx, caller: Caller) {
+export async function hasJobCliWriteAccess(tx: Tx, caller: Caller) {
   const cli = jobCliIdentity(caller);
-  return cli ? hasElevation(tx, cli, 'editor') : false;
+  const role = cli && (await currentCliRole(tx, caller.workspaceId, cli));
+  return role === 'editor' || role === 'admin';
 }

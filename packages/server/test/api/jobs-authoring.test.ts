@@ -711,7 +711,6 @@ it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
     const f = await fixture();
     const cli =
       surface.startsWith('CLI') || surface === 'direct CLI' ? await cliAccess(f) : undefined;
-    if (cli) await cli.elevate();
     const mcp = surface === 'OAuth MCP' ? await oauth(f) : undefined;
     try {
       let tool: Tools | undefined;
@@ -1187,14 +1186,10 @@ it('serializes a one-off Start against refinement', async () => {
   expect(counts).toMatchObject({ jobs: confirm.ok ? 1 : 0, drafts: refine.ok ? 2 : 1 });
 });
 
-it('requires live elevation, membership and the preparing OAuth app, with browser authority kept separate', async () => {
+it('requires live membership and the preparing OAuth app, with browser authority kept separate', async () => {
   const f = await fixture();
   const cli = await cliAccess(f);
   const first = oneOff(f, 'credential checks');
-  expect(await json(cli.request('/v1/job-drafts', first), 403)).toMatchObject({
-    error: { code: 'elevation_required' },
-  });
-  const elevation = await cli.elevate();
   const draft = await cli.client.prepareJobDraft(first);
   const cliChat = await chat(f, cli);
   await validate(f, draft);
@@ -1205,17 +1200,16 @@ it('requires live elevation, membership and the preparing OAuth app, with browse
   ] as const)
     expect((await cli.request(path, body)).status).toBe(403);
 
-  await db.owner`update cli_approvals set expires_at=clock_timestamp()-interval '1 second' where id=${elevation}`;
-  await expect(
-    cli.client.prepareJobDraft(oneOff(f, 'after expiry', draft.draftId)),
-  ).rejects.toMatchObject({ code: 'elevation_required' });
-  await expect(
-    cli.client.previewJob(draft.planId, draft.versionId, { input: {} }),
-  ).rejects.toMatchObject({ code: 'elevation_required' });
-  await expect(cliChat('prepare_job', shared())).rejects.toThrow(/elevation_required/);
-  await expect(
-    cliChat('preview_job_plan', { planId: draft.planId, versionId: draft.versionId, input: {} }),
-  ).rejects.toThrow(/elevation_required/);
+  const sample = { input: { reason: 'CLI sample' }, focusRecordId: f.record };
+  const directPreview = await cli.client.previewJob(draft.planId, draft.versionId, sample);
+  await completePreview(f, directPreview, 'CLI sample');
+  await expect(cliChat('prepare_job', shared())).resolves.toBeDefined();
+  const chatPreview = await cliChat<JobPreviewReport>('preview_job_plan', {
+    planId: draft.planId,
+    versionId: draft.versionId,
+    ...sample,
+  });
+  await completePreview(f, chatPreview, 'CLI sample');
 
   const otherWorkspace = await createWorkspace(db.owner, {
     organization: f.org.id,
@@ -1455,10 +1449,6 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
         },
       },
     } satisfies AutomationPrepareInput;
-    await expect(cli.client.prepareAutomation(input)).rejects.toMatchObject({
-      code: 'elevation_required',
-    });
-    await cli.elevate();
     const competing = { ...input, idempotencyKey: randomUUID() };
     const result = await Promise.all([
       callTool<AutomationStatus>(codex.client, 'prepare_automation', { request: input }),
@@ -1592,8 +1582,8 @@ it('starts an approved record action directly, deduplicates concurrent requests 
   await json(f.browser(`/v1/job-drafts/${draft.draftId}/approve`, {}));
   const cli = await cliAccess(f);
   const target = { kind: 'plan', id: draft.planId } as const;
+  expect((await cli.client.automationCapabilities()).authoring.write).toBe(true);
   const detail = await cli.client.getAutomation(target);
-  await cli.elevate();
   const input = {
     intent: 'start',
     target,
@@ -1620,6 +1610,19 @@ it('starts an approved record action directly, deduplicates concurrent requests 
   await cli.client.undoAutomationChange(first.requestId);
   expect(await db.owner`select state from jobs where workspace_id=${f.workspace.id}`).toEqual([
     { state: 'stopped' },
+  ]);
+  const current = await cli.client.getAutomation(target);
+  const paused = await cli.client.requestAutomationChange({
+    target,
+    component: { kind: 'plan' },
+    action: 'pause',
+    expectedRevision: current.revision,
+    idempotencyKey: randomUUID(),
+  });
+  expect(paused).toMatchObject({ applied: true, undo: { requestId: paused.requestId } });
+  await cli.client.undoAutomationChange(paused.requestId);
+  expect(await db.owner`select status from job_plans where id=${draft.planId}`).toEqual([
+    { status: 'active' },
   ]);
 });
 
@@ -3632,7 +3635,6 @@ it('reuses one automation chat concurrently and reattaches only after deletion',
 it('emails the server-built automation decision link to the CLI member', async () => {
   const f = await fixture(undefined, true);
   const cli = await cliAccess(f);
-  await cli.elevate();
   const prepared = await cli.client.prepareAutomation({
     intent: 'create',
     candidate: { kind: 'shared', version: reviewedVersion },
@@ -3979,7 +3981,7 @@ it('lets pending delete reads share the lock with deliveries and each other', as
   }
 });
 
-it('projects CLI retry permissions from current elevation and uses the same route rules', async () => {
+it('projects CLI retry permissions from current membership and uses the same route rules', async () => {
   const f = await fixture();
   const cli = await cliAccess(f);
   const draft = await prepare(f, oneOff(f, 'Retry the job'));
@@ -3998,15 +4000,18 @@ it('projects CLI retry permissions from current elevation and uses the same rout
     202,
   );
   await db.owner`update jobs set state='stuck' where id=${jobId}`;
-  expect((await cli.client.job(jobId)).actions.retry.ok).toBe(false);
-  await expect(cli.client.retryJob(jobId)).rejects.toMatchObject({ status: 403 });
-  await cli.elevate();
   expect((await cli.client.job(jobId)).actions.retry.ok).toBe(true);
   expect((await cli.client.retryJob(jobId)).state).toBe('waiting');
 
   const sharedDraft = await prepare(f, shared());
   await validate(f, sharedDraft);
   await json(f.browser(`/v1/job-drafts/${sharedDraft.draftId}/publish`, {}));
+  await cli.client.pauseJobPlan(sharedDraft.planId, sharedDraft.versionId);
+  await cli.client.resumeJobPlan(sharedDraft.planId, sharedDraft.versionId);
+  await expect(
+    cli.client.retryJobPlanJobs(sharedDraft.planId, sharedDraft.versionId),
+  ).rejects.toMatchObject({ code: 'elevation_required' });
+  await cli.elevate(); // Bulk controls still require a person's elevation.
   const plan = await cli.client.jobPlan(sharedDraft.planId);
   expect(plan.actions).toEqual({ retry: { ok: true }, stop: { ok: true } });
   expect(await cli.client.retryJobPlanJobs(plan.id, sharedDraft.versionId)).toMatchObject({
@@ -4346,7 +4351,6 @@ it.each(['oauth-revoked', 'oauth-read-only', 'cli-revoked'] as const)(
     let prepared: AutomationStatus;
     if (kind === 'cli-revoked') {
       const cli = await cliAccess(f);
-      await cli.elevate();
       prepared = await cli.client.prepareAutomation(request);
     } else {
       const connection = await oauth(f);

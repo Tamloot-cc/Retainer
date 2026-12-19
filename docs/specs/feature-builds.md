@@ -129,7 +129,7 @@ MCP connections. Preparation needs `read`, like routine validation and dry
 runs. It persists a draft, so maintenance blocks it when storage is read-only.
 Keeping needs `write`, and so does preparing a voice agent
 ([voice-agents.md](voice-agents.md) §11). `retainer build prepare` is
-the one exception: a CLI login holds only `read`, so the person's current role
+the exception on the read-scoped preparation route: the person's current role
 decides. An editor or admin needs no elevation, and a viewer is refused. CLI chats stay on their existing tool set for
 this rollout. Tasks, routines, and extensions cannot call the build tools
 through their general read or write tool groups.

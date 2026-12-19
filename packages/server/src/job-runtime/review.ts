@@ -172,9 +172,9 @@ export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'a
   const cli = jobCliIdentity(caller);
   if (cli) {
     const role = await currentCliRole(tx, caller.workspaceId, cli);
-    const elevated = await hasElevation(tx, cli, scope === 'admin' ? 'admin' : 'editor');
+    const elevated = scope === 'admin' && (await hasElevation(tx, cli, 'admin'));
     return {
-      canWrite: elevated && (role === 'editor' || role === 'admin'),
+      canWrite: (scope === 'write' || elevated) && (role === 'editor' || role === 'admin'),
       // Just as controlMember, job-level CLI controls act on its own jobs.
       admin: elevated && scope === 'admin' && role === 'admin',
       userId: cli.userId,

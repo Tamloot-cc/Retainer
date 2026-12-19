@@ -23,7 +23,7 @@ import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import { automationDecisionAudience } from '../db/automation-decisions.js';
-import { hasElevation, recheckCliDataWrite } from '../db/cli.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -155,14 +155,11 @@ export class Automations {
     return this.jobs.authoringAccess(tx, caller, surface, write);
   }
 
-  private async permissions(caller: Caller, surface: BuildSurface, checkElevation = false) {
+  private async permissions(caller: Caller, surface: BuildSurface) {
     if (!this.accounts || !caller.person || caller.apiKey || caller.staff) return null;
     try {
       return await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-        const access = await this.access(tx, caller, surface, true);
-        return checkElevation && access.cli && !(await hasElevation(tx, access.cli, 'editor'))
-          ? null
-          : access;
+        return this.access(tx, caller, surface, true);
       });
     } catch (error) {
       if (error instanceof AppError && error.status === 403) return null;
@@ -172,7 +169,7 @@ export class Automations {
 
   async capabilities(caller: Caller, surface: BuildSurface): Promise<AutomationCapabilities> {
     const [access, jobs, voice] = await Promise.all([
-      this.permissions(caller, surface, true),
+      this.permissions(caller, surface),
       this.jobCapabilities?.(caller),
       this.availability.calling || this.voice.options.text ? this.voice.capabilities(caller) : null,
     ]);
@@ -182,7 +179,7 @@ export class Automations {
         write: !!access,
         ...(!access && {
           reason:
-            'An authorized workspace member with write access is required to prepare a request. CLI writes also require elevation.',
+            'An authorized workspace member with write access is required to prepare a request.',
         }),
       },
       jobs: jobs ?? null,
@@ -494,9 +491,7 @@ export class Automations {
     { userId, role, cli }: Awaited<ReturnType<Automations['access']>>,
     id: string,
   ) {
-    const writes = cli
-      ? await hasElevation(tx, cli, 'editor')
-      : caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
+    const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
       { job_draft_id: string }[]

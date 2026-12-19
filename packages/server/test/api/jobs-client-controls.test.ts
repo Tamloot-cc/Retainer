@@ -106,7 +106,7 @@ afterAll(async () => {
   await Promise.all([client?.close(), other?.close()]);
 });
 
-it('requires elevation for CLI previews and keeps approval and Start in the browser', async () => {
+it('allows CLI previews without elevation and keeps approval and Start in the browser', async () => {
   const { app, person, workspace } = cliFixture;
   const headers = cli;
   const prepared = await app.v1('/v1/job-plans', {
@@ -154,23 +154,6 @@ it('requires elevation for CLI previews and keeps approval and Start in the brow
       headers: { ...headers, 'content-type': 'application/json' },
       body: JSON.stringify({ input: {} }),
     });
-  expect(await (await preview()).json()).toMatchObject({
-    error: { code: 'elevation_required' },
-  });
-  const elevation = await app.accounts.request(`${ORIGIN}/account/cli/approvals`, {
-    method: 'POST',
-    headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ workspaceId: workspace.id }),
-  });
-  expect(elevation.status).toBe(201);
-  const { id: elevationId } = (await elevation.json()) as { id: string };
-  const decision = await app.account(`/account/cli/approvals/${elevationId}/decide`, {
-    method: 'POST',
-    cookie: person.cookie,
-    body: { allow: true },
-  });
-  expect(decision.status).toBe(200);
-
   const queued = await preview();
   expect(queued.status, await queued.clone().text()).toBe(202);
   const { id: previewId } = (await queued.json()) as { id: string };

@@ -2281,7 +2281,8 @@ Removing a person from a workspace or organization deletes their person-bound MC
 and a consent is the connection people see and disconnect in Settings.
 
 **The CLI, the recorder and staff.** The `retainer` CLI signs in through the browser
-and acts with the person's role. Consequential commands need an elevation the person
+and acts with the person's role. Ordinary writes retain the CLI agent's attribution and
+need no elevation. Person-attributed decisions need an elevation the person
 approves in the browser, or from an emailed link
 ([CLI](docs/specs/cli.md), [remote approval](docs/specs/cli-upgrade.md)). The desktop
 Companion gets its own OAuth grant, limited to the recorder routes

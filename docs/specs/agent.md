@@ -51,7 +51,7 @@ It amended:
   §11.4 (a run that waits for a task may end as `diverged`). An extension tool
   job started by a routine's task is admitted while its run waits (§9.2).
 - `cli.md` §3, §5.2, §9.1 and §11: a chat from the CLI writes, as the agent,
-  while the login is elevated (§6.7).
+  within the member's live role (§6.7).
 - `accounts-and-access.md`, the workspace purge: it erases the agent's
   stored content in the transaction that deletes the workspace (§5.4).
 - `ARCHITECTURE.md` §8 (a new package, two server modules, and the `agent` function,
@@ -1010,40 +1010,23 @@ in the terminal: reasoning dimmed, tool calls and results as short lines.
 It exists so the backend can be used and tested before the web app has a
 chat screen.
 
-The CLI login only reads (`cli.md` §3: records stay with MCP), so a chat
-from the CLI is **read-only by default**: the agent can search, read
-records, read `me`, search the web and call the workspace's `read`
-extension tools, but can't write records, log events, remember facts or
-send through an extension (Gmail, Google Calendar). After `retainer elevate`
-in that workspace it may also write and send, within the person's role,
-while the window lasts (30 minutes by default; decided 2026-11-25). A `read`
-extension tool needs no elevation even though it sends the chat's inputs to
-the extension and its provider, and may cost money: installing the extension
-is the workspace's consent to that, as it is in the web chat (decided
-2026-12-11, #377). The rules:
+A CLI chat can search, read, upsert records, log events and remember facts
+within the member's role, just like web chat. It may call extension read
+tools with the existing access. Sending through a connected extension
+(Gmail, Google Calendar) still requires `retainer elevate`. The rules:
 
 - **Access follows the credential that mints the turn**, never where the
   chat was created. A stream token minted from the CLI login carries the
-  login ID and its elevation; one minted from the web app carries the
-  person's session.
-- **Checked at each write.** A Retainer write or an extension send from a
-  CLI-minted turn runs only while that login's elevation in that workspace
-  is open. It is re-checked in the write's own transaction, under its locks,
-  as decisions re-check theirs (`recheckElevation`, `cli.md` §5.1), so a
-  window that ends mid-turn stops the next write.
+  login ID; one minted from the web app carries the person's session.
+- **Checked at each write.** A CLI-minted turn rechecks its live login and
+  member role under the write's locks. Extension sends also check elevation.
+  Ordinary writes in an unattended window record their notice atomically.
 - **Never decisions.** The chat agent never reaches the decision routes of
   `cli.md` §9.1, elevated or not. Its writes are the chat agent's
   (`retainer-agent:<person>`, §7.1), never the person's.
 - **The tools don't change.** The chat's tool list is fixed when it is
-  created, write tools included (§8.3). Without an open elevation, a write
-  tool returns the error result `elevation_required`, and the agent tells
-  the person to run `retainer elevate`.
-
-This amends `cli.md`: §3 gains a row (chat with the workspace agent: reads
-when logged in, the agent writes when elevated); §5.2's "the CLI writes no
-records" gains this exception, writes as the agent and never as the person;
-§9.1 lists `/v1/agent/chats` and its sub-routes among the routes a CLI
-token reaches; and §11 tests them (§15).
+  created, write tools included (§8.3). The live credential determines
+  access when a tool is called. See `cli.md` §§3, 5.2, 9.1 and 11.
 
 ### 6.8 Later: steering
 
@@ -1081,8 +1064,7 @@ The agent acts for the person the way an app connected through OAuth does
   people's values (write rule 3).
 - **Access:** the person's, capped by their role, and taken from the
   credential that minted the turn (§6.7). A person who can only read gets
-  an agent that can only read. A turn minted from the CLI writes only while
-  that login is elevated.
+  an agent that can only read. A CLI-minted turn writes while the login and member role allow it.
 - **Personal memory:** the chat works for its person, so it can read and
   write their `me` memory, as connected agents can
   (`user-and-workspace-memory.md` §4.3).
@@ -1110,7 +1092,7 @@ of the agent's.
 
 - **Stream token** (the client's). Audience `retainer:agent-stream`. Claims:
   workspace, session, person, and how it was minted (the web app's session,
-  or the CLI login with its elevation). Minted by `POST …/token`, good for
+  or the CLI login). Minted by `POST …/token`, good for
   15 minutes. Only the agent's stream endpoint accepts it; the runtime
   routes refuse it. On its own it can start a turn and
   nothing else, so a client holding it can't save messages or call a tool
@@ -1125,8 +1107,8 @@ of the agent's.
   the runtime credential, the stream token or an API-owned job (a task's
   job, PR 2). Only the runtime routes of
   §6.1 accept it (default deny), and the API checks every call against the
-  token and the caller's current access, so removing the person, ending an
-  elevation, cancelling the run or deleting the workspace stops the
+  token and the caller's current access, so removing the person, revoking the login,
+  cancelling the run or deleting the workspace stops the
   agent's calls to Retainer at once. Its own writes to Mastra's store stop
   when the runtime notices (§6.5).
 - **A task's grant** travels in its turn token. A task from a routine run
@@ -1634,7 +1616,7 @@ serialized, atomic or idempotent (`CLAUDE.md`). Among them:
 - A claim without the runtime credential is refused.
 - A turn token can't reach another session, call a tool the caller can't,
   write at a higher rank, or read another person's `me`.
-- Removing a person, ending an elevation, cancelling a run or deleting the
+- Removing a person, revoking a CLI login, cancelling a run or deleting the
   workspace stops the turn token at once.
 - A stream request with history, message IDs, `runId`, `resumeData`,
   options or a regenerate is refused with `400`.
@@ -1678,9 +1660,10 @@ serialized, atomic or idempotent (`CLAUDE.md`). Among them:
   finishes and the step counts once. One that keeps answering 529, or
   429: the turn ends as `model_unavailable`, and a task with that code. A
   stream that fails after it started is not sent again.
-- A CLI chat writes only while its login is elevated in that workspace; a
-  window that ends mid-turn refuses the next write; the chat agent is
-  refused on every decision route; its actor is `retainer-agent:<person>`.
+- A CLI chat writes within its live role without elevation. Ending ordinary
+  elevation leaves write access intact; revoking its login stops new writes.
+  Sends require elevation and decision routes remain closed. The actor is
+  `retainer-agent:<person>`.
   These join `cli.md` §11's route tests.
 - A chat that spans an elevation and an extension install sends a
   byte-identical tools block on every turn.
@@ -1884,8 +1867,9 @@ Answered 2026-11-25:
 
 - Model: Claude Sonnet 5.5 for every session, effort `medium`; extensions
   don't choose (§3.4).
-- Chats from the CLI: read-only, and the agent writes while that login is
-  elevated, checked at each write, never on decision routes (§6.7).
+- Chats from the CLI: ordinary writes use the member's current role;
+  extension sends require elevation, and the chat reaches no decision
+  routes (§6.7). Updated 2026-12-19.
 - Agent content: goes only by its own lifecycle; content from a deleted
   record can stay in a chat until its person deletes it (decided
   2026-11-26, §5.4).

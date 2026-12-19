@@ -51,6 +51,8 @@ const noArguments = new Set([
   'connections',
   'review',
   'schema-changes',
+  'templates',
+  'schema-changes propose',
   'extensions',
   'jobs',
   'automation list',
@@ -75,6 +77,7 @@ const twoArguments = new Set([
   'job-plan withdraw',
 ]);
 const fileCommands = new Set([
+  'schema-changes propose',
   'automation prepare',
   'automation change',
   'automation preview',
@@ -846,6 +849,23 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.decideAssertion(first(), 'reject'));
     case 'schema-changes':
       return wrap(await api.schemaChanges());
+    case 'templates':
+      return wrap(await api.templates());
+    case 'template apply':
+      return wrap(await api.applyTemplate(first()));
+    case 'schema-changes propose': {
+      const input = await readInput<{
+        operations: Parameters<typeof api.proposeSchemaChange>[0];
+        reason?: string;
+        workspaceBindings?: Parameters<typeof api.proposeSchemaChange>[2];
+      }>();
+      const result = await api.proposeSchemaChange(
+        input.operations,
+        input.reason,
+        input.workspaceBindings,
+      );
+      return { data: { workspace, result }, ...(result.status === 'failed' ? { exit: 1 } : {}) };
+    }
     case 'schema-changes approve':
     case 'schema-changes reject': {
       const result = await api.decideSchemaChange(

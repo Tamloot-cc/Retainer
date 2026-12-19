@@ -726,7 +726,7 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
         </tbody>
       </table>
     </div>
-    <p class="note">No credential goes into anything Mastra saves: the turn token rides in the <code>RequestContext</code> in a wrapper that can't be serialized, and a task job delivered again gets a fresh one. The API re-checks access on every call, so removing the person, ending an elevation, stopping a job or deleting the workspace stops the agent's calls to Retainer at once; its own writes to Mastra's store stop when it notices. The agent has no model token. Extension and job model tokens open nothing of the agent's.</p>
+    <p class="note">No credential goes into anything Mastra saves: the turn token rides in the <code>RequestContext</code> in a wrapper that can't be serialized, and a task job delivered again gets a fresh one. The API re-checks access on every call, so removing the person, revoking a CLI login, stopping a job or deleting the workspace stops the agent's calls to Retainer at once; its own writes to Mastra's store stop when it notices. The agent has no model token. Extension and job model tokens open nothing of the agent's.</p>
 
     <h3>Who the agent acts as</h3>
     <div class="chain">
@@ -750,13 +750,14 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
         <h3>Logged in <span class="tag off">default</span></h3>
         <ul class="ticks">
           <li class="yes"><span>Search, read records, read <code>me</code>, search the web</span></li>
-          <li class="no"><span>Write records, log events, remember, extension tools</span></li>
+          <li class="yes"><span>Write records, log events, remember and call read extension tools within the person’s role</span></li>
+          <li class="no"><span>Send through an extension</span></li>
         </ul>
       </div>
       <div class="panel">
         <h3>After <code>retainer elevate</code> <span class="tag built">30 min</span></h3>
         <ul class="ticks">
-          <li class="yes"><span>Writes within the person's role, for that login, in that workspace, checked at each write</span></li>
+          <li class="yes"><span>Extension sends within the person's role, checked at each send</span></li>
           <li class="yes"><span>Writes still recorded as the agent, never the person</span></li>
           <li class="no"><span>Never the CLI's decision routes</span></li>
         </ul>
@@ -1002,7 +1003,7 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
       <div class="dec"><b>How callers wait</b><span>A job's code waits in place; an extension parks and gets a callback</span></div>
       <div class="dec"><b>Generous limits</b><span>Tightened from real usage</span></div>
       <div class="dec"><b>Tracing off</b><span>Saved messages are the trace; logs carry no content</span></div>
-      <div class="dec"><b>CLI chats read-only</b><span>The agent writes after <code>retainer elevate</code>, checked at each write</span></div>
+      <div class="dec"><b>CLI chats use the member role</b><span>Ordinary writes need a live login; extension sends require <code>retainer elevate</code></span></div>
       <div class="dec"><b>D1 · No refusal fallback</b><span>Every answer from Sonnet 5.5</span></div>
       <div class="dec"><b>D2 · No length check</b><span>No preflight; a refusal or a stop at the context window ends the turn as <code>context_limit_reached</code></span></div>
       <div class="dec"><b>D3 · Own container self-hosted</b><span>Its only database credential is the <code>mastra</code> role</span></div>

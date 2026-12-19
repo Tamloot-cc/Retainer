@@ -23,7 +23,7 @@ describe('rendering the agent stream', () => {
       {
         type: 'tool-output-available',
         toolCallId: 't2',
-        output: { error: { code: 'elevation_required', message: 'x' } },
+        output: { error: { code: 'forbidden', message: 'x' } },
       },
       { type: 'text-delta', id: 'a', delta: 'Acme ' },
       { type: 'text-delta', id: 'a', delta: 'is a customer.' },
@@ -32,7 +32,7 @@ describe('rendering the agent stream', () => {
       .map((chunk) => renderChunk(state, chunk))
       .join('');
     expect(out).toBe(
-      'Let me look.\n→ search {"query":"Acme"}\n← search {"hits":[]}\n→ upsert_record {}\n← upsert_record error: elevation_required\nAcme is a customer.',
+      'Let me look.\n→ search {"query":"Acme"}\n← search {"hits":[]}\n→ upsert_record {}\n← upsert_record error: forbidden\nAcme is a customer.',
     );
     expect(state.text).toBe('Acme is a customer.');
   });
