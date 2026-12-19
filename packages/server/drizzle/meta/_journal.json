@@ -1982,6 +1982,13 @@
       "when": 1797605874831,
       "tag": "0282_automation_journey",
       "breakpoints": true
+    },
+    {
+      "idx": 283,
+      "version": "7",
+      "when": 1797691109346,
+      "tag": "0283_job_draft_authoring_credential",
+      "breakpoints": true
     }
   ]
 }

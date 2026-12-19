@@ -1,4 +1,6 @@
 import {
+  type InputSchema,
+  inputSchema,
   JOB_SWEEP_DEFAULT_STARTS,
   type JobPowerChange,
   type JobRecordFilter,
@@ -10,6 +12,34 @@ import type { JobVersion } from '../job-runtime/types.js';
 const equal = (a: unknown, b: unknown) => requestHash(a ?? null) === requestHash(b ?? null);
 const subset = (after: readonly unknown[], before: readonly unknown[]) =>
   after.every((item) => before.some((previous) => equal(item, previous)));
+
+/** New plans may use the member's existing CRM access without a decision. */
+export function recordOnlyJob(version: JobVersion): boolean {
+  const grant = version.grant_ceiling;
+  return (
+    !grant.model &&
+    !grant.calendar &&
+    !grant.calls &&
+    !grant.messages &&
+    !grant.tools.length &&
+    grant.records.every(({ operation }) =>
+      ['records.get', 'records.query', 'records.patch'].includes(operation),
+    ) &&
+    Object.values(version.intent_steps).every(({ operation }) => operation === 'records.patch')
+  );
+}
+
+/** One-off work can use the author's connected accounts, without contacting anyone. */
+export function directOneOff(version: JobVersion): boolean {
+  const grant = version.grant_ceiling;
+  return (
+    !grant.calls &&
+    !grant.messages &&
+    grant.tools.every(
+      ({ connection, effectClass }) => connection === 'member' && effectClass !== 'send',
+    )
+  );
+}
 
 /** Compare executable authority, not the text or implementation of a plan. Unknown
  * filter or account changes require a decision. Compare against the live version. */
@@ -47,7 +77,7 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
     )
   )
     changes.push({ code: 'acting_member', text: 'Different acting member or accounts' });
-  if (before.fence && !equal(after.fence, before.fence))
+  if (before.fence && !withinFence(before.fence, after.fence))
     changes.push({ code: 'fence', text: 'Changes to the recipient family restriction' });
   if (
     candidate.record_action &&
@@ -56,9 +86,9 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
     changes.push({ code: 'record_action', text: 'New record action audience' });
   if (!subset(Object.values(candidate.intent_steps), Object.values(live.intent_steps)))
     changes.push({ code: 'action_kinds', text: 'Additional action kinds' });
-  if (!equal(candidate.input_schema, live.input_schema))
+  if (!withinInput(live.input_schema, candidate.input_schema))
     changes.push({ code: 'input', text: 'Changed input permissions' });
-  if (live.rules?.stopWhen && !equal(live.rules.stopWhen, candidate.rules?.stopWhen))
+  if (live.rules?.stopWhen && !withinStop(live.rules.stopWhen, candidate.rules?.stopWhen))
     changes.push({ code: 'stop_rule', text: 'Changes to the stop rule' });
   if ((candidate.rules?.sendGapHours ?? 0) < (live.rules?.sendGapHours ?? 0))
     changes.push({ code: 'send_gap', text: 'Can send messages more frequently' });
@@ -81,6 +111,76 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
 }
 export function addsJobPower(live: JobVersion, candidate: JobVersion): boolean {
   return jobPowerChanges(live, candidate).length > 0;
+}
+
+/** Removing fields or tightening the accepted values of retained fields adds no power. */
+function inputNarrows(before: InputSchema, after: InputSchema): boolean {
+  if (
+    (before.type !== after.type && !(before.type === 'number' && after.type === 'integer')) ||
+    (after.nullable && !before.nullable)
+  )
+    return false;
+  if (after.type === 'object') {
+    const properties = after.properties ?? {};
+    return (
+      (before.required ?? []).every(
+        (key) => !Object.hasOwn(properties, key) || after.required?.includes(key),
+      ) &&
+      Object.entries(properties).every(([key, field]) => {
+        const prior = before.properties?.[key];
+        return !!prior && inputNarrows(prior, field);
+      })
+    );
+  }
+  if (after.type === 'array')
+    return (
+      !!before.items &&
+      !!after.items &&
+      (after.maxItems ?? Infinity) <= (before.maxItems ?? 0) &&
+      inputNarrows(before.items, after.items)
+    );
+  return (after.maxLength ?? Infinity) <= (before.maxLength ?? Infinity);
+}
+
+function withinInput(before: unknown, after: unknown) {
+  if (equal(before, after)) return true;
+  const old = inputSchema.safeParse(before);
+  const next = inputSchema.safeParse(after);
+  return old.success && next.success && inputNarrows(old.data, next.data);
+}
+
+/** Family relation changes can widen access to related CRM records, even
+ * when they remove recipients. Only drop calendar access or reorder keys. */
+function withinFence(
+  before: NonNullable<JobVersion['grant_ceiling']['fence']>,
+  after: JobVersion['grant_ceiling']['fence'],
+) {
+  return (
+    !!after &&
+    subset(after.family, before.family) &&
+    subset(before.family, after.family) &&
+    (!after.calendarEntryField || after.calendarEntryField === before.calendarEntryField)
+  );
+}
+
+type Stop = NonNullable<NonNullable<JobVersion['rules']>['stopWhen']>;
+
+/** A filter made only of alternatives can be flattened without changing its meaning. */
+function disjuncts(filter: JobRecordFilter): JobRecordFilter[] {
+  if (Object.keys(filter).length !== 1 || !Array.isArray(filter.or)) return [filter];
+  return filter.or.flatMap((term) =>
+    term && typeof term === 'object' && !Array.isArray(term) ? disjuncts(term) : [filter],
+  );
+}
+
+/** Stopping more often reduces power. Each old alternative must still
+ * imply one of the new alternatives. */
+function withinStop(before: Stop, after: Stop | undefined): boolean {
+  if (!after || before.objectTypeId !== after.objectTypeId) return false;
+  const alternatives = disjuncts(after.filter);
+  return disjuncts(before.filter).every((old) =>
+    alternatives.some((candidate) => withinFilter(candidate, old)),
+  );
 }
 
 /** A conjunction can add restrictions without introducing a new audience. */

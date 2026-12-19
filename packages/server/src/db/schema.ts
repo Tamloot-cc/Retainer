@@ -5234,6 +5234,7 @@ export const jobDrafts = pgTable(
     preparedBy: jsonb('prepared_by').$type<Actor>().notNull(),
     memberId: uuid('member_id').notNull(),
     identity: text('identity').notNull(),
+    authoringCredential: jsonb('authoring_credential'),
     baseVersionId: uuid('base_version_id'),
     createsPlan: boolean('creates_plan').notNull(),
     predecessorId: uuid('predecessor_id'),

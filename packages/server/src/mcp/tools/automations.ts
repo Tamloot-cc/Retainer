@@ -45,7 +45,7 @@ export function registerAutomationTools(
     'get_automation_status',
     {
       description:
-        'Read the current state and next decision of a saved setup. Once a Job edit that adds no new power passes its checks, your first status read with write access also publishes it. Any authorized client for the same member can resume it. Use list_automations with filter setups if you do not know the request ID.',
+        'Read the current state and next decision of a saved setup. Jobs that need no decision apply as soon as their checks finish. Read here when you want the outcome, Undo, or the decision link. Any authorized client for the same member can resume a setup. Use list_automations with filter setups if you do not know the request ID.',
       inputSchema: automationStatusInput,
       annotations: {
         readOnlyHint: false,
@@ -68,7 +68,7 @@ export function registerAutomationTools(
     'prepare_automation',
     {
       description:
-        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. A Voice create can save a jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. No-new-power edits apply after validation; check status until it returns applied or needsDecision. New power requires a person’s decision. Include a short note explaining the change.',
+        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. A Voice create can save a jobSetup goal, start and direction for continuation after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. The checker applies no-new-power edits and new record-only plans, and starts owned one-offs without sends or calls. You can leave a checking request to finish on its own. Read status to report the actual result and Undo. New power, including new send or call access, requires a person’s decision; only an account owner can grant new use of their account. Include a short note explaining the change.',
       inputSchema: z.strictObject({ request: automationPrepareInput }),
       annotations: prepare,
     },

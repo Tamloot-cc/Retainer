@@ -946,7 +946,7 @@ can enforce an identity only when it has its own relation. The columns are in
 | `job_questions`           | The open question a job has asked a member                                       |
 | `job_previews`            | Sandbox dry runs of a version, private to who asked                              |
 | `job_bulk_reviews`        | A staged Start for up to 50 records, confirmed in the browser                    |
-| `job_drafts`              | A draft from Chat, MCP or the CLI, until a person starts or publishes it         |
+| `job_drafts`              | A draft from Chat, MCP or the CLI, until validation applies it or a person decides         |
 
 No new service is added. The queue is Postgres itself, as it is today
 (`ARCHITECTURE.md`).

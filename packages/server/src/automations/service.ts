@@ -414,7 +414,7 @@ export class Automations {
           and ${automationDecisionAudience(tx, userId, identity.role === 'admin')}`;
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
-      // Validation is asynchronous. The originating member's next status read advances a safe edit.
+      // The checker applies safe drafts. A status read can still preview a decision or use an active unattended window.
       const draft = candidate && (await this.advanceable(tx, caller, identity, id));
       if (draft) await this.advanceDraft(tx, caller, surface, row, draft);
       const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
@@ -505,6 +505,15 @@ export class Automations {
             'Use the original payload with this key, or use a new key for new work.',
           );
         await recheckCliDataWrite(tx, workspace, cli, 'editor', false);
+        if (
+          operation === 'prepare' &&
+          'steps' in prior.result &&
+          prior.result.revision === request.revision &&
+          prior.result.steps.some(({ state }) => state === 'checking')
+        ) {
+          const current = await requestStatus(tx, workspace, request, this.publicOrigin);
+          if (current.applied) return current as T;
+        }
         return prior.result;
       }
       const { row, result } = await work(tx, userId, role);
@@ -519,6 +528,11 @@ export class Automations {
         kind,
         detail: row.note ?? row.title,
         ...('undo' in result && result.undo && { undo: `retainer automation undo ${row.id}` }),
+        ...(operation === 'prepare' &&
+          'steps' in result &&
+          result.steps.some(({ state }) => state === 'checking') && {
+            undo: `If applied after checking: retainer automation undo ${row.id}`,
+          }),
       });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
         values(${workspace},${row.id},${userId},${operation},${key},${hash},${row.revision},
@@ -962,7 +976,7 @@ export class Automations {
         ? (tx) =>
             this.jobs.lockAutomationStart(
               tx,
-              caller,
+              workspace,
               input.target.id,
               input.candidate.expectedVersionId,
             )

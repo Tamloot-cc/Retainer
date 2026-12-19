@@ -79,19 +79,21 @@ An agent can prepare a draft. A person must deliberately publish it.
 ## When to ask for consent again
 
 Remember the owner’s authorization for this automation, account and
-intended use across versions. Each publication still binds to the exact
+executable access across versions. Each publication still binds to the exact
 revision reviewed. Record which consent covers it.
 
 | Change | Ask again? |
 | --- | --- |
-| Wording, a bug fix or timing within the agreed window and frequency | No, if the actions, audience and purpose stay within scope. |
+| Wording, goal, completion criteria, or a program change | No, if executable access and start scope stay within the approved scope. |
 | Narrower audience or lower limits | No. |
 | New channel, different acting member or different account | Yes, from the affected owner. |
-| Read availability becomes booking, individual replies become bulk outreach, or a new purpose uses the same tools | Yes. |
+| Read availability becomes booking or individual replies become bulk outreach by widening the enforced scope or limits | Yes. |
 
 Compare the requested use against the last authorized scope on the server.
-Include account identity, actions, purpose, recipient eligibility, start
-conditions, frequency and limits. Compare against the grant even after
+Include account identity, actions, recipient eligibility, input permissions,
+stop and send-gap rules, start conditions, and limits. The use hash excludes
+free-form goal and completion criteria and the program. The exact start
+rules and schedule time zone must still be covered. Compare against the grant even after
 several small edits. A matching tool list alone cannot establish the same
 use. If the scope cannot be established, show what needs confirmation.
 Never infer broader access from legacy version approvals or copy consent
@@ -132,7 +134,7 @@ approval policies and custom roles until a team needs them.
 - An Editor cannot reassign a line, manage shared connections, delete an
   automation or publish actions beyond their authority through a linked plan.
 - A publisher who owns the account grants access and publishes in one click.
-  A wording-only revision reuses consent. A broader audience using the same
+  A wording or program revision inside the approved scope reuses consent. A broader audience using the same
   tools requires fresh consent. A different owner can decline.
 - Two people publish conflicting edits concurrently. Only the reviewed
   current revision wins. Retrying the winning request creates no extra work.

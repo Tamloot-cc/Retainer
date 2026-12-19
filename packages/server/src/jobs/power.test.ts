@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { JobVersion } from '../job-runtime/types.js';
-import { addsJobPower, jobPowerChanges, withinTriggerPower } from './power.js';
+import {
+  addsJobPower,
+  directOneOff,
+  jobPowerChanges,
+  recordOnlyJob,
+  withinTriggerPower,
+} from './power.js';
 
 const live = {
   goal: 'Remind a patient before a visit',
@@ -181,4 +187,135 @@ it.each([
   expect(jobPowerChanges(before as JobVersion, after as JobVersion)).toMatchObject([
     { code, text: expect.any(String) },
   ]);
+});
+
+it('accepts a removed input field, tighter string and array bounds, and required retained fields', () => {
+  const before = {
+    ...live,
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', nullable: true, maxLength: 100 },
+        choices: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+        removed: { type: 'boolean' },
+      },
+    },
+  };
+  const after = {
+    ...before,
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name'],
+      properties: {
+        name: { type: 'string', maxLength: 50 },
+        choices: { type: 'array', items: { type: 'string', maxLength: 20 }, maxItems: 5 },
+      },
+    },
+  };
+  expect(addsJobPower(before, after)).toBe(false);
+  expect(addsJobPower(after, before)).toBe(true);
+});
+
+it('recognizes adding alternatives to a stop rule and rejects stopping less often', () => {
+  const before = {
+    ...live,
+    rules: { stopWhen: { objectTypeId: 'patient', filter: { optOut: true, verified: true } } },
+  };
+  const after: JobVersion = {
+    ...live,
+    rules: {
+      stopWhen: { objectTypeId: 'patient', filter: { or: [{ optOut: true }, { booked: true }] } },
+    },
+  };
+  expect(addsJobPower(before, after)).toBe(false);
+  expect(addsJobPower(after, before)).toBe(true);
+  const widerStop: JobVersion = {
+    ...after,
+    rules: {
+      stopWhen: {
+        objectTypeId: 'patient',
+        filter: { or: [{ optOut: true }, { booked: true }, { deceased: true }] },
+      },
+    },
+  };
+  expect(addsJobPower(after, widerStop)).toBe(false);
+  expect(addsJobPower(widerStop, after)).toBe(true);
+  expect(addsJobPower(before, live)).toBe(true);
+  expect(addsJobPower(live, before)).toBe(false);
+  expect(
+    addsJobPower(before, {
+      ...live,
+      rules: { stopWhen: { objectTypeId: 'other', filter: { optOut: true } } },
+    }),
+  ).toBe(true);
+});
+
+it('recognizes adding a family fence and removing its calendar access, retaining review of relation changes', () => {
+  const before = {
+    ...live,
+    grant_ceiling: {
+      ...live.grant_ceiling,
+      fence: { family: ['parent', 'company'], calendarEntryField: 'calendar' },
+    },
+  };
+  const after = {
+    ...live,
+    grant_ceiling: { ...live.grant_ceiling, fence: { family: ['company', 'parent'] } },
+  };
+  expect(addsJobPower(live, before)).toBe(false);
+  expect(addsJobPower(before, after)).toBe(false);
+  expect(addsJobPower(after, before)).toBe(true);
+  expect(addsJobPower(after, live)).toBe(true);
+  expect(
+    addsJobPower(after, {
+      ...after,
+      grant_ceiling: { ...after.grant_ceiling, fence: { family: ['company'] } },
+    }),
+  ).toBe(true);
+});
+
+it('requires review when a linked outbound Voice version changes', () => {
+  const calls = { agentId: 'voice', numberId: 'line', voiceVersionId: 'first' };
+  const before = { ...live, grant_ceiling: { ...live.grant_ceiling, calls } };
+  expect(
+    jobPowerChanges(before, {
+      ...before,
+      grant_ceiling: { ...before.grant_ceiling, calls: { ...calls, voiceVersionId: 'second' } },
+    }),
+  ).toMatchObject([{ code: 'calls' }]);
+});
+
+it('requires review for a first send or call, workspace tools, and non-record shared authority', () => {
+  const grant = live.grant_ceiling;
+  const make = (extra: Partial<JobVersion['grant_ceiling']>): JobVersion => ({
+    ...live,
+    grant_ceiling: { ...grant, ...extra },
+  });
+  expect(recordOnlyJob(live)).toBe(true);
+  expect(directOneOff(live)).toBe(true);
+  const calls = make({ calls: { agentId: 'voice', numberId: 'number' } });
+  const messages = make({ messages: { numberId: 'number', templates: ['template'] } });
+  for (const version of [calls, messages]) {
+    expect(directOneOff(version)).toBe(false);
+    expect(recordOnlyJob(version)).toBe(false);
+  }
+  const tool = {
+    operation: 'lookup',
+    functionId: 'lookup',
+    effectClass: 'read' as const,
+    inputDigest: 'input',
+    outputDigest: 'output',
+    registrationId: 'tool',
+    connection: 'member' as const,
+    model: false,
+  };
+  expect(directOneOff(make({ tools: [tool] }))).toBe(true);
+  expect(recordOnlyJob(make({ tools: [tool] }))).toBe(false);
+  expect(directOneOff(make({ tools: [{ ...tool, connection: 'workspace' }] }))).toBe(false);
+  expect(directOneOff(make({ tools: [{ ...tool, effectClass: 'send' }] }))).toBe(false);
+  expect(
+    recordOnlyJob(make({ records: [{ operation: 'records.upsert', objectTypeId: 'patient' }] })),
+  ).toBe(false);
 });

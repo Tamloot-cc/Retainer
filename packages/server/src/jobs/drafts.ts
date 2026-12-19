@@ -11,12 +11,16 @@ import { startTiming } from '../job-runtime/start-time.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { currentRouting, type RoutingReview } from './edit-routing.js';
 
+export type JobAuthoringCredential =
+  { kind: 'oauth'; clientId: string } | { kind: 'cli'; loginId: string } | { kind: 'member' };
+
 export type JobDraftRow = {
   id: string;
   plan_id: string;
   version_id: string;
   member_id: string;
   identity: string;
+  authoring_credential: JobAuthoringCredential | null;
   base_version_id: string | null;
   creates_plan: boolean;
   successor_id: string | null;

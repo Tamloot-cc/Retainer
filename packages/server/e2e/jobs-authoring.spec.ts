@@ -1259,15 +1259,10 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
       JSON.parse(await run(['automation', 'status', setup.requestId, ...sequence])),
     ).toMatchObject({ result: { requestId: setup.requestId } });
     await accounts.checkJobDrafts(workspace.id);
-    const sample = JSON.parse(
-      await run(['automation', 'preview', setup.requestId, '--file', '-', ...sequence], 0, {
-        expectedRevision: setup.revision,
-        idempotencyKey: randomUUID(),
-        component: 'job',
-      }),
-    );
-    expect(sample).toMatchObject({ result: { state: 'queued' } });
-    expect(await accounts.runJobPreview(workspace.id)).toBe(true);
+    const started = JSON.parse(
+      await run(['automation', 'status', setup.requestId, ...sequence]),
+    ).result;
+    expect(started).toMatchObject({ applied: true, undo: { requestId: setup.requestId } });
 
     const stage = async (input: object) =>
       JSON.parse(
@@ -1406,6 +1401,7 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
   const original = {
     ...version,
     name: 'Appointment reminder',
+    grantCeiling: { ...version.grantCeiling, model: true },
     goal: 'Remind 24 hours before an appointment',
     limits: { ...version.limits, maxRuns: 3 },
   };
