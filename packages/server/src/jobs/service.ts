@@ -35,6 +35,7 @@ import {
   jobRecordActionConfig,
   jobStartAt,
   sameActor,
+  toolRoleSchema,
   WORKSPACE_ROLE_SCOPES,
   type WorkspaceRole,
 } from '@retainer/shared';
@@ -197,6 +198,13 @@ const sourceSchema = z.strictObject({
   inputSchema,
   // Retainer fills in the named member's accounts (`accountBindings`); any given are replaced.
   grantCeiling: ceilingSchema.extend({
+    tools: z
+      .array(
+        ceilingSchema.shape.tools.element
+          .extend({ role: toolRoleSchema.nullable().optional() })
+          .transform(({ role: _role, ...tool }) => tool),
+      )
+      .max(20),
     triggerMember: jobPlanVersionInput.shape.grantCeiling.shape.triggerMember,
   }),
   limits: limitsSchema,

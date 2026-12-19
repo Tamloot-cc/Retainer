@@ -10533,6 +10533,18 @@
                   },
                   "model": {
                     "type": "boolean"
+                  },
+                  "role": {
+                    "description": "Derived by Retainer. Accepted when copying a tool grant and ignored.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["calendar_book", "calendar_move", "calendar_cancel", "email_send"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [

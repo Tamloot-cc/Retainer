@@ -1572,6 +1572,7 @@ it('lets the named member consent to an installed tool using its advertised bind
   const fixture = await parityToolJob('read');
   const { api, owner } = fixture;
   const { account, tool } = await advertisedTool(fixture, 'workspace_lookup');
+  expect(tool.role).toBeNull();
   expect(account).toMatchObject({ connectionId: null, ownerId: null, generation: null });
   const plan = await api.createPlan(owner, 'shared');
   const version = await api.createVersion(owner, plan.id, {
@@ -1583,7 +1584,7 @@ it('lets the named member consent to an installed tool using its advertised bind
     grantCeiling: {
       records: [],
       model: false,
-      tools: [tool],
+      tools: [{ ...tool, role: 'email_send' }],
       triggerMember: { userId: owner.userId, accounts: [account] },
     },
     intentSteps: { lookup: { scope: 'job', operation: tool.operation } },
@@ -1592,6 +1593,10 @@ it('lets the named member consent to an installed tool using its advertised bind
   await expect(
     api.consent(owner, plan.id, version.id, version.approvalDigest),
   ).resolves.toMatchObject({ consent: { granted: true } });
+  const [stored] =
+    await db.owner`select grant_ceiling from job_plan_versions where id=${version.id}`;
+  expect(stored?.grant_ceiling.tools[0]).not.toHaveProperty('role');
+  expect((await api.plan(owner, plan.id)).versions[0]?.grantCeiling.tools[0]?.role).toBeNull();
 });
 
 /** The owner's tool as Jobs advertises it: its account, and the rest as a grant. */
@@ -1607,7 +1612,6 @@ async function advertisedTool(
   const {
     account,
     label: _label,
-    role: _role,
     inputSchema: _input,
     outputSchema: _output,
     ...tool

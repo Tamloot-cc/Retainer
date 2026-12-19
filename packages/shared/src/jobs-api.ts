@@ -13,6 +13,14 @@ import {
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
 
+export const toolRoleSchema = z.enum([
+  'calendar_book',
+  'calendar_move',
+  'calendar_cancel',
+  'email_send',
+]);
+export type ToolRole = z.infer<typeof toolRoleSchema>;
+
 export const jobPlanKind = z.enum(['one_off', 'shared']);
 export const jobState = z.enum([
   'running',
@@ -115,6 +123,19 @@ export const jobGrantCeiling = z.strictObject({
 
 /** A version's grant as an author writes it: Retainer fills in the named member's accounts. */
 const jobGrantCeilingInput = jobGrantCeiling.extend({
+  // Clients can copy a tool from capabilities or a previous plan. Its role is derived on read.
+  tools: z
+    .array(
+      jobGrantCeiling.shape.tools.element
+        .extend({
+          role: toolRoleSchema
+            .nullable()
+            .optional()
+            .describe('Derived by Retainer. Accepted when copying a tool grant and ignored.'),
+        })
+        .transform(({ role: _role, ...tool }) => tool),
+    )
+    .max(20),
   triggerMember: z
     .strictObject({
       userId: z.uuid(),
@@ -376,13 +397,6 @@ export const jobDraftCard = z.discriminatedUnion('kind', [
 export type JobPlanKind = z.infer<typeof jobPlanKind>;
 export type JobState = z.infer<typeof jobState>;
 export type JobLimits = z.infer<typeof jobLimits>;
-export const toolRoleSchema = z.enum([
-  'calendar_book',
-  'calendar_move',
-  'calendar_cancel',
-  'email_send',
-]);
-export type ToolRole = z.infer<typeof toolRoleSchema>;
 export const allowedSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true) }),
   z.object({ ok: z.literal(false), code: z.string() }),
@@ -476,7 +490,7 @@ export const jobGrantCeilingPresentation = jobGrantCeiling.extend({
 });
 export type JobGrantCeiling = z.infer<typeof jobGrantCeilingPresentation>;
 export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
-export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
+export type JobPlanVersionInput = z.input<typeof jobPlanVersionInput>;
 export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
 export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
