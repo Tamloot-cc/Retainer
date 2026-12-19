@@ -1,6 +1,6 @@
 {
   "treg.people.search": {
-    "name": "people.search — routed: best of 27 providers, own keys first",
+    "name": "routed: best of 27 providers",
     "summary": "Find people by a free-text description, or by company domain / title / country — one row per person in `people`, its `summary` the provider's evidence to check a brief against",
     "from": "$0 per call",
     "params": {
@@ -8,7 +8,7 @@
         "q": {
           "type": "string",
           "required": false,
-          "note": "identity; describe the people in words, as a profile would: role, seniority, industry, place, audience ('B2B sales coaches on Instagram with a mostly US audience'). A semantic search over profiles answers it, so creators and influencers too, not only employees. For a niche's best-known creators, also find list articles with treg.web.search"
+          "note": "identity; describe the people in words, as a profile would: role, seniority, industry, place, audience ('B2B sales coaches on Instagram with a mostly US audience'). A semantic search over profiles answers it, so creators and influencers too, not only employees: for creators, also set `platform` to where they post. For a niche's best-known creators, also find list articles with treg.web.search"
         },
         "company_domain": {
           "type": "string",
@@ -49,6 +49,12 @@
           "required": false,
           "note": "filter; skills, topics or domain terms the person must match ('microservices', 'match analysis') — the SUBSTANCE of most briefs; a provider with no keyword field answers a looser question and ranks below one that has it"
         },
+        "platform": {
+          "type": "string",
+          "enum": ["instagram", "tiktok", "youtube", "x", "twitch"],
+          "required": false,
+          "note": "filter; set it when the brief asks for creators, influencers or accounts that post on this platform ('fitness influencers on Instagram', 'YouTubers who review cameras'): the search then reads the open web (creator lists, interviews, the platform's own pages) for that platform's accounts instead of professional (LinkedIn-style) profiles, which list a creator only as an employee of their niche. Leave it out for employees, buyers, experts or candidates, even at a company named after a platform ('engineers at TikTok'). A row with `page_url` instead of a name is a page about creators (a list, an interview): its summary names them"
+        },
         "cursor": {
           "type": "string",
           "required": false,
@@ -66,8 +72,8 @@
     }
   },
   "treg.people.enrich": {
-    "name": "people.enrich — routed: best of 36 providers, own keys first",
-    "summary": "Enrich a person from an email, a LinkedIn URL or a name + company domain — treg picks the provider and names the one that served",
+    "name": "routed: best of 38 providers",
+    "summary": "Enrich a person from an email, a LinkedIn URL or a name + company domain",
     "from": "$0.000855 per hit",
     "params": {
       "body": {
@@ -95,8 +101,8 @@
     }
   },
   "treg.people.identity.resolve": {
-    "name": "people.identity.resolve — routed: best of 4 providers, own keys first",
-    "summary": "Resolve a work email to the person's LinkedIn profile — treg picks the provider and names the one that served",
+    "name": "routed: best of 4 providers",
+    "summary": "Resolve a work email to the person's LinkedIn profile",
     "from": "$0.0396 per hit",
     "params": {
       "body": {
@@ -107,9 +113,9 @@
     }
   },
   "treg.people.email.find": {
-    "name": "people.email.find — routed: best of 35 providers, own keys first",
-    "summary": "Find someone's work email — treg picks the provider (own keys first, then cheapest per hit) and tells you which one served",
-    "from": "$0.00095 per hit",
+    "name": "routed: best of 35 providers",
+    "summary": "Find someone's work email",
+    "from": "$0.00099 per hit",
     "params": {
       "body": {
         "domain": { "type": "string", "required": false, "note": "identity" },
@@ -135,9 +141,9 @@
     }
   },
   "treg.people.email.find.personal": {
-    "name": "people.email.find.personal — routed: best of 9 providers, own keys first",
-    "summary": "Find someone's personal email from their LinkedIn URL or work email — treg picks the provider (own keys first, then cheapest per hit) and names the one that served",
-    "from": "$0.0396 per hit",
+    "name": "routed: best of 11 providers",
+    "summary": "Find someone's personal email from their LinkedIn URL or work email",
+    "from": "$0.005 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -155,8 +161,8 @@
     }
   },
   "treg.people.email.verify": {
-    "name": "people.email.verify — routed: best of 20 providers, own keys first",
-    "summary": "Verify an email address — treg picks the provider (own keys first, then cheapest) and names the one that served",
+    "name": "routed: best of 20 providers",
+    "summary": "Verify an email address",
     "from": "$0.00075 per hit",
     "params": {
       "body": {
@@ -167,8 +173,8 @@
     }
   },
   "treg.people.phone.find": {
-    "name": "people.phone.find — routed: best of 26 providers, own keys first",
-    "summary": "Find someone's phone number — treg picks the provider (own keys first, then cheapest per hit) and names the one that served",
+    "name": "routed: best of 26 providers",
+    "summary": "Find someone's phone number",
     "from": "$0.001 per hit",
     "params": {
       "body": {
@@ -197,7 +203,7 @@
     }
   },
   "treg.companies.search": {
-    "name": "companies.search — routed: best of 26 providers, own keys first",
+    "name": "routed: best of 26 providers",
     "summary": "Find companies by country, industry, size, place or keywords, or by a free-text description, a name, a technology they use, or a domain — provider-native rows in `companies`",
     "from": "$0 per call",
     "params": {
@@ -286,7 +292,7 @@
     }
   },
   "treg.companies.similar": {
-    "name": "companies.similar — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Find companies similar to a seed domain",
     "from": "$0.0089 per call",
     "params": {
@@ -303,9 +309,9 @@
     }
   },
   "treg.companies.enrich": {
-    "name": "companies.enrich — routed: best of 35 providers, own keys first",
-    "summary": "Enrich a company from its domain, name, LinkedIn URL or a work email — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 36 providers",
+    "summary": "Enrich a company from its domain, name, LinkedIn URL or a work email",
+    "from": "$0.00074 per hit",
     "params": {
       "body": {
         "domain": {
@@ -337,7 +343,7 @@
     }
   },
   "treg.companies.news": {
-    "name": "companies.news — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Recent news about a company by domain — provider-native article/event rows in `articles`",
     "from": "$0.01 per call",
     "params": {
@@ -361,7 +367,7 @@
     }
   },
   "treg.companies.jobs": {
-    "name": "companies.jobs — routed: best of 9 providers, own keys first",
+    "name": "routed: best of 9 providers",
     "summary": "One company's current open job postings: from its own job board when you name it (ats + board), else from job indexes by name or domain — provider-native job rows in `jobs`",
     "from": "$0 per call",
     "params": {
@@ -421,7 +427,7 @@
     }
   },
   "treg.companies.jobs.search": {
-    "name": "companies.jobs.search — routed: best of 7 providers, own keys first",
+    "name": "routed: best of 7 providers",
     "summary": "Search open job postings by title across companies, or at one company by name or domain — provider-native job rows in `jobs`",
     "from": "$0.000016 per row",
     "params": {
@@ -476,9 +482,9 @@
     }
   },
   "treg.linkedin.user.profile": {
-    "name": "linkedin.user.profile — routed: best of 10 providers, own keys first",
-    "summary": "Get a LinkedIn member's public profile from a profile URL or handle, to check if a contact changed jobs or got a promotion — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 10 providers",
+    "summary": "Get a LinkedIn member's public profile from a profile URL or handle, to check if a contact changed jobs or got a promotion",
+    "from": "$0.00099 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -495,9 +501,9 @@
     }
   },
   "treg.linkedin.user.posts": {
-    "name": "linkedin.user.posts — routed: best of 3 providers, own keys first",
-    "summary": "List a LinkedIn member's recent posts from a profile URL or handle — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 3 providers",
+    "summary": "List a LinkedIn member's recent posts from a profile URL or handle",
+    "from": "$0.00099 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -528,9 +534,9 @@
     }
   },
   "treg.linkedin.company.profile": {
-    "name": "linkedin.company.profile — routed: best of 6 providers, own keys first",
-    "summary": "A LinkedIn company page from its URL or handle — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 6 providers",
+    "summary": "A LinkedIn company page from its URL or handle",
+    "from": "$0.00099 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -547,7 +553,7 @@
     }
   },
   "treg.linkedin.company.posts": {
-    "name": "linkedin.company.posts — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "A LinkedIn company page's recent posts, by page URL or numeric LinkedIn id — provider-native rows in `posts`",
     "from": "$0.00188 per call",
     "params": {
@@ -567,7 +573,7 @@
     }
   },
   "treg.linkedin.post.detail": {
-    "name": "linkedin.post.detail — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "One LinkedIn post or article by URL — the provider's own object in `post`, with title/text/likes/comments where known",
     "from": "$0.001 per call",
     "params": {
@@ -585,7 +591,7 @@
     }
   },
   "treg.linkedin.post.comments": {
-    "name": "linkedin.post.comments — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Comments on a LinkedIn post, by post URN or numeric post id — provider-native rows in `comments`",
     "from": "$0.00135 per hit",
     "params": {
@@ -604,7 +610,7 @@
     }
   },
   "treg.linkedin.post.reactions": {
-    "name": "linkedin.post.reactions — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Who reacted to a LinkedIn post, by post URN or numeric post id — provider-native rows in `reactions`",
     "from": "$0.0015 per call",
     "params": {
@@ -618,9 +624,9 @@
     }
   },
   "treg.web.search": {
-    "name": "web.search — routed: best of 19 providers, own keys first",
+    "name": "routed: best of 19 providers",
     "summary": "Search the open web — provider-native result rows in `results`",
-    "from": "$0.00015 per call",
+    "from": "$0.00089 per call",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -640,7 +646,7 @@
     }
   },
   "treg.web.search.news": {
-    "name": "web.search.news — routed: best of 5 providers, own keys first",
+    "name": "routed: best of 5 providers",
     "summary": "Search recent news — provider-native article rows in `results`",
     "from": "$0.00099 per hit",
     "params": {
@@ -657,7 +663,7 @@
     }
   },
   "treg.web.search.publications": {
-    "name": "web.search.publications — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Search research publications by topic — provider-native paper rows in `results`",
     "from": "$0.00099 per hit",
     "params": {
@@ -670,9 +676,9 @@
     }
   },
   "treg.web.extract": {
-    "name": "web.extract — routed: best of 15 providers, own keys first",
+    "name": "routed: best of 15 providers",
     "summary": "Extract clean content from one web page, such as a G2 or Capterra software reviews page — provider-native rows in `pages`",
-    "from": "$0.00025 per hit",
+    "from": "$0.00038 per hit",
     "params": {
       "body": {
         "url": {
@@ -688,9 +694,9 @@
     }
   },
   "treg.web.extract.structured": {
-    "name": "web.extract.structured — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Extract typed JSON from one web page, described by a JSON schema and/or a plain-English instruction — the extracted data in `data`",
-    "from": "$0.01 per hit",
+    "from": "$0.00176 per hit",
     "params": {
       "body": {
         "instruction": { "type": "string", "required": false, "note": "identity" },
@@ -708,9 +714,9 @@
     }
   },
   "treg.web.crawl": {
-    "name": "web.crawl — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Crawl a website and return clean page content — provider-native rows in `pages`",
-    "from": "$0.0005 per row",
+    "from": "$0.00076 per row",
     "params": {
       "body": {
         "url": {
@@ -731,7 +737,7 @@
     }
   },
   "treg.web.map": {
-    "name": "web.map — routed: best of 7 providers, own keys first",
+    "name": "routed: best of 7 providers",
     "summary": "Discover the URLs on a website — provider-native map rows in `results`",
     "from": "$0.00095 per hit",
     "params": {
@@ -756,7 +762,7 @@
     }
   },
   "treg.web.url.metrics": {
-    "name": "web.url.metrics — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Authority / link metrics for one URL or domain — the provider's own metrics row in `metrics`",
     "from": "$0.002685 per row",
     "params": {
@@ -768,7 +774,7 @@
     }
   },
   "treg.web.backlinks.list": {
-    "name": "web.backlinks.list — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Backlinks pointing at a domain or page — provider-native backlink rows in `backlinks`; `limit` is the price dial",
     "from": "$0.000179 per row",
     "params": {
@@ -786,7 +792,7 @@
     }
   },
   "treg.web.backlinks.summary": {
-    "name": "web.backlinks.summary — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Backlink profile summary for a domain — counts in `backlinks` / `referring_domains`, the provider's full row in `summary`",
     "from": "$0.013334 per row",
     "params": {
@@ -798,7 +804,7 @@
     }
   },
   "treg.web.anchors.list": {
-    "name": "web.anchors.list — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Anchor texts of backlinks pointing at a domain — provider-native rows in `anchors`; `limit` is the price dial",
     "from": "$0.000179 per row",
     "params": {
@@ -816,9 +822,9 @@
     }
   },
   "treg.google.serp.organic": {
-    "name": "google.serp.organic — routed: best of 7 providers, own keys first",
+    "name": "routed: best of 7 providers",
     "summary": "Google organic results for a keyword — provider-native result rows in `results`; `limit` is the depth",
-    "from": "$0.00038 per hit",
+    "from": "$0.00048 per hit",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -840,9 +846,9 @@
     }
   },
   "treg.google.serp.news": {
-    "name": "google.serp.news — routed: best of 7 providers, own keys first",
+    "name": "routed: best of 7 providers",
     "summary": "Google News results for a keyword — provider-native result rows in `results`",
-    "from": "$0.00015 per hit",
+    "from": "$0.00014 per hit",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -859,7 +865,7 @@
     }
   },
   "treg.google.serp.scholar": {
-    "name": "google.serp.scholar — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Search Google Scholar publications — provider-native paper rows in `results`",
     "from": "$0.00099 per call",
     "params": {
@@ -872,7 +878,7 @@
     }
   },
   "treg.google.keywords.ideas": {
-    "name": "google.keywords.ideas — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "Related keyword ideas for a seed keyword — provider-native rows in `keywords`; `limit` is the price dial",
     "from": "$0.00099 per call",
     "params": {
@@ -895,7 +901,7 @@
     }
   },
   "treg.google.keywords.volume": {
-    "name": "google.keywords.volume — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Monthly Google search volume (and CPC where the provider has it) for a list of keywords — one provider-native row per keyword in `rows`",
     "from": "$0.09 per call",
     "params": {
@@ -919,7 +925,7 @@
     }
   },
   "treg.google.keywords.trends": {
-    "name": "google.keywords.trends — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Google Trends interest over time for one or more keywords — provider-native series in `series`",
     "from": "$0.0012 per call",
     "params": {
@@ -942,7 +948,7 @@
     }
   },
   "treg.bing.serp.organic": {
-    "name": "bing.serp.organic — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Bing organic results for a keyword — provider-native result rows in `results`",
     "from": "$0.002 per call",
     "params": {
@@ -956,8 +962,8 @@
     }
   },
   "treg.jobs.salary.benchmark": {
-    "name": "jobs.salary.benchmark — routed: best of 2 providers, own keys first",
-    "summary": "Posted-pay percentiles for a job title in a country or a city — treg picks the provider and names the one that served",
+    "name": "routed: best of 2 providers",
+    "summary": "Posted-pay percentiles for a job title in a country or a city",
     "from": "$0.00588 per hit",
     "params": {
       "body": {
@@ -993,8 +999,8 @@
     }
   },
   "treg.x.user.profile": {
-    "name": "x.user.profile — routed: best of 7 providers, own keys first",
-    "summary": "Get an X (Twitter) user's public profile — treg picks the provider and names the one that served",
+    "name": "routed: best of 7 providers",
+    "summary": "Get an X (Twitter) user's public profile",
     "from": "$0.00019 per hit",
     "params": {
       "body": {
@@ -1006,7 +1012,7 @@
     }
   },
   "treg.x.user.posts": {
-    "name": "x.user.posts — routed: best of 7 providers, own keys first",
+    "name": "routed: best of 7 providers",
     "summary": "List an X (Twitter) user's recent posts — provider-native post objects in `posts`",
     "from": "$0.00033 per call",
     "params": {
@@ -1024,7 +1030,7 @@
     }
   },
   "treg.x.post.comments": {
-    "name": "x.post.comments — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Replies to an X (Twitter) post by tweet id — provider-native rows in `comments`",
     "from": "$0.0005 per call",
     "params": {
@@ -1041,7 +1047,7 @@
     }
   },
   "treg.x.search.posts": {
-    "name": "x.search.posts — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Search X (Twitter) posts by keyword — provider-native rows in `posts`",
     "from": "$0.00075 per call",
     "params": {
@@ -1058,9 +1064,9 @@
     }
   },
   "treg.instagram.user.profile": {
-    "name": "instagram.user.profile — routed: best of 12 providers, own keys first",
-    "summary": "Get an Instagram user's public profile — treg picks the provider (own keys first, then cheapest) and names the one that served",
-    "from": "$0.00084 per hit",
+    "name": "routed: best of 12 providers",
+    "summary": "Get an Instagram user's public profile",
+    "from": "$0.00094 per hit",
     "params": {
       "body": {
         "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1071,7 +1077,7 @@
     }
   },
   "treg.instagram.user.posts": {
-    "name": "instagram.user.posts — routed: best of 5 providers, own keys first",
+    "name": "routed: best of 5 providers",
     "summary": "List an Instagram user's recent posts — provider-native post objects in `posts`",
     "from": "$0.0009 per hit",
     "params": {
@@ -1089,7 +1095,7 @@
     }
   },
   "treg.instagram.user.reels": {
-    "name": "instagram.user.reels — routed: best of 6 providers, own keys first",
+    "name": "routed: best of 6 providers",
     "summary": "An Instagram account's reels by username or numeric user id — provider-native reel rows in `reels`",
     "from": "$0.0009 per hit",
     "params": {
@@ -1108,7 +1114,7 @@
     }
   },
   "treg.instagram.post.detail": {
-    "name": "instagram.post.detail — routed: best of 6 providers, own keys first",
+    "name": "routed: best of 6 providers",
     "summary": "Get an Instagram post's content & stats from its shortcode, URL or id",
     "from": "$0.001 per call",
     "params": {
@@ -1128,7 +1134,7 @@
     }
   },
   "treg.instagram.post.comments": {
-    "name": "instagram.post.comments — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "Comments on an Instagram post by shortcode or URL — provider-native comment rows in `comments`",
     "from": "$0.00144 per call",
     "params": {
@@ -1146,7 +1152,7 @@
     }
   },
   "treg.instagram.hashtag.posts": {
-    "name": "instagram.hashtag.posts — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "List recent posts under an Instagram hashtag — provider-native post objects in `posts`",
     "from": "$0.00188 per call",
     "params": {
@@ -1163,7 +1169,7 @@
     }
   },
   "treg.instagram.search.users": {
-    "name": "instagram.search.users — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "Search Instagram accounts by keyword — profile rows in `users`, from account bios and from creator directory pages (with the passage that names each account); `raw` holds the provider's full answer",
     "from": "$0.00188 per call",
     "params": {
@@ -1185,7 +1191,7 @@
     }
   },
   "treg.instagram.search.reels": {
-    "name": "instagram.search.reels — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "Search Instagram reels by keyword — provider-native reel objects in `reels`",
     "from": "$0.0015 per call",
     "params": {
@@ -1202,9 +1208,9 @@
     }
   },
   "treg.tiktok.user.profile": {
-    "name": "tiktok.user.profile — routed: best of 7 providers, own keys first",
-    "summary": "Get a TikTok user's public profile — treg picks the provider (own keys first, then cheapest) and names the one that served",
-    "from": "$0.00064 per hit",
+    "name": "routed: best of 7 providers",
+    "summary": "Get a TikTok user's public profile",
+    "from": "$0.00095 per hit",
     "params": {
       "body": {
         "username": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1216,9 +1222,9 @@
     }
   },
   "treg.tiktok.user.videos": {
-    "name": "tiktok.user.videos — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "List a TikTok user's recent videos by secUid — provider-native video objects in `videos`",
-    "from": "$0.0005 per hit",
+    "from": "$0.00087 per hit",
     "params": {
       "body": {
         "sec_uid": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1238,9 +1244,9 @@
     }
   },
   "treg.tiktok.video.detail": {
-    "name": "tiktok.video.detail — routed: best of 9 providers, own keys first",
+    "name": "routed: best of 9 providers",
     "summary": "One TikTok video's full record by aweme/video id or URL — the provider's own video object in `video`",
-    "from": "$0.0005 per hit",
+    "from": "$0.00081 per hit",
     "params": {
       "body": {
         "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1251,7 +1257,7 @@
     }
   },
   "treg.tiktok.video.comments": {
-    "name": "tiktok.video.comments — routed: best of 6 providers, own keys first",
+    "name": "routed: best of 6 providers",
     "summary": "Comments on a TikTok video by aweme/video id or URL — provider-native comment objects in `comments`",
     "from": "$0.0005 per hit",
     "params": {
@@ -1274,7 +1280,7 @@
     }
   },
   "treg.tiktok.comment.replies": {
-    "name": "tiktok.comment.replies — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Replies to one TikTok comment (video id + comment id) — provider-native rows in `replies`",
     "from": "$0.001 per call",
     "params": {
@@ -1293,7 +1299,7 @@
     }
   },
   "treg.tiktok.search.users": {
-    "name": "tiktok.search.users — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Search TikTok accounts by keyword — provider-native user rows in `users`",
     "from": "$0.0012 per call",
     "params": {
@@ -1315,7 +1321,7 @@
     }
   },
   "treg.tiktok.search.videos": {
-    "name": "tiktok.search.videos — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "Search TikTok videos by keyword — provider-native video rows in `videos`",
     "from": "$0.001 per call",
     "params": {
@@ -1337,8 +1343,8 @@
     }
   },
   "treg.facebook.user.profile": {
-    "name": "facebook.user.profile — routed: best of 3 providers, own keys first",
-    "summary": "A public Facebook profile or page by URL or profile id — treg picks the provider and names the one that served",
+    "name": "routed: best of 3 providers",
+    "summary": "A public Facebook profile or page by URL or profile id",
     "from": "$0.0015 per row",
     "params": {
       "body": {
@@ -1356,7 +1362,7 @@
     }
   },
   "treg.facebook.user.posts": {
-    "name": "facebook.user.posts — routed: best of 4 providers, own keys first",
+    "name": "routed: best of 4 providers",
     "summary": "A public Facebook profile's or page's posts, by profile id or URL — provider-native rows in `posts`",
     "from": "$0.00135 per hit",
     "params": {
@@ -1380,7 +1386,7 @@
     }
   },
   "treg.facebook.post.comments": {
-    "name": "facebook.post.comments — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Comments on a public Facebook post by post id or URL — provider-native comment rows in `comments`",
     "from": "$0.00188 per call",
     "params": {
@@ -1398,9 +1404,9 @@
     }
   },
   "treg.youtube.channel.profile": {
-    "name": "youtube.channel.profile — routed: best of 4 providers, own keys first",
-    "summary": "A YouTube channel's public profile by channel id — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 4 providers",
+    "summary": "A YouTube channel's public profile by channel id",
+    "from": "$0.00094 per hit",
     "params": {
       "body": {
         "channel_id": { "type": "string", "required": false, "note": "identity", "example": "…" }
@@ -1410,7 +1416,7 @@
     }
   },
   "treg.youtube.channel.videos": {
-    "name": "youtube.channel.videos — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "A YouTube channel's recent videos by channel id — provider-native video rows in `videos`",
     "from": "$0.0009 per hit",
     "params": {
@@ -1427,9 +1433,9 @@
     }
   },
   "treg.youtube.video.detail": {
-    "name": "youtube.video.detail — routed: best of 5 providers, own keys first",
-    "summary": "One YouTube video's details by id or URL — treg picks the provider and names the one that served",
-    "from": "$0.0009 per hit",
+    "name": "routed: best of 5 providers",
+    "summary": "One YouTube video's details by id or URL",
+    "from": "$0.00099 per hit",
     "params": {
       "body": {
         "video_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1440,7 +1446,7 @@
     }
   },
   "treg.youtube.video.comments": {
-    "name": "youtube.video.comments — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Comments on a YouTube video by id or URL — provider-native comment rows in `comments`",
     "from": "$0.0009 per hit",
     "params": {
@@ -1458,9 +1464,9 @@
     }
   },
   "treg.youtube.search.videos": {
-    "name": "youtube.search.videos — routed: best of 5 providers, own keys first",
+    "name": "routed: best of 5 providers",
     "summary": "Search YouTube videos by keyword — provider-native video rows in `videos`",
-    "from": "$0.0009 per hit",
+    "from": "$0.00095 per hit",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1475,7 +1481,7 @@
     }
   },
   "treg.reddit.subreddit.posts": {
-    "name": "reddit.subreddit.posts — routed: best of 3 providers, own keys first",
+    "name": "routed: best of 3 providers",
     "summary": "Recent posts in a subreddit — provider-native post rows in `posts`",
     "from": "$0.0009 per hit",
     "params": {
@@ -1492,7 +1498,7 @@
     }
   },
   "treg.reddit.post.detail": {
-    "name": "reddit.post.detail — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "One Reddit post by its t3_ id — the provider's own post object in `post`",
     "from": "$0.001 per call",
     "params": {
@@ -1504,7 +1510,7 @@
     }
   },
   "treg.threads.search.posts": {
-    "name": "threads.search.posts — routed: best of 2 providers, own keys first",
+    "name": "routed: best of 2 providers",
     "summary": "Search Threads posts by keyword — provider-native post edges in `posts`",
     "from": "$0.002 per call",
     "params": {
