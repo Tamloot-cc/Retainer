@@ -2275,6 +2275,25 @@ it('limits a focused job to one family, including related records, evidence and 
       intentSteps: {},
     }),
   ).rejects.toMatchObject({ code: 'invalid_job_spec' });
+  await expect(
+    jobs.createVersion(owner, plan.id, {
+      name: 'Unsupported input keyword',
+      goal: 'Follow up',
+      completionCriteria: 'Done',
+      source,
+      inputSchema: {
+        type: 'object',
+        properties: { purpose: { type: 'string', minLength: 1 } },
+        additionalProperties: false,
+      } as never,
+      grantCeiling: { records: [], model: false, tools: [] },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+    }),
+  ).rejects.toMatchObject({
+    code: 'invalid_job_spec',
+    message: expect.stringMatching(/inputSchema\.properties\.purpose: .*minLength/),
+  });
   const version = required(
     await jobs.createVersion(owner, plan.id, {
       name: 'Family follow-up',

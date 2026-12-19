@@ -324,7 +324,12 @@ export { jobReviewDigest } from '../job-runtime/review.js';
 
 function normalizeVersion(input: unknown) {
   const parsed = sourceSchema.safeParse(input);
-  if (!parsed.success) throw fieldError('the plan version is invalid');
+  if (!parsed.success) {
+    const problems = parsed.error.issues
+      .slice(0, 5)
+      .map(({ path, message }) => `${path.join('.') || 'version'}: ${message}`);
+    throw fieldError(`the plan version is invalid: ${problems.join('; ')}`.slice(0, 1000));
+  }
   if (Buffer.byteLength(parsed.data.source) > JOB_RUNTIME_LIMITS.sourceBytes)
     throw fieldError('plan source exceeds 512 KiB');
   const version = parsed.data;

@@ -1441,7 +1441,11 @@ export function buildResponseSchemas() {
         io: 'input',
         unrepresentable: 'any',
         override({ zodSchema, jsonSchema }) {
-          if (zodSchema === jobPrepareInput.shape.input || zodSchema === jobRecordFilter)
+          if (
+            zodSchema === jobPrepareInput.shape.input ||
+            zodSchema === jobPlanVersionInput.shape.inputSchema ||
+            zodSchema === jobRecordFilter
+          )
             jsonSchema.additionalProperties = true;
           const component = names.get(zodSchema);
           if (!component || zodSchema === validator) return;

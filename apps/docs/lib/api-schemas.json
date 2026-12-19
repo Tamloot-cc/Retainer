@@ -10250,7 +10250,8 @@
           "propertyNames": {
             "type": "string"
           },
-          "additionalProperties": true
+          "additionalProperties": true,
+          "description": "inputSchema is an object schema in a small subset of JSON Schema. The only keywords are type (object, string, number, integer, boolean, array or null), description, nullable: true, properties, required, additionalProperties, items, maxLength and maxItems. Every object needs additionalProperties: false and every array needs items and maxItems. Others, such as minLength, enum, pattern, minimum, format and default, are refused. A property name starts with a lowercase letter and has only letters, digits and hyphens."
         },
         "grantCeiling": {
           "type": "object",
@@ -11061,7 +11062,8 @@
               "propertyNames": {
                 "type": "string"
               },
-              "additionalProperties": true
+              "additionalProperties": true,
+              "description": "inputSchema is an object schema in a small subset of JSON Schema. The only keywords are type (object, string, number, integer, boolean, array or null), description, nullable: true, properties, required, additionalProperties, items, maxLength and maxItems. Every object needs additionalProperties: false and every array needs items and maxItems. Others, such as minLength, enum, pattern, minimum, format and default, are refused. A property name starts with a lowercase letter and has only letters, digits and hyphens."
             },
             "grantCeiling": {
               "type": "object",

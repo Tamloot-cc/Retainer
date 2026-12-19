@@ -1,6 +1,6 @@
 {
   "name": "retainer",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Connects Claude Code to Retainer to manage automations and remember what your chats teach it about your customers.",
   "author": { "name": "Tamloot", "url": "https://github.com/Tamloot-cc" },
   "homepage": "https://github.com/Tamloot-cc/Retainer/tree/main/plugins/retainer#readme",

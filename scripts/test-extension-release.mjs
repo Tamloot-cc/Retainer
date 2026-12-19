@@ -53,7 +53,9 @@ test('accepts clean detached main commits and never reuses a published version a
 });
 
 test('builds first-party releases for the reviewed server line', () => {
-  const range = '>=1.1.0 <1.2.0 || >=2.0.0 <2.1.0 || >=3.0.0 <3.1.0';
+  const range = '>=1.1.0 <1.2.0 || >=2.0.0 <2.1.0 || >=3.0.0 <3.1.0 || >=4.0.0 <4.1.0';
+  assert.equal(extensionServerRange('4.0.0'), range);
+  assert.throws(() => extensionServerRange('4.1.0'), /compatibility must be reviewed/);
   assert.equal(extensionServerRange('3.0.0'), range);
   assert.throws(() => extensionServerRange('3.1.0'), /compatibility must be reviewed/);
   assert.equal(extensionServerRange('2.0.0'), range);
