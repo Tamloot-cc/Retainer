@@ -148,8 +148,8 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   await sql`update jobs set state='waiting',runs_started=2,send_count=2,next_run_at=null where id=${jobId}`;
 
   await page.goto(`${accounts.url}/app/w/clinic-calls/jobs/${jobId}`);
-  await expect(page.getByText('Placed a call · No answer')).toBeVisible();
-  await expect(page.getByText(/^Placed a call · On the call$/)).toBeVisible();
+  await expect(page.getByText('Called +12025550123 · No answer')).toBeVisible();
+  await expect(page.getByText('Called +12025550123 · On the call')).toBeVisible();
   await expect(page.getByText(/2 of 3 messages or calls/)).toBeVisible();
   await expect(page.getByText(/A phone call ended/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/job-page.png`, fullPage: true });
