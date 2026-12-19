@@ -6,7 +6,9 @@ description: Use the Retainer CLI to manage workspace access, keys, connections,
 # Retainer CLI
 
 Use Retainer MCP for records, events, facts, and search. Use `retainer --help`
-for workspace administration, extensions, jobs, and review decisions.
+for workspace administration, extensions, jobs, and review decisions. An MCP
+connection covers one workspace. To work in another one, use the CLI with
+`--workspace`.
 Install the CLI with `npm install -g @retainer/cli` if it is available from npm.
 
 Pass `--workspace <slug-or-id>` on workspace commands, or set
@@ -22,7 +24,9 @@ by `retainer use`. Use `--org` for organization commands, and keep the same
    open an approval URL or click Allow yourself. Wait for the person to say
    they are done, then run `retainer wait <id>` if there is an ID. If there
    is only a URL, read the result with `retainer jobs` or `retainer
-   extension show <id>`.
+   extension show <id>`. `wait` stops after 10 minutes and exits 5. Read `status`
+   in its output: if it is still `pending`, run the same `wait` again; if it is
+   `expired`, send the original command again for a new link.
 4. Outside an explicitly authorized unattended window, discuss each decision individually. Explain the case, give your
    recommendation, and act only after the person tells you their decision.
 5. If an action needs its own approval, resend the same arguments with
@@ -31,6 +35,10 @@ by `retainer use`. Use `--org` for organization commands, and keep the same
    creating another.
 6. Run `retainer elevate --end` with the same workspace or organization
    when the person's review is done.
+
+Before writing a Job plan, voice agent, view or dashboard, read its guide with
+`retainer guide <name> --workspace <workspace>`. Without a name, it lists the
+guides. They are the same guides the MCP `get_guide` tool returns.
 
 For automation work, start with `retainer automation list` and
 `retainer automation capabilities`, or the corresponding MCP tools.

@@ -14,6 +14,10 @@ export type InputSchema = {
   maxLength?: number;
   maxItems?: number;
 };
+/** The subset in words, for the agents that write these schemas. Keep it in step with `inputSchema`. */
+export const INPUT_SCHEMA_RULES =
+  'inputSchema is an object schema in a small subset of JSON Schema. The only keywords are type (object, string, number, integer, boolean, array or null), description, nullable: true, properties, required, additionalProperties, items, maxLength and maxItems. Every object needs additionalProperties: false and every array needs items and maxItems. Others, such as minLength, enum, pattern, minimum, format and default, are refused. A property name starts with a lowercase letter and has only letters, digits and hyphens.';
+
 export const inputSchema: z.ZodType<InputSchema> = z.lazy(() =>
   z.strictObject({
     type: z.enum(['object', 'string', 'number', 'integer', 'boolean', 'array', 'null']),

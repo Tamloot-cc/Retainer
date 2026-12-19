@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
 import type { CustomerOutcome } from './voice-agents.js';
@@ -174,7 +175,7 @@ export const jobPlanVersionInput = z.strictObject({
     .refine((source) => new TextEncoder().encode(source).length <= JOB_RUNTIME_LIMITS.sourceBytes, {
       message: 'plan source exceeds 512 KiB',
     }),
-  inputSchema: jsonObject,
+  inputSchema: jsonObject.describe(INPUT_SCHEMA_RULES),
   grantCeiling: jobGrantCeilingInput,
   limits: jobLimits,
   recordAction: jobRecordActionConfig.optional(),
