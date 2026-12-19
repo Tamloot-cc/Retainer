@@ -58,6 +58,7 @@ import {
   reviewCategories,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
@@ -202,6 +203,7 @@ function revealAssertion(id: string, key?: string) {
 }
 
 export function ReviewPage() {
+  const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     { search, setSearch } = useView();
@@ -461,6 +463,7 @@ export function ReviewPage() {
     <Page layout="fill" title="Home">
       <HomeNavigation current="review" />
       <HomeScroll scrollRef={scroll}>
+        {filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
         {review.error ? (
           <QueryError
             error={review.error}
@@ -567,7 +570,7 @@ export function ReviewPage() {
             description="Go to the first page to see what still needs review."
           />
         ) : null}
-        {empty && !questions.length ? (
+        {empty && !questions.length && !(filter === 'all' && accessRequests.data?.items.length) ? (
           <Empty
             title={
               filter === 'all' || total === 0 ? "You're all caught up" : 'No items in this category'

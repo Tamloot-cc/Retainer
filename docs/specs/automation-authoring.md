@@ -283,6 +283,11 @@ engine, background model or second copy of the automation definition.
 Link a request to the exact feature build, kept proposal, publication,
 line assignment, plan, draft revision, activated rule and Start receipt as
 applicable. Create each domain draft and its link in the same transaction.
+On protocol revision 2026-07-28, Retainer can present a trusted connected
+client with an exact eligible decision form. Other reviews retain the
+browser decision link, including irreversible decisions and access for
+another member. See [the automation journey](automation-journey.md#new-power-one-click-from-the-person).
+
 Keep any human review tied to the exact step and revision. Use the normal
 Chat transcript only for presentation. Closing or deleting a conversation
 cannot erase a setup, publish a proposal or change live work.

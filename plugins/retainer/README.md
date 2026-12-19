@@ -30,9 +30,15 @@ work.
 
 With a Retainer 3 server, ask Claude to read the Automations guide and find
 the right workspace and existing setup. Claude can prepare reception and Job
-follow-up, or review the impact of pausing or retiring a component. Open
-Claude's returned link in Retainer to make the decision. Your same-member
+follow-up, or review the impact of pausing or retiring a component. When you trust Claude Code to present your automation decisions, opt in when connecting it. A client supporting the latest MCP form protocol can ask you directly; otherwise open the returned link in Retainer. Your same-member
 OAuth connection can recover the saved request in Codex or Retainer Chat.
+
+### Fewer permission prompts
+
+Run `/retainer read-permissions` to see specific read-only MCP tool names you
+can allow using Claude Code's `/permissions` or your user settings. The plugin
+only suggests rules. Review them before allowing them; automation decisions,
+other writes and new-power changes retain their approval prompts.
 
 ## What it adds
 

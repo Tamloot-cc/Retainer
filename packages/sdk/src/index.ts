@@ -797,6 +797,13 @@ export class RetainerClient {
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
   }
+  automationAccessRequests(signal?: AbortSignal) {
+    return this.get<{ items: import('@retainer/shared').AutomationAccessRequest[] }>(
+      '/v1/automations/access-requests',
+      {},
+      signal,
+    );
+  }
   listAutomations({
     signal,
     ...params

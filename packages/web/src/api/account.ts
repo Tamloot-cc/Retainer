@@ -285,6 +285,7 @@ export const account = {
     expectedGeneration?: number;
     recorderSchedule?: true;
     recorderLinkedIn?: true;
+    clientDecisions?: boolean;
   }) =>
     call<{ url: string }>('/account/oauth/consent', {
       method: 'POST',
@@ -296,6 +297,7 @@ export const account = {
         ...(input.expectedGeneration ? { expectedGeneration: input.expectedGeneration } : {}),
         ...(input.recorderSchedule ? { recorderSchedule: true } : {}),
         ...(input.recorderLinkedIn ? { recorderLinkedIn: true } : {}),
+        ...(input.clientDecisions !== undefined ? { clientDecisions: input.clientDecisions } : {}),
       },
     }),
   invitation: (tokenOrId: string) =>

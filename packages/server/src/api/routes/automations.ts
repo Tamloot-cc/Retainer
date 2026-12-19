@@ -11,9 +11,12 @@ import {
 import type { Hono } from 'hono';
 import { requireScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
+import { pendingAccessRequests } from '../../db/automation-access.js';
 import type { Sql } from '../../db/client.js';
+import { inWorkspace } from '../../db/tx.js';
 import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
+import { lockPerson } from '../../memory/profiles.js';
 import { type AutomationAvailability, listAutomations } from '../../reads/automations.js';
 
 export function automationRoutes(
@@ -43,6 +46,24 @@ export function automationRoutes(
       );
     });
   }
+  app.get('/automations/access-requests', requireScope('read'), async (c) => {
+    const caller = c.get('caller');
+    c.header('Cache-Control', 'no-store');
+    if (
+      !caller.userId ||
+      caller.actor.type !== 'user' ||
+      caller.staff ||
+      caller.person?.check.kind !== 'session'
+    )
+      return c.json({ items: [] });
+    const items = await inWorkspace(sql, caller.workspaceId, async (tx) => {
+      await lockPerson(tx, caller);
+      return (await pendingAccessRequests(tx, caller.workspaceId, caller.userId)).map(
+        ({ kind, candidateId, title, path }) => ({ kind, candidateId, title, path }),
+      );
+    });
+    return c.json({ items });
+  });
   if (!service) return;
   app.get('/automations/capabilities', requireScope('read'), async (c) =>
     c.json(await service.capabilities(c.get('caller'), 'rest')),

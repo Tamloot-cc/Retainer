@@ -107,6 +107,7 @@ export type BuildReceipt = {
   revision: string;
   reviewer: Actor;
   keptAt: string;
+  clientStaged?: true;
 };
 const receiptWithoutSavedItem = ({ draftId, action, keptAt }: BuildReceipt) => ({
   draftId,
@@ -521,6 +522,45 @@ export class FeatureBuilds {
     return id;
   }
 
+  /** Materialize a pending Voice for a client decision, without publishing it. */
+  async stageClientAutomationVoice(tx: Tx, caller: Caller, id: string, userId: string) {
+    await lockSeries(tx, id);
+    const draft = await visibleDraft(tx, id, `user:${userId}`, caller);
+    if (
+      draft.expired ||
+      draft.receipt ||
+      draft.preparing_actor.id !== caller.actor.id ||
+      !draft.definition ||
+      !('voice' in draft.definition)
+    )
+      return;
+    const definition = draft.definition;
+    if (
+      definition.actions.some(
+        (action) =>
+          'accountOwner' in action && action.accountOwner && action.accountOwner !== userId,
+      )
+    )
+      return;
+    const saved = await this.customerService().propose(
+      tx,
+      caller,
+      definition,
+      draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
+    );
+    const receipt: BuildReceipt = {
+      draftId: id,
+      action: 'propose',
+      savedId: saved.id,
+      revision: saved.updatedAt,
+      reviewer: caller.actor,
+      keptAt: new Date().toISOString(),
+      clientStaged: true,
+    };
+    await tx`update feature_build_drafts set receipt=${tx.json(receipt)} where id=${draft.series_id}`;
+    return receipt;
+  }
+
   async retireAutomationVoice(
     tx: Tx,
     workspaceId: string,
@@ -533,10 +573,13 @@ export class FeatureBuilds {
       select receipt from feature_build_drafts where workspace_id=${workspaceId} and id=${id}`;
     const receipt = savedReceipt ?? draft?.receipt;
     if (receipt) {
-      if (!cancel)
+      if (!cancel && !receipt.clientStaged)
         throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
-      await tx`update voice_agent_proposals set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())
-        where workspace_id=${workspaceId} and id=${receipt.revision} and published_version_id is null`;
+      const [withdrawn] =
+        await tx`update voice_agent_proposals set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())
+        where workspace_id=${workspaceId} and id=${receipt.revision} and published_version_id is null returning id`;
+      if (!cancel && !withdrawn)
+        throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
     } else if (draft) {
       await tx`update feature_build_drafts set expires_at=clock_timestamp(),definition=null
         where workspace_id=${workspaceId} and id=${id}`;

@@ -8,10 +8,11 @@ import type {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
+import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
+  automationProposalOwner,
   combinedAutomationRequest,
-  combinedProposalOwner,
 } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -422,7 +423,7 @@ export class VoiceAgents {
         ProposalRow[]
       >`select id,definition,proposed_by,base_version_id,published_version_id,
         access_requested_by,account_decisions,expected_impact,proposed_by_staff,
-        ${combinedProposalOwner(tx)} as automation_owner_id
+        ${automationProposalOwner(tx)} as automation_owner_id
         from voice_agent_proposals p where agent_id = ${id} and published_version_id is null and withdrawn_at is null
         order by created_at desc,id desc`;
       const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
@@ -519,7 +520,7 @@ export class VoiceAgents {
     const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id,
           expected_impact, access_requested_by, account_decisions,
-          ${combinedProposalOwner(tx)} as automation_owner_id
+          ${automationProposalOwner(tx)} as automation_owner_id
         from voice_agent_proposals p where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
     return proposal;
   }
@@ -577,6 +578,88 @@ export class VoiceAgents {
       reviewImpact,
       note,
       combinedRequestId: requestId,
+    });
+  }
+
+  /** The opted-in MCP client can present a proposal its member authored, with only that member's accounts. */
+  async clientProposalReview(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    userId: string,
+  ) {
+    const proposal = await this.loadProposal(tx, id, proposalId);
+    if (!proposal || proposal.published_version_id || proposal.proposed_by.id !== caller.actor.id)
+      return;
+    const agent = await loadAgent(tx, id);
+    const definition = proposal.definition;
+    const review = await this.accessFor(tx, caller.workspaceId, definition, id, proposal);
+    if (Object.values(review.contracts.owners).some(({ id }) => id !== userId)) return;
+    const errors = await this.publicationActions(tx, caller, review, agent, proposal, {
+      authoringMember: userId,
+    });
+    if (errors.publish) return;
+    const disclosure = review.disclosure;
+    const message = [
+      `${agent.active_version_id ? 'Apply changes to' : 'Turn on'} ${definition.name}?`,
+      `Instructions: ${definition.instructions}`,
+      `Says first: ${definition.voice.greeting}`,
+      `Outbound calls: ${definition.voice.outboundGreeting ?? 'Disabled'}.`,
+      `Records calls: ${definition.voice.record ? 'Yes' : 'No'}.`,
+      `Matches records by: ${disclosure.match.map(({ text }) => text).join(', ') || 'No fields'}.`,
+      `Can hear: ${disclosure.hear.map(({ text }) => text).join('; ')}.`,
+      `Can change: ${disclosure.change.map(({ text }) => text).join('; ') || 'Nothing'}.`,
+      ...(definition.handOver ? [`Handover: ${definition.handOver}`] : []),
+      ...(definition.knowledge ? [`Knowledge: ${definition.knowledge}`] : []),
+      `Actions: ${definition.actions.map((action) => `${action.name} (${action.kind})`).join(', ') || 'None'}.`,
+      `Accounts: ${
+        Object.values(review.contracts.owners)
+          .map(({ name }) => name)
+          .join(', ') || 'Workspace access'
+      }.`,
+      `Phone lines: ${
+        review.impact?.lines
+          .map(({ number }) => number)
+          .filter(Boolean)
+          .join(', ') || 'None assigned'
+      }.`,
+      `Linked follow-ups: ${review.impact?.bindings.length ?? 0}; outbound plans: ${review.impact?.outboundCount ?? 0}.`,
+      `Each call up to ${definition.voice.maxSeconds} seconds.`,
+    ].join('\n');
+    return {
+      message,
+      access: review.scope,
+      impact: review.impact?.revision ?? null,
+      digest: requestHash([
+        proposal.id,
+        definition,
+        review.scope,
+        review.impact?.revision,
+        review.contracts,
+        message,
+      ]),
+    };
+  }
+
+  /** Publication uses the original authenticated actor and the exact reviewed grant. */
+  publishClientAutomationVoice(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    memberId: string,
+    access: string,
+    impact: string | null,
+    note?: string | null,
+    combinedRequestId?: string,
+  ) {
+    return this.commitPublication(tx, caller, id, proposalId, {
+      authoringMember: memberId,
+      allowAccess: access,
+      reviewImpact: impact ?? undefined,
+      note,
+      combinedRequestId,
     });
   }
 
@@ -994,6 +1077,7 @@ export class VoiceAgents {
     }
     return {
       contracts: { tools: checked.contracts, owners, access },
+      disclosure: checked.disclosure,
       scope,
       use,
       maxSeconds,
@@ -1273,6 +1357,13 @@ export class VoiceAgents {
     }
     await tx`update voice_agent_proposals set access_requested_by=coalesce(access_requested_by,${tx.json(caller.actor)})
       where id=${proposalId}`;
+    await requestAccessNotice(
+      tx,
+      caller.workspaceId,
+      'voice',
+      proposalId,
+      review.missing.filter(({ id }) => id !== caller.userId).map(({ id }) => id),
+    );
     return { status: 'requested' };
   }
 

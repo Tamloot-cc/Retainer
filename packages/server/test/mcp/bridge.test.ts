@@ -31,8 +31,11 @@ function bridgeEnv(env: Record<string, string>) {
   return { PATH: process.env.PATH ?? '', ...env };
 }
 
-async function connect(env: Record<string, string>) {
-  const client = new Client({ name: 'bridge-test', version: '0.0.0' });
+async function connect(env: Record<string, string>, modern = false) {
+  const client = new Client(
+    { name: 'bridge-test', version: '0.0.0' },
+    modern ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined,
+  );
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: NODE_ARGS,
@@ -86,6 +89,62 @@ describe('stdio bridge', () => {
 
     const read = await t.request(`/v1/records/${written.body.id}`, { key: agentKey });
     expect(read.body.createdBy).toMatchObject({ type: 'agent', id: 'inbox' });
+  });
+
+  it('relays modern discovery and requests over stdio', async () => {
+    const client = await connect({ RETAINER_URL: baseUrl, RETAINER_API_KEY: agentKey }, true);
+    expect(client.getDiscoverResult()?.supportedVersions).toContain('2026-07-28');
+    expect((await callTool(client, 'describe_schema')).isError).toBe(false);
+  });
+
+  it('initializes an older protocol on the same bridge after a modern discovery probe', async () => {
+    const child = spawn(process.execPath, NODE_ARGS, {
+      cwd: SERVER_DIR,
+      env: bridgeEnv({ RETAINER_URL: baseUrl, RETAINER_API_KEY: agentKey }),
+    });
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    const replies: Record<string, unknown>[] = [];
+    let stdout = '';
+    const legacy = {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'fallback', version: '1' },
+      },
+    };
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+      let newline = stdout.indexOf('\n');
+      while (newline >= 0) {
+        const reply = JSON.parse(stdout.slice(0, newline));
+        replies.push(reply);
+        stdout = stdout.slice(newline + 1);
+        if (reply.id === 1) child.stdin?.end(`${JSON.stringify(legacy)}\n`);
+        newline = stdout.indexOf('\n');
+      }
+    });
+    child.stdin?.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'server/discover',
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'fallback', version: '1' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      })}\n`,
+    );
+    expect(await exited).toBe(0);
+    expect(replies).toMatchObject([
+      { id: 1, result: { supportedVersions: expect.arrayContaining(['2026-07-28']) } },
+      { id: 2, result: { protocolVersion: '2025-06-18' } },
+    ]);
   });
 
   it('accepts a base URL with a trailing slash or the /mcp path', async () => {

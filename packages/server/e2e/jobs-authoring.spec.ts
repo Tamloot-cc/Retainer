@@ -1242,6 +1242,20 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
 
     const consent = await member.newPage();
+    await consent.goto(`${accounts.url}/app/w/browser-jobs/`);
+    const homeAccess = consent.getByRole('region', { name: 'Account access to allow' });
+    await expect(
+      homeAccess.getByRole('heading', { name: 'Check handoffs every day' }),
+    ).toBeVisible();
+    if (reviewShots) {
+      const original = consent.viewportSize();
+      await homeAccess.screenshot({ path: join(reviewShots, 'home-access-request.png') });
+      await consent.setViewportSize({ width: 390, height: 844 });
+      await homeAccess.screenshot({ path: join(reviewShots, 'home-access-request-mobile.png') });
+      if (original) await consent.setViewportSize(original);
+    }
+    await homeAccess.getByRole('link', { name: 'Review access' }).click();
+    await expect(consent).toHaveURL(decisionPath);
     await consent.goto(`${accounts.url}/app/w/browser-jobs/automations`);
     const approvalQueue = consent
       .getByRole('list', { name: 'Needs attention' })

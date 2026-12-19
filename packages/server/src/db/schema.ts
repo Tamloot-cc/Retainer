@@ -5312,6 +5312,65 @@ export const automationRequests = pgTable(
   ],
 ).enableRLS();
 
+/** The member has explicitly trusted this OAuth client to present automation decisions. */
+export const automationClientApprovals = pgTable(
+  'automation_client_approvals',
+  {
+    workspaceId: workspaceId(),
+    userId: uuid('user_id').notNull(),
+    clientId: text('client_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId, t.clientId] }),
+    foreignKey({
+      name: 'automation_client_approvals_consent_fk',
+      columns: [t.clientId, t.userId, t.workspaceId],
+      foreignColumns: [oauthConsents.clientId, oauthConsents.userId, oauthConsents.referenceId],
+    }).onDelete('cascade'),
+    pgPolicy('automation_client_approvals_read', {
+      for: 'select',
+      to: 'retainer_app',
+      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+    }),
+    // FOR SHARE needs an UPDATE privilege; the runtime may lock a grant but cannot change it.
+    pgPolicy('automation_client_approvals_lock', {
+      for: 'update',
+      to: 'retainer_app',
+      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+      withCheck: sql`false`,
+    }),
+    pgPolicy('automation_client_approvals_control', {
+      to: 'retainer_control',
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+  ],
+).enableRLS();
+
+/** A pending access request is emailed once per exact candidate and owner. */
+export const automationAccessNotices = pgTable(
+  'automation_access_notices',
+  {
+    workspaceId: workspaceId(),
+    candidateId: uuid('candidate_id').notNull(),
+    ownerId: uuid('owner_id').notNull(),
+    kind: text('kind').notNull(),
+    createdAt: createdAt(),
+    queuedAt: timestamptz('queued_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.candidateId, t.ownerId, t.kind] }),
+    check('automation_access_notices_kind_ck', sql`${t.kind} in ('job','voice')`),
+    index('automation_access_notices_due_idx').on(t.createdAt).where(sql`${t.queuedAt} is null`),
+    tenantPolicy('automation_access_notices_workspace', t.workspaceId),
+    pgPolicy('automation_access_notices_control', {
+      for: 'select',
+      to: 'retainer_control',
+      using: sql`true`,
+    }),
+  ],
+).enableRLS();
+
 export const automationRequestSteps = pgTable(
   'automation_request_steps',
   {

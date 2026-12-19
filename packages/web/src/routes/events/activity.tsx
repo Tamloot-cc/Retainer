@@ -39,6 +39,7 @@ import {
 } from '../../ui/index.js';
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
+import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -73,6 +74,7 @@ const RecordSheet = lazy(() =>
 );
 
 export function ActivityPage() {
+  const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace();
   const { search, setSearch } = useView();
   const recordId = search.record;
@@ -166,6 +168,7 @@ export function ActivityPage() {
     <Page layout="fill" title="Home">
       <HomeNavigation current="activity" />
       <HomeScroll>
+        <AccountAccessRequests items={accessRequests.data?.items} />
         <HomeControls>
           <FeedScopeMenu
             filters={filters}

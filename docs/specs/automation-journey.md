@@ -1,7 +1,7 @@
 # A lighter automation journey
 
-**Status** · PR 1 server rules and PR 2 decision flows implemented. Client-side
-decisions and owner notifications remain proposed. Changes
+**Status** · Server rules, shared decision flows, MCP client decisions and
+owner notifications implemented. Changes
 [Simpler automation publishing](automation-publishing.md) and
 [Authoring and managing Automations](automation-authoring.md). Where they
 differ, this spec wins. The journey map it starts from is on the
@@ -149,11 +149,42 @@ card**. It shows:
 | New automation | **Turn on** |
 | Edit with new power | **Apply changes** |
 | Uses the publisher's own account | The same button. The card says "Uses your Gmail account" and the click records consent. |
-| Uses another person's account | **Ask Shiri for access**. Shiri gets **Allow** / **Decline** in Needs attention. Once she allows, the change goes live with no further click. |
+| Uses another person's account | **Ask Shiri for access**. Shiri gets the review link on Home and by email, with **Allow** / **Decline** on the decision card. Once she allows, the change goes live with no further click. |
 
-In Web Chat the card is inline. Every other client gets a link to the same
-card on its own page, `/automations/decide/$requestId`, with nothing else
-on it. With `--remote` the CLI emails that link. Inside a CLI unattended
+In Web Chat the card is inline. On MCP revision 2026-07-28, a client that
+advertises form elicitation can show a server-generated decision directly
+in the conversation. The connection must first be explicitly entrusted to
+present automation approvals on the signed-in person's OAuth consent page.
+The option is off by default and belongs to that exact app, person and
+workspace; reconnect without it or disconnect to remove the delegation.
+The OAuth host is responsible for obtaining the human's answer. The MCP
+protocol does not cryptographically attest a click, so a bearer token or a
+client's claimed capabilities alone never grants approval authority.
+
+After validation, `prepare_automation` or the first ready status read can
+return `input_required`. The client presents an Accept / Decline / Cancel
+form with the scope, limits, account and start summary and the review link.
+A five-minute opaque server challenge binds the connection, original tool
+arguments, request revision and current publication digests. A retried
+request with the exact input response is serialized with concurrent edits
+and decisions. Accept publishes the reviewed candidate, Decline closes the
+pending setup, and Cancel leaves it available on the decision page. The
+receipt retains the OAuth actor. An expired, changed, malformed or revoked
+challenge cannot publish. Clients advertising URL elicitation can open the
+existing decision page for decisions that require browser review; returning
+from that URL never counts as approval. The link stays available for older
+clients, absent capabilities, untrusted connections and scopes the form
+cannot safely present. The latest SDK still serves older protocol revisions.
+
+First or wider access to another member's account, explicit discard,
+admin-only controls, Delete, Stop all and unknown restore-rule choices stay
+on the browser review. Own-account one-offs, shared plans, Voice proposals
+and checked combined phone setups may use a form. The owner’s Home shows
+only their pending account access requests. Email is queued once for the
+exact candidate and owner, using the existing SMTP worker when configured;
+already closed and inaccessible requests are skipped.
+
+With `--remote` the CLI emails that link. Inside a CLI unattended
 window (`retainer elevate --dangerously-skip-permissions`) the agent's own
 decision counts as the click, and the person gets the email the CLI
 already sends for each action.
@@ -179,8 +210,8 @@ in Details. It is no longer a step.
 | | Web Chat | MCP (Claude Code, Codex) | CLI and SDK |
 | --- | --- | --- | --- |
 | No new power | Applied, with "Applied · Undo" in the thread | Applied. The result has `applied: true` and the undo call. | The same, plus the CLI's email in an unattended window |
-| New power | Inline decision card | `needsDecision` with the card's link and its plain summary | The same link. `--remote` emails it. An unattended window decides it. |
-| Another person's account | Access request | Access request | Access request |
+| New power | Inline decision card | Form in a capable and explicitly trusted client; otherwise URL or `needsDecision` link | The same link. `--remote` emails it. An unattended window decides it. |
+| Another person's account | Access request on Home and by email | The owner decides in Retainer | Access request |
 | Undo | A click | One call | One command |
 
 `prepare_automation` and `request_automation_change` return one of
@@ -245,8 +276,8 @@ non-secret reference to the admitting credential for the checker.
   once. Undo restores the earlier version. Neither needs a review.
 - Claude Code over MCP lowers a limit, pauses and resumes a plan, and
   starts 18 jobs within the plan's limits, each with `applied: true`. The
-  same agent adding a WhatsApp send gets `needsDecision` and a link to a
-  page with one button.
+  same agent adding a WhatsApp send gets a client form when the opted-in
+  connection supports it, or `needsDecision` and the review link.
 - Turning on a start rule that an earlier live version had is direct.
   One that reaches a new audience needs a click.
 - Five small edits that together widen the audience need a click on the
@@ -265,3 +296,10 @@ non-secret reference to the admitting credential for the checker.
 - "Continue setup", "Edit with agent" and "Fix with agent" reopen the
   automation's own chat. No new chat is created while it exists.
 - ⌘K and the empty Automations list both start a new automation.
+
+- A modern MCP client negotiates 2026-07-28 and receives a server-generated
+  form only after browser opt-in. Concurrent identical answers publish
+  once, changed arguments and expired or revoked challenges fail, a URL
+  acknowledgement cannot confirm deletion, and old clients keep the link.
+- The requested account owner sees the exact pending decision on Home and
+  receives one email even when requests and delivery workers race.
