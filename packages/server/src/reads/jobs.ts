@@ -307,31 +307,47 @@ export function presentJobVersion(
   };
 }
 
-export async function retryAction(tx: Tx, caller: Caller, row: JobRow): Promise<Allowed> {
+/** An action this item never offers, or whose job is no longer there to check. */
+export const notAvailable = { ok: false as const, code: 'not_available' };
+
+/** Whether the caller can retry each job, by job ID. */
+export async function retryActions(tx: Tx, caller: Caller, rows: readonly JobRow[]) {
+  if (!rows.length) return new Map<string, Allowed>();
   const identity = await jobControlRole(tx, caller, 'write');
-  const controlError = jobControlError(identity, row.principal);
-  if (controlError) return allowed(controlError);
-  const error = jobRetryError(row, row.checked_at, row.open_run);
-  if (error) return allowed(error);
-  try {
-    await checkLiveAuthority(tx, caller.workspaceId, row);
-    return allowed();
-  } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-    return allowed(error);
-  }
+  // Jobs of a plan mostly share their authority, so each distinct one is checked once.
+  const authorities = new Map<string, Promise<Allowed>>();
+  const authorityFor = (row: JobRow) => {
+    const key = JSON.stringify([row.plan_id, row.version_id, row.authority]);
+    const found =
+      authorities.get(key) ??
+      checkLiveAuthority(tx, caller.workspaceId, row).then(
+        () => allowed(),
+        (error: unknown) => {
+          if (!(error instanceof AppError)) throw error;
+          return allowed(error);
+        },
+      );
+    authorities.set(key, found);
+    return found;
+  };
+  return new Map(
+    await Promise.all(
+      rows.map(async (row) => {
+        const error =
+          jobControlError(identity, row.principal) ??
+          jobRetryError(row, row.checked_at, row.open_run);
+        return [row.id, error ? allowed(error) : await authorityFor(row)] as const;
+      }),
+    ),
+  );
 }
 
-export async function planActions(
-  tx: Tx,
-  caller: Caller,
-  plan: { kind: string; status: string; active_version_id: string | null },
-) {
-  const decision = allowed(planControlError(await jobControlRole(tx, caller, 'admin'), plan));
+export function planActions(...args: Parameters<typeof planControlError>) {
+  const decision = allowed(planControlError(...args));
   return { retry: decision, stop: decision };
 }
 
-function presentJob(row: JobRow, retry: Allowed): JobView {
+function presentJob(row: JobRow, actions: ReadonlyMap<string, Allowed>): JobView {
   return {
     id: row.id,
     planId: row.plan_id,
@@ -341,7 +357,7 @@ function presentJob(row: JobRow, retry: Allowed): JobView {
     goal: row.goal,
     focus: ref(row.focus_record_id, row.label),
     state: row.state,
-    actions: { retry },
+    actions: { retry: actions.get(row.id) ?? notAvailable },
     stateReason: row.state_reason,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
@@ -397,7 +413,7 @@ export function jobRows(tx: Tx, caller: Caller) {
       j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
       j.start_at,j.start_zone,j.missed_start_acknowledged_at,${jobStartStatus(tx)} as start_status,
-      j.authority->>'principalUserId' as principal,j.authority,clock_timestamp() as checked_at,exists (select 1 from job_runs run where run.job_id=j.id and run.state in ('leased','retry_due')) as open_run
+      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at,exists (select 1 from job_runs run where run.job_id=j.id and run.state in ('leased','retry_due')) as open_run
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
     where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)}`;
@@ -706,7 +722,7 @@ export class JobReads {
         ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), true),
-        actions: await planActions(tx, caller, plan),
+        actions: planActions(await jobControlRole(tx, caller, 'admin'), plan),
         versions: await Promise.all(
           versions.map(async (version) =>
             presentJobVersion(
@@ -738,12 +754,8 @@ export class JobReads {
         and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
-      return {
-        ...result,
-        items: await Promise.all(
-          result.items.map(async (row) => presentJob(row, await retryAction(tx, caller, row))),
-        ),
-      };
+      const retries = await retryActions(tx, caller, result.items);
+      return { ...result, items: result.items.map((row) => presentJob(row, retries)) };
     });
   }
 
@@ -767,7 +779,7 @@ export class JobReads {
       const { authority } = row;
       const accounts = await jobAccountLabels(tx, caller.workspaceId, authority.accounts ?? []);
       return {
-        ...presentJob(job, await retryAction(tx, caller, job)),
+        ...presentJob(job, await retryActions(tx, caller, [job])),
         completionCriteria: job.completion_criteria,
         access: jobAccess(
           schema,

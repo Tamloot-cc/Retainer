@@ -216,17 +216,29 @@ export function jobControlError(
   if (!identity.admin && principal !== identity.userId) return notFound('job');
 }
 
-export function planControlError(
-  identity: { admin: boolean },
-  plan: { kind: string; status: string; active_version_id: string | null },
-  versionId = plan.active_version_id,
+type ControlledPlan = { kind: string; status: string; active_version_id: string | null };
+
+export const staleVersion = () =>
+  new AppError(409, 'stale_version', 'the plan version has changed');
+
+export function sharedVersionError(
+  plan: ControlledPlan,
+  versionId: string | null,
+  statuses: readonly string[],
 ) {
-  if (!identity.admin) return forbidden('the workspace role cannot make this job control decision');
   if (
     plan.kind !== 'shared' ||
-    !['active', 'paused'].includes(plan.status) ||
+    !statuses.includes(plan.status) ||
     !versionId ||
     plan.active_version_id !== versionId
   )
-    return new AppError(409, 'stale_version', 'the plan version has changed');
+    return staleVersion();
+}
+
+/** A plan whose jobs an admin can control: paused counts, archived and draft do not. */
+export const controllablePlans = ['active', 'paused'] as const;
+
+export function planControlError(identity: { admin: boolean }, plan: ControlledPlan) {
+  if (!identity.admin) return forbidden('the workspace role cannot make this job control decision');
+  return sharedVersionError(plan, plan.active_version_id, controllablePlans);
 }

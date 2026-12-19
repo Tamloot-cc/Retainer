@@ -29,7 +29,7 @@ export type AttentionLine =
       kind: 'jobs';
       reason: JobReason;
       jobs: AttentionJob[];
-      /** How many in all, or null when the list holds only the newest few. */
+      /** How many in all; `jobs` holds only the newest few. */
       total: number;
     }
   | { kind: 'follow_up'; followUp: FollowUp }

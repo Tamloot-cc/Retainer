@@ -82,6 +82,7 @@ import type {
   ContextInput,
   ContextPack,
   CreateViewInput,
+  CustomerDisclosure,
   DecisionResult,
   DeleteImpact,
   DeleteRecordResult,
@@ -169,6 +170,7 @@ import type {
   UpdateViewInput,
   UpsertRecordsResponse,
   ViewCheckResult,
+  VoicePublicationReview,
   WorkspaceBindingsInput,
   WorkspaceFeedInput,
   WorkspaceFeedPage,
@@ -271,9 +273,7 @@ const isFailedChange = (body: unknown) =>
 export type BuildContext = { chatId: string; draftKey: string };
 
 export type FeatureBuildKind = 'dashboard' | 'view' | 'voice_agent';
-export type { CustomerDisclosure, VoicePublicationReview } from '@retainer/shared';
-
-import type { CustomerDisclosure, VoicePublicationReview } from '@retainer/shared';
+export type { CustomerDisclosure, VoicePublicationReview };
 export type VoiceAgentItem = {
   id: string;
   name: string;

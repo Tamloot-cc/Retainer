@@ -137,7 +137,6 @@ const english = {
   accessText: 'It can’t use the account until you allow it.',
   voiceChanges: 'Voice changes to approve',
   others: (n: number): string => (n === 1 ? 'and 1 other' : `and ${n} others`),
-  andMore: 'and others',
   aJob: 'A job',
   isStuck: (many: boolean): string => (many ? 'are stuck' : 'is stuck'),
   stuckText: (many: boolean): string =>
@@ -146,7 +145,7 @@ const english = {
       : 'Two runs failed in a row. Retry once the cause is fixed.',
   retry: 'Retry',
   retrying: 'Retrying…',
-  retryAll: (n: number | null): string => (n ? `Retry all ${n}` : 'Retry all'),
+  retryAll: (n: number): string => `Retry all ${n}`,
   retrySome: (n: number) => `Retry ${n}`,
   retried: (n: number): string =>
     n === 0
@@ -318,7 +317,6 @@ const hebrew: typeof english = {
   accessText: 'היא לא תשתמש בחשבון עד שתאשרו.',
   voiceChanges: 'שינויי קול לאישור',
   others: (n) => (n === 1 ? 'ועוד אחד' : `ועוד ${n}`),
-  andMore: 'ועוד',
   aJob: 'משימה',
   isStuck: (many) => (many ? 'תקועים' : 'תקוע'),
   stuckText: (many) =>
@@ -327,7 +325,7 @@ const hebrew: typeof english = {
       : 'שתי הרצות נכשלו ברצף. אפשר לנסות שוב אחרי תיקון הסיבה.',
   retry: 'ניסיון חוזר',
   retrying: 'מנסה שוב…',
-  retryAll: (n) => (n ? `ניסיון חוזר לכל ${n}` : 'ניסיון חוזר לכולם'),
+  retryAll: (n) => `ניסיון חוזר לכל ${n}`,
   retrySome: (n) => `ניסיון חוזר ל-${n}`,
   retried: (n) =>
     n === 0

@@ -445,39 +445,45 @@ function appointmentTime(at: string | null, timeZone?: string) {
   return `${weekday} ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(date)}`;
 }
 
-function actionDetailText(action: Pick<JobActionView, 'detail' | 'tool'>, timeZone?: string) {
-  const detail = action.detail;
-  const kind = detail?.kind ?? action.tool?.role;
-  switch (kind) {
+const toolPastWords: Record<ToolRole, string> = {
+  email_send: 'Sent an email',
+  calendar_book: 'Booked a calendar entry',
+  // Without its details, an update may have left the time alone.
+  calendar_move: 'Updated a calendar entry',
+  calendar_cancel: 'Cancelled a calendar entry',
+};
+
+function actionDetailText(
+  { detail, tool }: Pick<JobActionView, 'detail' | 'tool'>,
+  timeZone?: string,
+) {
+  if (!detail) return tool?.role ? toolPastWords[tool.role] : undefined;
+  switch (detail.kind) {
     case 'calendar_book': {
-      const start = detail?.kind === kind ? appointmentTime(detail.start, timeZone) : null;
-      return start ? `Booked ${start}` : 'Booked a calendar entry';
+      const start = appointmentTime(detail.start, timeZone);
+      return start ? `Booked ${start}` : toolPastWords.calendar_book;
     }
     case 'calendar_move': {
-      const to = detail?.kind === kind ? appointmentTime(detail.to, timeZone) : null;
-      const from = detail?.kind === kind ? appointmentTime(detail.from, timeZone) : null;
-      if (
-        detail?.kind !== kind ||
-        !detail.to ||
-        (detail.from && Date.parse(detail.from) === Date.parse(detail.to))
-      )
-        return 'Updated a calendar entry';
+      if (!detail.to || (detail.from && Date.parse(detail.from) === Date.parse(detail.to)))
+        return toolPastWords.calendar_move;
+      const from = appointmentTime(detail.from, timeZone);
+      const to = appointmentTime(detail.to, timeZone);
       return to ? `Moved ${from ? `${from} to ` : 'to '}${to}` : 'Moved a calendar entry';
     }
     case 'calendar_cancel': {
-      const start = detail?.kind === kind ? appointmentTime(detail.start, timeZone) : null;
-      return start ? `Cancelled ${start}` : 'Cancelled a calendar entry';
+      const start = appointmentTime(detail.start, timeZone);
+      return start ? `Cancelled ${start}` : toolPastWords.calendar_cancel;
     }
     case 'email_send':
-      return detail?.kind === kind && detail.to.length
+      return detail.to.length
         ? `Emailed ${detail.to.join(', ')}${detail.subject ? ` · ${detail.subject}` : ''}`
-        : 'Sent an email';
+        : toolPastWords.email_send;
     case 'whatsapp':
-      return detail?.kind === kind && detail.to
+      return detail.to
         ? `Sent a WhatsApp message to ${detail.to}${detail.template ? ` · ${detail.template}` : ''}`
         : 'Sent a WhatsApp message';
     case 'call':
-      return detail?.kind === kind && detail.to ? `Called ${detail.to}` : 'Placed a call';
+      return detail.to ? `Called ${detail.to}` : 'Placed a call';
   }
 }
 
@@ -951,6 +957,9 @@ export function inputQuestions(inputSchema: unknown): string[] {
   });
 }
 
+const isCalendarRole = (role: ToolRole | null) =>
+  role === 'calendar_book' || role === 'calendar_move' || role === 'calendar_cancel';
+
 /** How a plan reaches people: one line per way, from its grant. */
 export function messageLines(
   grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages' | 'fence'>,
@@ -965,13 +974,7 @@ export function messageLines(
 ): string[] {
   const only = focus && grant.fence ? fenceWords(grant, focus) : null;
   const lines = grant.tools
-    .filter(
-      ({ effectClass, role }) =>
-        effectClass === 'send' &&
-        role !== 'calendar_book' &&
-        role !== 'calendar_move' &&
-        role !== 'calendar_cancel',
-    )
+    .filter(({ effectClass, role }) => effectClass === 'send' && !isCalendarRole(role))
     .map(({ operation, role, registrationId }) => {
       if (role === 'email_send') return only ? `Emails only ${only}` : 'Sends email from Gmail';
       const label = tools.find(
@@ -1180,13 +1183,7 @@ export function versionRows(
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools
-      .filter(
-        ({ effectClass, role }) =>
-          effectClass !== 'send' &&
-          role !== 'calendar_book' &&
-          role !== 'calendar_move' &&
-          role !== 'calendar_cancel',
-      )
+      .filter(({ effectClass, role }) => effectClass !== 'send' && !isCalendarRole(role))
       .map(
         ({ operation, registrationId }) =>
           tools?.find(

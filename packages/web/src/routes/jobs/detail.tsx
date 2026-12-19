@@ -825,7 +825,6 @@ function ToolStep({
   jobId: string;
   action: JobActionView;
   tools: readonly { operation: string; label: string }[];
-  timeZone?: string;
   refresh: () => Promise<void>;
 }) {
   const call = callText(action);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Allowed, Blocker, ToolRole } from './jobs-api.js';
 
 const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
@@ -330,7 +331,7 @@ export type CustomerDisclosure = {
         registrationId: string | null;
         operation: string;
         label: string;
-        role: import('./jobs-api.js').ToolRole | null;
+        role: ToolRole | null;
       }
     | { kind: 'whatsapp_confirmation'; templateId: string; name: string }
   ))[];
@@ -343,14 +344,11 @@ export type VoicePublicationReview = {
   declinedOwners: string[];
   requested: boolean;
   impactDigest: string | null;
-  actions: Record<
-    'publish' | 'request' | 'allow' | 'decline' | 'review',
-    import('./jobs-api.js').Allowed
-  >;
+  actions: Record<'publish' | 'request' | 'allow' | 'decline' | 'review', Allowed>;
   requestId?: string;
   baseVersionId?: string | null;
   lines: string[];
   followUps: number;
   outbound: number;
-  blocker?: import('./jobs-api.js').Blocker;
+  blocker?: Blocker;
 };

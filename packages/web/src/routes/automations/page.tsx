@@ -421,13 +421,13 @@ function JobNames({
   origin,
 }: {
   jobs: AttentionJob[];
-  total: number | null;
+  total: number;
   origin: AutomationsSearch;
 }) {
   const copy = automationCopy();
   const [first] = jobs;
   if (!first) return <>{copy.someJobs}</>;
-  const others = total === null ? null : total - 1;
+  const others = total - 1;
   return (
     <AutomationLink
       target={first.ref}
@@ -435,7 +435,7 @@ function JobNames({
       className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
     >
       <bdi>{first.label ?? copy.aJob}</bdi>
-      {others ? ` ${copy.others(others)}` : others === null ? ` ${copy.andMore}` : null}
+      {others ? ` ${copy.others(others)}` : null}
     </AutomationLink>
   );
 }
@@ -593,7 +593,7 @@ function AttentionLineRow({
             text={copy.sentText(many)}
             action={
               <AutomationLink target={open()} origin={origin} className={actionClass}>
-                {copy.checkMessage(line.total ?? 0)}
+                {copy.checkMessage(line.total)}
               </AutomationLink>
             }
           />

@@ -90,11 +90,13 @@ import {
 } from '../job-runtime/inbound-calls.js';
 import {
   canEditJobPlan,
+  controllablePlans,
   jobAccess,
   jobControlError,
   jobRetryError,
   jobReviewDigest,
-  planControlError,
+  sharedVersionError,
+  staleVersion,
 } from '../job-runtime/review.js';
 import {
   closeMissedStart,
@@ -303,7 +305,6 @@ const conflict = (code: string, message: string) => new AppError(409, code, mess
 const stopRuleConflict = (recordId: string | null) =>
   new AppError(409, 'job_stop_rule', 'the plan’s stop rule matches this record', { recordId });
 
-const staleVersion = () => conflict('stale_version', 'the plan version has changed');
 const staleEditBase = () =>
   conflict('stale_version', 'the active version changed. Read it before preparing another edit.');
 
@@ -391,12 +392,8 @@ function matchApproval(provided: string | undefined, expected: string) {
 }
 
 function requireSharedVersion(plan: Plan, versionId: string, statuses: readonly Plan['status'][]) {
-  if (
-    plan.kind !== 'shared' ||
-    !statuses.includes(plan.status) ||
-    plan.active_version_id !== versionId
-  )
-    throw staleVersion();
+  const error = sharedVersionError(plan, versionId, statuses);
+  if (error) throw error;
 }
 
 export class Jobs {
@@ -2052,7 +2049,7 @@ export class Jobs {
   private async adminPlan(tx: Tx, caller: Caller, planId: string, expectedVersionId: string) {
     await lockJobConfiguration(tx, caller.workspaceId, true);
     const plan = await this.plan(tx, caller, planId, true);
-    requireSharedVersion(plan, expectedVersionId, ['active', 'paused']);
+    requireSharedVersion(plan, expectedVersionId, controllablePlans);
     await lockPlanRouting(tx, caller.workspaceId, planId);
     return plan;
   }
@@ -3438,8 +3435,7 @@ export class Jobs {
   ): Promise<JobPlanJobsResult> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { workspaceId } = caller;
-      const identity = await this.controlMember(tx, caller, 'admin');
-      const { cli } = identity;
+      const { cli } = await this.controlMember(tx, caller, 'admin');
       const states = control === 'stop' ? [...liveJobStates] : ['stuck'];
       if (control === 'retry') {
         // Authority locks come before the configuration lock, as a single retry takes them.
@@ -3457,9 +3453,7 @@ export class Jobs {
         for (const registration of [...new Set(registrations)].sort())
           await lockExtension(tx, workspaceId, registration, true);
       }
-      const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
-      const controlError = planControlError(identity, plan, expectedVersionId);
-      if (controlError) throw controlError;
+      await this.adminPlan(tx, caller, planId, expectedVersionId);
       await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
         kind: control === 'stop' ? 'Stopped plan jobs' : 'Retried plan jobs',
         urgent: true,

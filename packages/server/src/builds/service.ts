@@ -676,10 +676,15 @@ export class FeatureBuilds {
           caller,
           draft.definition,
           draft.target?.id,
-          undefined,
-          draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
-          journey?.id,
-          draft.expired ? 'build_expired' : target?.stale ? 'build_target_changed' : undefined,
+          {
+            target: draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
+            requestId: journey?.id,
+            unavailable: draft.expired
+              ? 'build_expired'
+              : target?.stale
+                ? 'build_target_changed'
+                : undefined,
+          },
         );
         return {
           ...previewBase,

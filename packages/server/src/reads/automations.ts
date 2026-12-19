@@ -1,5 +1,4 @@
 import type {
-  Allowed,
   AutomationItem,
   AutomationPage,
   AutomationSetupSummary,
@@ -14,6 +13,7 @@ import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { jobControlRole } from '../job-runtime/review.js';
 import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { lockPerson } from '../memory/profiles.js';
@@ -26,9 +26,10 @@ import {
   jobRows,
   jobVisible,
   member,
+  notAvailable,
   planActions,
   planRows,
-  retryAction,
+  retryActions,
 } from './jobs.js';
 
 type Input = z.output<typeof automationListInput>;
@@ -594,25 +595,21 @@ export async function listAutomations(
       const jobs = jobIds.length
         ? await tx<JobRow[]>`${jobRows(tx, caller)} and j.id=any(${jobIds}::uuid[])`
         : [];
-      const retry = new Map<string, Allowed>(
-        await Promise.all(
-          jobs.map(async (job) => [job.id, await retryAction(tx, caller, job)] as const),
-        ),
-      );
-      const denied = { ok: false as const, code: 'not_available' };
+      const retry = await retryActions(tx, caller, jobs);
+      const planIdentity = await jobControlRole(tx, caller, 'admin');
       for (const row of page) {
         if (row.kind === 'setup') continue;
         row.actions =
           row.kind === 'plan'
-            ? await planActions(tx, caller, {
+            ? planActions(planIdentity, {
                 kind: 'shared',
                 status: row.plan_status ?? '',
                 active_version_id: row.active_version_id,
               })
-            : { retry: retry.get(row.id) ?? denied, stop: denied };
+            : { retry: retry.get(row.id) ?? notAvailable, stop: notAvailable };
         row.exceptions = row.exceptions.map((exception) => ({
           ...exception,
-          actions: { retry: retry.get(exception.jobId ?? '') ?? denied },
+          actions: { retry: retry.get(exception.jobId ?? '') ?? notAvailable },
         }));
       }
       return result;
