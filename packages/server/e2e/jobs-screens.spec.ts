@@ -364,7 +364,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       await sql`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,request_hash,
           request,resolved_input,account_binding,status,effect_class,created_by,created_at,finished_at,error_code)
         values(${workspaceId},${jobId},${runId},${`${number}-${index}`},'tool',${action.operation},'fixture','{}',
-          ${sql.json(action.operation === 'google_calendar_create_event' ? { start: '2026-12-20T08:00:00Z', end: '2026-12-20T09:00:00Z', title: 'X-ray' } : {})},
+          ${sql.json(action.operation === 'google_calendar_create_event' ? { start: '2026-12-20T08:00:00Z', end: '2026-12-20T09:00:00Z', title: 'X-ray' } : { to: [`${first.toLowerCase()}@clinic.test`], subject: 'Your visit summary' })},
           ${sql.json({ registrationId: action.operation === 'gmail_send_email' ? GMAIL_REGISTRATION_ID : GOOGLE_CALENDAR_REGISTRATION_ID })},
           ${action.status ?? 'done'},${action.operation === 'gmail_send_email' ? 'send' : 'write'},${sql.json(actor)},
           ${at},${at},${action.error ?? null})`;
@@ -703,12 +703,16 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(status.getByText('Active', { exact: true })).toBeVisible();
 
   // Dana's job: one record's story.
+  await sql`update workspaces set settings=settings || '{"timeZone":"Asia/Jerusalem"}'::jsonb where id=${workspaceId}`;
   await page.goto(`${app}/jobs/${jobs.Dana}`);
   await expect(page.getByRole('heading', { name: 'Dana Levi', level: 1 })).toBeVisible();
   const story = page.getByRole('list', { name: 'Runs' });
   await expect(story.getByText('A reply arrived')).toBeVisible();
   await expect(story.getByText('Started because the record matched')).toBeVisible();
-  await expect(story.getByText(/Booked Sun/)).toBeVisible();
+  await expect(story.getByText('Booked Sun 10:00')).toBeVisible();
+  await expect(
+    story.getByText('Emailed dana@clinic.test · Your visit summary').first(),
+  ).toBeVisible();
   await expect(story.getByRole('heading').first()).toHaveText('Looks again');
   await expect(page.getByText(/^Used 2 of 40 runs and 2 of 10 messages\./)).toBeVisible();
   await expect(story.getByText(/X-ray on Thursday; hygienist still open/)).toBeVisible();

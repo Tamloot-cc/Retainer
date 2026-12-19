@@ -227,6 +227,36 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
   expect(within(group).getByRole('button', { name: 'Retry all 2' })).toBeTruthy();
 });
 
+it('shows exact attention counts even when a reason has no sampled jobs', async () => {
+  const item = {
+    ref: { kind: 'plan' as const, id: 'clinic' },
+    name: 'Pre-treatment follow-up',
+    description: null,
+    recordLabel: null,
+    state: 'active' as const,
+    start: { kind: 'schedule' as const },
+    attention: ['stuck' as const, 'question' as const],
+    attentionCounts: { stuck: 30, question: 5 },
+    activeVersionId: 'clinic-v1',
+    actions: { retry: { ok: true as const }, stop: { ok: true as const } },
+    exceptions: Array.from({ length: 5 }, (_, i) => ({
+      ref: { kind: 'job' as const, id: String(i) },
+      jobId: String(i),
+      recordLabel: `Patient ${i}`,
+      attention: ['stuck' as const],
+    })),
+  };
+  vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+    items: view === 'attention' ? [item] : [],
+    nextCursor: null,
+    unavailable: [],
+  }));
+  show(<AutomationsPage />);
+  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  expect(group.textContent).toContain('30 jobs');
+  expect(group.textContent).toContain('5 jobs have questions for you');
+});
+
 it.each([
   { allowed: false, jobs: 1, bulk: true, label: null },
   { allowed: true, jobs: 2, bulk: false, label: 'Retry 2' },

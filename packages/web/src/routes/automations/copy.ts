@@ -136,7 +136,8 @@ const english = {
   accessToAllow: 'Account access to allow',
   accessText: 'It can’t use the account until you allow it.',
   voiceChanges: 'Voice changes to approve',
-  others: (n: number): string => (n === 1 ? 'and 1 other' : `and ${n} others`),
+  jobCount: (n: number): string => (n === 1 ? '1 job' : `${n} jobs`),
+  including: 'including',
   aJob: 'A job',
   isStuck: (many: boolean): string => (many ? 'are stuck' : 'is stuck'),
   stuckText: (many: boolean): string =>
@@ -153,9 +154,10 @@ const english = {
       : n === 1
         ? '1 is back in line.'
         : `${n} are back in line.`,
-  someJobs: 'Some of its jobs',
-  wasSent: (many: boolean): string => (many ? 'Were the messages to' : 'Was the message to'),
+  wasSent: 'Was the message to',
   sentQuestion: 'sent?',
+  uncertainMessages: (n: number): string =>
+    n === 1 ? 'Was the message sent?' : `Were all ${n} messages sent?`,
   sentText: (many: boolean): string =>
     many
       ? 'The connection dropped while sending. They wait for your answer.'
@@ -316,9 +318,10 @@ const hebrew: typeof english = {
   accessToAllow: 'גישה לחשבון לאישור',
   accessText: 'היא לא תשתמש בחשבון עד שתאשרו.',
   voiceChanges: 'שינויי קול לאישור',
-  others: (n) => (n === 1 ? 'ועוד אחד' : `ועוד ${n}`),
+  jobCount: (n) => (n === 1 ? 'משימה אחת' : `${n} משימות`),
+  including: 'כולל',
   aJob: 'משימה',
-  isStuck: (many) => (many ? 'תקועים' : 'תקוע'),
+  isStuck: (many) => (many ? 'תקועות' : 'תקוע'),
   stuckText: (many) =>
     many
       ? 'שתי הרצות נכשלו ברצף אצל כל אחד. אפשר לנסות שוב אחרי תיקון הסיבה.'
@@ -333,15 +336,15 @@ const hebrew: typeof english = {
       : n === 1
         ? 'אחד חזר לתור.'
         : `${n} חזרו לתור.`,
-  someJobs: 'חלק מהמשימות שלה',
-  wasSent: (many) => (many ? 'האם ההודעות אל' : 'האם ההודעה אל'),
-  sentQuestion: 'נשלחו?',
+  wasSent: 'האם ההודעה אל',
+  sentQuestion: 'נשלחה?',
+  uncertainMessages: (n) => (n === 1 ? 'האם ההודעה נשלחה?' : `האם כל ${n} ההודעות נשלחו?`),
   sentText: (many) =>
     many
       ? 'החיבור נותק בזמן השליחה. הן ממתינות לתשובה שלך.'
       : 'החיבור נותק בזמן השליחה. היא ממתינה לתשובה שלך.',
   checkMessage: (n) => (n > 1 ? `בדיקת ${n} הודעות` : 'בדיקת ההודעה'),
-  hasQuestion: (many) => (many ? 'ממתינים לתשובה שלך' : 'ממתין לתשובה שלך'),
+  hasQuestion: (many) => (many ? 'ממתינות לתשובה שלך' : 'ממתין לתשובה שלך'),
   questionText: 'יש שאלה שממתינה לתשובה שלך.',
   answer: 'מענה',
   missedStart: (many) => (many ? 'החמיצו את מועד ההתחלה' : 'החמיץ את מועד ההתחלה'),

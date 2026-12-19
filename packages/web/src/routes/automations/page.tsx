@@ -414,7 +414,7 @@ function AttentionRow({
   );
 }
 
-/** "Omar Haddad and 11 others": the first record links to its job. */
+/** Show the count even when none of these jobs made the recent exceptions list. */
 function JobNames({
   jobs,
   total,
@@ -426,16 +426,16 @@ function JobNames({
 }) {
   const copy = automationCopy();
   const [first] = jobs;
-  if (!first) return <>{copy.someJobs}</>;
-  const others = total - 1;
+  if (!first) return <>{copy.jobCount(total)}</>;
+  const many = total > 1;
   return (
     <AutomationLink
       target={first.ref}
       origin={origin}
       className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
     >
+      {many ? `${copy.jobCount(total)}, ${copy.including} ` : null}
       <bdi>{first.label ?? copy.aJob}</bdi>
-      {others ? ` ${copy.others(others)}` : null}
     </AutomationLink>
   );
 }
@@ -586,9 +586,13 @@ function AttentionLineRow({
         return (
           <AttentionRow
             title={
-              <>
-                {copy.wasSent(many)} {names} {copy.sentQuestion}
-              </>
+              first && !many ? (
+                <>
+                  {copy.wasSent} {names} {copy.sentQuestion}
+                </>
+              ) : (
+                copy.uncertainMessages(line.total)
+              )
             }
             text={copy.sentText(many)}
             action={

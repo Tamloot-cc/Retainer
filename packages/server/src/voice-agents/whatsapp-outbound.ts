@@ -60,6 +60,12 @@ const envelopeSchema = z.object({
   recordId: z.uuid(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
+const envelopeIdentity = envelopeSchema.omit({ templateName: true });
+
+function sameEnvelope(a: Envelope, b: Envelope): boolean {
+  return requestHash(envelopeIdentity.parse(a)) === requestHash(envelopeIdentity.parse(b));
+}
+
 const snapshotSchema = envelopeSchema.extend({
   eventType: z.uuid(),
   focus: z.uuid().nullable(),
@@ -137,7 +143,7 @@ export class OutboundWhatsApp {
     });
     if (envelope && action.status === 'pending') {
       const prior = envelopeSchema.safeParse(action.resolved_input);
-      if (prior.success && requestHash(prior.data) !== requestHash(envelope))
+      if (prior.success && !sameEnvelope(prior.data, envelope))
         return refuseReservedSend(tx, action, 'whatsapp_recipient_changed');
       if (!prior.success)
         await tx`update job_actions set resolved_input=${tx.json(jsonValue(envelope))} where id=${action.id}`;
@@ -244,12 +250,12 @@ export class OutboundWhatsApp {
       if (typeof current === 'string') return refuse(current);
       if (requestHash(approval) !== requestHash(current.template.content))
         return refuse('whatsapp_template_unavailable');
-      if (requestHash(envelope) !== requestHash(current.envelope))
-        return refuse('whatsapp_recipient_changed');
+      if (!sameEnvelope(envelope, current.envelope)) return refuse('whatsapp_recipient_changed');
       const submitted = await submitJobAction(tx, lease, actionId);
       if (!submitted.dispatchGranted || !submitted.dispatch_nonce) return;
       const snapshot = {
         ...envelope,
+        templateName: current.template.content.name,
         eventType: current.eventType,
         focus: job?.focus_record_id ?? null,
         summary: `The business sent a WhatsApp message.\n${current.summary}`,
