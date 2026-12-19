@@ -1952,6 +1952,21 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
             : { proposalId: proposal.revision, action, digest },
         );
         expect(response.ok, `${test.name} ${action}: ${await response.text()}`).toBe(expected);
+        if (action === 'request' && expected) {
+          const requested = await json<{
+            proposals: { id: string; review: VoicePublicationReview }[];
+          }>(send(path));
+          const current = requested.proposals.find(({ id }) => id === proposal.revision)?.review;
+          expect(current?.actions.request.ok).toBe(false);
+          const repeat = () =>
+            json<{ status: string }>(
+              send(`${path}/access`, { proposalId: proposal.revision, action, digest }),
+            );
+          expect(await Promise.all([repeat(), repeat()])).toEqual([
+            { status: 'requested' },
+            { status: 'requested' },
+          ]);
+        }
       } finally {
         if (test.name === 'read-only owner')
           await setWorkspaceMember(db.owner, {

@@ -974,6 +974,7 @@ export class VoiceAgents {
       ownerDecision?: boolean;
       reviewImpact?: string;
       requestId?: string;
+      repeatRequest?: boolean;
     } = {},
   ) {
     const errors: Partial<Record<PublicationAction, AppError>> = {};
@@ -1041,7 +1042,7 @@ export class VoiceAgents {
           'Confirm access to the private account before publishing.',
         ),
       );
-    if (!otherOwners || proposal?.access_requested_by)
+    if (!otherOwners || (proposal?.access_requested_by && !options.repeatRequest))
       deny(
         'request',
         new AppError(
@@ -1215,7 +1216,10 @@ export class VoiceAgents {
     requireDecision(caller);
     const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
     const review = await this.accessFor(tx, caller.workspaceId, proposal.definition, id, proposal);
-    const errors = await this.publicationActions(tx, caller, review, agent, proposal);
+    // The Ask button is hidden once requested, but a retried mutation is still valid.
+    const errors = await this.publicationActions(tx, caller, review, agent, proposal, {
+      repeatRequest: true,
+    });
     if (errors.request) throw errors.request;
     if (review.missing.some((owner) => owner.id === caller.userId)) {
       if (digest !== review.scope)
