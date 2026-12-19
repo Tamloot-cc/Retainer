@@ -11,6 +11,7 @@ import {
   isNewer,
   memorySection,
   parseMemory,
+  readPermissions,
   register,
   statusLines,
   TOOL,
@@ -391,6 +392,26 @@ describe('/retainer', () => {
       { at: '10:04', text: 'check failed (see crm-check.log)' },
     ]);
     assert.equal(decisions(log, 's1', 2).length, 2);
+  });
+
+  test('suggests exact read permissions without permitting automation decisions or writes', () => {
+    const {
+      permissions: { allow },
+    } = JSON.parse(readPermissions());
+    assert.ok(allow.includes('mcp__plugin_retainer_retainer__get_automation'));
+    assert.ok(allow.includes('mcp__plugin_retainer_retainer__search'));
+    assert.ok(allow.every((rule) => !rule.includes('*')));
+    for (const tool of [
+      'prepare_automation',
+      'request_automation_change',
+      'get_automation_status',
+      'upsert_records',
+      'remember',
+    ])
+      assert.ok(!allow.includes(`mcp__plugin_retainer_retainer__${tool}`));
+    assert.ok(
+      JSON.parse(readPermissions('retainer')).permissions.allow.includes('mcp__retainer__search'),
+    );
   });
 
   test('status says the connection, workspace, memory, check and a newer version', () => {

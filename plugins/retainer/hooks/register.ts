@@ -27,6 +27,64 @@ export const LATEST_MANIFEST =
 export type ServerState =
   'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled' | undefined;
 
+// Explicit names only: get_automation_status can apply a change and must keep its normal permissions.
+const READ_TOOLS = [
+  'describe_schema',
+  'get_guide',
+  'list_workspaces',
+  'list_templates',
+  'get_context',
+  'get_record',
+  'query_records',
+  'aggregate_records',
+  'search',
+  'get_timeline',
+  'list_comments',
+  'list_facts',
+  'get_event_content',
+  'get_calendar',
+  'list_views',
+  'get_view',
+  'list_automations',
+  'get_automation',
+  'get_automation_capabilities',
+  'list_job_plans',
+  'get_job_plan',
+  'get_job_capabilities',
+  'list_jobs',
+  'get_job',
+  'list_job_record_actions',
+  'get_job_reuse_context',
+  'list_job_runs',
+  'list_job_actions',
+  'get_job_preview',
+  'get_job_plan_for_edit',
+  'get_job_draft_status',
+  'list_dashboards',
+  'get_dashboard',
+  'get_voice_agent_capabilities',
+  'get_voice_agent',
+  'get_voice_conversation',
+  'list_extensions',
+  'get_extension',
+  'list_extension_connections',
+  'list_extension_runs',
+  'get_build_status',
+  'get_file',
+  'download_file',
+  'get_change',
+  'list_changes',
+] as const;
+
+export function readPermissions(server = SERVER) {
+  const prefix = `mcp__${server.replaceAll(':', '_')}__`;
+  return JSON.stringify(
+    { permissions: { allow: READ_TOOLS.map((name) => prefix + name) } },
+    null,
+    2,
+  );
+}
+
 /** The neon pink of Retainer's logo (packages/web/public/logo.svg). */
 export const BRAND_PINK = '#ff35bb';
 
@@ -183,6 +241,8 @@ export function statusLines(s: Status): string[] {
     `Connection: ${connectionText(s.state)}`,
   ];
   if (s.workspace) lines.push(`Workspace: ${s.workspace}`);
+  if (s.state === 'connected')
+    lines.push('Fewer prompts: /retainer read-permissions suggests rules for read-only tools.');
   if (s.memory) {
     lines.push(
       `Memory loaded at start: ${s.memory.workspace} workspace facts, ${s.memory.me} private facts`,
@@ -371,7 +431,7 @@ export const register: Register = (on) => {
     await $.command.register({
       name: 'retainer',
       description: 'Open the Retainer pane, or print its status',
-      argumentHint: '[status]',
+      argumentHint: '[status|read-permissions]',
       immediate: true,
     });
     // 0.3.0 pinned the indicator as a status line; nothing else clears it.
@@ -439,8 +499,12 @@ export const register: Register = (on) => {
   on('command.run', { command: 'retainer' }, async ($, e) => {
     const sub = e.args.trim().split(/\s+/)[0] ?? '';
     if (sub === 'status') return { text: statusLines(await gatherStatus($)).join('\n') };
+    if (sub === 'read-permissions')
+      return {
+        text: `Review these exact read-only allow rules and add them using /permissions or merge them into your Claude Code settings.\n\n${readPermissions(serverName)}`,
+      };
     if (sub === '') return { text: await togglePane($) };
-    return { text: 'Usage: /retainer [status]' };
+    return { text: 'Usage: /retainer [status|read-permissions]' };
   });
 
   on('turn.complete', async ($, e, next) => {

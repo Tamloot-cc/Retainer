@@ -123,13 +123,33 @@ export async function recordConsent(
   record: () => Promise<Response>,
   /** LinkedIn sync writes events, so a viewer cannot allow it. */
   linkedIn = false,
+  clientApproval?: { clientId: string; allow: boolean },
 ): Promise<Response> {
   return (await sql.begin(async (tx) => {
     await lockWorkspaceOrganization(tx, workspaceId);
     const access = await workspaceAccess(tx, person, workspaceId);
     if (linkedIn && access.role === 'viewer')
       throw forbidden('Viewers cannot allow LinkedIn message sync.');
-    return record();
+    if (clientApproval?.allow && access.role === 'viewer')
+      throw forbidden('Viewers cannot delegate automation decisions.');
+    const response = await record();
+    if (clientApproval && response.ok) {
+      // Only a successful, signed OAuth consent may change the separate decision grant.
+      const result = (await response.clone().json()) as { url?: string };
+      if (result.url && new URL(result.url).searchParams.has('code')) {
+        if (clientApproval.allow) {
+          const [consent] = await tx<{ scopes: string[] }[]>`select scopes from oauth_consents
+            where reference_id=${workspaceId} and user_id=${person.id} and client_id=${clientApproval.clientId}`;
+          if (!consent?.scopes.includes('write'))
+            throw forbidden('A write-enabled MCP connection is required for client decisions.');
+          await tx`insert into automation_client_approvals(workspace_id,user_id,client_id)
+            values(${workspaceId},${person.id},${clientApproval.clientId}) on conflict do nothing`;
+        } else
+          await tx`delete from automation_client_approvals where workspace_id=${workspaceId}
+            and user_id=${person.id} and client_id=${clientApproval.clientId}`;
+      }
+    }
+    return response;
   })) as Response;
 }
 

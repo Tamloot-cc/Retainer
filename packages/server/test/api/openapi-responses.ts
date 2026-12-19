@@ -6,6 +6,7 @@ import {
   type AttachedEventPage,
   accessItemSchema,
   actorSchema,
+  automationAccessRequest,
   automationChangeReceipt,
   automationDetail,
   automationPage,
@@ -803,6 +804,7 @@ const jobVersion = jobPlanVersionInput.extend({
 });
 const responses = {
   AutomationPage: automationPage,
+  AutomationAccessRequests: z.object({ items: z.array(automationAccessRequest) }),
   AutomationChangeReceipt: automationChangeReceipt,
   AutomationDetail: automationDetail,
   AutomationStatus: automationStatus,

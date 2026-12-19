@@ -43,6 +43,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
+import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
   combinedAutomationRequest,
@@ -68,6 +69,7 @@ import { isRuleRefusal, readAction, reserveActionReplacement } from '../job-runt
 import {
   checkJobAccount,
   checkLiveAuthority,
+  jobAccountEffect,
   liveJobMember,
   lockAuthority,
   lockJobMember,
@@ -1589,8 +1591,7 @@ export class Jobs {
           throw forbidden('The publisher can request access from another account owner.');
         if (version.consent_declined_at)
           throw conflict('job_access_declined', 'The account owner declined access.');
-        await tx`update job_plan_versions set consent_requested_by=coalesce(consent_requested_by,${tx.json(caller.actor)})
-          where workspace_id=${workspace} and id=${version.id}`;
+        await this.requestOwnerConsent(tx, caller, draft, owner);
       } else {
         if (owner !== identity.userId || !version.consent_requested_by)
           throw forbidden('The requested account owner can decline access.');
@@ -1599,6 +1600,13 @@ export class Jobs {
       }
       return { status: action === 'request' ? 'requested' : 'declined' };
     });
+  }
+
+  /** The request and the owner's notice go together: Home and email need both. */
+  private async requestOwnerConsent(tx: Tx, caller: Caller, draft: JobDraftRow, owner: string) {
+    await tx`update job_plan_versions set consent_requested_by=coalesce(consent_requested_by,${tx.json(caller.actor)})
+      where workspace_id=${caller.workspaceId} and id=${draft.version_id}`;
+    await requestAccessNotice(tx, caller.workspaceId, 'job', draft.id, [owner]);
   }
 
   approveVersion(
@@ -1980,6 +1988,151 @@ export class Jobs {
     return credential?.kind === 'member';
   }
 
+  /** Review only the exact pending candidate for the member who authored the request.
+   * The orchestration service admits the opted-in client and holds the grant/configuration locks.
+   */
+  async clientAutomationReview(tx: Tx, caller: Caller, draft: JobDraftRow, userId: string) {
+    const workspace = caller.workspaceId;
+    if (draft.member_id !== userId || jobDraftState(draft) !== 'pending') return;
+    const version = await this.version(tx, workspace, draft.plan_id, draft.version_id);
+    if (
+      version.validation.status !== 'valid' ||
+      !(await this.automationAuthorAvailable(tx, workspace, draft))
+    )
+      return;
+    const plan = await this.plan(tx, caller, draft.plan_id, false, userId);
+    if (
+      plan.active_version_id !== draft.base_version_id ||
+      (await routingReviewStale(tx, workspace, draft, plan.active_version_id)) ||
+      draft.routing_review?.pending === 'discard'
+    )
+      return;
+    const named = version.grant_ceiling.triggerMember;
+    // Another member must review first or wider account access themselves in Retainer.
+    if (named) {
+      if (named.userId !== userId || version.consent_withdrawn_at) return;
+      for (const binding of named.accounts) {
+        if (
+          !(await checkJobAccount(
+            tx,
+            workspace,
+            binding,
+            jobAccountEffect(version.grant_ceiling.tools, binding),
+          ))
+        )
+          return;
+      }
+    }
+    await requireReviewedVoice(tx, workspace, version);
+    if (await this.linkedVoiceBlocker(tx, workspace, version, userId)) return;
+    const rules = await jobPublicationRules(tx, workspace, plan.id, draft);
+    const scope = await jobConsentScope(tx, workspace, version, rules);
+    const schema = await getSchema(tx, workspace);
+    const access = jobAccess(
+      schema,
+      version.grant_ceiling,
+      undefined,
+      await jobExternalAccess(tx, workspace, version.grant_ceiling),
+    ).map(({ text }) => text);
+    const start = draft.start_request_id
+      ? await this.prepare(tx, caller, plan, draftStartInput(draft), {
+          userId,
+          credential: requestHash(['automation', draft.id]),
+        })
+      : undefined;
+    const accounts = start?.accounts ?? named?.accounts ?? [];
+    const labels = await tx<
+      { label: string | null; id: string }[]
+    >`select c.id, coalesce(c.settings->>'gmailAddress',a.identity) as label
+      from extension_connections c left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
+      where c.workspace_id=${workspace} and c.id=any(${accounts.flatMap((account) => (account.connectionId ? [account.connectionId] : []))}::uuid[])`;
+    const accountText = accounts.map(
+      ({ provider, connectionId }) =>
+        `${provider}${connectionId ? ` (${labels.find(({ id }) => id === connectionId)?.label ?? connectionId})` : ' (workspace account)'}`,
+    );
+    const objectName = (id: string) => schema.objectsById.get(id)?.state.labelPlural ?? id;
+    const startRules = rules.rules.map((rule) => {
+      const source = normalizeTrigger(rule);
+      const verb = rule.mode === 'start' ? 'Start' : 'Wake';
+      switch (source.kind) {
+        case 'record_change':
+          return `${verb} when ${objectName(source.objectTypeId)} ${source.operation === 'create' ? 'are created' : 'change'}${source.fieldKey ? ` (${source.fieldKey} becomes ${JSON.stringify(source.enteredValue)})` : ''}${source.filter ? `, matching ${JSON.stringify(source.filter)}` : ''}`;
+        case 'record_event':
+          return `${verb} on ${objectName(source.objectTypeId)} events${source.focus ? ` for ${objectName(source.focus.objectTypeId)}${source.focus.filter ? ` matching ${JSON.stringify(source.focus.filter)}` : ''}` : ''}`;
+        case 'inbound_call':
+          return `${verb} after answered calls for ${objectName(source.focus.objectTypeId)} (Voice ${source.agentId}, line ${source.lineId})`;
+        case 'schedule':
+          return `${verb} on schedule ${source.cron}${source.records ? ` for ${objectName(source.records.objectTypeId)} (${JSON.stringify(source.records)})` : ''}`;
+      }
+      return `${verb}: ${JSON.stringify(source)}`;
+    });
+    const { maxSends, maxRuns, maxDays, runSeconds } = version.limits;
+    const message = [
+      `${start ? 'Start' : plan.active_version_id ? 'Apply changes to' : 'Turn on'} ${version.name}?`,
+      version.goal,
+      ...(version.description && version.description !== version.goal ? [version.description] : []),
+      `Complete when: ${version.completion_criteria}`,
+      `Uses: ${access.join(', ') || 'No external tools'}.`,
+      `Accounts: ${accountText.join(', ') || 'Your workspace access'}.`,
+      `Limits per job: ${maxSends} sends or calls, ${maxRuns} runs, ${maxDays} days, ${runSeconds} seconds per run.`,
+      ...(version.rules?.stopWhen
+        ? [
+            `Stop when ${objectName(version.rules.stopWhen.objectTypeId)} match ${JSON.stringify(version.rules.stopWhen.filter)}.`,
+          ]
+        : []),
+      ...(version.rules?.sendGapHours
+        ? [`Minimum interval between automatic messages: ${version.rules.sendGapHours} hours.`]
+        : []),
+      ...(start
+        ? [
+            `Focus: ${start.focusLabel ?? 'No focus record'}.`,
+            `Input: ${JSON.stringify(start.input)}.`,
+            `Start: ${start.startAt ? `${start.startAt.at} (${start.startAt.timeZone})` : 'Now'}.`,
+          ]
+        : [
+            `Start rules: ${startRules.join('; ') || 'Manual only'}.${scope.zone ? ` Time zone: ${scope.zone}.` : ''}`,
+          ]),
+    ].join('\n');
+    return {
+      message,
+      access: scopedJobDigest(jobReviewDigest(version), scope),
+      digest: requestHash([
+        draft.id,
+        jobReviewDigest(version),
+        scope,
+        plan.active_version_id,
+        accounts,
+        accountText,
+        access,
+        startRules,
+        start && {
+          focus: start.focusRecordId,
+          input: start.input,
+          at: start.startAt,
+          voice: start.voiceVersionId,
+        },
+      ]),
+    };
+  }
+
+  /** Only invoked after the orchestration service verifies a saved client decision. */
+  async publishClientAutomationJob(
+    tx: Tx,
+    caller: Caller,
+    draft: JobDraftRow,
+    access: string,
+    combinedRequestId?: string,
+  ) {
+    if (draft.start_request_id) return this.startAutomationOneOff(tx, caller, draft);
+    await this.publishCandidateInTransaction(
+      tx,
+      caller,
+      { userId: draft.member_id, admin: false },
+      { draftId: draft.id },
+      { allowAccess: access, pendingWork: 'drain', combinedRequestId },
+    );
+  }
+
   /** The saved prepare request authorizes its exact candidate. Validation may
    * finish after the originating turn has ended; recheck the member's role and
    * all executable authority under the configuration lock before applying. */
@@ -2030,7 +2183,7 @@ export class Jobs {
           (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
         )
           throw staleEditBase();
-        await tx`update job_plan_versions set consent_requested_by=${tx.json(caller.actor)} where workspace_id=${caller.workspaceId} and id=${version.id}`;
+        await this.requestOwnerConsent(tx, caller, draft, named.userId);
         await recheckCliDataWrite(tx, caller.workspaceId, cli, 'editor', {
           kind: 'Requested automation access',
           detail: version.name,

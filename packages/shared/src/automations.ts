@@ -77,6 +77,14 @@ const voiceReview = z.object({
 const automationReview = z.discriminatedUnion('kind', [jobReview, voiceReview]);
 export type AutomationReview = z.infer<typeof automationReview>;
 
+export const automationAccessRequest = z.strictObject({
+  kind: z.enum(['job', 'voice']),
+  candidateId: z.uuid(),
+  title: z.string(),
+  path: z.string(),
+});
+export type AutomationAccessRequest = z.infer<typeof automationAccessRequest>;
+
 const callFollowUp = z.object({
   planId: z.uuid(),
   name: z.string().nullable(),

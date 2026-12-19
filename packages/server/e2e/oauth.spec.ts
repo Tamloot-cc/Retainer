@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { personalAccount } from '../test/helpers/microsoft.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
@@ -66,6 +67,22 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   await expect(page.getByText('Add and change records, events and notes')).toBeVisible();
   // Any app can call itself Claude; the page names where Allow really goes.
   await expect(page.getByText(/sends you back to claude\.ai/)).toBeVisible();
+  const clientDecisions = page.getByRole('checkbox', {
+    name: 'Let this app ask you to approve automations',
+  });
+  await expect(clientDecisions).not.toBeChecked();
+  await clientDecisions.check();
+  const shots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
+  if (shots) {
+    const original = page.viewportSize();
+    await page.screenshot({ path: join(shots, 'oauth-client-decisions.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: join(shots, 'oauth-client-decisions-mobile.png'),
+      fullPage: true,
+    });
+    if (original) await page.setViewportSize(original);
+  }
   await page.getByRole('button', { name: 'Allow' }).click();
 
   await expect(page).toHaveURL(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?/);
@@ -99,6 +116,9 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   const [workspace] = await a.owner<{ name: string }[]>`
     select w.name from oauth_consents c join workspaces w on w.id = c.reference_id`;
   expect(workspace?.name).toBe('Dana Support');
+  expect(await a.owner`select client_id from automation_client_approvals`).toEqual([
+    { client_id: CLAUDE_CLIENT_ID },
+  ]);
 
   // Your account lists it; disconnecting ends its access.
   await page.goto(`${a.url}/app/account`);
@@ -108,6 +128,7 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('No connected apps')).toBeVisible();
   expect((await mcp(access_token)).status).toBe(401);
+  expect(await a.owner`select client_id from automation_client_approvals`).toHaveLength(0);
 });
 
 test('a failed Google sign-in comes back to the connection, not the home page', async ({

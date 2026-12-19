@@ -121,6 +121,7 @@ export async function consent(
     expectedGeneration?: number;
     recorderSchedule?: true;
     recorderLinkedIn?: true;
+    clientDecisions?: boolean;
   },
 ): Promise<Response> {
   return accounts.request(`${ORIGIN}/account/oauth/consent`, {
@@ -139,6 +140,7 @@ export async function consent(
       ...(input.expectedGeneration ? { expectedGeneration: input.expectedGeneration } : {}),
       ...(input.recorderSchedule ? { recorderSchedule: true } : {}),
       ...(input.recorderLinkedIn ? { recorderLinkedIn: true } : {}),
+      ...(input.clientDecisions !== undefined ? { clientDecisions: input.clientDecisions } : {}),
     }),
   });
 }
@@ -164,6 +166,7 @@ export async function connect(
     redirectUri?: string;
     recorderSchedule?: true;
     recorderLinkedIn?: true;
+    clientDecisions?: boolean;
     /** The MCP address the app connects to; the base `/mcp` by default. */
     resource?: string;
   },

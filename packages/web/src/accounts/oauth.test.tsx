@@ -49,6 +49,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.history.replaceState({}, '', '/app/');
 });
+it('requires an explicit opt-in before a write-enabled MCP connection can present decisions', async () => {
+  const approve = vi
+    .spyOn(api, 'oauthConsent')
+    .mockRejectedValue(new Error('Test stops before redirect'));
+  mount('/mcp');
+  await userEvent.click(await screen.findByRole('radio', { name: /Sales/ }));
+  const choice = screen.getByRole('checkbox', {
+    name: 'Let this app ask you to approve automations',
+  });
+  expect((choice as HTMLInputElement).checked).toBe(false);
+  await userEvent.click(choice);
+  await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
+  expect(approve).toHaveBeenCalledWith(
+    expect.objectContaining({ workspaceId: 'workspace', clientDecisions: true }),
+  );
+});
+
 describe('reviewed workspace app consent', () => {
   it('shows only admin workspaces and the approved actor, then binds approval to the installation generation', async () => {
     const options = vi.spyOn(api, 'oauthInstallations').mockResolvedValue({

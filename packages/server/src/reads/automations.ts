@@ -91,7 +91,7 @@ export async function listAutomations(
       const canReviewVoice = tx`${canPublishVoice} and (
         ${caller.scopes.includes('admin')} or proposal.proposed_by->>'id'=${caller.actor.id}
         or exists (select 1 from automation_requests a where a.workspace_id=proposal.workspace_id
-          and ${openCombinedSetup(tx)} and a.owner_id=${setupOwner(caller)}
+          and a.journey and a.cancelled_at is null and a.owner_id=${setupOwner(caller)}
           and a.voice_receipt->>'revision'=proposal.id::text)
         or (proposal.access_requested_by is not null and proposal.account_decisions->${caller.userId ?? ''}::text is null
           and proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)))

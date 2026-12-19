@@ -30,10 +30,10 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
 export const openCombinedSetup = (tx: Tx) =>
   tx`a.journey and a.job_setup->>'combined'='true' and a.cancelled_at is null`;
 
-/** Who owns the combined setup that staged a Voice proposal, aliased as p. */
-export const combinedProposalOwner = (tx: Tx) => tx`(
+/** Who owns the journey request that staged a Voice proposal, aliased as p. */
+export const automationProposalOwner = (tx: Tx) => tx`(
   select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id
-    and ${openCombinedSetup(tx)} and a.voice_receipt->>'revision'=p.id::text limit 1)`;
+    and a.journey and a.cancelled_at is null and a.voice_receipt->>'revision'=p.id::text limit 1)`;
 
 /** A combined publication can only go live through its own decision. */
 export async function combinedAutomationRequest(

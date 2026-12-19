@@ -59,6 +59,7 @@ import {
 import {
   AuthContext,
   api,
+  canMutate,
   openWorkspace,
   resetSessionTransport,
   useAuth,
@@ -68,6 +69,7 @@ import { UpdatingBanner } from './api/maintenance.js';
 import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
+import { accessRequestsQuery } from './routes/automations/access-requests.js';
 import { validateAutomationsSearch } from './routes/automations/search.js';
 import { CommandPalette } from './routes/command.js';
 import {
@@ -181,9 +183,16 @@ function Layout() {
     queryFn: ({ signal }) => api.schemaChanges({ status: 'proposed', limit: 50, signal }),
     staleTime: 60_000,
   });
+  const accessRequests = useQuery(
+    accessRequestsQuery(
+      session.workspace.id,
+      !settingUp && !!accountState && !accountState.staff && canMutate(session),
+    ),
+  );
   const reviewCount =
     Object.values(inbox.data?.totals ?? {}).reduce((sum, count) => sum + count, 0) +
-    (proposals.data?.total ?? 0);
+    (proposals.data?.total ?? 0) +
+    (accessRequests.data?.items.length ?? 0);
   useEffect(() => {
     const refreshed = (event: Event) => {
       const schema = (event as CustomEvent<import('@retainer/shared').SchemaDescription>).detail;
@@ -348,7 +357,9 @@ function Layout() {
             <HomeReviewContext.Provider
               value={{
                 count: reviewCount,
-                loading: !settingUp && (inbox.isPending || proposals.isPending),
+                loading:
+                  !settingUp &&
+                  (inbox.isPending || proposals.isPending || accessRequests.isLoading),
               }}
             >
               <Outlet />

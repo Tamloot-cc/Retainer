@@ -803,11 +803,12 @@ export function createAccountsApp(deps: AccountsDeps) {
         expectedGeneration: z.number().int().positive().optional(),
         recorderSchedule: z.literal(true).optional(),
         recorderLinkedIn: z.literal(true).optional(),
+        clientDecisions: z.boolean().optional(),
       }),
     );
     const cli = cliConsent(body.oauth_query, deps.publicOrigin);
     const recorder = recorderConsent(new URLSearchParams(body.oauth_query), deps.publicOrigin);
-    if (cli || recorder || deps.hostedOnboarding)
+    if (cli || recorder || deps.hostedOnboarding || body.clientDecisions !== undefined)
       await requireCurrentAuthorization(deps.auth, body.oauth_query);
     const { accept, workspaceId } = body;
     if (accept && !workspaceId && !cli) {
@@ -892,8 +893,19 @@ export function createAccountsApp(deps: AccountsDeps) {
         "This connection's address is for a different workspace.",
       );
     }
-    return connections.recordConsent(sql, c.get('person'), workspaceId, () =>
-      deps.auth.forWorkspace(request, workspaceId),
+    const query = new URLSearchParams(body.oauth_query);
+    const scopes = query.get('scope')?.split(' ') ?? AGENT_OAUTH_SCOPES;
+    if (body.clientDecisions && (!clientId || !scopes.includes('write')))
+      throw forbidden('A write-enabled MCP connection is required for client decisions.');
+    return connections.recordConsent(
+      sql,
+      c.get('person'),
+      workspaceId,
+      () => deps.auth.forWorkspace(request, workspaceId),
+      false,
+      clientId && body.clientDecisions !== undefined
+        ? { clientId, allow: body.clientDecisions }
+        : undefined,
     );
   });
 

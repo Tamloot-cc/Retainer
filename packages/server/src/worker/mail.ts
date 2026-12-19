@@ -3,9 +3,13 @@ import type { Config } from '../config.js';
 import type { Sql } from '../db/client.js';
 import type { Mail } from '../db/mail.js';
 import { log } from '../log.js';
+import { prepareAutomationAccessMail } from './automation-access-mail.js';
 import { prepareNotices } from './notices.js';
 
-type Settings = Pick<Config, 'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM'>;
+type Settings = Pick<
+  Config,
+  'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM' | 'RETAINER_PUBLIC_ORIGIN' | 'PORT'
+>;
 
 /** The scheduled run that sends queued CLI mail. On AWS, EventBridge invokes the control function with it. */
 export const MAIL_TASK = 'deliver-cli-mail';
@@ -49,6 +53,7 @@ export async function deliverMailBySmtp(sql: Sql, settings: Settings, until: num
       sql,
       (mail) => sendMail(smtp, settings.RETAINER_MAIL_FROM, mail),
       until,
+      settings.RETAINER_PUBLIC_ORIGIN ?? `http://localhost:${settings.PORT}`,
     );
   } finally {
     smtp.close();
@@ -93,7 +98,18 @@ export function formatMail(mail: Mail) {
 }
 
 /** Claim one message at a time. A crashed worker leaves it due again after the lease. */
-export async function deliverMail(sql: Sql, send: (mail: Mail) => Promise<void>, until: number) {
+export async function deliverMail(
+  sql: Sql,
+  send: (mail: Mail) => Promise<void>,
+  until: number,
+  origin?: string,
+) {
+  if (origin)
+    await prepareAutomationAccessMail(
+      sql,
+      origin,
+      Date.now() + Math.max(0, (until - Date.now()) / 4),
+    );
   await prepareNotices(sql, Date.now() + Math.max(0, (until - Date.now()) / 2));
   let sent = 0;
   while (Date.now() < until) {

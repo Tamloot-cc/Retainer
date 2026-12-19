@@ -1,5 +1,6 @@
-import type { McpServer } from '@modelcontextprotocol/server';
+import { inputRequired, type McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import {
+  type AutomationStatus,
   automationChangeInput,
   automationDetailInput,
   automationPrepareInput,
@@ -11,6 +12,8 @@ import { missingScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
+import { AppError } from '../../errors.js';
+import { requestHash } from '../../idempotency.js';
 import { run } from '../shared.js';
 
 export function registerAutomationTools(
@@ -19,6 +22,98 @@ export function registerAutomationTools(
   caller: Caller,
   surface: BuildSurface,
 ) {
+  // Input responses are protocol metadata, never a model-callable tool argument.
+  const answerSchema = z.strictObject({
+    action: z.enum(['accept', 'decline', 'cancel']),
+    content: z.strictObject({}).optional(),
+  });
+  async function decision(
+    name: string,
+    input: unknown,
+    ctx: ServerContext,
+    work: () => Promise<AutomationStatus>,
+    scope: 'read' | 'write' = 'write',
+  ) {
+    const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+    const capabilities = envelope?.['io.modelcontextprotocol/clientCapabilities'] as
+      | { elicitation?: { form?: object; url?: object } }
+      | undefined;
+    const elicit = capabilities?.elicitation;
+    const modern =
+      surface === 'mcp' &&
+      caller.person?.check.kind === 'oauth' &&
+      !missingScope(caller, 'write') &&
+      envelope?.['io.modelcontextprotocol/protocolVersion'] === '2026-07-28';
+    const supportsForm =
+      modern && !!elicit && (elicit.form !== undefined || Object.keys(elicit).length === 0);
+    const supportsUrl = modern && elicit?.url !== undefined;
+    const state = ctx.mcpReq.requestState();
+    const responses = ctx.mcpReq.inputResponses;
+    const digest = requestHash([name, input]);
+    // URL-mode acceptance only means the host opened the decision page. Check
+    // the saved status; it never grants any publication authority.
+    if (
+      state === undefined &&
+      supportsUrl &&
+      Object.keys(responses ?? {}).length === 1 &&
+      answerSchema.safeParse(responses?.review).success
+    ) {
+      return run(caller, scope, async () =>
+        service.status(caller, surface, (await work()).requestId),
+      );
+    }
+    if (state !== undefined || responses) {
+      return run(caller, 'write', async () => {
+        const key = z.uuid().safeParse(state);
+        const parsed = answerSchema.safeParse(responses?.decision);
+        if (
+          !supportsForm ||
+          !key.success ||
+          !parsed.success ||
+          Object.keys(responses ?? {}).length !== 1
+        )
+          throw new AppError(
+            422,
+            'invalid_automation_decision',
+            'Open the automation decision in Retainer.',
+          );
+        return service.answerClientDecision(caller, key.data, digest, parsed.data.action);
+      });
+    }
+    if (!supportsForm && !supportsUrl) return run(caller, scope, work);
+    const held: { prepared?: Awaited<ReturnType<Automations['offerClientDecision']>> } = {};
+    const result = await run(caller, scope, async () => {
+      const status = await work();
+      held.prepared = supportsForm
+        ? await service.offerClientDecision(caller, status, digest)
+        : { status };
+      return held.prepared.status;
+    });
+    const { prepared } = held;
+    if (result.isError || !prepared) return result;
+    if (!prepared.offer) {
+      const url = prepared.status.needsDecision?.url;
+      if (supportsUrl && url)
+        return inputRequired({
+          inputRequests: {
+            review: inputRequired.elicitUrl({
+              message: 'Open Retainer to make this automation decision.',
+              url,
+            }),
+          },
+        });
+      return result;
+    }
+    return inputRequired({
+      requestState: prepared.offer.key,
+      inputRequests: {
+        decision: inputRequired.elicit({
+          message: prepared.offer.message,
+          requestedSchema: { type: 'object', properties: {} },
+        }),
+      },
+    });
+  }
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   server.registerTool(
     'get_automation',
@@ -54,7 +149,14 @@ export function registerAutomationTools(
         openWorldHint: false,
       },
     },
-    ({ requestId }) => run(caller, 'read', () => service.status(caller, surface, requestId)),
+    (input, ctx) =>
+      decision(
+        'get_automation_status',
+        input,
+        ctx,
+        () => service.status(caller, surface, input.requestId),
+        'read',
+      ),
   );
   if (surface === 'mcp' && missingScope(caller, 'write')) return;
   const prepare = {
@@ -68,11 +170,14 @@ export function registerAutomationTools(
     'prepare_automation',
     {
       description:
-        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. For a new phone agent with after-call work on your own accounts, include followUp: a complete shared Job candidate without triggers, alongside the Voice definition. Retainer reserves the line and checks the Job before a single decision turns both on. If you need a separate account owner’s consent or outbound setup, use jobSetup to continue after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. The checker applies no-new-power edits and resumes an automation paused for failures after a checked fix; it turns on new record-only plans, and starts owned one-offs without sends or calls. You can leave a checking request to finish on its own. Read status to report the actual result and Undo. New power, including new send or call access, requires a person’s decision; only an account owner can grant new use of their account. Include a short note explaining the change.',
+        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. For a new phone agent with after-call work on your own accounts, include followUp: a complete shared Job candidate without triggers, alongside the Voice definition. Retainer reserves the line and checks the Job before a single decision turns both on. If you need a separate account owner’s consent or outbound setup, use jobSetup to continue after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. The checker applies no-new-power edits and resumes an automation paused for failures after a checked fix; it turns on new record-only plans, and starts owned one-offs without sends or calls. You can leave a checking request to finish on its own. Read status once checked to report the actual result and Undo. A supported, member-authorized MCP client may present a decision form. Otherwise relay the decision link. New power, including new send or call access, requires a person’s decision; only an account owner can grant new use of their account. Include a short note explaining the change.',
       inputSchema: z.strictObject({ request: automationPrepareInput }),
       annotations: prepare,
     },
-    ({ request }) => run(caller, 'write', () => service.prepare(caller, surface, request)),
+    (input, ctx) =>
+      decision('prepare_automation', input, ctx, () =>
+        service.prepare(caller, surface, input.request),
+      ),
   );
   server.registerTool(
     'request_automation_change',
@@ -82,7 +187,10 @@ export function registerAutomationTools(
       inputSchema: automationChangeInput,
       annotations: prepare,
     },
-    (input) => run(caller, 'write', () => service.requestChange(caller, surface, input)),
+    (input, ctx) =>
+      decision('request_automation_change', input, ctx, () =>
+        service.requestChange(caller, surface, input),
+      ),
   );
   server.registerTool(
     'undo_automation_change',

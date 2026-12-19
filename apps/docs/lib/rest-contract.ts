@@ -1394,6 +1394,18 @@ endpoint({
 endpoint({
   tag: 'Jobs',
   method: 'get',
+  path: '/v1/automations/access-requests',
+  operationId: 'automation-access-requests',
+  summary: 'List account access requests for the signed-in owner',
+  security: jobBrowserSecurity,
+  access: 'read',
+  description:
+    'Returns still-pending decisions that explicitly request the current member’s account. Includes the exact review path for each request.',
+  response: { schema: ref('AutomationAccessRequests') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
   path: '/v1/automations/capabilities',
   operationId: 'get-automation-capabilities',
   summary: 'Read authoring capabilities',

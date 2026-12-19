@@ -46,6 +46,7 @@ import {
 } from '../../src/operator/customer-numbers.js';
 import { VERSION } from '../../src/version.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
+import { deliverMail } from '../../src/worker/mail.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -2507,6 +2508,513 @@ it('starts eighteen approved record actions, pauses and resumes through MCP, and
   }
 });
 
+it('uses the latest MCP discovery and asks a connected member before publishing its exact candidate', async () => {
+  const f = await fixture();
+  const { access_token: token } = await connect(f.app.accounts, {
+    cookie: f.admin.cookie,
+    workspaceId: f.workspace.id,
+    scope: 'read write',
+    clientDecisions: true,
+  });
+  expect(
+    await db.owner`select user_id from automation_client_approvals where workspace_id=${f.workspace.id}`,
+  ).toEqual([{ user_id: f.admin.userId }]);
+  const client = new Client(
+    { name: 'headless-form-fixture', version: '1.0.0' },
+    {
+      versionNegotiation: { mode: { pin: '2026-07-28' } },
+      capabilities: { elicitation: { form: {} } },
+    },
+  );
+  const prepare = async () => {
+    const result = await callTool<AutomationStatus>(client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: { kind: 'shared', version: reviewedVersion },
+      },
+    });
+    expect(result.isError, JSON.stringify(result.body)).toBe(false);
+    const draft = stepDraft(result.body);
+    await validate(f, draft);
+    return { ...result.body, draft };
+  };
+  let questions = 0;
+  let pending: Awaited<ReturnType<typeof prepare>>;
+  client.setRequestHandler('elicitation/create', async (request) => {
+    questions++;
+    expect(request.params.message).toContain('Turn on Job authoring candidate?');
+    expect(request.params.message).toContain('Limits per job');
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${pending.draft.planId}`,
+    ).toEqual([{ active_version_id: null }]);
+    return { action: 'accept', content: {} };
+  });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+      fetch: (url, init) => Promise.resolve(f.app.api.request(url.toString(), init)),
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+    }),
+  );
+  try {
+    expect(client.getDiscoverResult()?.supportedVersions).toContain('2026-07-28');
+    pending = await prepare();
+    const applied = await callTool<AutomationStatus>(client, 'get_automation_status', {
+      requestId: pending.requestId,
+    });
+    expect(applied.isError, JSON.stringify(applied.body)).toBe(false);
+    expect(applied.body.applied).toBe(true);
+    expect(questions).toBe(1);
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${pending.draft.planId}`,
+    ).toEqual([{ active_version_id: pending.draft.versionId }]);
+    expect(
+      await db.owner`select approved_by->>'type' as actor from job_plan_versions where id=${pending.draft.versionId}`,
+    ).toEqual([{ actor: 'agent' }]);
+  } finally {
+    await client.close();
+  }
+});
+
+it('keeps a cancelled Voice form available in the browser and publishes a combined phone setup through the exact client form', async () => {
+  const f = await fixture();
+  const { access_token: token } = await connect(f.app.accounts, {
+    cookie: f.named.cookie,
+    workspaceId: f.workspace.id,
+    scope: 'read write',
+    clientDecisions: true,
+  });
+  const client = new Client(
+    { name: 'phone-form-fixture', version: '1.0.0' },
+    {
+      versionNegotiation: { mode: { pin: '2026-07-28' } },
+      capabilities: { elicitation: { form: {} } },
+    },
+  );
+  const [event] = await db.owner<
+    { id: string }[]
+  >`select universal_id as id from object_types where workspace_id=${f.workspace.id} and name_singular='conversation'`;
+  if (!event) throw new Error('Missing event');
+  const definition = {
+    name: 'Reception',
+    language: 'English',
+    instructions: 'Answer calls for the clinic.',
+    event: event.id,
+    voice: {
+      greeting: 'Hello, how can I help?',
+      outboundGreeting: 'Hello from the clinic.',
+      style: '',
+    },
+  };
+  let answer: 'cancel' | 'accept' = 'cancel';
+  const questions: string[] = [];
+  client.setRequestHandler('elicitation/create', async ({ params }) => {
+    questions.push(params.message);
+    return { action: answer, ...(answer === 'accept' && { content: {} }) };
+  });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+      fetch: (url, init) => Promise.resolve(f.app.api.request(url.toString(), init)),
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+    }),
+  );
+  try {
+    const first = await callTool<AutomationStatus>(client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: { kind: 'voice_agent', definition },
+      },
+    });
+    expect(first.isError, JSON.stringify(first.body)).toBe(false);
+    expect(first.body.needsDecision).toBeTruthy();
+    const voiceStep = first.body.steps[0];
+    if (!voiceStep?.ref || !voiceStep.proposalId) throw new Error('Missing proposed Voice');
+    const browserReview = await json<{
+      proposals: { id: string; review: VoicePublicationReview }[];
+    }>(f.browser(`/v1/voice-agents/${voiceStep.ref.id}`, undefined, f.named.cookie));
+    expect(
+      browserReview.proposals.find(({ id }) => id === voiceStep.proposalId)?.review.actions.publish
+        .ok,
+    ).toBe(true);
+    const revised = await callTool<AutomationStatus>(client, 'prepare_automation', {
+      request: {
+        intent: 'continue',
+        requestId: first.body.requestId,
+        expectedRevision: first.body.revision,
+        step: 'voice_agent',
+        candidate: {
+          kind: 'voice_agent',
+          definition: {
+            ...definition,
+            voice: { ...definition.voice, greeting: 'Welcome to reception.' },
+          },
+        },
+        idempotencyKey: randomUUID(),
+      },
+    });
+    expect(revised.isError, JSON.stringify(revised.body)).toBe(false);
+    expect(revised.body.needsDecision).toBeTruthy();
+    expect(questions[1]).toContain('Welcome to reception.');
+    expect(questions[1]).toContain('Records calls: Yes');
+    expect(
+      await db.owner`select withdrawn_at is not null as withdrawn from voice_agent_proposals where id=${voiceStep.proposalId}`,
+    ).toEqual([{ withdrawn: true }]);
+    answer = 'accept';
+    const turnedOn = await callTool<AutomationStatus>(client, 'get_automation_status', {
+      requestId: first.body.requestId,
+    });
+    expect(turnedOn.body.applied, JSON.stringify(turnedOn.body)).toBe(true);
+    expect(questions).toHaveLength(3);
+    const together = await callTool<AutomationStatus>(client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'voice_agent',
+          definition: { ...definition, name: 'Joint reception' },
+          followUp: {
+            kind: 'shared',
+            version: {
+              ...version,
+              grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.named.userId } },
+            },
+          },
+        },
+      },
+    });
+    expect(together.isError, JSON.stringify(together.body)).toBe(false);
+    expect(questions).toHaveLength(3);
+    const draft = stepDraft(together.body);
+    await validate(f, draft);
+    const voice = together.body.steps.find(({ kind }) => kind === 'voice_agent');
+    if (!voice?.ref || !voice.proposalId) throw new Error('Missing joint Voice');
+    await assignCustomerNumber(db.owner, {
+      number: '+12025550876',
+      providerId: `PN${randomUUID().replaceAll('-', '')}`,
+      workspace: f.workspace.id,
+      agent: voice.ref.id,
+      confirmWorkspace: f.workspace.id,
+    });
+    const applied = await callTool<AutomationStatus>(client, 'get_automation_status', {
+      requestId: together.body.requestId,
+    });
+    expect(applied.isError, JSON.stringify(applied.body)).toBe(false);
+    expect(applied.body.applied, JSON.stringify(applied.body)).toBe(true);
+    expect(questions).toHaveLength(4);
+    expect(questions[3]).toContain('Joint reception');
+    expect(questions[3]).toContain(version.name);
+    expect(
+      await db.owner`select active_version_id from voice_agents where id=${voice.ref.id}`,
+    ).toEqual([{ active_version_id: voice.proposalId }]);
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: draft.versionId }]);
+    expect(await db.owner`select status from job_triggers where plan_id=${draft.planId}`).toEqual([
+      { status: 'enabled' },
+    ]);
+    const [line] = await db.owner<
+      { number_id: string }[]
+    >`select number_id from voice_agent_lines where agent_id=${voice.ref.id}`;
+    if (!line) throw new Error('Missing assigned number');
+    const single = await callTool<AutomationStatus>(client, 'prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: {
+          kind: 'one_off',
+          input: {},
+          focusRecordId: f.record,
+          version: {
+            ...version,
+            limits: { ...version.limits, maxSends: 1 },
+            grantCeiling: {
+              ...version.grantCeiling,
+              calls: {
+                agentId: voice.ref.id,
+                numberId: line.number_id,
+                voiceVersionId: voice.proposalId,
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(single.isError, JSON.stringify(single.body)).toBe(false);
+    const singleDraft = stepDraft(single.body);
+    await validate(f, singleDraft);
+    const started = await callTool<AutomationStatus>(client, 'get_automation_status', {
+      requestId: single.body.requestId,
+    });
+    expect(started.isError, JSON.stringify(started.body)).toBe(false);
+    expect(started.body.applied).toBe(true);
+    expect(questions).toHaveLength(5);
+    expect(await db.owner`select state from jobs where plan_id=${singleDraft.planId}`).toHaveLength(
+      1,
+    );
+  } finally {
+    await client.close();
+  }
+});
+
+it('binds an MCP form answer to the exact request and connection and applies concurrent replays once', async () => {
+  const f = await fixture();
+  const { access_token: token } = await connect(f.app.accounts, {
+    cookie: f.admin.cookie,
+    workspaceId: f.workspace.id,
+    scope: 'read write',
+    clientDecisions: true,
+  });
+  const other = await oauth(f, f.admin.cookie, true);
+  const post = async (
+    name: string,
+    args: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+    bearer = token,
+    form: boolean | 'url' = true,
+  ) => {
+    const response = await f.app.api.request(`${ORIGIN}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': name,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name,
+          arguments: args,
+          ...extra,
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'fixture', version: '1.0.0' },
+            'io.modelcontextprotocol/clientCapabilities':
+              form === 'url'
+                ? { elicitation: { url: {} } }
+                : form
+                  ? { elicitation: { form: {} } }
+                  : {},
+          },
+        },
+      }),
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const text = await response.text();
+    return JSON.parse(
+      text
+        .split('\n')
+        .find((line) => line.startsWith('data: '))
+        ?.slice(6) ?? text,
+    ).result;
+  };
+  try {
+    const prepared = await post('prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: { kind: 'shared', version: reviewedVersion },
+      },
+    });
+    const status = prepared.structuredContent as AutomationStatus;
+    const draft = stepDraft(status);
+    await validate(f, draft);
+    const args = { requestId: status.requestId };
+    const fallback = await post('get_automation_status', args, {}, token, false);
+    expect(fallback.structuredContent.needsDecision).toBeTruthy();
+    const untrusted = await post('get_automation_status', args, {}, other.token);
+    expect(untrusted.structuredContent.needsDecision).toBeTruthy();
+    const url = await post('get_automation_status', args, {}, other.token, 'url');
+    expect(url.inputRequests.review.params).toMatchObject({
+      mode: 'url',
+      url: expect.stringContaining(status.requestId),
+    });
+    const acknowledged = await post(
+      'get_automation_status',
+      args,
+      { inputResponses: { review: { action: 'accept' } } },
+      other.token,
+      'url',
+    );
+    expect(acknowledged.structuredContent.needsDecision).toBeTruthy();
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: null }]);
+    const question = await post('get_automation_status', args);
+    expect(question.resultType).toBe('input_required');
+    expect(question.inputRequests.decision.method).toBe('elicitation/create');
+    const extra = {
+      requestState: question.requestState,
+      inputResponses: { decision: { action: 'accept', content: {} } },
+    };
+    expect((await post('get_automation_status', args, extra, other.token)).isError).toBe(true);
+    expect((await post('get_automation_status', { requestId: randomUUID() }, extra)).isError).toBe(
+      true,
+    );
+    const [a, b] = await Promise.all([
+      post('get_automation_status', args, extra),
+      post('get_automation_status', args, extra),
+    ]);
+    expect(a.structuredContent, JSON.stringify(a)).toMatchObject({ applied: true });
+    expect(b.structuredContent).toEqual(a.structuredContent);
+    expect(
+      await db.owner`select count(*)::int as count from automation_request_steps where operation='client_question' and result->>'answer'='accept' and request_id=${status.requestId}`,
+    ).toEqual([{ count: 1 }]);
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${draft.planId}`,
+    ).toEqual([{ active_version_id: draft.versionId }]);
+    expect(
+      (
+        await post('get_automation_status', args, {
+          ...extra,
+          inputResponses: { decision: { action: 'decline' } },
+        })
+      ).isError,
+    ).toBe(true);
+    // Finish the advisory dry run before requesting permanent deletion.
+    await processJobPreview(f.sql, f.workspace.id, async () => ({
+      evidence: { status: 'complete', operations: [], ending: 'finish' },
+    }));
+    // An irreversible change invokes the browser decision; acknowledging the URL cannot confirm it.
+    const archived = await changePlan(f, draft.planId, 'archive');
+    expect(archived.applied).toBe(true);
+    const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${draft.planId}`));
+    const deletion = {
+      action: 'delete',
+      target: detail.ref,
+      component: { kind: 'plan' },
+      expectedRevision: detail.revision,
+      idempotencyKey: randomUUID(),
+    };
+    const deletePrompt = await post('request_automation_change', deletion, {}, token, 'url');
+    expect(deletePrompt.inputRequests?.review?.params.mode, JSON.stringify(deletePrompt)).toBe(
+      'url',
+    );
+    const deleteResult = await post(
+      'request_automation_change',
+      deletion,
+      { inputResponses: { review: { action: 'accept' } } },
+      token,
+      'url',
+    );
+    expect(deleteResult.structuredContent.needsDecision).toBeTruthy();
+    expect(await db.owner`select id from job_plans where id=${draft.planId}`).toHaveLength(1);
+
+    // A reversible rule change with a captured start presents its impact in the client.
+    const scheduled = await prepare(
+      f,
+      shared({
+        version: {
+          ...version,
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.admin.userId } },
+        },
+        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } }],
+      }),
+    );
+    await validate(f, scheduled);
+    const scheduledReview = await review(f, scheduled);
+    await json(
+      f.browser(`/v1/job-drafts/${scheduled.draftId}/publish`, {
+        allowAccess: scheduledReview.version.consent?.bindingDigest,
+      }),
+    );
+    await db.owner`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
+      select workspace_id,plan_id,${scheduled.versionId},id,${f.record},'occurrence','[]',0 from job_triggers
+      where plan_id=${scheduled.planId} and status='enabled'`;
+    const scheduledDetail = await json<AutomationDetail>(
+      f.browser(`/v1/automations/plan/${scheduled.planId}`),
+    );
+    const disable = scheduledDetail.controls?.find(({ action }) => action === 'disable');
+    if (!disable) throw new Error('Missing rule control');
+    const disableArgs = { ...disable, target: scheduledDetail.ref, idempotencyKey: randomUUID() };
+    const disableQuestion = await post('request_automation_change', disableArgs);
+    expect(
+      disableQuestion.inputRequests?.decision?.params.message,
+      JSON.stringify(disableQuestion),
+    ).toContain('Waiting starts: 1');
+    const disableAnswer = {
+      requestState: disableQuestion.requestState,
+      inputResponses: { decision: { action: 'accept', content: {} } },
+    };
+    const [disabled, replayed] = await Promise.all([
+      post('request_automation_change', disableArgs, disableAnswer),
+      post('request_automation_change', disableArgs, disableAnswer),
+    ]);
+    expect(disabled.structuredContent, JSON.stringify(disabled)).toMatchObject({ applied: true });
+    expect(replayed.structuredContent).toEqual(disabled.structuredContent);
+    expect(
+      await db.owner`select status from job_triggers where plan_id=${scheduled.planId}`,
+    ).toMatchObject([{ status: 'disabled' }]);
+    expect(
+      await db.owner`select count(*)::int as count from automation_request_steps where request_id=${disabled.structuredContent.requestId} and operation='change_decision'`,
+    ).toEqual([{ count: 1 }]);
+
+    // A newly offered form cannot outlive an explicit opt-out, expiry or revision.
+    const second = await post('prepare_automation', {
+      request: {
+        intent: 'create',
+        idempotencyKey: randomUUID(),
+        candidate: { kind: 'shared', version: reviewedVersion },
+      },
+    });
+    const secondStatus = second.structuredContent as AutomationStatus;
+    await validate(f, stepDraft(secondStatus));
+    const secondArgs = { requestId: secondStatus.requestId };
+    const outdated = await post('get_automation_status', secondArgs);
+    const revised = await post('prepare_automation', {
+      request: {
+        intent: 'continue',
+        step: 'job',
+        requestId: secondStatus.requestId,
+        expectedRevision: secondStatus.revision,
+        candidate: { kind: 'shared', version: { ...reviewedVersion, goal: 'Revised goal' } },
+        idempotencyKey: randomUUID(),
+      },
+    });
+    expect(revised.isError, JSON.stringify(revised)).not.toBe(true);
+    await validate(f, stepDraft(revised.structuredContent));
+    expect(
+      (
+        await post('get_automation_status', secondArgs, {
+          requestState: outdated.requestState,
+          inputResponses: { decision: { action: 'accept', content: {} } },
+        })
+      ).isError,
+    ).toBe(true);
+    const stale = await post('get_automation_status', secondArgs);
+    await db.owner`update automation_request_steps set created_at=clock_timestamp()-interval '6 minutes' where key=${stale.requestState}`;
+    const accept = { inputResponses: { decision: { action: 'accept', content: {} } } };
+    expect(
+      (
+        await post('get_automation_status', secondArgs, {
+          ...accept,
+          requestState: stale.requestState,
+        })
+      ).isError,
+    ).toBe(true);
+    const revoked = await post('get_automation_status', secondArgs);
+    await db.owner`delete from automation_client_approvals where workspace_id=${f.workspace.id} and user_id=${f.admin.userId}`;
+    expect(
+      (
+        await post('get_automation_status', secondArgs, {
+          ...accept,
+          requestState: revoked.requestState,
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      await db.owner`select active_version_id from job_plans where id=${stepDraft(secondStatus).planId}`,
+    ).toEqual([{ active_version_id: null }]);
+  } finally {
+    await other.client.close();
+  }
+});
+
 it('publishes a requested automation as soon as the other account owner allows it', async () => {
   const f = await fixture();
   const agent = await oauth(f);
@@ -2536,7 +3044,51 @@ it('publishes a requested automation as soon as the other account owner allows i
       validation: { status: 'pending' as const },
     };
     await validate(f, draft);
-    await json(f.browser(`/v1/job-drafts/${draft.draftId}/access`, { action: 'request' }));
+    await Promise.all(
+      [0, 1].map(() =>
+        json(f.browser(`/v1/job-drafts/${draft.draftId}/access`, { action: 'request' })),
+      ),
+    );
+    const ownerHome = await json<{ items: { title: string; path: string }[] }>(
+      f.browser('/v1/automations/access-requests', undefined, f.named.cookie),
+    );
+    expect(ownerHome.items).toEqual([
+      expect.objectContaining({
+        title: version.name,
+        path: expect.stringContaining(result.body.requestId),
+      }),
+    ]);
+    expect(await json(f.browser('/v1/automations/access-requests'))).toEqual({ items: [] });
+    const sent: { recipient: string; link: string }[] = [];
+    const deliver = () =>
+      deliverMail(
+        db.connect({ role: 'retainer_control' }),
+        async (mail) => {
+          sent.push(mail);
+        },
+        Date.now() + 5000,
+        ORIGIN,
+      );
+    await Promise.all([deliver(), deliver()]);
+    // The mail worker is global; other scenarios in this file have their own workspaces.
+    expect(
+      sent.filter(({ recipient }) =>
+        [f.admin.profile.email, f.named.profile.email].includes(recipient),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        recipient: f.named.profile.email,
+        link: `${ORIGIN}${ownerHome.items[0]?.path}`,
+      }),
+    ]);
+    expect(
+      await db.owner`select owner_id,queued_at is not null as queued from automation_access_notices
+      where workspace_id=${f.workspace.id} and candidate_id=${draft.draftId}`,
+    ).toEqual([{ owner_id: f.named.userId, queued: true }]);
+    expect(
+      await db.owner`select count(*)::int as count from cli_mail where recipient=${f.named.profile.email}
+      and link=${ORIGIN + ownerHome.items[0]?.path}`,
+    ).toEqual([{ count: 1 }]);
     const waiting = await callTool<AutomationStatus>(agent.client, 'get_automation_status', {
       requestId: result.body.requestId,
     });

@@ -554,7 +554,7 @@ JWT plugin signing access tokens. Claude's web app connected through them end to
 - **The cap.** The request's scopes are the token's scopes intersected with that
   role's. Downgrading a person, removing them or revoking consent all apply at the
   next request.
-- **Actor.** Always an `agent`, so the human-only rules apply. Its ID combines the
+- **Actor.** Always an `agent`; browser-only decisions still require the member’s browser session. Eligible automation decisions can use the separately entrusted client form described below. Its ID combines the
   client and the person, and its name reads like "Claude for Dana". In the test it
   used the client alone, which would make everyone's Claude the same actor.
 
@@ -575,6 +575,13 @@ _As built,_ where it differs:
   it, and the access token carries the workspace in a `workspace_id` claim.
 - **OAuth tokens work on `/mcp` only**, the resource they are issued for; `/v1`
   and `/account` refuse them.
+- **Automation decisions in the connected client.** A signed-in Editor or
+  Admin may separately opt in on the MCP OAuth consent page to trusting that
+  exact app to present automation approval forms. The delegation is linked
+  to the person, app and workspace consent and disappears on disconnect.
+  Browser authorization routes remain browser-only. A protocol form answer
+  can publish only an eligible saved decision when its current authorization
+  and exact challenge still match. See [the automation journey](automation-journey.md).
 - **Scopes are capped by the current consent too.** `retainer_token_access` returns
   the consent's scopes, so a token from an earlier connection to the same app and
   workspace never gets more than the person allowed last time.

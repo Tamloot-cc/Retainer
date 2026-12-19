@@ -250,6 +250,7 @@ function PersonConsent({ account }: { account: Account }) {
   );
   const [selected, setSelected] = useState('');
   const [allowLinkedIn, setAllowLinkedIn] = useState(false);
+  const [clientDecisions, setClientDecisions] = useState(false);
   const picked = reachable.length === 1 ? reachable[0]?.workspace.id : selected;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -258,6 +259,7 @@ function PersonConsent({ account }: { account: Account }) {
   const recorder = clientId === RECORDER_CLIENT_ID;
   const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
+  const offerClientDecisions = !recorder && can.includes('write');
 
   async function answer(accept: boolean) {
     setBusy(true);
@@ -269,6 +271,7 @@ function PersonConsent({ account }: { account: Account }) {
         ...(accept && picked ? { workspaceId: picked } : {}),
         ...(accept && recorder && { recorderSchedule: true }),
         ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
+        ...(accept && offerClientDecisions ? { clientDecisions } : {}),
       });
       window.location.assign(url);
     } catch (e) {
@@ -341,6 +344,7 @@ function PersonConsent({ account }: { account: Account }) {
                 onChange={() => {
                   setSelected(workspace.id);
                   setAllowLinkedIn(false);
+                  setClientDecisions(false);
                 }}
                 label={
                   <>
@@ -383,6 +387,14 @@ function PersonConsent({ account }: { account: Account }) {
               onChange={(event) => setAllowLinkedIn(event.target.checked)}
               label="Allow LinkedIn message sync"
               description="Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
+            />
+          ) : null}
+          {offerClientDecisions ? (
+            <Checkbox
+              checked={clientDecisions}
+              onChange={(event) => setClientDecisions(event.target.checked)}
+              label="Let this app ask you to approve automations"
+              description="Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
             />
           ) : null}
           <p className="text-sm text-muted-foreground">

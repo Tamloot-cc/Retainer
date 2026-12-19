@@ -2276,7 +2276,7 @@ public signing keys through `retainer_token_keys`, verifies the token, then call
 `retainer_token_access` for the person's current role and consent. The request's
 scopes are the token's scopes intersected with that role's and the consent's, so a
 downgrade, removal or revoked consent applies at the next request. The actor is always an `agent`, with an
-ID made from the client and the person, so the human-only rules still apply.
+ID made from the client and the person. Human-only REST decisions remain browser-only; a separate, explicit per-connection grant can let an MCP host present eligible automation decisions through a server-bound form challenge.
 Removing a person from a workspace or organization deletes their person-bound MCP consents there,
 and a consent is the connection people see and disconnect in Settings.
 
