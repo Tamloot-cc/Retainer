@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { deletionRequestInput, requestDeletion } from '../../builds/deletion-requests.js';
-import { mergeInput, previewRecordAction } from '../../builds/record-actions.js';
+import { previewRecordAction, recordActionInput } from '../../builds/record-actions.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
 import { currentFactsPage } from '../../reads/review.js';
@@ -44,7 +44,7 @@ export function registerWorkspaceTools(
     {
       description:
         'Preview merging one exact record into another. Return a review link for the person to confirm in Retainer. To delete records, use request_deletion.',
-      inputSchema: mergeInput,
+      inputSchema: recordActionInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => run(caller, 'read', () => previewRecordAction(sql, caller, input, publicOrigin)),

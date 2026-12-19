@@ -525,9 +525,9 @@ surfaces offer bulk preview only.
 `POST /v1/deletion-requests` with `read` takes `{ recordIds, reason }` for
 1–200 live records. Nothing is deleted: the request waits in the Review
 inbox (`deletionRequests` in `GET /v1/review`) and the response has its
-`id`, the records, the related records that would go with them (including remaining messages in
-an event thread), a `fingerprint`, and a review link or path. `GET /v1/deletion-requests/:id`
-returns the same request as it stands now; `changed` is true when the
+`id`, the records, the related records that would go with them (including the
+remaining messages in an event thread), a `fingerprint`, and a review link or
+path. `GET /v1/deletion-requests/:id` returns the same request as it stands now; `changed` is true when the
 records or the affected set differ from when it was filed.
 
 A person with write access decides in a browser session:

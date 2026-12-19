@@ -7,13 +7,12 @@ import { MergeRaceError, mergeRecords } from '../records/merge.js';
 import { findLiveRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 
-export const mergeInput = z.strictObject({
+export const recordActionInput = z.strictObject({
   kind: z.literal('merge'),
   recordId: z.uuid(),
   mergedId: z.uuid(),
 });
-export const recordActionInput = mergeInput;
-export const confirmRecordInput = mergeInput.extend({
+export const confirmRecordInput = recordActionInput.extend({
   keptUpdatedAt: z.iso.datetime(),
   mergedUpdatedAt: z.iso.datetime(),
 });
@@ -34,12 +33,6 @@ export async function previewRecordAction(
         'record_changed',
         'The record was merged. Review the current record first.',
       );
-    const current = { id: record.id, label: record.label, updatedAt: record.updated_at };
-    const basePath = `/app${caller.staff ? '/staff' : ''}/record-actions/${caller.workspaceId}/${record.id}`;
-    const link = (previewPath: string) => ({
-      previewPath,
-      ...(publicOrigin ? { previewUrl: new URL(previewPath, publicOrigin).href } : {}),
-    });
     const merged = await findLiveRecord(tx, caller.workspaceId, schema, input.mergedId);
     const object = schema.objectsById.get(record.object_type_id);
     if (
@@ -59,12 +52,14 @@ export async function previewRecordAction(
         (select count(distinct source_record_id)::int from record_links where target_record_id=${merged.id}) as relations,
         (select count(distinct event_id)::int from event_links where record_id=${merged.id}) as events,
         (select count(*)::int from facts where record_id=${merged.id} and deleted_at is null) as facts`;
+    const previewPath = `/app${caller.staff ? '/staff' : ''}/record-actions/${caller.workspaceId}/${record.id}/merge/${merged.id}`;
     return {
       kind: input.kind,
-      record: current,
+      record: { id: record.id, label: record.label, updatedAt: record.updated_at },
       merged: { id: merged.id, label: merged.label, updatedAt: merged.updated_at },
       impact: impact ?? { relations: 0, events: 0, facts: 0 },
-      ...link(`${basePath}/merge/${merged.id}`),
+      previewPath,
+      ...(publicOrigin ? { previewUrl: new URL(previewPath, publicOrigin).href } : {}),
     };
   });
 }
@@ -77,12 +72,11 @@ export function confirmRecordAction(
 ) {
   if (!browser || caller.actor.type !== 'user' || (!caller.userId && !caller.apiKey))
     throw notFound('record action');
-  const exact = { ...input, recordId: input.recordId.toLowerCase() };
   return withWrite(sql, caller, async (tx, context) => {
     const result = await mergeRecords(
       tx,
       context,
-      exact.recordId,
+      input.recordId.toLowerCase(),
       { recordId: input.mergedId.toLowerCase() },
       undefined,
       input,

@@ -625,31 +625,22 @@ export async function deleteRecord(
   id: string,
   bindings?: BindingWriteStamp,
 ): Promise<DeleteRecordResult> {
-  return withWrite(sql, caller, (tx, context) =>
-    deleteRecordInTransaction(tx, context, id, bindings),
-  );
-}
-
-export async function deleteRecordInTransaction(
-  tx: Tx,
-  context: WriteContext,
-  id: string,
-  bindings?: BindingWriteStamp,
-): Promise<DeleteRecordResult> {
-  if (bindings && (context.installation || context.run)) {
-    const record = await lockRecord(tx, context.workspaceId, id);
-    await checkWriteStamp(tx, context, objectOf(context.schema, record), [], bindings);
-  }
-  const deletedRecordIds = await softDeleteRecord(tx, context, id);
-  const events = await eventsAmong(tx, context.schema, deletedRecordIds);
-  // Deleting an event retracts what cites it, and says how much (6.4).
-  const retraction = events.length > 0 ? await retractEventClaims(tx, context, events) : {};
-  return {
-    id: await resolveRecordId(tx, context.workspaceId, id),
-    deleted: true,
-    deletedRecordIds,
-    ...retraction,
-  };
+  return withWrite(sql, caller, async (tx, context) => {
+    if (bindings && (context.installation || context.run)) {
+      const record = await lockRecord(tx, context.workspaceId, id);
+      await checkWriteStamp(tx, context, objectOf(context.schema, record), [], bindings);
+    }
+    const deletedRecordIds = await softDeleteRecord(tx, context, id);
+    const events = await eventsAmong(tx, context.schema, deletedRecordIds);
+    // Deleting an event retracts what cites it, and says how much (6.4).
+    const retraction = events.length > 0 ? await retractEventClaims(tx, context, events) : {};
+    return {
+      id: await resolveRecordId(tx, context.workspaceId, id),
+      deleted: true,
+      deletedRecordIds,
+      ...retraction,
+    };
+  });
 }
 
 /** The event records among `ids`. */
