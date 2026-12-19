@@ -103,7 +103,7 @@ export async function planRemember(
     old = row;
     // A personal fact moved out of `me` is a write of personal memory too.
     const intoMe = target.kind === 'profile' && target.profile.alias === 'me';
-    if (old.private_to_user && !intoMe) await lockPerson(tx, context);
+    if (old.private_to_user && !intoMe) await lockPerson(tx, context, true);
   }
   const destination =
     target.kind === 'profile'
@@ -528,7 +528,7 @@ export async function retractFact(
     select private_to_user from facts where id = ${id} and workspace_id = ${workspaceId}`;
   if (!found) throw notFound('fact', { id });
   authorize(found.private_to_user !== null);
-  if (found.private_to_user) await lockPerson(tx, context);
+  if (found.private_to_user) await lockPerson(tx, context, true);
   const [row] = await tx<{ deleted_at: Date | null }[]>`
     select deleted_at from facts where id = ${id} and workspace_id = ${workspaceId} for update`;
   if (!row) throw notFound('fact', { id });

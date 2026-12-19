@@ -2,7 +2,7 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import type { SchemaChangeResult } from '../schema-engine/engine.js';
+import { recheckSchemaRequest, type SchemaChangeResult } from '../schema-engine/engine.js';
 import { applyTemplate } from './apply.js';
 import { listTemplates, type TemplateView } from './catalog.js';
 
@@ -28,13 +28,15 @@ export async function applyTemplateFor(
   caller: Caller,
   name: string,
 ): Promise<SchemaChangeResult> {
-  return inWorkspace(sql, caller.workspaceId, (tx) =>
-    applyTemplate(tx, {
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    const result = await applyTemplate(tx, {
       workspaceId: caller.workspaceId,
       actor: caller.actor,
       ...(caller.staff ? { staff: caller.staff } : {}),
       scopes: caller.scopes,
       name,
-    }),
-  );
+    });
+    await recheckSchemaRequest(tx, caller, result);
+    return result;
+  });
 }

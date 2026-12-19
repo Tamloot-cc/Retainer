@@ -31,7 +31,6 @@ import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { checkLiveAuthority } from '../job-runtime/authority.js';
 import { jobExternalAccess } from '../job-runtime/calls.js';
-import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import {
   allowed,
   canEditJobPlan,
@@ -769,7 +768,7 @@ export class JobReads {
       const ownsJob = job.principal === member(caller);
       const canControl =
         (editor(caller) && (admin(caller) || ownsJob)) ||
-        (ownsJob && !job.ended_at && (await hasJobCliElevation(tx, caller)));
+        (ownsJob && !job.ended_at && (await jobControlRole(tx, caller, 'write')).canWrite);
       const [row] = await tx<{ authority: JobAuthority; reusable: boolean; shown_plan: boolean }[]>`
         select j.authority,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
           p.kind='shared' and p.status<>'archived' and ${planVisible(tx, caller)} as shown_plan

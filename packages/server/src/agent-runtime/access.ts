@@ -16,8 +16,7 @@ import { WHATSAPP_IDLE } from './whatsapp.js';
  *
  * - `member`: a person signed in to the web app (accounts mode). Their
  *   current role in the workspace, through `retainer_agent_access`.
- * - `cli`: the CLI login. The same role, while the login is live; each write
- *   also needs the login's elevation in the workspace.
+ * - `cli`: the CLI login. The same role, while the login is live.
  * - `key`: an API key (key mode, where nobody signs in). The key's current
  *   scopes, while it is not revoked.
  */

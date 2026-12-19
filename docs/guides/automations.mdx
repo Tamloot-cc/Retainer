@@ -41,6 +41,6 @@ current control and revision, then prepare it:
 retainer automation change --file change.json --idempotency-key remove-after-call-1
 ```
 
-Use the returned link to decide in the browser. `retainer automation status
-<request-id>` shows the current request and receipt. CLI writes require
-elevation.
+Use the returned link when a decision is needed. `retainer automation status
+<request-id>` shows the current request and receipt. Editors and admins can
+apply safe changes, prepare, preview and undo without elevation.

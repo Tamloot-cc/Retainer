@@ -148,8 +148,8 @@ an enabled trigger.
   uses the live member and pinned interactive turn. OAuth MCP uses
   the connected member, a grant bound to the workspace with write access for
   preparation, and the member's current role. Direct CLI and CLI chat use the
-  first-party workspace login and existing elevation for preparation and dry
-  runs. Recheck applicable grants, membership, role, and elevation under the
+  first-party workspace login within the member's role for preparation and dry
+  runs. Recheck applicable grants, membership and role under the
   domain locks before a mutation.
 - Editors and admins can prepare their own one-offs and propose a new shared
   plan. The proposer can refine their initial shared draft before its first
@@ -167,7 +167,7 @@ an enabled trigger.
   Jobs preview admission so the preparing member can dry-run their own
   validated one-off or shared draft before browser approval or Start. Admit
   web Chat through its live interactive turn, direct CLI and CLI Chat through
-  the member's elevated login, and MCP through the same live OAuth app grant
+  the member's live login, and MCP through the same live OAuth app grant
   used to prepare the draft. This also extends the existing CLI preview
   command to the member's own unapproved shared version. Keep browser
   approval, consent, activation, and Start on their browser-authorized routes.
@@ -227,7 +227,7 @@ still requires confirmation. Review the new version first. Activation switches i
 3. Use real Postgres to race prepare retries, revisions, approval, and Start.
    Competing refinements of the same predecessor yield one successor. Check
    that a newer active version blocks approval of an older candidate through
-   both approval routes. Check expired CLI elevation, downgraded roles,
+   both approval routes. Check revoked CLI logins, downgraded roles,
    revoked OAuth grants, another OAuth app, and incorrect workspace or owner.
    Verify that failed writes roll back the review and candidate together and
    that opening a review is read-only.

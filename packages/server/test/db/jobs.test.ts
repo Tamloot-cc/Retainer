@@ -88,27 +88,25 @@ async function cliLogin(person: Caller, role: 'admin' | 'editor') {
         clock_timestamp()+interval '1 hour',${userId},clock_timestamp()) returning id`;
     return required(row).id;
   }
-  return { decision, read, elevate };
+  return { decision, read, write: { ...read, scopes: ['read', 'write'] } as Caller, elevate };
 }
 
-it('limits first-party CLI write controls to elevated owned Jobs and keeps browser review gated', async () => {
+it('limits first-party CLI write controls to owned Jobs and keeps browser review gated', async () => {
   const f = await fixture(4, 0, true);
   const cli = await cliLogin(f.other, 'editor');
   const input = { expectedVersionId: f.version.id, input: {} };
   const job = required((await f.jobs.start(f.other, f.plan.id, input, 'owner-start')).jobId);
   const adminJob = await f.start('admin-start');
   const reads = new JobReads(f.sql);
-  expect((await reads.job(cli.read, job)).canControl).toBe(false);
-  await expect(f.jobs.note(cli.decision, job, 'Waiting', 'no-elevation')).rejects.toMatchObject({
-    code: 'elevation_required',
-  });
-  const approval = await cli.elevate();
   expect((await reads.job(cli.read, job)).canControl).toBe(true);
-  await expect(f.jobs.stop(cli.read, job)).rejects.toMatchObject({ status: 403 });
-  await expect(f.jobs.stop(cli.decision, adminJob)).rejects.toMatchObject({ status: 404 });
-  await expect(f.jobs.pause(cli.decision, f.plan.id, f.version.id, true)).rejects.toMatchObject({
-    status: 403,
+  await expect(f.jobs.note(cli.write, job, 'Waiting', 'no-elevation')).resolves.toMatchObject({
+    jobId: job,
+    disposition: 'delivered',
   });
+  await expect(f.jobs.stop(cli.read, job)).rejects.toMatchObject({ status: 403 });
+  await expect(f.jobs.stop(cli.write, adminJob)).rejects.toMatchObject({ status: 404 });
+  await f.jobs.pause(cli.write, f.plan.id, f.version.id, true);
+  await f.jobs.pause(cli.write, f.plan.id, f.version.id, false);
   await expect(f.jobs.prepareStart(cli.decision, f.plan.id, input)).rejects.toMatchObject({
     status: 403,
   });
@@ -150,44 +148,41 @@ it('limits first-party CLI write controls to elevated owned Jobs and keeps brows
     ),
   ).rejects.toMatchObject({ status: 403 });
 
-  const preview = await f.jobs.preview(cli.decision, f.plan.id, f.version.id, { input: {} });
+  const preview = await f.jobs.preview(cli.write, f.plan.id, f.version.id, { input: {} });
   expect(await f.jobs.getPreview(cli.read, f.plan.id, f.version.id, preview.id)).toMatchObject({
     id: preview.id,
     status: 'queued',
   });
   const draft = await f.writeVersion(required(f.other.userId));
-  await expect(
-    f.jobs.preview(cli.decision, f.plan.id, draft.id, { input: {} }),
-  ).rejects.toMatchObject({ status: 404 });
+  await expect(f.jobs.preview(cli.write, f.plan.id, draft.id, { input: {} })).rejects.toMatchObject(
+    { status: 404 },
+  );
   const browserPreview = await f.jobs.preview(f.other, f.plan.id, draft.id, { input: {} });
   await expect(
     f.jobs.getPreview(cli.read, f.plan.id, draft.id, browserPreview.id),
   ).rejects.toMatchObject({ status: 404 });
-  await expect(f.jobs.note(cli.decision, job, 'Waiting', 'allowed')).resolves.toMatchObject({
+  await expect(f.jobs.note(cli.write, job, 'Waiting', 'allowed')).resolves.toMatchObject({
     jobId: job,
     disposition: 'delivered',
   });
   await f.owner`update jobs set state='stuck' where id=${job}`;
-  await expect(f.jobs.retry(cli.decision, job)).resolves.toMatchObject({ state: 'waiting' });
+  await expect(f.jobs.retry(cli.write, job)).resolves.toMatchObject({ state: 'waiting' });
 
   const held = await holdLock(db, (tx) => tx`select id from jobs where id=${job} for update`);
-  const rejected = expect(f.jobs.stop(cli.decision, job)).rejects.toMatchObject({
-    code: 'elevation_required',
+  const rejected = expect(f.jobs.stop(cli.write, job)).rejects.toMatchObject({
+    code: 'forbidden',
   });
   try {
     await lockWaiters(db, 1);
-    await f.owner`update cli_approvals set status='ended' where id=${approval}`;
+    await f.owner`update cli_logins set revoked_at=clock_timestamp() where id=${required(cli.write.cli).loginId}`;
   } finally {
     await held.release();
   }
   await rejected;
   expect(await reads.job(cli.read, job)).toMatchObject({ canControl: false, state: 'waiting' });
-  expect(await f.jobs.getPreview(cli.read, f.plan.id, f.version.id, preview.id)).toMatchObject({
-    id: preview.id,
-  });
 });
 
-it('requires elevated live CLI admin access for shared plan controls', async () => {
+it('requires elevated live CLI admin access for consequential shared plan controls', async () => {
   const f = await fixture(4, 0, true, {
     ...validInput,
     properties: { description: { type: 'string' } },
@@ -203,7 +198,7 @@ it('requires elevated live CLI admin access for shared plan controls', async () 
     { code: 'elevation_required' },
   );
   await cli.elevate();
-  await f.jobs.pause(cli.decision, f.plan.id, f.version.id, true);
+  await f.jobs.pause(cli.write, f.plan.id, f.version.id, true);
   await expect(
     f.jobs.held(cli.decision, f.plan.id, { ...input, action: 'run' }),
   ).resolves.toMatchObject({ status: 'active' });
@@ -232,7 +227,10 @@ it('requires elevated live CLI admin access for shared plan controls', async () 
   });
   await f.owner`update workspace_members set role='editor' where workspace_id=${f.workspaceId}
     and user_id=${f.userId}`;
-  await expect(f.jobs.pause(cli.decision, f.plan.id, f.version.id, true)).rejects.toMatchObject({
+  await f.jobs.pause(cli.write, f.plan.id, f.version.id, true);
+  await expect(
+    f.jobs.runNow(cli.decision, f.plan.id, input, 'after-downgrade'),
+  ).rejects.toMatchObject({
     status: 403,
   });
 });

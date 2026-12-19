@@ -5,8 +5,7 @@ import { jobDraftReference } from '@retainer/shared';
 /**
  * `retainer agent chat` (docs/specs/agent.md §6.7): a chat with the workspace
  * agent in the terminal. Reasoning is dimmed, tool calls and results are
- * short lines. A CLI chat reads by default; the agent writes only while this
- * login is elevated in the workspace.
+ * short lines. A CLI chat can read and write within the person's workspace role.
  */
 
 const dim = (text: string, color: boolean) => (color ? `\x1b[2m${text}\x1b[22m` : text);

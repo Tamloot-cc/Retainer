@@ -118,6 +118,19 @@ export const commandGroups = [
       ['pending accept', '<id>', 'Workspace · elevation', 'pending accept <id> --workspace sales'],
       ['pending reject', '<id>', 'Workspace · elevation', 'pending reject <id> --workspace sales'],
       ['schema-changes', '', 'Workspace · read', 'schema-changes --workspace sales'],
+      ['templates', '', 'Workspace · read', 'templates --workspace sales'],
+      [
+        'template apply',
+        '<name>',
+        'Workspace admin · proposes a template for approval',
+        'template apply sales --workspace sales',
+      ],
+      [
+        'schema-changes propose',
+        '--file <path|->',
+        'Workspace admin · agent write; destructive changes need approval',
+        'schema-changes propose --file schema.json',
+      ],
       [
         'schema-changes approve',
         '<id>',
@@ -198,19 +211,19 @@ export const commandGroups = [
       [
         'record create',
         '<object> --file <path|->',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'record create company --file record.json',
       ],
       [
         'record upsert',
         '<object> --file <path|->',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'record upsert person --file record.json',
       ],
       [
         'record update',
         '<id> --file <path|->',
-        'Workspace · elevation (synced events use event correct)',
+        'Workspace editor/admin · agent write (synced events use event correct)',
         'record update <record> --file patch.json',
       ],
       [
@@ -240,11 +253,16 @@ export const commandGroups = [
       ],
       ['event show', '<id>', 'Workspace · read', 'event show <event>'],
       ['event content', '<id> [--after <id>]', 'Workspace · read', 'event content <event>'],
-      ['event log', '--file <path|->', 'Workspace · elevation', 'event log --file event.json'],
+      [
+        'event log',
+        '--file <path|->',
+        'Workspace editor/admin · agent write',
+        'event log --file event.json',
+      ],
       [
         'event link',
         '<id> --file <path|->',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'event link <event> --file links.json',
       ],
       [
@@ -256,7 +274,7 @@ export const commandGroups = [
       [
         'memory remember',
         '<id|me|workspace> --file <path|->',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'memory remember workspace --file fact.json',
       ],
       ['views', '<object>', 'Workspace · read', 'views deal'],
@@ -296,16 +314,21 @@ export const commandGroups = [
       [
         'automation prepare',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation. Applies safe changes; new power needs a decision.',
+        'Workspace editor/admin · agent write. Applies safe changes; new power needs a decision.',
         'automation prepare --file setup.json --idempotency-key setup-1',
       ],
       [
         'automation change',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation. Applies reversible changes immediately.',
+        'Workspace editor/admin · agent write. Applies reversible changes immediately.',
         'automation change --file change.json --idempotency-key remove-follow-up-1',
       ],
-      ['automation undo', '<request-id>', 'Workspace · elevation', 'automation undo <request-id>'],
+      [
+        'automation undo',
+        '<request-id>',
+        'Workspace editor/admin · agent write',
+        'automation undo <request-id>',
+      ],
       [
         'automation status',
         '<request-id>',
@@ -315,7 +338,7 @@ export const commandGroups = [
       [
         'automation preview',
         '<request-id> --file <path|-> [--idempotency-key <key>]',
-        'Same workspace member · elevation',
+        'Same workspace member with write access',
         'automation preview 01900000-0000-7000-8000-000000000000 --file sample.json',
       ],
     ],
@@ -346,12 +369,12 @@ export const commandGroups = [
         'Workspace · returns a browser review link for the exact records and input',
         'job bulk-prepare <plan> --file batch.json',
       ],
-      ['job stop', '<job>', 'Workspace · elevation', 'job stop <job>'],
-      ['job retry', '<job>', 'Workspace · elevation', 'job retry <job>'],
+      ['job stop', '<job>', 'Workspace editor/admin · agent write', 'job stop <job>'],
+      ['job retry', '<job>', 'Workspace editor/admin · agent write', 'job retry <job>'],
       [
         'job note',
         '<job> --message <text> --idempotency-key <key>',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'job note <job> --message confirmed --idempotency-key note-1',
       ],
       [
@@ -363,7 +386,7 @@ export const commandGroups = [
       [
         'job-plan prepare',
         '--file <path|-> [--idempotency-key <key>]',
-        'Workspace · elevation · validates a draft and returns a browser review link · the plan format and a full example: retainer guide jobs',
+        'Workspace editor/admin · agent write · validates a draft and returns a browser review link · the plan format and a full example: retainer guide jobs',
         'job-plan prepare --file plan.json --idempotency-key draft-1',
       ],
       [
@@ -375,7 +398,7 @@ export const commandGroups = [
       [
         'job-plan preview',
         '<plan> <version> --file <path|->',
-        'Workspace · dry run',
+        'Workspace editor/admin · dry run',
         'job-plan preview <plan> <version> --file sample.json',
       ],
       [
@@ -399,13 +422,13 @@ export const commandGroups = [
       [
         'job-plan pause',
         '<plan> --expected-version <version>',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'job-plan pause <plan> --expected-version <version>',
       ],
       [
         'job-plan resume',
         '<plan> --expected-version <version>',
-        'Workspace · elevation',
+        'Workspace editor/admin · agent write',
         'job-plan resume <plan> --expected-version <version>',
       ],
       [
@@ -447,7 +470,7 @@ export const commandGroups = [
       [
         'job-plan held',
         '<plan> --file <path|->',
-        'Workspace · decide whether to run or discard held work',
+        'Workspace admin · elevation to run or discard held work',
         'job-plan held <plan> --file decision.json',
       ],
       [
@@ -464,7 +487,7 @@ export const commandGroups = [
       [
         'agent chat',
         '[<chat>] [--message <text>]',
-        'Workspace · read; the agent writes while this login is elevated',
+        'Workspace · read and agent write; sending through extensions requires elevation',
         'agent chat --workspace sales',
       ],
     ],

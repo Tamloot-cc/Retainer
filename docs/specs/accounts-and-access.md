@@ -282,8 +282,7 @@ The full table of what each kind of caller can do:
 The human-only rules (`requireUser`, `canApproveDestructive`, the comment rule)
 stay as a separate check. A scope is never a person's approval.
 
-The browser-authenticated [Retainer CLI](cli.md) can read with the person's
-current role. It can make the listed decisions as the person after a
+The browser-authenticated [Retainer CLI](cli.md) can read and make ordinary agent writes with the person's current role. It can make the listed decisions as the person after a
 workspace- or organization-bound elevation, or after an action-specific
 confirmation. These decisions record `via: 'Retainer CLI'`. The credential
 and route boundaries are defined in the CLI spec, sections 4, 5 and 9.1.

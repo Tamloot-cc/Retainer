@@ -530,8 +530,8 @@ serve different roles.
 
 - Permit eligible workspace-bound OAuth agents, Web Chat, CLI Chat and
   person-bound SDK/CLI callers to prepare changes. Require write access
-  for authoring. Apply current CLI elevation rules to writes and explicitly
-  allowlist the new routes, including read-only discovery without elevation.
+  for authoring. Apply the CLI's role-capped agent write rules and explicitly allowlist the
+  new routes, including discovery without elevation.
   Recheck after lock waits. A workspace API key or stdio transport alone
   never supplies a member identity. Keep existing key-mode reads and
   supported standalone checks. Full lifecycle acceptance uses accounts mode.

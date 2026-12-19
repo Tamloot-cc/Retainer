@@ -170,10 +170,10 @@ function CliConsent({ account }: { account: Account }) {
               <li className="flex items-start gap-3">
                 <Eye size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <div>
-                  <h2 className="font-semibold">Read access</h2>
+                  <h2 className="font-semibold">Workspace access</h2>
                   <p className="mt-0.5 text-muted-foreground">
-                    The CLI can read as an agent in every workspace you can open, within the limits
-                    of your role.
+                    The CLI can read and make ordinary changes as an agent in every workspace you
+                    can open, within the limits of your role.
                   </p>
                 </div>
               </li>

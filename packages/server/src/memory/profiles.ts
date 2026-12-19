@@ -3,7 +3,12 @@ import type { Caller, CallerPerson } from '../caller.js';
 import { currentCliRole } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
 import { admitStaff } from '../db/platform-admin.js';
-import { lockMemberShared, lockProfileCreation, type Tx } from '../db/tx.js';
+import {
+  lockMemberShared,
+  lockProfileCreation,
+  lockWhatsAppAuthorization,
+  type Tx,
+} from '../db/tx.js';
 import { AppError, forbidden, noPerson, notFound } from '../errors.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 
@@ -91,9 +96,13 @@ export async function recheckPerson(
 export async function lockPerson(
   tx: Tx,
   context: Pick<ProfileContext, 'workspaceId' | 'person'>,
+  write = false,
 ): Promise<CallerPerson> {
   const { person } = context;
   if (!person) throw noPerson();
+  // CLI writes also fence role changes; keep the same lock order for personal memory.
+  if (write && person.check.kind === 'cli')
+    await lockWhatsAppAuthorization(tx, context.workspaceId, person.id);
   await lockMemberShared(tx, context.workspaceId, person.id);
   await recheckPerson(tx, context.workspaceId, person);
   return person;
@@ -184,7 +193,7 @@ export async function resolveProfile(
   { create = false }: { create?: boolean } = {},
 ): Promise<Profile> {
   const object = profileObject(context.schema, alias);
-  const privateTo = alias === 'me' ? (await lockPerson(tx, context)).id : null;
+  const privateTo = alias === 'me' ? (await lockPerson(tx, context, create)).id : null;
   let id = await findProfile(tx, context.workspaceId, object, privateTo);
   if (!id && create) {
     if (!context.actor) throw new Error('creating a profile needs an actor');

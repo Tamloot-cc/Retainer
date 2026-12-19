@@ -9,7 +9,7 @@ import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { getSchema } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
-import { runSchemaChange, type SchemaChangeResult } from './engine.js';
+import { recheckSchemaRequest, runSchemaChange, type SchemaChangeResult } from './engine.js';
 import { schemaOperationSchema, stripUniversalIds } from './operations.js';
 import { presentSchema, presentValueFormats } from './present.js';
 
@@ -82,8 +82,8 @@ export async function requestSchemaChange(
   caller: Caller,
   body: SchemaChangeRequestBody,
 ): Promise<SchemaChangeResult> {
-  return inWorkspace(sql, caller.workspaceId, (tx) =>
-    runSchemaChange(tx, {
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    const result = await runSchemaChange(tx, {
       workspaceId: caller.workspaceId,
       actor: caller.actor,
       ...(caller.staff ? { staff: caller.staff } : {}),
@@ -92,6 +92,8 @@ export async function requestSchemaChange(
       operations: stripUniversalIds(body.operations),
       workspaceBindings: body.workspaceBindings,
       ...(body.reason ? { reason: body.reason } : {}),
-    }),
-  );
+    });
+    await recheckSchemaRequest(tx, caller, result);
+    return result;
+  });
 }

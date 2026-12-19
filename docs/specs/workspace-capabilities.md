@@ -32,7 +32,7 @@ precedence, source attribution, and audit history on every surface.
 | Action | Workspace MCP | SDK and public CLI |
 | --- | --- | --- |
 | Read records, events, memory, schema, views, dashboards, routines, runs, and enrollments | Expose domain reads under the caller's current access | Expose the same domain reads |
-| Write ordinary records, events, and facts | Direct tools with a write grant | Direct calls with write access. CLI data writes require workspace elevation |
+| Write ordinary records, events, and facts | Direct tools with a write grant | Direct calls with write access. |
 | Create or update a view or dashboard | Prepare a draft for the person to keep in Retainer | Support the same prepared flow. Authorized scripts can also call the existing direct write APIs |
 | Validate, preview, or propose a routine | Prepare a draft for review. Keep the existing explicit proposal tool | Support the same draft flow and direct proposal API. A proposal remains inactive until an admin approves it |
 | Start an enrollment or run an approved manual routine | Prepare the exact action and return a browser confirmation link | Offer the same review link and an explicit execution path under the existing routine authorization rules |
@@ -57,11 +57,9 @@ values and service credentials remain subject to their own access rules.
 ### CLI identity and route access
 
 Keep the default-deny method-and-path allowlist for CLI tokens. Add entries
-for each workspace operation as it ships. Login alone enables reads.
-Ordinary data mutations with CLI credentials require an active elevation
-in the target workspace and the current role for the action. Recheck
-elevation and membership in the mutation transaction, after waiting for
-any domain locks. Data writes made with a CLI token, including CLI agent
+for each workspace operation as it ships. Login enables reads and ordinary
+agent writes within the current role. Recheck the login and membership in
+the mutation transaction, after waiting for any domain locks. Data writes made with a CLI token, including CLI agent
 chat writes, retain agent attribution. Existing person-attributed decision
 routes keep their current rules. Browser confirmation derives its actor
 from the browser credential.

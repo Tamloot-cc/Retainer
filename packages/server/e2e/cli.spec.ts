@@ -55,6 +55,11 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     await page.goto(login.url);
     await expect(page.getByRole('heading', { name: 'Connect the Retainer CLI' })).toBeVisible();
     await expect(page.getByText('cli-owner@example.test')).toBeVisible();
+    await expect(page.getByText(/read and make ordinary changes as an agent/)).toBeVisible();
+    if (process.env.RETAINER_CLI_SCREENSHOT_DIR)
+      await page.locator('main section ul').screenshot({
+        path: join(process.env.RETAINER_CLI_SCREENSHOT_DIR, 'cli-workspace-access.png'),
+      });
     await page.getByRole('button', { name: 'Allow connection' }).click();
     await expect(page.getByRole('heading', { name: 'Retainer CLI is connected' })).toBeVisible();
     await expect(run(['wait', login.id])).resolves.toMatchObject({ status: 'done' });
@@ -65,6 +70,21 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     });
 
     const sequence = ['--workspace', workspace.slug];
+    const created = await run<{ result: { id: string } }>(
+      ['record', 'create', 'person', '--file', '-', ...sequence],
+      0,
+      JSON.stringify({ values: { name: { first: 'Demo Contact' } } }),
+    );
+    const phones = { primary: { number: '+972501234567' } };
+    await expect(
+      run(
+        ['record', 'update', created.result.id, '--file', '-', ...sequence],
+        0,
+        JSON.stringify({ values: { phones } }),
+      ),
+    ).resolves.toMatchObject({
+      result: { record: { fields: { phones }, updatedBy: { type: 'agent' } } },
+    });
     await expect(run(['schema', ...sequence])).resolves.toMatchObject({
       result: {
         workspaceBindings: {

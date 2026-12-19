@@ -102,8 +102,8 @@ of action, not every command; §6 maps the jobs and extension commands.
 
 | Kind of action | Present | Remote (`--remote`) | Unattended |
 | --- | --- | --- | --- |
-| Read | Logged in | Logged in | Logged in |
-| Everyday decision (duplicates, pending values, schema changes, pause and resume, workspace roles) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, notified per §5.3 |
+| Read and ordinary agent writes | Logged in, within the role | Logged in, within the role | Logged in; writes produce notices |
+| Everyday decision (duplicates, pending values, schema changes, workspace roles) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, notified per §5.3 |
 | Click each time (delete a workspace, archive a job plan, enable an extension) | A page per action | The same page, from the email | Done at once, notified per §5.3 |
 | Done on a web app screen (approve a job plan or routine version, start jobs, install or configure an extension) | Link to the screen | The same link, by email | Approving a job plan and starting jobs: done at once, emailed at once (§6). The rest: screen link, emailed with `--remote` |
 | Still needs the person (§5.4) | As today | Existing approval link by email, where available | The person decides; email with `--remote` |
@@ -198,8 +198,8 @@ Rules, on top of elevation's (cli.md §5.1):
 
 ### 5.2 Acting
 
-While the window is open, every action the person could take, except
-those in §5.4, runs at once as the person:
+While the window is open, decisions covered by the window run as the person.
+Ordinary agent writes continue as the agent. For decisions:
 
 - Everyday decisions run as they do under elevation.
 - Click-each-time actions run without `confirmation_required`.
@@ -271,12 +271,13 @@ cli.md §5.3; "screen" means a web app screen.
 | `extension enable` | Click | Click, by email | At once | **New command**, was web app only |
 | `extension disable` · `remove` | Elevation | Elevation | At once | |
 | `job-plans`, `jobs`, `job show` · `runs` · `actions` | Read | Read | Read | |
-| `job-plan prepare` · `preview` | Elevation | Elevation | At once | |
+| `job-plan prepare` · `preview` | Logged in with write access | Same | At once | |
 | `job-plan approve` | Screen | Screen, by email | At once, for the named version | Unattended path is new |
 | `job-plan withdraw` | Screen | Screen, by email | Screen; email with `--remote` | |
 | `job bulk-prepare` (start jobs) | Screen | Screen, by email | At once | Unattended path is new |
-| `job-plan pause` · `resume` · `run-now` · `held` | Elevation | Elevation | At once | |
-| `job stop` · `retry` · `note` | Elevation | Elevation | At once | |
+| `job-plan pause` · `resume` | Logged in with write access | Same | At once | |
+| `job-plan run-now` · `held` | Elevation | Elevation | At once | |
+| `job stop` · `retry` · `note` | Logged in with write access, own jobs | Same | At once | |
 | Answer a job question from `retainer review` | Screen | Screen (review link) | Screen (review link) | |
 | `job-plan archive` | Click | Click, by email | At once | Was screen only |
 | `routine archive` | Click | Click, by email | At once | **New command**, was web app only |

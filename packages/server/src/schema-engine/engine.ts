@@ -4,8 +4,13 @@ import type {
   SchemaOwner,
   WorkspaceBindingsInput,
 } from '@retainer/shared';
-import { canApproveDestructive } from '../caller.js';
-import { type CliDecision, recheckElevation } from '../db/cli.js';
+import { type Caller, canApproveDestructive } from '../caller.js';
+import {
+  type ActionNotice,
+  type CliDecision,
+  recheckCliDataWrite,
+  recheckElevation,
+} from '../db/cli.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import type {
   ApiKeyScope,
@@ -67,6 +72,41 @@ export type SchemaChangeResult = {
   /** For a failed change: records that conflict with it. */
   recordIds?: string[];
 };
+
+function schemaNotice(
+  outcome: string,
+  change: { id: string; template?: string; error?: string | null },
+): ActionNotice {
+  return {
+    kind: `${outcome} schema changes`,
+    detail: `${outcome} schema change ${change.id}${change.template ? ` (template ${change.template})` : ''}${change.error ? `: ${change.error}` : ''}`,
+    workspacePath: 'schema',
+  };
+}
+
+/** A request in an unattended CLI window reports the actual schema outcome. */
+function schemaRequestNotice(result: SchemaChangeResult): ActionNotice | false {
+  const { change } = result;
+  if (!change) return false;
+  const action = {
+    proposed: 'Proposed',
+    applied: 'Applied',
+    failed: 'Failed',
+    rejected: 'Rejected',
+  }[change.status];
+  return schemaNotice(action, change);
+}
+
+/** After a credential's schema request: rechecks its CLI login and role, if it has one. */
+export function recheckSchemaRequest(tx: Tx, caller: Caller, result: SchemaChangeResult) {
+  return recheckCliDataWrite(
+    tx,
+    caller.workspaceId,
+    caller.cli,
+    'admin',
+    schemaRequestNotice(result),
+  );
+}
 
 export function ownerFor(actor: Actor): SchemaOwner {
   if (actor.type === 'system') return 'system';
@@ -616,11 +656,7 @@ async function updateChange(
 ): Promise<SchemaChangeView> {
   if (cli?.windowId) {
     const outcome = { applied: 'Approved', rejected: 'Rejected', failed: 'Failed' }[update.status];
-    await recheckElevation(tx, cli, 'admin', {
-      kind: `${outcome} schema changes`,
-      detail: `${outcome} schema change ${id}${update.error ? `: ${update.error}` : ''}`,
-      workspacePath: 'schema',
-    });
+    await recheckElevation(tx, cli, 'admin', schemaNotice(outcome, { id, error: update.error }));
   }
   const [row] = await tx<ChangeRow[]>`
     update schema_changes set status = ${update.status}, decided_by = ${tx.json(update.decidedBy)},

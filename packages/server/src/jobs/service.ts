@@ -48,7 +48,12 @@ import {
   automationDecisionAudience,
   combinedAutomationRequest,
 } from '../db/automation-decisions.js';
-import { currentCliRole, recheckCliDataWrite, redeemCliAction } from '../db/cli.js';
+import {
+  currentCliRole,
+  recheckCliDataWrite,
+  recheckCliDecisionWrite,
+  redeemCliAction,
+} from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import {
@@ -463,11 +468,21 @@ export class Jobs {
   }
 
   /** Browser review stays on human(). Only explicitly opted-in controls use this admission. */
-  private async controlMember(tx: Tx, caller: Caller, scope: 'read' | 'write' | 'admin') {
+  private async controlMember(
+    tx: Tx,
+    caller: Caller,
+    scope: 'read' | 'write' | 'admin',
+    ordinary = false,
+  ) {
     const cli = jobCliIdentity(caller);
     if (!cli) return { ...(await this.human(tx, caller, scope)), cli: undefined, role: undefined };
-    if (scope !== 'read' && !isJobCliDecision(caller, cli))
-      throw forbidden('this job control needs a first-party CLI decision');
+    const agentWrite =
+      ordinary &&
+      caller.actor.type === 'agent' &&
+      caller.actor.id === `cli:${cli.loginId}` &&
+      caller.scopes.includes('write');
+    if (scope !== 'read' && (ordinary ? !agentWrite : !isJobCliDecision(caller, cli)))
+      throw forbidden('this job control needs a first-party CLI write credential');
     await lockSchemaShared(tx, caller.workspaceId);
     await lockJobMember(tx, caller.workspaceId, cli.userId);
     const role = await currentCliRole(tx, caller.workspaceId, cli);
@@ -2422,7 +2437,7 @@ export class Jobs {
 
   async pause(caller: Caller, planId: string, expectedVersionId: string, paused: boolean) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const { cli } = await this.controlMember(tx, caller, caller.cli ? 'admin' : 'write');
+      const { cli } = await this.controlMember(tx, caller, 'write', true);
       const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
       const status = paused ? 'paused' : 'active';
       const [verb, undo] = paused ? ['Paused', 'resume'] : ['Resumed', 'pause'];
@@ -2430,7 +2445,7 @@ export class Jobs {
         tx,
         caller.workspaceId,
         cli,
-        'admin',
+        'editor',
         plan.status !== status && {
           kind: `${verb} job plans`,
           workspacePath: `jobs/plans/${planId}`,
@@ -2447,7 +2462,7 @@ export class Jobs {
       const { workspaceId } = caller;
       const { cli } = await this.controlMember(tx, caller, caller.cli ? 'admin' : 'write');
       const plan = await this.adminPlan(tx, caller, planId, input.expectedVersionId);
-      await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
+      await recheckCliDecisionWrite(tx, workspaceId, cli, 'admin', {
         kind: 'Decided held work',
         urgent: true,
         detail: `${input.action} held jobs in plan ${planId}`,
@@ -2482,7 +2497,7 @@ export class Jobs {
       const hash = requestHash(input);
       const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
       if (saved) {
-        await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin', false);
+        await recheckCliDecisionWrite(tx, workspaceId, identity.cli, 'admin', false);
         return saved;
       }
       const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
@@ -2502,7 +2517,7 @@ export class Jobs {
       await lockJobConfiguration(tx, workspaceId);
       await lockPlanRouting(tx, workspaceId, planId);
       const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
-      await recheckCliDataWrite(
+      await recheckCliDecisionWrite(
         tx,
         workspaceId,
         identity.cli,
@@ -3342,7 +3357,7 @@ export class Jobs {
         true,
       );
       if (review.receipt) {
-        await recheckCliDataWrite(tx, caller.workspaceId, cli, 'editor', false);
+        await recheckCliDecisionWrite(tx, caller.workspaceId, cli, 'editor', false);
         return review.receipt;
       }
       if (review.status === 'expired')
@@ -3455,7 +3470,7 @@ export class Jobs {
       });
     const version = prepared.version;
     if (!portable)
-      await recheckCliDataWrite(
+      await recheckCliDecisionWrite(
         tx,
         workspaceId,
         caller.cli,
@@ -3721,7 +3736,7 @@ export class Jobs {
   async note(caller: Caller, jobId: string, text: string, key: string) {
     const body = z.string().trim().min(1).max(8000).parse(text);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write', true);
       const job = await this.jobForControl(tx, caller, jobId, identity);
       await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Added job notes',
@@ -3804,7 +3819,7 @@ export class Jobs {
         kind: 'note',
         scope: `${jobId}/${identity.userId}`,
       });
-      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
+      await recheckCliDecisionWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Withdrew a job note',
         detail: `Withdrew a note to job ${jobId}`,
       });
@@ -3867,7 +3882,7 @@ export class Jobs {
           await lockExtension(tx, workspaceId, registration, true);
       }
       await this.adminPlan(tx, caller, planId, expectedVersionId);
-      await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
+      await recheckCliDecisionWrite(tx, workspaceId, cli, 'admin', {
         kind: control === 'stop' ? 'Stopped plan jobs' : 'Retried plan jobs',
         urgent: true,
         detail: `${control} jobs in plan ${planId}`,
@@ -4080,7 +4095,7 @@ export class Jobs {
 
   async stop(caller: Caller, jobId: string): Promise<JobView> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write', true);
       const job = await this.jobForControl(tx, caller, jobId, identity);
       await recheckCliDataWrite(
         tx,
@@ -4098,7 +4113,7 @@ export class Jobs {
 
   async retry(caller: Caller, jobId: string): Promise<JobView> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write', true);
       const job = await this.jobForControl(tx, caller, jobId, identity, true);
       await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Retried jobs',

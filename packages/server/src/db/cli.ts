@@ -1,6 +1,6 @@
 import type { WorkspaceRole } from '@retainer/shared';
-import { AppError } from '../errors.js';
-import { lockMemberShared, type Tx, validateAtCommit } from './tx.js';
+import { AppError, forbidden } from '../errors.js';
+import { lockMemberShared, lockWhatsAppAuthorization, type Tx, validateAtCommit } from './tx.js';
 
 export const CLI_CLIENT_ID = 'retainer-cli';
 export const CLI_LOGIN_CLAIM = 'cli_login';
@@ -113,8 +113,8 @@ function elevationRequired() {
   );
 }
 
-/** Ordinary CLI writes keep agent attribution and recheck membership after domain locks. */
-export async function recheckCliDataWrite(
+/** Decisions made on the person’s behalf must keep their elevation through commit. */
+export async function recheckCliDecisionWrite(
   tx: Tx,
   workspaceId: string,
   cli: CliDecision | undefined,
@@ -137,4 +137,37 @@ export async function recheckCliDataWrite(
       ) as allowed`;
     if (!current?.allowed) throw elevationRequired();
   });
+}
+
+/** Advisory-lock class for CLI login fences. */
+const CLI_LOGIN_LOCK_CLASS = 0x524f; // "RO"
+
+/** Fences normal CLI writes with logout, without requiring an approval row. */
+export async function lockCliLoginFence(tx: Tx, loginId: string, shared = true) {
+  if (shared)
+    await tx`select pg_advisory_xact_lock_shared(${CLI_LOGIN_LOCK_CLASS}::int4, hashtext(${loginId}))`;
+  else await tx`select pg_advisory_xact_lock(${CLI_LOGIN_LOCK_CLASS}::int4, hashtext(${loginId}))`;
+}
+
+/** An ordinary agent write needs a live login and the required workspace role. */
+export async function recheckCliDataWrite(
+  tx: Tx,
+  workspaceId: string,
+  cli: CliIdentity | undefined,
+  requiredRole: 'admin' | 'editor' = 'editor',
+  notice?: ActionNotice | false,
+) {
+  if (!cli) return;
+  // An explicitly unattended request still records its notice atomically.
+  if (cli.windowId) return recheckCliDecisionWrite(tx, workspaceId, cli, requiredRole, notice);
+  await lockWhatsAppAuthorization(tx, workspaceId, cli.userId);
+  await lockMemberShared(tx, workspaceId, cli.userId);
+  await lockCliLoginFence(tx, cli.loginId);
+  const check = async () => {
+    const role = await currentCliRole(tx, workspaceId, cli);
+    if (role !== 'admin' && role !== requiredRole)
+      throw forbidden('The CLI login no longer has write access to this workspace.');
+  };
+  await check();
+  validateAtCommit(tx, check);
 }

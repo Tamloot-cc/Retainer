@@ -571,7 +571,7 @@ to return timed turns and speaker names.
 
 Jobs authoring requires an enabled workspace in accounts mode. REST authors
 use a signed-in member session or a first-party CLI workspace login. The CLI
-needs workspace elevation to prepare a draft or queue a dry run. Connected
+needs editor or admin access to prepare a draft or queue a dry run. Connected
 OAuth agents use the [Jobs MCP tools](mcp/tool-reference.md#jobs-authoring).
 
 | Method | Path | Result |

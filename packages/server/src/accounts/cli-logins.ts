@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { cliOAuthSettings } from '../auth/oauth-token.js';
-import { CLI_CLIENT_ID, CLI_REDIRECT, type CliIdentity } from '../db/cli.js';
+import { CLI_CLIENT_ID, CLI_REDIRECT, type CliIdentity, lockCliLoginFence } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -82,6 +82,7 @@ export async function lockCliLogin(tx: Tx, identity: CliIdentity) {
 
 export async function revokeCliLogin(sql: Sql, identity: CliIdentity) {
   await sql.begin(async (tx) => {
+    await lockCliLoginFence(tx as unknown as Tx, identity.loginId, false);
     const [row] = await tx`
       update cli_logins set revoked_at = coalesce(revoked_at, clock_timestamp())
       where id = ${identity.loginId} and user_id = ${identity.userId} returning id`;

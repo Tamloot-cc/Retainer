@@ -1,6 +1,6 @@
 import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { Caller, InstallationBinding, RunBinding } from '../caller.js';
-import { recheckElevation } from '../db/cli.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import { admitStaff } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
@@ -214,7 +214,6 @@ export async function admitCaller(
     await admitInstallation(tx, caller.workspaceId, caller.installation, write);
   if (caller.agent) {
     await admitAgentTurn(tx, caller.agent);
-    // A chat from the CLI writes only while that login is elevated here (agent spec §6.7).
-    if (write) await recheckElevation(tx, caller.agent.cli, 'editor');
+    if (write) await recheckCliDataWrite(tx, caller.workspaceId, caller.agent.cli);
   }
 }

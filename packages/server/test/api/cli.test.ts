@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
+import { lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
@@ -42,7 +43,7 @@ beforeAll(async () => {
 });
 
 const redir = 'http://127.0.0.1:58374/callback';
-async function fixture(role: 'owner' | 'editor' | 'viewer' = 'owner') {
+async function fixture(role: 'owner' | 'editor' | 'viewer' = 'owner', empty = false) {
   const person = await app.signIn();
   const [user] = await db.owner<
     { email: string }[]
@@ -71,7 +72,7 @@ async function fixture(role: 'owner' | 'editor' | 'viewer' = 'owner') {
     name: 'Sales',
     slug: `sales-${randomUUID().slice(0, 8)}`,
     organization: organization.id,
-    template: 'sales',
+    ...(empty ? {} : { template: 'sales' }),
   });
   if (role !== 'owner')
     await setWorkspaceMember(db.owner, { workspace: workspace.id, email, role });
@@ -369,12 +370,58 @@ it('requires admin elevation for CLI synced corrections and records who approved
   expect(row?.actor).toMatchObject({ type: 'user', id: t.person.userId, via: 'Retainer CLI' });
 });
 
-it('attributes elevated CLI data writes to the login and rejects a downgrade while waiting on a record', async () => {
+it('attributes ordinary CLI data writes to the login and rejects a downgrade while waiting on a record', async () => {
   const t = await fixture('editor');
   const records = '/v1/objects/company/records';
   const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
-  const denied = await t.request(records, 'POST', { values: { name: 'No elevation' } });
-  expect(await denied.json()).toMatchObject({ error: { code: 'elevation_required' } });
+  const original = await t.request(records, 'POST', { values: { name: 'Original' } });
+  expect(original.status).toBe(201);
+  const { id, record } = (await original.json()) as { id: string; record: { createdBy: unknown } };
+  const actor = { type: 'agent', id: `cli:${decodeJwt(t.login.access_token).cli_login}` };
+  expect(record.createdBy).toMatchObject(actor);
+
+  const contact = await t.request('/v1/objects/person/records', 'POST', {
+    values: { name: { first: 'Maayan' } },
+  });
+  expect(contact.status).toBe(201);
+  const { id: contactId } = (await contact.json()) as { id: string };
+  const phones = { primary: { number: '+972501234567' } };
+  const phoneUpdate = await t.request(`/v1/records/${contactId}`, 'PATCH', { values: { phones } });
+  expect(phoneUpdate.status).toBe(200);
+  expect(await phoneUpdate.json()).toMatchObject({
+    record: {
+      fields: { phones: { primary: { number: phones.primary.number } } },
+      updatedBy: actor,
+    },
+  });
+
+  const upsert = await t.request('/v1/objects/company/upsert', 'POST', {
+    id,
+    values: { name: 'Upserted' },
+  });
+  expect(upsert.status).toBe(200);
+  const event = await t.request('/v1/events', 'POST', {
+    type: 'conversation',
+    channel: 'meeting',
+    occurredAt: '2026-11-10T10:00:00Z',
+    title: 'Test',
+  });
+  expect(event.status).toBe(201);
+  const { id: eventId } = (await event.json()) as { id: string };
+  expect((await t.request(`/v1/events/${eventId}/links`, 'POST', { about: [id] })).status).toBe(
+    200,
+  );
+  for (const target of [id, 'me', 'workspace']) {
+    const saved = await t.request(`/v1/records/${target}/facts`, 'POST', { text: 'A test fact' });
+    expect(saved.status).toBe(201);
+  }
+  expect(await db.owner`select created_by from records where id=${eventId}`).toMatchObject([
+    { created_by: actor },
+  ]);
+  expect(
+    await db.owner`select actor from facts where workspace_id=${t.workspace.id} and content='A test fact'`,
+  ).toMatchObject([{ actor }, { actor }, { actor }]);
+
   const elevation = await t.request('/account/cli/approvals', 'POST', {
     workspaceId: t.workspace.id,
   });
@@ -390,13 +437,6 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
     ).status,
   ).toBe(200);
 
-  const original = await t.request(records, 'POST', { values: { name: 'Original' } });
-  expect(original.status).toBe(201);
-  const { id, record } = (await original.json()) as { id: string; record: { createdBy: unknown } };
-  expect(record.createdBy).toMatchObject({
-    type: 'agent',
-    id: `cli:${decodeJwt(t.login.access_token).cli_login}`,
-  });
   const path = `/v1/records/${id}`;
   expect(
     (await t.request(path, 'PATCH', { values: { name: 'Human decision' } }, userHeaders)).status,
@@ -421,12 +461,19 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
   } finally {
     await counter.release();
   }
-  expect(await (await blocked).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect((await blocked).status).toBe(201);
   expect(
     await db.owner`select id from records where workspace_id=${t.workspace.id} and label='Expired before publication'`,
-  ).toHaveLength(0);
-  await db.owner`update cli_approvals set expires_at=clock_timestamp()+interval '5 minutes' where id=${approval}`;
+  ).toHaveLength(1);
 
+  const [pendingAssertion] = await db.owner<{ id: string }[]>`
+    select id from field_assertions where record_id=${id} and status='pending_review'`;
+  if (!pendingAssertion) throw new Error('Missing pending agent assertion');
+  for (const decision of ['accept', 'reject']) {
+    expect(
+      await (await t.request(`/v1/assertions/${pendingAssertion.id}/${decision}`, 'POST')).json(),
+    ).toMatchObject({ error: { code: 'elevation_required' } });
+  }
   const lock = await holdLock(db, (tx) => tx`select id from records where id=${id} for update`);
   const pending = Promise.resolve(
     t.request(path, 'PATCH', { values: { name: 'After downgrade' } }),
@@ -441,11 +488,160 @@ it('attributes elevated CLI data writes to the login and rejects a downgrade whi
   } finally {
     await lock.release();
   }
-  expect(await (await pending).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect(await (await pending).json()).toMatchObject({ error: { code: 'forbidden' } });
   expect(
     await db.owner`select 1 from field_assertions where record_id=${id} and value='"After downgrade"'::jsonb`,
   ).toHaveLength(0);
   expect((await t.request(path)).status).toBe(200);
+});
+
+it.each(['downgrade', 'logout'] as const)(
+  'fences a checked ordinary CLI write against %s through publication and commit',
+  async (action) => {
+    const t = await fixture('editor');
+    const path = '/v1/objects/company/records';
+    expect((await t.request(path, 'POST', { values: { name: 'Seed counter' } })).status).toBe(201);
+    const counter = await holdLock(
+      db,
+      (tx) =>
+        tx`select position from change_counters where workspace_id=${t.workspace.id} for update`,
+    );
+    const written = t.request(path, 'POST', { values: { name: 'Before access ended' } });
+    const endAccess = () =>
+      action === 'downgrade'
+        ? setWorkspaceMember(db.owner, {
+            workspace: t.workspace.id,
+            email: t.email,
+            role: 'viewer',
+          })
+        : t.request('/account/cli/login', 'DELETE');
+    let ended: ReturnType<typeof endAccess> | undefined;
+    try {
+      await lockWaiters(db, 1);
+      ended = endAccess();
+      await lockWaiters(db, 2);
+    } finally {
+      await counter.release();
+    }
+    expect((await written).status).toBe(201);
+    await ended;
+    expect((await t.request(path, 'POST', { values: { name: 'After access ended' } })).ok).toBe(
+      false,
+    );
+    expect(
+      await db.owner`select label from records where workspace_id=${t.workspace.id}
+      and label in ('Before access ended', 'After access ended')`,
+    ).toEqual([{ label: 'Before access ended' }]);
+  },
+);
+
+it.each(['schema', 'template'] as const)(
+  'refuses a queued CLI %s proposal after the login is revoked',
+  async (kind) => {
+    const t = await fixture();
+    const workspace =
+      kind === 'schema'
+        ? t.workspace
+        : await createWorkspace(db.owner, {
+            name: 'Empty',
+            slug: `cli-queued-template-${randomUUID().slice(0, 8)}`,
+            organization: t.workspace.organizationId,
+          });
+    const headers = { ...t.cliHeaders, 'x-retainer-workspace': workspace.id };
+    const before = await db.owner`select schema_version from workspaces where id=${workspace.id}`;
+    const changes =
+      await db.owner`select id from schema_changes where workspace_id=${workspace.id}`;
+    const lock = await holdLock(db, (tx) => lockSchemaShared(tx, workspace.id));
+    const proposal =
+      kind === 'schema'
+        ? t.request(
+            '/v1/schema/changes',
+            'POST',
+            {
+              operations: [
+                {
+                  op: 'create_field',
+                  object: 'company',
+                  field: { name: 'blockedNotes', label: 'Blocked notes', type: 'text' },
+                },
+              ],
+            },
+            headers,
+          )
+        : t.request('/v1/templates/sales/apply', 'POST', undefined, headers);
+    try {
+      await lockWaiters(db, 1);
+      expect((await t.request('/account/cli/login', 'DELETE')).status).toBe(204);
+    } finally {
+      await lock.release();
+    }
+    expect(await (await proposal).json()).toMatchObject({ error: { code: 'forbidden' } });
+    expect(await db.owner`select schema_version from workspaces where id=${workspace.id}`).toEqual(
+      before,
+    );
+    expect(
+      await db.owner`select id from schema_changes where workspace_id=${workspace.id}`,
+    ).toEqual(changes);
+  },
+);
+
+it('admits admin schema proposals as the agent and keeps destructive decisions gated', async () => {
+  const t = await fixture();
+  const actor = { type: 'agent', id: `cli:${decodeJwt(t.login.access_token).cli_login}` };
+  const path = '/v1/schema/changes';
+  const add = {
+    operations: [
+      {
+        op: 'create_field',
+        object: 'company',
+        field: { name: 'websiteNotes', label: 'Website notes', type: 'text' },
+      },
+    ],
+  };
+  const applied = await t.request(path, 'POST', add);
+  expect(applied.status, await applied.clone().text()).toBe(200);
+  expect(await applied.json()).toMatchObject({ status: 'applied', change: { requestedBy: actor } });
+  const rename = await t.request(path, 'POST', {
+    operations: [
+      { op: 'rename_field', object: 'company', field: 'websiteNotes', name: 'websiteDetails' },
+    ],
+  });
+  expect(rename.status).toBe(202);
+  const proposal = (await rename.json()) as { change: { id: string } };
+  expect(
+    await (await t.request(`${path}/${proposal.change.id}/approve`, 'POST')).json(),
+  ).toMatchObject({
+    error: { code: 'elevation_required' },
+  });
+  const empty = await createWorkspace(db.owner, {
+    name: 'Empty',
+    slug: `cli-template-${randomUUID().slice(0, 8)}`,
+    organization: t.workspace.organizationId,
+  });
+  const headers = { ...t.cliHeaders, 'x-retainer-workspace': empty.id };
+  expect((await t.request('/v1/templates', 'GET', undefined, headers)).status).toBe(200);
+  const template = await t.request('/v1/templates/sales/apply', 'POST', undefined, headers);
+  expect(template.status).toBe(200);
+  expect(await template.json()).toMatchObject({
+    status: 'proposed',
+    change: { requestedBy: actor },
+  });
+  expect(await (await t.request('/v1/schema', 'GET', undefined, headers)).json()).toMatchObject({
+    workspace: { initialized: false },
+  });
+  for (const role of ['editor', 'viewer'] as const) {
+    const member = await fixture(role);
+    expect((await member.request(path, 'POST', add)).status).toBe(403);
+    expect((await member.request('/v1/templates/sales/apply', 'POST')).status).toBe(403);
+    if (role === 'viewer') {
+      for (const [route, method, body] of [
+        ['/v1/objects/company/records', 'POST', { values: { name: 'Forbidden' } }],
+        ['/v1/events', 'POST', {}],
+        ['/v1/records/me/facts', 'POST', { text: 'Forbidden' }],
+      ] as const)
+        expect((await member.request(route, method, body)).status).toBe(403);
+    }
+  }
 });
 
 it('issues distinct CLI grants and fences their audiences and lifecycle', async () => {
@@ -654,6 +850,9 @@ it('merges only the pending suggestion and records the CLI identity', async () =
     (${t.workspace.id},${a ?? ''},${b ?? ''},'test','pending') returning id`;
   if (!suggestion) throw new Error('missing test suggestion');
   const path = `/v1/review/merges/${suggestion.id}/merge`;
+  expect(
+    await (await t.request(`/v1/review/merges/${suggestion.id}/dismiss`, 'POST')).json(),
+  ).toMatchObject({ error: { code: 'elevation_required' } });
   expect(await (await t.request(path, 'POST', { keep: b })).json()).toMatchObject({
     error: { code: 'elevation_required' },
   });
@@ -825,7 +1024,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/account/cli/approvals/${id}/decide`],
     ['POST', `/v1/records/${id}/merge`],
     ['POST', '/v1/events/move'],
-    ['POST', '/v1/schema/changes'],
     ['DELETE', `/v1/records/${id}`],
     ['POST', '/v1/record-actions/confirm'],
     ['POST', `/v1/deletion-requests/${id}/approve`],
@@ -901,9 +1099,13 @@ it('emails only the signing person, with independent request and redemption dead
     status: 'pending',
   });
   await db.owner`update cli_approvals set created_at=created_at-interval '11 minutes', expires_at=expires_at-interval '11 minutes' where id=${approval.id}`;
+  const [before] = await db.owner<{ stamp: Date }[]>`select clock_timestamp() as stamp`;
   expect((await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(true);
   const status = (await (await t.request(path)).json()) as { expiresAt: string };
-  expect(Date.parse(status.expiresAt) - Date.now()).toBeLessThanOrEqual(600000);
+  const [after] = await db.owner<{ stamp: Date }[]>`select clock_timestamp() as stamp`;
+  if (!before || !after) throw new Error('Missing database clock sample');
+  expect(Date.parse(status.expiresAt)).toBeGreaterThanOrEqual(before.stamp.getTime() + 600000);
+  expect(Date.parse(status.expiresAt)).toBeLessThanOrEqual(after.stamp.getTime() + 600000);
   const redeem = () =>
     t.request(
       `/v1/job-plans/${id}/archive`,
@@ -979,8 +1181,8 @@ it('rolls back remote approvals without mail and expires emailed requests after 
   ]);
 });
 
-async function unattendedFixture() {
-  const t = await fixture();
+async function unattendedFixture(empty = false) {
+  const t = await fixture('owner', empty);
   const start = await t.request('/account/cli/approvals', 'POST', {
     workspaceId: t.workspace.id,
     unattended: true,
@@ -1114,6 +1316,54 @@ it('records the committed outcome when an unattended schema approval becomes sta
   ).toEqual([
     { kind: 'Approved schema changes', detail: expect.stringContaining(first) },
     { kind: 'Failed schema changes', detail: expect.stringContaining(stale) },
+  ]);
+});
+
+it('reports unattended schema request outcomes and skips no-op notices', async () => {
+  const t = await unattendedFixture();
+  const field = { name: 'cliNotes', label: 'CLI notes', type: 'text' };
+  const request = (operations: unknown[]) =>
+    t.request('/v1/schema/changes', 'POST', { operations });
+  const add = await request([{ op: 'create_field', object: 'company', field }]);
+  expect(add.status).toBe(200);
+  const applied = (await add.json()) as { change: { id: string } };
+  const unchanged = await request([]);
+  expect(await unchanged.json()).toMatchObject({ status: 'unchanged' });
+  const rename = await request([
+    { op: 'rename_field', object: 'company', field: field.name, name: 'cliDetails' },
+  ]);
+  expect(rename.status).toBe(202);
+  const proposed = (await rename.json()) as { change: { id: string } };
+  expect(
+    await db.owner`select kind,detail,workspace_path from cli_notices where window_id=${t.window} order by id`,
+  ).toEqual([
+    {
+      kind: 'Applied schema changes',
+      detail: expect.stringContaining(applied.change.id),
+      workspace_path: 'schema',
+    },
+    {
+      kind: 'Proposed schema changes',
+      detail: expect.stringContaining(proposed.change.id),
+      workspace_path: 'schema',
+    },
+  ]);
+});
+
+it('reports an unattended template request as a proposal', async () => {
+  const t = await unattendedFixture(true);
+  const response = await t.request('/v1/templates/sales/apply', 'POST');
+  expect(response.status).toBe(200);
+  const proposed = (await response.json()) as { status: string; change: { id: string } };
+  expect(proposed.status).toBe('proposed');
+  expect(
+    await db.owner`select kind,detail,workspace_path from cli_notices where window_id=${t.window}`,
+  ).toEqual([
+    {
+      kind: 'Proposed schema changes',
+      detail: expect.stringContaining(proposed.change.id),
+      workspace_path: 'schema',
+    },
   ]);
 });
 

@@ -43,17 +43,25 @@ retainer build status <draft-id> --workspace sales
 Preparing a build needs no elevation. A voice agent draft requires the editor or admin role. Keep and publish it in the web app.
 
 
-Record, event, and memory writes require workspace elevation and keep CLI
-agent attribution. `record delete <id>… --reason <text>` deletes nothing
+Record creation, upsert and update, event logging and linking, and memory
+writes use the logged-in agent within the editor or admin role. Synced event
+corrections still require admin elevation. `record delete <id>… --reason <text>` deletes nothing
 itself: it files one request in the Review inbox and returns its link, for a
 person to approve or decline. `record merge` shows impact and opens a browser
 review flow. Bulk delete impact is available with `records delete-impact`.
 
+Admins can use `retainer schema-changes propose --file schema.json` to
+request changes with the schema engine. Additive changes apply as the agent;
+destructive changes require admin approval. Use `retainer templates` and
+`retainer template apply <name>` to propose a template for an empty workspace.
+Template application also needs admin approval. Pending values and duplicate
+review still require elevation.
+
 ### Automations
 
 Find existing work and unfinished setups with an ordinary browser-based CLI
-login. Use exact resource references from the results. Prepare and preview
-require workspace elevation. Pass `--file -` to read the request from stdin.
+login. Use exact resource references from the results. Editors and admins
+can prepare, preview, apply safe changes and undo without elevation. Pass `--file -` to read the request from stdin.
 
 ```sh
 retainer automation list --filter setups
@@ -64,7 +72,7 @@ retainer automation status <request-id>
 retainer automation preview <request-id> --file sample.json --idempotency-key sample-1
 ```
 
-Open the returned review links for decisions. Reuse the same key and payload
+Report applied changes directly and open review links for decisions that need new power. Reuse the same key and payload
 after a lost response. The same authorized member can resume the request from
 another client. Read the [automation guide](../guides/automations.mdx) for
 working with combined setup and live edits.
@@ -90,7 +98,7 @@ fills in that member's connected accounts, so don't copy account bindings.
 A dry run stops at the first agent turn, send, write or tool call, and its
 report says where.
 
-Preparation and dry runs require workspace elevation. Prepare accepts a
+Preparation and dry runs need editor or admin access. Prepare accepts a
 complete one-off or shared candidate. Its version needs a `name` of at most 60
 characters and may have a `description`. Add `revisesDraftId` to a complete
 revision of a pending draft. Open the review URL to Start a one-off or
@@ -99,7 +107,8 @@ account consent are separate decisions in the browser.
 
 ### Running plans
 
-Read how a shared plan's jobs are doing, check what a trigger would match
+Editors and admins can stop, retry or note their own jobs, and pause or resume
+an approved shared plan without elevation. Read how a shared plan's jobs are doing, check what a trigger would match
 before you propose it, and act on all of a plan's jobs at once:
 
 ```sh

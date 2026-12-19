@@ -1,6 +1,5 @@
 import type { Caller } from '../caller.js';
-import { type CliIdentity, cliVia, hasElevation } from '../db/cli.js';
-import type { Tx } from '../db/tx.js';
+import { type CliIdentity, cliVia } from '../db/cli.js';
 
 export function jobCliIdentity(caller: Caller): CliIdentity | undefined {
   const cli = caller.cli;
@@ -30,10 +29,4 @@ export function isJobCliDecision(caller: Caller, cli: CliIdentity) {
     caller.actor.id === cli.userId &&
     caller.actor.via === cliVia(cli)
   );
-}
-
-/** Projects controls on an owned Job without granting any browser-only actions. */
-export async function hasJobCliElevation(tx: Tx, caller: Caller) {
-  const cli = jobCliIdentity(caller);
-  return cli ? hasElevation(tx, cli, 'editor') : false;
 }

@@ -637,17 +637,17 @@ following the existing
 [`RetainerClient`](../../packages/sdk/src/index.ts) patterns.
 
 First-party Retainer CLI decisions use the existing workspace elevation.
-An elevated admin can pause, resume, run or discard held Jobs, run an
+An elevated admin can run or discard held Jobs, run an
 enabled schedule once with its approved member's live authority, and stop
 or retry all of a plan's jobs (`retainer job-plan stop-all|retry-all <plan>
 --expected-version <version>`). The CLI also reads a plan's stats and
 sweeps (`job-plan stats`, `job-plan sweeps`) and previews a trigger from a
-file (`job-plan trigger-preview <plan> --file`). An
-elevated editor can stop, retry, or add a note to their own Jobs and queue
-a sandbox preview for an owned one-off or the active approved shared version.
+file (`job-plan trigger-preview <plan> --file`). An editor or admin can
+pause or resume an approved shared plan, stop, retry, or add a note to their
+own Jobs and queue a sandbox preview for an owned one-off or the active approved shared version.
 A first-party CLI login can read its own preview result within that scope.
-Control writes recheck membership and elevation inside the transaction after
-taking the domain locks. CLI and MCP can stage bulk Starts through the
+Control writes recheck membership and login inside the transaction after
+taking the domain locks. Person-attributed decisions also recheck elevation. CLI and MCP can stage bulk Starts through the
 workspace-pinned review link. The browser session handles plan approval,
 account consent, Start confirmation, one-off Start receipts, Review answers,
 and authorization to repeat an Unknown send.
