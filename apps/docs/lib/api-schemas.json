@@ -7406,6 +7406,21 @@
           "items": {
             "type": "object",
             "properties": {
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "phone": {
+                    "type": "boolean"
+                  },
+                  "agent": {
+                    "type": "boolean"
+                  },
+                  "llm": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["phone", "agent", "llm"]
+              },
               "ref": {
                 "type": "object",
                 "properties": {
@@ -7702,6 +7717,21 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "phone": {
+                          "type": "boolean"
+                        },
+                        "agent": {
+                          "type": "boolean"
+                        },
+                        "llm": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["phone", "agent", "llm"]
+                    },
                     "planId": {
                       "type": "string",
                       "format": "uuid",
@@ -7799,6 +7829,7 @@
                     }
                   },
                   "required": [
+                    "usage",
                     "planId",
                     "name",
                     "goal",
@@ -8082,6 +8113,7 @@
               }
             },
             "required": [
+              "usage",
               "ref",
               "name",
               "description",

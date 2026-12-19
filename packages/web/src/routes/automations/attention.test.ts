@@ -5,6 +5,7 @@ import { attentionLines } from './attention.js';
 const item = (extra: Partial<AutomationItem> = {}): AutomationItem => ({
   ref: { kind: 'plan', id: '00000000-0000-4000-8000-000000000001' },
   name: 'Follow-up after a visit',
+  usage: { phone: false, agent: false, llm: false },
   description: null,
   recordLabel: null,
   start: { kind: 'schedule' },
@@ -103,6 +104,7 @@ describe('attentionLines', () => {
         attention: ['follow_up', 'assignment'],
         followUps: [
           {
+            usage: { phone: false, agent: false, llm: false },
             planId: 'p',
             name: 'Send visit summary',
             goal: null,
@@ -114,6 +116,7 @@ describe('attentionLines', () => {
             attention: ['failure_pause'],
           },
           {
+            usage: { phone: false, agent: false, llm: false },
             planId: 'quiet',
             name: 'Fine',
             goal: null,

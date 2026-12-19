@@ -132,6 +132,7 @@ afterEach(() => {
 it('groups what needs attention by automation, one action per line', async () => {
   const stuckPlan = {
     ref: { kind: 'plan' as const, id: 'clinic' },
+    usage: { phone: false, agent: false, llm: false },
     name: 'Pre-treatment follow-up',
     description: null,
     recordLabel: null,
@@ -194,6 +195,7 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
   };
   const stuckPlan = {
     ref: { kind: 'plan' as const, id: 'clinic' },
+    usage: { phone: false, agent: false, llm: false },
     name: 'Pre-treatment follow-up',
     description: null,
     recordLabel: null,
@@ -230,6 +232,7 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
 it('shows exact attention counts even when a reason has no sampled jobs', async () => {
   const item = {
     ref: { kind: 'plan' as const, id: 'clinic' },
+    usage: { phone: false, agent: false, llm: false },
     name: 'Pre-treatment follow-up',
     description: null,
     recordLabel: null,
@@ -265,6 +268,7 @@ it.each([
   async ({ allowed, jobs, bulk, label }) => {
     const stuckPlan = {
       ref: { kind: 'plan' as const, id: 'clinic' },
+      usage: { phone: false, agent: false, llm: false },
       name: 'Pre-treatment follow-up',
       description: null,
       recordLabel: null,

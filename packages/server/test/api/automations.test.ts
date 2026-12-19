@@ -544,6 +544,75 @@ it('keeps both the Voice proposal and a linked account-owner decision on the sam
   expect(JSON.stringify(after)).not.toContain(draft);
 });
 
+it('reports automation usage from the shown plan and the pinned job authority and intents', async () => {
+  const { owner, client, ws, plan, job } = await setup('automation-usage');
+  const voice = randomUUID();
+  await db.owner`insert into voice_agents(id,workspace_id,name) values (${voice},${ws},'Reception')`;
+  await db.owner`insert into voice_agent_lines(workspace_id,agent_id,slug) values (${ws},${voice},'usage-incoming')`;
+  const outbound = await plan('Outbound schedule', 'shared', null, 'active', voice);
+  const agent = await plan('Agent follow-up', 'shared', null, 'active');
+  const model = await plan('Typed result', 'shared', null, 'active');
+  const both = await plan('Agent and model', 'shared', null, 'active');
+  const deterministic = await plan('Deterministic', 'shared', null, 'active');
+  const agentStep = { scope: 'batch', operation: 'agent.turn' };
+  const modelStep = { scope: 'job', operation: 'model.generate' };
+  for (const [target, steps] of [
+    [agent, { turn: agentStep }],
+    [model, { summarize: modelStep }],
+    [both, { turn: agentStep, summarize: modelStep }],
+    [deterministic, {}],
+  ] as const) {
+    await db.owner`update job_plan_versions set intent_steps=${db.owner.json(steps)},
+      grant_ceiling=${db.owner.json({ ...target.grant, model: true })} where id=${target.version}`;
+  }
+  // A pending revision may request new powers, but the active plan still uses its published definition.
+  await db.owner`insert into job_plan_versions (workspace_id,plan_id,number,name,description,goal,completion_criteria,
+    source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+    select workspace_id,plan_id,2,name,description,goal,completion_criteria,source,source_digest,sdk_version,
+      input_schema,${db.owner.json({ turn: agentStep, summarize: modelStep })},
+      ${db.owner.json({ ...outbound.grant, model: true })},limits,created_by
+    from job_plan_versions where id=${deterministic.version}`;
+  const once = await plan('One-time outbound', 'one_off', owner.userId, 'active', voice);
+  const phoneJob = await job(once, owner.userId, 'done');
+  // The plan's ceiling is broader than the second job's concrete authority.
+  const narrowed = await plan('Narrowed authority', 'one_off', owner.userId, 'active', voice);
+  const noPhoneJob = await job(narrowed, owner.userId, 'done');
+  await db.owner`update jobs set authority=authority-'calls' where id=${noPhoneJob}`;
+  // A new version of the parent does not change the original job's pinned definition.
+  const revision = randomUUID();
+  await db.owner`insert into job_plan_versions (id,workspace_id,plan_id,number,name,description,goal,completion_criteria,
+    source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+    select ${revision},workspace_id,plan_id,2,name,description,goal,completion_criteria,source,source_digest,sdk_version,
+      input_schema,${db.owner.json({ turn: agentStep })},grant_ceiling-'calls',limits,created_by
+    from job_plan_versions where id=${once.version}`;
+  await db.owner`update job_plans set active_version_id=${revision} where id=${once.id}`;
+
+  const api = client(owner);
+  const { items } = await api.listAutomations({ filter: 'all' });
+  const byId = new Map(items.map((row) => [row.ref.id, row.usage]));
+  expect(byId.get(voice)).toEqual({ phone: true, agent: false, llm: false });
+  expect(byId.get(outbound.id)).toEqual({ phone: true, agent: false, llm: false });
+  expect(byId.get(agent.id)).toEqual({ phone: false, agent: true, llm: false });
+  expect(byId.get(model.id)).toEqual({ phone: false, agent: false, llm: true });
+  expect(byId.get(both.id)).toEqual({ phone: false, agent: true, llm: true });
+  expect(byId.get(deterministic.id)).toEqual({ phone: false, agent: false, llm: false });
+  const completed = await api.listAutomations({ view: 'completed' });
+  expect(completed.items.find(({ ref }) => ref.id === phoneJob)?.usage).toEqual({
+    phone: true,
+    agent: false,
+    llm: false,
+  });
+  expect(completed.items.find(({ ref }) => ref.id === noPhoneJob)?.usage).toEqual({
+    phone: false,
+    agent: false,
+    llm: false,
+  });
+  const attention = await api.listAutomations({ view: 'attention' });
+  expect(attention.items.find(({ ref }) => ref.id === outbound.id)?.usage).toEqual(
+    byId.get(outbound.id),
+  );
+});
+
 it('shows usable automation and observed activity independently of history', async () => {
   const { owner, editor, viewer, client, ws, actor, plan, job } = await setup('workspace-views');
   const manual = await plan('Appointment reminder', 'shared', null, 'active');

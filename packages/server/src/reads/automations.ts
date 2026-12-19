@@ -101,6 +101,7 @@ export async function listAutomations(
         and draft.grant_ceiling#>>'{triggerMember,userId}'=${member(caller)})`;
       type ListRow = {
         kind: AutomationItem['ref']['kind'];
+        usage: AutomationItem['usage'];
         id: string;
         name: string | null;
         description: string | null;
@@ -268,7 +269,7 @@ export async function listAutomations(
           j.created_at,j.last_run_at,null::timestamptz as last_conversation_at,null::jsonb as activity,
           j.plan_kind<>'one_off' and (j.ended_at is not null or exists (
             select 1 from visible_plans p where p.id=j.plan_id and p.status<>'archived'
-          )) as history_only
+          )) as history_only,null::jsonb as usage
         from visible_jobs j
         where ${
           view
@@ -311,7 +312,8 @@ export async function listAutomations(
           null::timestamptz as last_conversation_at,
           case when g.plan_id is not null then
             jsonb_build_object('running',g.running_count,'waiting',g.waiting_count) end as activity,
-          false as history_only
+          false as history_only,
+          ${jobUsage(tx, tx`p.grant_ceiling`, tx`p.intent_steps`)} as usage
         from visible_plans p
         left join job_groups g on g.plan_id=p.id
         left join job_reviews reviews on reviews.plan_id=p.id
@@ -345,7 +347,7 @@ export async function listAutomations(
           l.detached_at is null and n.unassigned_at is null and n.id is not null as attached,
           jsonb_build_object('planId',p.id,'name',p.name,'goal',v.goal,'line',n.number,
             'member',m.user_name,'accounts',coalesce(jsonb_path_query_array(accounts.accounts,'$[*].label'),'[]'::jsonb),
-            'lastJobOutcome',g.last_outcome,'attention',p.attention,
+            'lastJobOutcome',g.last_outcome,'attention',p.attention,'usage',p.usage,
             'state',case when t.status<>'enabled' then t.status
               when p.state='paused' then 'paused'
               when ${!!view} and not t.usable then 'blocked' else 'active' end)
@@ -450,7 +452,8 @@ export async function listAutomations(
           greatest(v.changed_at,follow.changed_at) as changed_at,null::timestamptz as ended_at,
           null::text as voice_id,coalesce(follow.record_match,false) as record_match,
           v.created_at,null::timestamptz as last_run_at,c.last_at as last_conversation_at,
-          null::jsonb as activity,false as history_only,v.review_at,
+          null::jsonb as activity,false as history_only,
+          '{"phone":true,"agent":false,"llm":false}'::jsonb as usage,v.review_at,
           follow.items as follow_ups
         from voices v left join nested_follow_ups follow on follow.agent_id=v.id
         left join conversation_activity c on c.agent_id=v.id where v.standalone
@@ -462,7 +465,7 @@ export async function listAutomations(
           false as active,q.created_at as changed_at,null::timestamptz as ended_at,
           null::text as voice_id,false as record_match,q.created_at,
           null::timestamptz as last_run_at,null::timestamptz as last_conversation_at,null::jsonb as activity,
-          false as history_only
+          false as history_only,'{"phone":false,"agent":false,"llm":false}'::jsonb as usage
         from assigned_questions q where not exists (select 1 from visible_jobs j where j.id=q.job_id)
       ),
       candidates as (
@@ -528,7 +531,7 @@ export async function listAutomations(
           case when ${!!view} then r.created_at end as created_at,
           case when ${!!view} then r.last_run_at end as last_run_at,
           case when ${!!view} then r.last_conversation_at end as last_conversation_at,
-          greatest(r.stamp,s.stamp) as stamp,r.voice_id,
+          greatest(r.stamp,s.stamp) as stamp,r.voice_id,r.usage as row_usage,
           case when ${filter === 'completed'} then 0
             when ${!!view} then 2 when cardinality(reasons)>0 then 3
             when active then 2 when ended_at is null then 1 else 0 end as priority
@@ -537,7 +540,7 @@ export async function listAutomations(
           and ${voiceId ? tx`(voice_id=${voiceId} or follow_ups is not null)` : tx`true`}
           and (record_match or s.title_match or ${match(tx, q, tx`name`, tx`description`, tx`label`)})
         union all
-        select 'setup',id,null,null,null,null,null,null,null,null,null,null,summary,null,null,null,null,stamp,null,3
+        select 'setup',id,null,null,null,null,null,null,null,null,null,null,summary,null,null,null,null,stamp,null,null,3
         from placed_setups where ${filter === 'attention'} and parent_id is null
           and ${match(tx, q, tx`summary->>'title'`)}
       ),
@@ -552,6 +555,10 @@ export async function listAutomations(
       ),
       presented as (
         select r.*,r.stamp::text as cursor_stamp,
+          -- Read job definitions only for the jobs on this page, not for all visible history.
+          coalesce(r.row_usage,(select ${jobUsage(tx, tx`j.authority`, tx`v.intent_steps`)}
+            from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+            where r.kind='job' and j.workspace_id=${caller.workspaceId} and j.id=r.id)) as usage,
           ${
             view
               ? tx`null::uuid`
@@ -634,6 +641,7 @@ export async function listAutomations(
         ({
           kind,
           id,
+          usage,
           name,
           description,
           label,
@@ -656,6 +664,7 @@ export async function listAutomations(
           last_conversation_at,
         }) => ({
           ref: { kind, id },
+          usage,
           name,
           description,
           recordLabel: label,
@@ -841,6 +850,13 @@ function match(tx: Tx, query: string | undefined, ...columns: ReturnType<Tx>[]) 
   return tx`(${columns.map(
     (column, i) => tx`${i ? tx`or` : tx``} strpos(lower(coalesce(${column},'')),lower(${query}))>0`,
   )})`;
+}
+
+/** Job capabilities come from its shown/pinned version and effective call authority. */
+function jobUsage(tx: Tx, authority: ReturnType<Tx>, steps: ReturnType<Tx>) {
+  return tx`jsonb_build_object('phone',${authority}#>>'{calls,agentId}' is not null,
+    'agent',coalesce(jsonb_path_exists(${steps},'$.* ? (@.operation == "agent.turn")'),false),
+    'llm',coalesce(jsonb_path_exists(${steps},'$.* ? (@.operation == "model.generate")'),false))`;
 }
 
 function jobCandidates(
