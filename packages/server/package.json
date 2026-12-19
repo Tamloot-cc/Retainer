@@ -1,6 +1,6 @@
 {
   "name": "@retainer/server",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "extensionServerCompatibility": {
     "0cdd71aaba3f93af11845d9911fe958e22113f67533122221e72b6611ca3d8ac": [
       "3.0.0"
