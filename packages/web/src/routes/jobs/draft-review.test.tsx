@@ -43,6 +43,7 @@ const draft: JobDraftReview = {
       tools: [
         {
           operation: 'gmail_send_email',
+          role: 'email_send' as const,
           functionId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f',
           effectClass: 'send',
           inputDigest: 'in',
@@ -57,7 +58,31 @@ const draft: JobDraftReview = {
     intentSteps: {},
     validation: { status: 'valid' },
     permissions: ['Search Tasks', 'Read Patients', 'Send Gmail messages'],
-    access: ['Search Tasks', 'Read Patients', 'Send Gmail messages from clinic@example.test'],
+    access: [
+      {
+        kind: 'records',
+        objectTypeId: 'tasks',
+        object: 'Tasks',
+        actions: ['search'],
+        text: 'Search Tasks',
+      },
+      {
+        kind: 'records',
+        objectTypeId: 'patients',
+        object: 'Patients',
+        actions: ['read'],
+        text: 'Read Patients',
+      },
+      {
+        kind: 'tool',
+        operation: 'gmail_send_email',
+        role: 'email_send',
+        registrationId: 'gmail',
+        label: 'Send Gmail messages',
+        account: 'clinic@example.test',
+        text: 'Send Gmail messages from clinic@example.test',
+      },
+    ],
     consent: {
       canGrant: true,
       granted: true,
@@ -158,7 +183,7 @@ function showPage(review: JobDraftReview, extra: Partial<typeof capabilities> = 
   router.params = { draftId: review.draftId };
   vi.spyOn(api, 'jobDraftReview').mockResolvedValue(review);
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue({ ...capabilities, ...extra });
-  render(
+  return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -377,4 +402,33 @@ it('says who a sweep starts for and how many match now, in plain words', async (
   expect(preview).toHaveBeenCalledWith(planId, expect.objectContaining({ kind: 'schedule' }));
   expect(screen.queryByText(/sweep/i)).toBeNull();
   expect(screen.queryByText(/k_kind|xray|send_gap/)).toBeNull();
+});
+
+it('renders a draft decision from structured access and power even if all English text changes', async () => {
+  const review: JobDraftReview = {
+    ...draft,
+    newPower: [
+      {
+        code: 'limit',
+        key: 'maxSends',
+        before: 40,
+        after: 60,
+        text: 'Raises the limit from 40 to 60 sends',
+      },
+    ],
+  };
+  const original = showPage(review);
+  expect(await screen.findByText('Raises the limit from 40 to 60 sends')).toBeTruthy();
+  const before = original.container.textContent;
+  original.unmount();
+  const rewritten = showPage({
+    ...review,
+    version: {
+      ...review.version,
+      access: review.version.access.map((item) => ({ ...item, text: 'x' })),
+    },
+    newPower: review.newPower?.map((item) => ({ ...item, text: 'x' })),
+  });
+  expect(await screen.findByText('Raises the limit from 40 to 60 sends')).toBeTruthy();
+  expect(rewritten.container.textContent).toBe(before);
 });

@@ -56,6 +56,7 @@ const envelopeSchema = z.object({
   from: z.e164(),
   to: z.e164(),
   sid: z.string(),
+  templateName: z.string().optional(),
   recordId: z.uuid(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
@@ -205,6 +206,7 @@ export class OutboundWhatsApp {
         from: line.number,
         to,
         sid: template.sid,
+        templateName: template.content.name,
         recordId: record.id,
       },
       template,

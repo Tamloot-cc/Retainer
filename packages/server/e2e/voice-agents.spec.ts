@@ -4,6 +4,7 @@ import {
 } from '../src/operator/customer-numbers.js';
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn } from './helpers.js';
+import { independentOfStructuredText } from './structured-text.js';
 
 test.use({
   agentFixture: true,
@@ -229,9 +230,14 @@ for (const role of ['user', 'writer'] as const) {
       r.keys[role],
     );
     await signIn(page, r.url, r.keys[role]);
-    await page.setViewportSize({ width: 320, height: 760 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${r.url}${draft.previewPath}`);
     await expect(page.getByText('What a caller can reach')).toBeVisible();
+    await independentOfStructuredText(
+      page,
+      '**/v1/builds/*',
+      page.getByRole('region', { name: 'What a caller can reach' }),
+    );
     const more = page.getByRole('button', { name: 'Show all' });
     await more.press('Enter');
     await expect(page.getByRole('button', { name: 'Show less' })).toHaveAttribute(
@@ -520,4 +526,46 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   await expect(steps).toBeVisible();
   expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
   if (shots) await page.screenshot({ path: `${shots}/voice-trace-phone.png`, fullPage: true });
+});
+
+test('phone agent proposal renders identically when its disclosure text changes', async ({
+  page,
+  retainer: r,
+}) => {
+  const [type] = await r.owner<
+    { universal_id: string }[]
+  >`select universal_id from object_types where name_singular='conversation'`;
+  const draft = await r.request(
+    '/builds',
+    {
+      feature: 'voice_agent',
+      definition: {
+        name: 'Review reception',
+        language: 'English',
+        instructions: 'Answer questions.',
+        event: type?.universal_id,
+        voice: { greeting: 'Hello.' },
+      },
+    },
+    r.keys.user,
+  );
+  await signIn(page, r.url, r.keys.user);
+  const response = await page.request.post(`${r.url}/v1/builds/${draft.draftId}/keep`, {
+    headers: { origin: r.url, 'x-retainer-client': 'web' },
+    data: { action: 'propose' },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const saved = await response.json();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${r.url}/app/voice-agents/${saved.savedId}?proposal=${saved.revision}`);
+  const disclosure = page.getByRole('region', { name: 'What a caller can reach' });
+  await expect(disclosure).toBeVisible();
+  await independentOfStructuredText(page, '**/v1/voice-agents/*', disclosure);
+  await page.evaluate("document.documentElement.dir = 'rtl'");
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  if (process.env.RETAINER_SCREENSHOT_DIR)
+    await page.screenshot({
+      path: `${process.env.RETAINER_SCREENSHOT_DIR}/voice-proposal-rtl-phone.png`,
+      fullPage: true,
+    });
 });

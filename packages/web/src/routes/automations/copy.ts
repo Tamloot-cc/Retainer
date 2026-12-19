@@ -147,6 +147,7 @@ const english = {
   retry: 'Retry',
   retrying: 'Retrying…',
   retryAll: (n: number | null): string => (n ? `Retry all ${n}` : 'Retry all'),
+  retrySome: (n: number) => `Retry ${n}`,
   retried: (n: number): string =>
     n === 0
       ? 'None could be retried. Open them to see why.'
@@ -327,6 +328,7 @@ const hebrew: typeof english = {
   retry: 'ניסיון חוזר',
   retrying: 'מנסה שוב…',
   retryAll: (n) => (n ? `ניסיון חוזר לכל ${n}` : 'ניסיון חוזר לכולם'),
+  retrySome: (n) => `ניסיון חוזר ל-${n}`,
   retried: (n) =>
     n === 0
       ? 'לא ניתן היה לנסות שוב. פתחו כדי לראות למה.'

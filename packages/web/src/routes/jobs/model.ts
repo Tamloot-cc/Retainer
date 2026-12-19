@@ -61,7 +61,11 @@ export function useJobWords(enabled = true) {
   });
   const data = capabilities.data;
   return useMemo(
-    () => ({ objects: jobObjects(data, schema), tools: data?.tools ?? [] }),
+    () => ({
+      objects: jobObjects(data, schema),
+      tools: data?.tools ?? [],
+      timeZone: data?.timeZone,
+    }),
     [data, schema],
   );
 }

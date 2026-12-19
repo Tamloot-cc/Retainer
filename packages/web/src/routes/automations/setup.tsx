@@ -3,12 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, Loading, Notice, Page } from '../../ui/index.js';
+import { Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
 import {
   buttonLinkClass,
-  Decide,
   DecisionCard,
   DoneStrip,
   linkClass,
@@ -17,7 +16,7 @@ import {
 import { StoredJobDraftCard } from '../jobs/draft-review.js';
 import { useJobWords, useRefreshJobs } from '../jobs/model.js';
 import { count, dryRunText } from '../jobs/plain.js';
-import { VoiceDecisionCard } from '../voice-agents/decision-card.js';
+import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decision-card.js';
 import { missingVoiceOwners } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { AutomationLink, ContinueAutomation } from './page.js';
@@ -315,7 +314,7 @@ function VoiceAccessDecision({ id, proposalId }: { id: string; proposalId: strin
   if (!query.data) return <Loading>Loading the decision…</Loading>;
   if (!proposal || !review)
     return <DoneStrip>This change is no longer open. Ask the agent to prepare it again.</DoneStrip>;
-  const own = review.canDecideAccess;
+  const own = review.actions.allow.ok;
   const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
   const others = otherOwners.map((owner) => owner.name).join(', ');
   return (
@@ -328,29 +327,14 @@ function VoiceAccessDecision({ id, proposalId }: { id: string; proposalId: strin
       uses={ownAccess && !own ? 'Your connected account' : undefined}
       error={decide.error}
       primary={
-        own ? (
-          <Decide disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
-            Allow
-          </Decide>
-        ) : review.canPublish && !review.declinedOwners.length && !(others && review.requested) ? (
-          <Decide
-            disabled={decide.isPending}
-            onClick={() => decide.mutate(others ? 'request' : 'publish')}
-          >
-            {others
-              ? `Ask ${others} for access`
-              : proposal.base_version_id
-                ? 'Apply changes'
-                : 'Turn on'}
-          </Decide>
-        ) : null
-      }
-      secondary={
-        own ? (
-          <Button touch disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
-            Decline
-          </Button>
-        ) : null
+        <VoiceDecisionButtons
+          review={review}
+          edit={!!proposal.base_version_id}
+          others={others}
+          busy={decide.isPending}
+          reviewing
+          onAction={(action) => decide.mutate(action)}
+        />
       }
       details={
         <Link

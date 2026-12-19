@@ -4,6 +4,7 @@ import type {
   FeatureBuildProblem,
   FeatureBuildReceipt,
   VoicePublication,
+  VoicePublicationReview,
 } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
@@ -15,14 +16,19 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
-import { Decide, linkClass } from '../jobs/decision.js';
+import { linkClass } from '../jobs/decision.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
-import { VoiceDecisionCard } from '../voice-agents/decision-card.js';
+import {
+  type VoiceDecisionAction,
+  VoiceDecisionButtons,
+  VoiceDecisionCard,
+} from '../voice-agents/decision-card.js';
 import {
   CustomerPreview,
   missingVoiceOwners,
   VoiceDefinition,
   voiceAgentsKey,
+  voiceBlockerText,
 } from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, string> = {
@@ -67,14 +73,35 @@ function KeptBuild({
   receipt,
   currentDraft,
   publication,
+  review,
+  reviewing,
 }: {
   feature: FeatureBuildKind;
   receipt: FeatureBuildReceipt;
   currentDraft: string;
   publication?: VoicePublication;
+  review?: VoicePublicationReview;
+  reviewing?: boolean;
 }) {
   const { savedId } = receipt;
   const { session } = useWorkspace();
+  const client = useQueryClient();
+  const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
+  const decision = useMutation({
+    mutationFn: (action: VoiceDecisionAction) => {
+      const digest = review?.accessDigest ?? undefined;
+      const revision = receipt.revision ?? '';
+      return action === 'publish'
+        ? api.publishVoiceAgent(
+            savedId ?? '',
+            revision,
+            ownAccess ? digest : undefined,
+            review?.impactDigest ?? undefined,
+          )
+        : api.decideVoiceAccess(savedId ?? '', revision, action, digest);
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
+  });
   const view = useQuery({
     queryKey: [session.workspace.id, 'build-kept-view', savedId],
     queryFn: ({ signal }) => api.view(savedId ?? '', signal),
@@ -92,6 +119,17 @@ function KeptBuild({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span role="status">{statusText()}</span>
+      {feature === 'voice_agent' && publication?.state === 'awaiting_publication' && review && (
+        <VoiceDecisionButtons
+          review={review}
+          edit={!!review.baseVersionId}
+          others={otherOwners.map(({ name }) => name).join(', ')}
+          busy={decision.isPending}
+          reviewing={reviewing}
+          onAction={(action) => decision.mutate(action)}
+        />
+      )}
+      {decision.error && <Notice error>{decision.error.message}</Notice>}
       {savedId && feature === 'dashboard' && (
         <Link to="/dashboards/$id" params={{ id: savedId }}>
           Open dashboard
@@ -187,12 +225,19 @@ export function BuildPreview({
   const actions = data?.actions ?? [];
   const review = data?.publicationReview;
   const { otherOwners, ownAccess } = missingVoiceOwners(review, session.actor);
-  const canPublish =
-    actions.includes('publish') &&
-    canMutate(session) &&
-    (review?.canPublish ?? false) &&
-    !review?.declinedOwners.length;
-  const voiceAction = otherOwners.length ? 'request_access' : 'publish';
+  const voiceButtons = (
+    <VoiceDecisionButtons
+      review={review}
+      edit={!!data?.target}
+      others={otherOwners.map(({ name }) => name).join(', ')}
+      busy={keep.isPending}
+      reviewing={journey}
+      onAction={(action) => {
+        if (action === 'publish' || action === 'request')
+          keep.mutate(action === 'request' ? 'request_access' : 'publish');
+      }}
+    />
+  );
   const sharesWithWorkspace =
     staff && actions.some((action) => ['pin', 'save_view', 'save_as_new'].includes(action));
   const audience = useId();
@@ -205,17 +250,11 @@ export function BuildPreview({
         definition={data.voiceAgent}
         review={review}
         edit={!!data.target}
-        access={others ? 'ask' : null}
+        access={review?.requested ? 'waiting' : others ? 'ask' : null}
         others={others}
         uses={ownAccess ? 'Your connected account' : undefined}
         error={keep.error ?? query.error}
-        primary={
-          canPublish ? (
-            <Decide disabled={keep.isPending} onClick={() => keep.mutate(voiceAction)}>
-              {others ? `Ask ${others} for access` : data.target ? 'Apply changes' : 'Turn on'}
-            </Decide>
-          ) : null
-        }
+        primary={voiceButtons}
         details={
           <Link
             className={linkClass}
@@ -245,7 +284,7 @@ export function BuildPreview({
         <>
           {data?.feature === 'voice_agent' && data.status === 'pending' && review && (
             <>
-              {review.blocker && <Notice error>{review.blocker}</Notice>}
+              {review.blocker && <Notice error>{voiceBlockerText(review.blocker)}</Notice>}
               {ownAccess && <Muted small>Uses your connected account.</Muted>}
               {otherOwners.length > 0 && (
                 <Muted small>
@@ -280,7 +319,6 @@ export function BuildPreview({
       }
       actions={
         enabled &&
-        !(standalone && data?.automationRequestId) &&
         data?.status !== 'kept' &&
         !(data?.feature === 'voice_agent' && query.error) &&
         (actions.length > 0 || openable) && (
@@ -295,21 +333,7 @@ export function BuildPreview({
               </Link>
             )}
             {data?.feature === 'voice_agent'
-              ? canPublish && (
-                  <Button
-                    touch
-                    variant="primary"
-                    disabled={keep.isPending}
-                    aria-describedby={heading}
-                    onClick={() => keep.mutate(voiceAction)}
-                  >
-                    {others
-                      ? `Ask ${others} for access`
-                      : data.target
-                        ? 'Apply changes'
-                        : 'Turn on'}
-                  </Button>
-                )
+              ? voiceButtons
               : actions.map((action) => (
                   <Button
                     key={action}
@@ -363,6 +387,8 @@ export function BuildPreview({
           receipt={data.receipt}
           currentDraft={draftId}
           publication={data.voicePublication}
+          review={review}
+          reviewing={journey}
         />
       ) : (
         <>
@@ -404,15 +430,6 @@ export function BuildPreview({
               />
               {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
                 <CustomerPreview key={draftId} id={draftId} definition={data.voiceAgent} />
-              )}
-              {standalone && data.automationRequestId && (
-                <Link
-                  className="underline"
-                  to="/automations/decide/$requestId"
-                  params={{ requestId: data.automationRequestId }}
-                >
-                  Decision
-                </Link>
               )}
             </>
           )}

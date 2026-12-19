@@ -78,12 +78,7 @@ export function usePlanControls({
     editable &&
     plan.status !== 'archived' &&
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
-  const canStop =
-    plan.kind === 'shared' &&
-    canMutate(session, 'admin') &&
-    !!plan.activeVersionId &&
-    plan.status !== 'archived' &&
-    live > 0;
+  const canStop = plan.actions.stop.ok && !!plan.activeVersionId && live > 0;
   const canRestore =
     !!accounts &&
     editable &&

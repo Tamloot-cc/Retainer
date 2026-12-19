@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
+import { gmailRegistrationId as GMAIL_REGISTRATION_ID } from '@retainer/extension/gmail-provider';
 import type {
   JobCapabilities,
   JobDraftReference,
@@ -9,9 +10,11 @@ import type {
   JobStartReceipt,
   JobTriggerInput,
 } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { independentOfStructuredText } from './structured-text.js';
 
 // The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
 test.use({ withMicrosoft: false, jobsAuthoring: true });
@@ -71,6 +74,13 @@ async function capture(page: Page, name: string) {
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
+  if (['1-details', '3-plan-how', '4-job-page'].includes(name)) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate("document.documentElement.dir = 'rtl'");
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    await page.screenshot({ path: join(shots, `${name}-phone-rtl.png`), fullPage: true });
+    await page.evaluate("document.documentElement.dir = 'ltr'");
+  }
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
@@ -294,6 +304,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   ).toBeVisible();
   // A capability list is for the server, never for the reader.
   await expect(page.getByText(/Family only|Search Tasks|Read Patients|sweep/i)).toHaveCount(0);
+  await independentOfStructuredText(page, '**/v1/job-drafts/*/review', decision);
   await capture(page, '1-details');
   await decision.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('On since just now.')).toBeVisible();
@@ -351,8 +362,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     }
     for (const [index, action] of done.entries())
       await sql`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,request_hash,
-          request,status,effect_class,created_by,created_at,finished_at,error_code)
+          request,resolved_input,account_binding,status,effect_class,created_by,created_at,finished_at,error_code)
         values(${workspaceId},${jobId},${runId},${`${number}-${index}`},'tool',${action.operation},'fixture','{}',
+          ${sql.json(action.operation === 'google_calendar_create_event' ? { start: '2026-12-20T08:00:00Z', end: '2026-12-20T09:00:00Z', title: 'X-ray' } : {})},
+          ${sql.json({ registrationId: action.operation === 'gmail_send_email' ? GMAIL_REGISTRATION_ID : GOOGLE_CALENDAR_REGISTRATION_ID })},
           ${action.status ?? 'done'},${action.operation === 'gmail_send_email' ? 'send' : 'write'},${sql.json(actor)},
           ${at},${at},${action.error ?? null})`;
   }
@@ -580,6 +593,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     can.getByText('Per patient: up to 40 runs and 45 days. Each run up to 5 minutes.'),
   ).toBeVisible();
   await expect(page.getByText(/^Version 1, approved today by Ada Front$/)).toBeVisible();
+  await independentOfStructuredText(page, '**/v1/job-plans/*', can);
   await capture(page, '3-plan-how');
   await does.getByText('Recent checks', { exact: true }).click();
   const checks = page.getByRole('list', { name: 'Recent checks' });
@@ -613,7 +627,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText('Five runs failed, so it paused itself')).toBeVisible();
   await expect(page.getByText('4 patients on hold', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
-  await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(1);
   await capture(page, '3-plan-page-paused');
   const planActions = page.getByRole('group', { name: 'Plan actions' });
   const more = planActions.getByRole('button', { name: 'More plan actions' });
@@ -694,10 +708,11 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const story = page.getByRole('list', { name: 'Runs' });
   await expect(story.getByText('A reply arrived')).toBeVisible();
   await expect(story.getByText('Started because the record matched')).toBeVisible();
-  await expect(story.getByText('Booked a calendar entry')).toBeVisible();
+  await expect(story.getByText(/Booked Sun/)).toBeVisible();
   await expect(story.getByRole('heading').first()).toHaveText('Looks again');
   await expect(page.getByText(/^Used 2 of 40 runs and 2 of 10 messages\./)).toBeVisible();
   await expect(story.getByText(/X-ray on Thursday; hygienist still open/)).toBeVisible();
+  await independentOfStructuredText(page, '**/v1/jobs/**', story);
   await capture(page, '4-job-page');
   await page.goto(`${app}/jobs/${jobs.Eli}`);
   await expect(

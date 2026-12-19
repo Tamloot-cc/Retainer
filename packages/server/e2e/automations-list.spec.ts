@@ -63,7 +63,14 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   if (!person || !appointmentId || !contactId || !callEvent)
     throw new Error('Missing workspace fixtures');
   const actor = db.json({ type: 'user', id: person.id });
-  const authority = db.json({ ...version.grantCeiling, principalUserId: person.id });
+  const authority = db.json({
+    ...version.grantCeiling,
+    principalUserId: person.id,
+    questionRecipientUserId: person.id,
+    trigger: false,
+    scopes: ['read', 'write'],
+    accounts: [],
+  });
   const app = `${accounts.url}/app/w/cedar-clinic`;
   const headers = {
     origin: accounts.url,

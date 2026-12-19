@@ -181,6 +181,7 @@ function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
       tools: [
         {
           operation: 'gmail_send_email',
+          role: 'email_send' as const,
           functionId: 'a1f0c3f4-8d0b-4a39-9a43-3d3d6d6b0a11',
           effectClass: 'send' as const,
           inputDigest: 'in',
@@ -203,6 +204,10 @@ function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
     id: planId,
     kind: 'one_off',
     status: 'draft',
+    actions: {
+      retry: { ok: false, code: 'not_available' },
+      stop: { ok: false, code: 'not_available' },
+    },
     activeVersionId: null,
     name: version.name,
     description: null,
@@ -246,7 +251,17 @@ describe('ChatPage', () => {
       member: { id: 'owner', name: 'Ada' },
       accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
       permissions: [permissions],
-      access: [`${permissions} from ada@example.test`],
+      access: [
+        {
+          kind: 'tool',
+          registrationId: 'gmail',
+          operation: 'gmail_send_email',
+          label: 'Send Gmail messages',
+          role: 'email_send',
+          account: 'ada@example.test',
+          text: `${permissions} from ada@example.test`,
+        },
+      ],
       limits: { maxDays: 2, maxRuns: 4, maxSends: 1 },
       input,
     });

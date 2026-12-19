@@ -1063,6 +1063,27 @@ const help = () => ({
     example: `retainer ${example}`,
   })),
 });
+const reviewFields = new Set(['access', 'newPower', 'match', 'hear', 'change']);
+
+function displayResult(value: unknown, field?: string): unknown {
+  if (Array.isArray(value))
+    return value.map((item) =>
+      field &&
+      reviewFields.has(field) &&
+      item &&
+      typeof item === 'object' &&
+      'text' in item &&
+      ('kind' in item || 'code' in item || 'fieldId' in item)
+        ? item.text
+        : displayResult(item),
+    );
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, displayResult(item, key)]),
+    );
+  return value;
+}
+
 function print(result: unknown, json: boolean) {
   if (json) console.log(JSON.stringify(result));
   else if (result && typeof result === 'object' && 'usage' in result) {
@@ -1076,7 +1097,7 @@ function print(result: unknown, json: boolean) {
       Object.fromEntries(
         Object.entries(result).map(([key, value]) => [
           key,
-          typeof value === 'object' ? JSON.stringify(value, null, 2) : value,
+          typeof value === 'object' ? JSON.stringify(displayResult(value, key), null, 2) : value,
         ]),
       ),
     );

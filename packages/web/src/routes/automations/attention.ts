@@ -1,4 +1,5 @@
 import type {
+  Allowed,
   AutomationItem,
   AutomationRef,
   AutomationReview,
@@ -12,7 +13,12 @@ type FollowUp = NonNullable<AutomationItem['followUps']>[number];
 export const jobReasons = ['stuck', 'external_action', 'question', 'missed_start'] as const;
 export type JobReason = (typeof jobReasons)[number];
 
-export type AttentionJob = { ref: AutomationRef; label: string | null };
+export type AttentionJob = {
+  ref: AutomationRef;
+  label: string | null;
+  jobId?: string;
+  retry?: Allowed;
+};
 
 /** One thing an automation needs from a person, with a single action. */
 export type AttentionLine =
@@ -24,7 +30,7 @@ export type AttentionLine =
       reason: JobReason;
       jobs: AttentionJob[];
       /** How many in all, or null when the list holds only the newest few. */
-      total: number | null;
+      total: number;
     }
   | { kind: 'follow_up'; followUp: FollowUp }
   | { kind: 'other'; reason: Reason };
@@ -49,35 +55,31 @@ export function attentionLines(item: AutomationItem): AttentionLine[] {
   for (const reason of ['failure_pause', 'blocked_trigger'] as const)
     if (item.attention.includes(reason)) lines.push({ kind: 'plan', reason });
 
-  // A job or a question in the list is its own exception.
   const own: AutomationItem['exceptions'] =
     item.ref.kind === 'job' || item.ref.kind === 'question'
-      ? [{ ref: item.ref, recordLabel: item.recordLabel, attention: item.attention }]
+      ? [
+          {
+            ref: item.ref,
+            recordLabel: item.recordLabel,
+            attention: item.attention,
+            ...(item.ref.kind === 'job'
+              ? { jobId: item.ref.id, actions: { retry: item.actions.retry } }
+              : {}),
+          },
+        ]
       : [];
   const exceptions = [...own, ...item.exceptions];
-  // The list carries the newest five jobs that need attention, and the reasons of all of them.
-  const sampled = item.exceptions.length;
-  const complete = item.counts ? item.counts.attention <= sampled : sampled < 5;
-  const unionReasons = jobReasons.filter((reason) => item.attention.includes(reason));
-  const onlyReason = (reason: JobReason) =>
-    unionReasons.every((other) => other === reason) &&
-    item.exceptions.every(({ attention }) => attention.length === 1 && attention[0] === reason);
   for (const reason of jobReasons) {
     const jobs = exceptions
       .filter(({ attention }) => attention.includes(reason))
-      .map(({ ref, recordLabel }) => ({ ref, label: recordLabel }));
-    // Jobs of the plan need this too, but none is among the newest few: say so without names.
-    if (!jobs.length) {
-      if (item.ref.kind === 'plan' && item.attention.includes(reason))
-        lines.push({ kind: 'jobs', reason, jobs: [], total: null });
-      continue;
-    }
-    const total = complete
-      ? jobs.length
-      : onlyReason(reason) && item.counts
-        ? item.counts.attention
-        : null;
-    lines.push({ kind: 'jobs', reason, jobs, total });
+      .map(({ ref, recordLabel, jobId, actions }) => ({
+        ref,
+        label: recordLabel,
+        jobId,
+        retry: actions?.retry,
+      }));
+    const total = item.attentionCounts[reason] ?? 0;
+    if (total > 0) lines.push({ kind: 'jobs', reason, jobs, total });
   }
 
   const followUps = (item.followUps ?? []).filter(

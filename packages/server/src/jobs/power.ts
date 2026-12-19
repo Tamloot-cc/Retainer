@@ -1,5 +1,6 @@
 import {
   JOB_SWEEP_DEFAULT_STARTS,
+  type JobPowerChange,
   type JobRecordFilter,
   type JobTriggerSource,
 } from '@retainer/shared';
@@ -12,23 +13,26 @@ const subset = (after: readonly unknown[], before: readonly unknown[]) =>
 
 /** Compare executable authority, not the text or implementation of a plan. Unknown
  * filter or account changes require a decision. Compare against the live version. */
-export function jobPowerChanges(live: JobVersion, candidate: JobVersion): string[] {
+export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPowerChange[] {
   const before = live.grant_ceiling;
   const after = candidate.grant_ceiling;
-  const changes: string[] = [];
+  const changes: JobPowerChange[] = [];
   if (!subset(after.records, before.records))
-    changes.push('Access to additional record types or actions');
-  if (!subset(after.tools, before.tools)) changes.push('New tools or tool actions');
-  if (after.model && !before.model) changes.push('Can use AI models');
-  if (after.calendar && !before.calendar) changes.push('Can read calendars');
-  if (after.calls && !equal(after.calls, before.calls)) changes.push('New phone or Voice access');
+    changes.push({ code: 'records', text: 'Access to additional record types or actions' });
+  if (!subset(after.tools, before.tools))
+    changes.push({ code: 'tools', text: 'New tools or tool actions' });
+  if (after.model && !before.model) changes.push({ code: 'model', text: 'Can use AI models' });
+  if (after.calendar && !before.calendar)
+    changes.push({ code: 'calendar', text: 'Can read calendars' });
+  if (after.calls && !equal(after.calls, before.calls))
+    changes.push({ code: 'calls', text: 'New phone or Voice access' });
   if (
     after.messages &&
     (!before.messages ||
       after.messages.numberId !== before.messages.numberId ||
       !subset(after.messages.templates, before.messages.templates))
   )
-    changes.push('New WhatsApp sender or templates');
+    changes.push({ code: 'whatsapp', text: 'New WhatsApp sender or templates' });
   const accountIdentity = (
     binding: NonNullable<JobVersion['grant_ceiling']['triggerMember']>['accounts'][number],
   ) => {
@@ -42,21 +46,22 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): string
       (before.triggerMember?.accounts ?? []).map(accountIdentity),
     )
   )
-    changes.push('Different acting member or accounts');
+    changes.push({ code: 'acting_member', text: 'Different acting member or accounts' });
   if (before.fence && !equal(after.fence, before.fence))
-    changes.push('Changes to the recipient family restriction');
+    changes.push({ code: 'fence', text: 'Changes to the recipient family restriction' });
   if (
     candidate.record_action &&
     candidate.record_action.objectTypeId !== live.record_action?.objectTypeId
   )
-    changes.push('New record action audience');
+    changes.push({ code: 'record_action', text: 'New record action audience' });
   if (!subset(Object.values(candidate.intent_steps), Object.values(live.intent_steps)))
-    changes.push('Additional action kinds');
-  if (!equal(candidate.input_schema, live.input_schema)) changes.push('Changed input permissions');
+    changes.push({ code: 'action_kinds', text: 'Additional action kinds' });
+  if (!equal(candidate.input_schema, live.input_schema))
+    changes.push({ code: 'input', text: 'Changed input permissions' });
   if (live.rules?.stopWhen && !equal(live.rules.stopWhen, candidate.rules?.stopWhen))
-    changes.push('Changes to the stop rule');
+    changes.push({ code: 'stop_rule', text: 'Changes to the stop rule' });
   if ((candidate.rules?.sendGapHours ?? 0) < (live.rules?.sendGapHours ?? 0))
-    changes.push('Can send messages more frequently');
+    changes.push({ code: 'send_gap', text: 'Can send messages more frequently' });
   for (const [key, label] of [
     ['maxRuns', 'runs'],
     ['maxDays', 'days'],
@@ -64,9 +69,13 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): string
     ['runSeconds', 'seconds per run'],
   ] as const) {
     if (candidate.limits[key] > live.limits[key])
-      changes.push(
-        `Raises the limit from ${live.limits[key]} to ${candidate.limits[key]} ${label}`,
-      );
+      changes.push({
+        code: 'limit',
+        key,
+        before: live.limits[key],
+        after: candidate.limits[key],
+        text: `Raises the limit from ${live.limits[key]} to ${candidate.limits[key]} ${label}`,
+      });
   }
   return changes;
 }

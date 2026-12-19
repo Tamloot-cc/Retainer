@@ -301,3 +301,56 @@ export type CustomerConversationDetail = {
   trace: CustomerTrace | null;
   usage: CustomerFinish['usage'] | null;
 };
+
+/** The fields and operations a customer can reach through a Voice agent. */
+export type VoiceDisclosureField = {
+  objectTypeId: string;
+  fieldId: string;
+  object: string;
+  label: string;
+  text: string;
+};
+export type CustomerDisclosure = {
+  match: VoiceDisclosureField[];
+  hear: ({ text: string } & (
+    | ({ kind: 'field' } & VoiceDisclosureField)
+    | { kind: 'record_history'; linked: boolean }
+    | { kind: 'family_history' | 'conversation_history' | 'text_history' | 'calendar_times' }
+    | { kind: 'tool_output'; registrationId: string | null; operation: string; output: string }
+  ))[];
+  change: ({ text: string } & (
+    | {
+        kind: 'create' | 'update';
+        objectTypeId: string;
+        object: string;
+        fields: { id: string; label: string }[];
+      }
+    | {
+        kind: 'tool';
+        registrationId: string | null;
+        operation: string;
+        label: string;
+        role: import('./jobs-api.js').ToolRole | null;
+      }
+    | { kind: 'whatsapp_confirmation'; templateId: string; name: string }
+  ))[];
+  accounts: string[];
+  calls?: boolean;
+};
+export type VoicePublicationReview = {
+  accessDigest: string | null;
+  missingOwners: { id: string; name: string }[];
+  declinedOwners: string[];
+  requested: boolean;
+  impactDigest: string | null;
+  actions: Record<
+    'publish' | 'request' | 'allow' | 'decline' | 'review',
+    import('./jobs-api.js').Allowed
+  >;
+  requestId?: string;
+  baseVersionId?: string | null;
+  lines: string[];
+  followUps: number;
+  outbound: number;
+  blocker?: import('./jobs-api.js').Blocker;
+};

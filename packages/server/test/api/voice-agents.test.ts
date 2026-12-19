@@ -418,7 +418,7 @@ it('discloses the record and same-number history included in published sessions'
   expect(seeded.status, JSON.stringify(seeded.body)).toBe(201);
   const proposal = await f.propose(f.draft);
   const { proposals } = await f.agents.read(f.admin, proposal.id);
-  expect(proposals[0]?.check.disclosure.hear).toEqual(
+  expect(proposals[0]?.check.disclosure.hear.map(({ text }) => text)).toEqual(
     expect.arrayContaining([
       'Dates and summaries of recent events on matching records',
       'Dates and summaries of recent conversations with this agent from the same number',
@@ -1100,7 +1100,7 @@ it('reaches the appointments of a caller’s children, says whose each is, and s
       .sort(),
   );
   const { disclosure } = await f.agents.check(f.admin, f.draft);
-  expect(disclosure.hear).toContain(
+  expect(disclosure.hear.map(({ text }) => text)).toContain(
     'The same for people linked to a matching record, such as their children, and the records linked to them',
   );
 });

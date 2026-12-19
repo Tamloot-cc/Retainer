@@ -62,8 +62,8 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
       and t.source_spec->>'agentId'=${id} and t.status<>'disabled' and p.status<>'archived'
     order by (t.status='enabled') desc,t.created_at desc,t.id`;
   const [outbound] = await tx<
-    { digest: string }[]
-  >`select coalesce(string_agg(p.id::text||':'||v.id::text,',' order by p.id),'') as digest
+    { digest: string; count: number }[]
+  >`select coalesce(string_agg(p.id::text||':'||v.id::text,',' order by p.id),'') as digest,count(*)::int as count
     from job_plans p join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where p.workspace_id=${workspaceId} and p.status in ('active','paused')
       and v.grant_ceiling->'calls'->>'agentId'=${id}`;
@@ -75,6 +75,7 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
     lines,
     bindings,
     outbound: outbound?.digest ?? '',
+    outboundCount: outbound?.count ?? 0,
     revision: requestHash([
       voice.active_version_id,
       voice.pause_reason,

@@ -8,7 +8,7 @@ import type { AutomationControlOption } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Ellipsis, Pause, Play } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
@@ -30,24 +30,19 @@ import { automationCopy } from '../automations/copy.js';
 import { changeLabel, useAutomationChanges } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
-import {
-  buttonLinkClass,
-  Decide,
-  DoneStrip,
-  linkClass,
-  StatusLine,
-  Strip,
-} from '../jobs/decision.js';
+import { buttonLinkClass, DoneStrip, linkClass, StatusLine, Strip } from '../jobs/decision.js';
 import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
+import { VoiceDecisionButtons } from './decision-card.js';
 import {
   CustomerPreview,
   missingVoiceOwners,
   VoiceDefinition,
   VoiceSays,
   voiceAgentsKey,
+  voiceBlockerText,
 } from './preview.js';
 import { conversationText, recentText } from './words.js';
 
@@ -270,8 +265,6 @@ export function VoiceAgentPage() {
               id={id}
               proposal={proposal}
               edit={!!active}
-              admin={admin}
-              writable={!failure && canMutate(session)}
               refresh={refresh}
               onPublished={() => {
                 setPublished(active ? 'change' : 'first');
@@ -347,16 +340,16 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
     <Strip
       title="Changes to approve"
       text={
-        proposal.automationRequestId
+        proposal.review?.actions.review.ok
           ? 'They change how it answers from the next call.'
           : 'They change how it answers from the next call. Check and test them first.'
       }
     >
-      {proposal.automationRequestId ? (
+      {proposal.review?.actions.review.ok && proposal.review.requestId ? (
         <Link
           className={buttonLinkClass}
           to="/automations/decide/$requestId"
-          params={{ requestId: proposal.automationRequestId }}
+          params={{ requestId: proposal.review.requestId }}
         >
           Review changes
         </Link>
@@ -379,16 +372,12 @@ function ProposalReview({
   id,
   proposal,
   edit,
-  admin,
-  writable,
   refresh,
   onPublished,
 }: {
   id: string;
   proposal: Proposal;
   edit: boolean;
-  admin: boolean;
-  writable: boolean;
   refresh: () => Promise<unknown>;
   onPublished: () => void;
 }) {
@@ -423,13 +412,7 @@ function ProposalReview({
     }) => api.decideVoiceAccess(id, proposal.id, action, digest),
     onSettled: refresh,
   });
-  const canDecide = writable && !check.problems.length;
-  const own = canDecide && !!review?.canDecideAccess && !!digest;
-  const canPublish =
-    canDecide &&
-    (review?.canPublish ?? admin) &&
-    !review?.declinedOwners.length &&
-    !review?.canDecideAccess;
+  const own = !!review?.actions.allow.ok;
   const pending = publish.isPending || access.isPending;
   const others = otherOwners.map(({ name }) => name).join(', ');
   const error = publish.error ?? access.error;
@@ -449,54 +432,29 @@ function ProposalReview({
         : review?.lines.length
           ? `It starts answering ${review.lines.join(', ')}.${ownAccess ? ' It uses your connected account.' : ''}`
           : `It answers once a phone number or web link is added.${ownAccess ? ' It uses your connected account.' : ''}`;
-  let buttons: ReactNode = null;
-  if (proposal.automationRequestId)
-    buttons = (
-      <Link
-        className={buttonLinkClass}
-        to="/automations/decide/$requestId"
-        params={{ requestId: proposal.automationRequestId }}
-      >
-        Review
-      </Link>
-    );
-  else if (own)
-    buttons = (
-      <>
-        <Button
-          touch
-          disabled={pending}
-          onClick={() => access.mutate({ action: 'decline', digest })}
-        >
-          Decline
-        </Button>
-        <Decide disabled={pending} onClick={() => access.mutate({ action: 'allow', digest })}>
-          Allow
-        </Decide>
-      </>
-    );
-  else if (canPublish && others && !review?.requested)
-    buttons = (
-      <Decide
-        disabled={pending}
-        onClick={() => access.mutate({ action: 'request', digest: ownAccess ? digest : undefined })}
-      >
-        Ask {others} for access
-      </Decide>
-    );
-  else if (canPublish && !others)
-    buttons = (
-      <Decide disabled={pending} onClick={() => publish.mutate()}>
-        {edit ? 'Apply changes' : 'Turn on'}
-      </Decide>
-    );
+  const buttons = (
+    <VoiceDecisionButtons
+      review={review}
+      edit={edit}
+      others={others}
+      busy={pending}
+      onAction={(action) =>
+        action === 'publish'
+          ? publish.mutate()
+          : access.mutate({
+              action,
+              digest: action === 'request' && !ownAccess ? undefined : digest,
+            })
+      }
+    />
+  );
   return (
     <section aria-label={definition.name} className="flex flex-col gap-5">
       <Strip title={title} text={text}>
         {buttons}
       </Strip>
       {error && <Notice error>{error.message}</Notice>}
-      {review?.blocker && <Notice error>{review.blocker}</Notice>}
+      {review?.blocker && <Notice error>{voiceBlockerText(review.blocker)}</Notice>}
       {!!review?.declinedOwners.length && (
         <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
       )}
@@ -507,7 +465,7 @@ function ProposalReview({
           disclosure={check.disclosure}
           warnings={check.warnings}
         />
-        {canDecide && (
+        {!check.problems.length && canMutate(session) && (
           <Group title="Try it">
             <CustomerPreview id={id} proposalId={proposal.id} definition={definition} />
           </Group>

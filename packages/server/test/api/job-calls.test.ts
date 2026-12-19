@@ -2099,7 +2099,7 @@ it('sends one template for concurrent calls, then tracks late failure on its eve
   const person = await world.person('Dana', dana);
   const j = await job(world, person, { ...world.options, rules: { sendGapHours: 24 } });
   expect(j.checked.artifact, JSON.stringify(j.checked)).toBeDefined();
-  expect(j.approval.access).toEqual(
+  expect(j.approval.access.map(({ text }) => text)).toEqual(
     expect.arrayContaining([
       expect.stringContaining(clinic),
       expect.stringContaining('https://clinic.example/visit/{{2}}'),

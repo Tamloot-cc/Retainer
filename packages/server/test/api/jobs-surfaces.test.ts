@@ -152,7 +152,11 @@ it('stages a bulk job review with OAuth while the signed-in browser retains Star
         completionCriteria: 'The job ends',
         source,
         inputSchema,
-        grantCeiling: { records: [], tools: [], model: false },
+        grantCeiling: {
+          records: [{ operation: 'records.get', objectTypeId: task.id }],
+          tools: [],
+          model: false,
+        },
         recordAction: { objectTypeId: task.id, label: 'Review the handoff' },
         intentSteps: {},
         limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
@@ -189,7 +193,22 @@ it('stages a bulk job review with OAuth while the signed-in browser retains Star
     });
     expect(await callTool(client, 'get_job_plan', { planId })).toMatchObject({
       isError: false,
-      body: { versions: [{ id: versionId, validation: { status: 'valid' } }] },
+      body: {
+        versions: [
+          {
+            id: versionId,
+            validation: { status: 'valid' },
+            access: [
+              {
+                kind: 'records',
+                objectTypeId: task.id,
+                actions: ['read'],
+                text: expect.any(String),
+              },
+            ],
+          },
+        ],
+      },
     });
     expect(
       await callTool(client, 'list_job_record_actions', { objectTypeId: task.id }),

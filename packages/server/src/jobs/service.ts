@@ -67,7 +67,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
-import { currentJobVoice, jobExternalLabels } from '../job-runtime/calls.js';
+import { currentJobVoice, jobExternalAccess } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -88,7 +88,14 @@ import {
   inboundLineProblem,
   inboundSource,
 } from '../job-runtime/inbound-calls.js';
-import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
+import {
+  canEditJobPlan,
+  jobAccess,
+  jobControlError,
+  jobRetryError,
+  jobReviewDigest,
+  planControlError,
+} from '../job-runtime/review.js';
 import {
   closeMissedStart,
   missedStart,
@@ -1078,28 +1085,11 @@ export class Jobs {
           : undefined;
       const comparisonId = routeStale ? plan.active_version_id : draft.base_version_id;
       const previous = comparisonId && (await this.version(tx, workspaceId, plan.id, comparisonId));
-      const changes = previous
-        ? [
-            ...(previous.name !== version.name ? ['Name changed.'] : []),
-            ...(previous.description !== version.description ? ['Description changed.'] : []),
-            ...(previous.goal !== version.goal ? ['Instructions changed.'] : []),
-            ...(previous.source_digest !== version.source_digest ? ['Job code changed.'] : []),
-            ...(previous.limits.maxSends < version.limits.maxSends
-              ? [
-                  `Each job can reach more people. The send limit increases from ${previous.limits.maxSends} to ${version.limits.maxSends}.`,
-                ]
-              : []),
-            ...(draft.routing_review?.kind === 'replace'
-              ? ['Start rules change at publication.']
-              : []),
-          ]
-        : [];
       return {
         version,
         status,
         draft,
         liveJobs,
-        changes,
         ...(publisherBlocker && { publisherBlocker }),
         reusableConsent: reusable,
         ...(journey?.can_decide && { automationRequestId: journey.id }),
@@ -1116,10 +1106,17 @@ export class Jobs {
           previous && {
             newPower: [
               ...jobPowerChanges(previous, version),
-              ...(previous.consent_withdrawn_at ? ['Account access needs consent again'] : []),
+              ...(previous.consent_withdrawn_at
+                ? [{ code: 'consent_again' as const, text: 'Account access needs consent again' }]
+                : []),
               ...(draft.routing_review?.kind === 'replace' &&
               (await this.routingAddsPower(tx, workspaceId, draft, previous))
-                ? ['New or changed start rule audience or frequency']
+                ? [
+                    {
+                      code: 'start_rule' as const,
+                      text: 'New or changed start rule audience or frequency',
+                    },
+                  ]
                 : []),
             ],
           }),
@@ -1719,7 +1716,7 @@ export class Jobs {
       version,
       named?.userId ?? publisher.userId,
     );
-    if (blocker) throw forbidden(blocker);
+    if (blocker) throw forbidden(blocker.text);
     if (publicationRules.rules.some((trigger) => trigger.mode === 'start')) {
       validateInput(inputSchema.parse(version.input_schema), {});
       if (!named)
@@ -2042,7 +2039,10 @@ export class Jobs {
       where v.workspace_id=${workspace} and v.id=${reviewedVoiceId ?? calls.voiceVersionId ?? null}
         and o.value->>'id' is distinct from ${principal}`;
     if (voice)
-      return 'The linked Voice uses a private account. Its owner must review and publish the Job.';
+      return {
+        code: 'linked_voice_private_account',
+        text: 'The linked Voice uses a private account. Its owner must review and publish the Job.',
+      };
   }
 
   async archive(caller: Caller, planId: string) {
@@ -2157,7 +2157,7 @@ export class Jobs {
       const blocker =
         voiceId &&
         (await this.linkedVoiceBlocker(tx, workspaceId, version, member.userId, voiceId));
-      if (blocker) throw forbidden(blocker);
+      if (blocker) throw forbidden(blocker.text);
       const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
         select id,source_spec ? 'records' as sweep from job_triggers where workspace_id=${workspaceId}
         and plan_id=${planId} and status='enabled' and source_kind='schedule'
@@ -2621,8 +2621,8 @@ export class Jobs {
       await getSchema(tx, workspaceId),
       version.grant_ceiling,
       undefined,
-      await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
-    );
+      await jobExternalAccess(tx, workspaceId, version.grant_ceiling),
+    ).map(({ text }) => text);
     return createJobPreview(
       tx,
       workspaceId,
@@ -2734,7 +2734,7 @@ export class Jobs {
         identity.userId,
         voiceVersionId,
       ));
-    if (blocker) throw forbidden(blocker);
+    if (blocker) throw forbidden(blocker.text);
     return {
       ...prepared,
       voiceVersionId,
@@ -2748,8 +2748,8 @@ export class Jobs {
         await getSchema(tx, caller.workspaceId),
         version.grant_ceiling,
         undefined,
-        await jobExternalLabels(tx, caller.workspaceId, version.grant_ceiling),
-      ),
+        await jobExternalAccess(tx, caller.workspaceId, version.grant_ceiling),
+      ).map(({ text }) => text),
       input: normalizedInput,
       version,
       draft,
@@ -2854,7 +2854,7 @@ export class Jobs {
     const blocker =
       voiceVersionId &&
       (await this.linkedVoiceBlocker(tx, workspaceId, version, identity.userId, voiceVersionId));
-    if (blocker) throw forbidden(blocker);
+    if (blocker) throw forbidden(blocker.text);
     const principal = await liveJobMember(tx, workspaceId, identity.userId);
     const scope = {
       workspaceId,
@@ -2878,8 +2878,8 @@ export class Jobs {
         schema,
         version.grant_ceiling,
         undefined,
-        await jobExternalLabels(tx, workspaceId, version.grant_ceiling),
-      ),
+        await jobExternalAccess(tx, workspaceId, version.grant_ceiling),
+      ).map(({ text }) => text),
     };
   }
 
@@ -3294,8 +3294,12 @@ export class Jobs {
     const [candidate] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(jobId)}`;
-    if (!candidate || (!identity.admin && candidate.authority.principalUserId !== identity.userId))
-      throw notFound('job');
+    if (!candidate) throw notFound('job');
+    const error = jobControlError(
+      { ...identity, canWrite: true },
+      candidate.authority.principalUserId,
+    );
+    if (error) throw error;
     if (grantLocks) await lockAuthority(tx, caller.workspaceId, candidate.authority);
     await lockJobConfiguration(tx, caller.workspaceId);
     await lockPlanRouting(tx, caller.workspaceId, candidate.plan_id);
@@ -3434,7 +3438,8 @@ export class Jobs {
   ): Promise<JobPlanJobsResult> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { workspaceId } = caller;
-      const { cli } = await this.controlMember(tx, caller, 'admin');
+      const identity = await this.controlMember(tx, caller, 'admin');
+      const { cli } = identity;
       const states = control === 'stop' ? [...liveJobStates] : ['stuck'];
       if (control === 'retry') {
         // Authority locks come before the configuration lock, as a single retry takes them.
@@ -3452,7 +3457,9 @@ export class Jobs {
         for (const registration of [...new Set(registrations)].sort())
           await lockExtension(tx, workspaceId, registration, true);
       }
-      await this.adminPlan(tx, caller, planId, expectedVersionId);
+      const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
+      const controlError = planControlError(identity, plan, expectedVersionId);
+      if (controlError) throw controlError;
       await recheckCliDataWrite(tx, workspaceId, cli, 'admin', {
         kind: control === 'stop' ? 'Stopped plan jobs' : 'Retried plan jobs',
         urgent: true,
@@ -3468,11 +3475,7 @@ export class Jobs {
           affectedJobs++;
           continue;
         }
-        if (
-          job.expires_at <= now ||
-          (!(await openRun(tx, job)) && job.runs_started >= job.limits.maxRuns)
-        )
-          continue;
+        if (jobRetryError(job, now, !!(await openRun(tx, job)))) continue;
         try {
           await checkLiveAuthority(tx, workspaceId, job);
         } catch (error) {
@@ -3695,12 +3698,9 @@ export class Jobs {
         urgent: true,
         detail: `Retried job ${jobId}`,
       });
-      if (job.state !== 'stuck') throw conflict('job_not_stuck', 'only Stuck jobs can be retried');
       const run = await openRun(tx, job);
-      const now = await jobClock(tx);
-      if (missedStart(job, now)) throw startTimePassed();
-      if (job.expires_at <= now || (!run && job.runs_started >= job.limits.maxRuns))
-        throw conflict('job_run_limit', 'the job has exhausted its run limit');
+      const error = jobRetryError(job, await jobClock(tx), !!run);
+      if (error) throw error;
       await checkLiveAuthority(tx, caller.workspaceId, job);
       const [saved] = await tx<
         JobView[]

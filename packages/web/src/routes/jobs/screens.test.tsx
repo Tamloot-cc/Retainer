@@ -76,6 +76,10 @@ const job = (id: string, extra: Partial<JobView> = {}): JobView => ({
   goal: 'Get every consulted patient to book',
   focus: { id: `${id}-record`, label: `Patient ${id}` },
   state: 'waiting',
+  actions:
+    extra.state === 'stuck'
+      ? { retry: { ok: true } }
+      : { retry: { ok: false, code: 'job_not_stuck' } },
   stateReason: null,
   startedBy: { type: 'agent', id: 'trigger' },
   startedAt: iso(-48),
@@ -134,10 +138,15 @@ it('groups what needs attention by automation, one action per line', async () =>
     state: 'active' as const,
     start: { kind: 'schedule' as const, at: iso(30) },
     attention: ['stuck' as const],
+    attentionCounts: { stuck: 1 },
+    activeVersionId: 'clinic-v1',
+    actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [
       {
         ref: { kind: 'job' as const, id: 'noa' },
         recordLabel: 'Patient Noa',
+        jobId: 'noa',
+        actions: { retry: { ok: true as const } },
         attention: ['stuck' as const],
       },
     ],
@@ -145,7 +154,10 @@ it('groups what needs attention by automation, one action per line', async () =>
     lastRunAt: iso(-1),
   };
   const list = vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
-    items: view === 'attention' ? [stuckPlan] : [{ ...stuckPlan, attention: [], exceptions: [] }],
+    items:
+      view === 'attention'
+        ? [stuckPlan]
+        : [{ ...stuckPlan, attention: [], attentionCounts: {}, exceptions: [] }],
     nextCursor: null,
     unavailable: [],
     attentionCount: view === 'attention' ? 1 : undefined,
@@ -188,6 +200,9 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
     state: 'active' as const,
     start: { kind: 'schedule' as const },
     attention: ['stuck' as const, 'external_action' as const],
+    attentionCounts: { stuck: 2, external_action: 1 },
+    activeVersionId: 'clinic-v1',
+    actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [...two, asked],
     counts: { active: 5, attention: 3 },
   };
@@ -212,9 +227,59 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
   expect(within(group).getByRole('button', { name: 'Retry all 2' })).toBeTruthy();
 });
 
+it.each([
+  { allowed: false, jobs: 1, bulk: true, label: null },
+  { allowed: true, jobs: 2, bulk: false, label: 'Retry 2' },
+])(
+  'respects individual retry permissions for $jobs stuck jobs',
+  async ({ allowed, jobs, bulk, label }) => {
+    const stuckPlan = {
+      ref: { kind: 'plan' as const, id: 'clinic' },
+      name: 'Pre-treatment follow-up',
+      description: null,
+      recordLabel: null,
+      state: 'active' as const,
+      start: { kind: 'schedule' as const },
+      attention: ['stuck' as const],
+      attentionCounts: { stuck: jobs },
+      activeVersionId: 'clinic-v1',
+      actions: {
+        retry: bulk ? { ok: true as const } : { ok: false as const, code: 'forbidden' },
+        stop: { ok: false as const, code: 'forbidden' },
+      },
+      exceptions: Array.from({ length: jobs }, (_, i) => ({
+        ref: { kind: 'job' as const, id: String(i) },
+        jobId: String(i),
+        recordLabel: `Patient ${i}`,
+        attention: ['stuck' as const],
+        actions: {
+          retry: allowed ? { ok: true as const } : { ok: false as const, code: 'job_run_limit' },
+        },
+      })),
+    };
+    vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+      items: view === 'attention' ? [stuckPlan] : [],
+      nextCursor: null,
+      unavailable: [],
+    }));
+    const individual = vi.spyOn(api, 'retryJob').mockResolvedValue({} as never);
+    const bulkRetry = vi.spyOn(api, 'retryJobPlanJobs');
+    show(<AutomationsPage />);
+    const group = await screen.findByRole('list', { name: 'Needs attention' });
+    if (!label) {
+      expect(within(group).queryByRole('button', { name: /Retry/ })).toBeNull();
+    } else {
+      fireEvent.click(within(group).getByRole('button', { name: label }));
+      await waitFor(() => expect(individual).toHaveBeenCalledTimes(jobs));
+      expect(bulkRetry).not.toHaveBeenCalled();
+    }
+  },
+);
+
 const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
   ...plan('clinic', { name: 'Pre-treatment follow-up' }),
   canEdit: true,
+  actions: { retry: { ok: true }, stop: { ok: true } },
   versions: [
     {
       id: 'clinic-v1',
@@ -231,7 +296,15 @@ const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
       intentSteps: {},
       validation: { status: 'valid' },
       permissions: [],
-      access: ['Read Patients'],
+      access: [
+        {
+          kind: 'records',
+          objectTypeId: 'patients',
+          object: 'Patients',
+          actions: ['read'],
+          text: 'Read Patients',
+        },
+      ],
       approvalDigest: 'digest',
       approvedAt: iso(-200),
       withdrawnAt: null,
@@ -307,7 +380,7 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(first?.textContent).toContain('Stuck');
   expect(first?.textContent).toContain('Two runs failed in a row.');
   // A paused plan holds its jobs, so they promise no next look and offer no retry.
-  expect(within(people).queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(within(people).getByRole('button', { name: 'Retry' })).toBeTruthy();
   expect(people.textContent).not.toContain('Continues');
   expect(
     (await screen.findByRole('button', { name: 'In progress 5' })).getAttribute('aria-pressed'),

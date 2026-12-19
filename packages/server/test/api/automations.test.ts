@@ -107,7 +107,7 @@ async function setup(slug: string) {
     await db.owner`insert into jobs (id,workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,
       authority,started_by,expires_at,limits,ended_at)
       values (${id},${ws},${p.id},${p.kind},${p.version},'occurrence','{"private":"NEVER_MATCH"}',
-        ${state},${db.owner.json({ ...p.grant, principalUserId: principal, records: [], tools: [], model: false })},${db.owner.json(actor)},
+        ${state},${db.owner.json({ ...p.grant, principalUserId: principal, records: [], tools: [], model: false, trigger: false, scopes: ['read', 'write'], accounts: [] })},${db.owner.json(actor)},
         now()+interval '1 day',${db.owner.json(limits)},case when ${state}='done' then now() end)`;
     return id;
   }
@@ -732,4 +732,46 @@ it('pages a deduplicated attention queue and scopes saved setups to their owner'
     expect(page.workspaceSetups).toEqual([]);
     expect(JSON.stringify(page)).not.toContain(linked);
   }
+});
+
+it('counts every attention reason and projects retry controls from the real job authority', async () => {
+  const { owner, editor, viewer, client, ws, plan, job } = await setup('structured-attention');
+  const shared = await plan('Thirty stuck', 'shared', null, 'active');
+  const principalJob = await job(shared, editor.userId, 'stuck');
+  for (let i = 0; i < 29; i++) await job(shared, owner.userId, 'stuck');
+  for (let i = 0; i < 5; i++) {
+    const id = await job(shared, owner.userId, 'waiting');
+    await db.owner`insert into job_questions (workspace_id,job_id,recipient_user_id,question)
+      values (${ws},${id},${owner.userId},'Which option?')`;
+  }
+  const row = (await client(owner).listAutomations({ view: 'attention' })).items.find(
+    ({ ref }) => ref.id === shared.id,
+  );
+  expect(row).toMatchObject({
+    attentionCounts: { stuck: 30, question: 5 },
+    activeVersionId: shared.version,
+    actions: { retry: { ok: true }, stop: { ok: true } },
+  });
+  expect(row?.exceptions).toHaveLength(5);
+
+  const writer = client(editor);
+  const own = (await writer.listAutomations({ view: 'attention' })).items.find(
+    ({ ref }) => ref.id === shared.id,
+  );
+  expect(own).toMatchObject({
+    attentionCounts: { stuck: 1 },
+    actions: { retry: { ok: false }, stop: { ok: false } },
+    exceptions: [{ jobId: principalJob, actions: { retry: { ok: true } } }],
+  });
+  expect((await writer.jobs({ planId: shared.id })).items).toMatchObject([
+    { id: principalJob, actions: { retry: { ok: true } } },
+  ]);
+  expect((await writer.retryJob(principalJob)).state).toBe('waiting');
+  expect((await writer.job(principalJob)).actions.retry.ok).toBe(false);
+  const foreign = await job(shared, owner.userId, 'stuck');
+  expect((await writer.jobs({ planId: shared.id })).items.every(({ id }) => id !== foreign)).toBe(
+    true,
+  );
+  await expect(writer.retryJob(foreign)).rejects.toMatchObject({ status: 404 });
+  await expect(client(viewer).retryJob(foreign)).rejects.toMatchObject({ status: 403 });
 });

@@ -26,6 +26,7 @@ import {
   perJobLimitsText,
   planFacts,
   planFocus,
+  powerText,
   questionParts,
   recordsText,
   scheduleText,
@@ -79,7 +80,11 @@ describe('scheduleText', () => {
 
 describe('sendNoun', () => {
   const tool = (operation: string, effectClass: 'read' | 'write' | 'send') =>
-    ({ operation, effectClass }) as Parameters<typeof sendNoun>[0]['tools'][number];
+    ({
+      operation,
+      effectClass,
+      role: operation === 'gmail_send_email' ? 'email_send' : null,
+    }) as Parameters<typeof sendNoun>[0]['tools'][number];
 
   it('calls Gmail sends emails and other sends messages', () => {
     expect(sendNoun({ tools: [tool('gmail_send_email', 'send')] })).toBe('email');
@@ -270,9 +275,13 @@ describe('runs and actions in words', () => {
   });
 
   it('says what an action did and why it was refused', () => {
-    expect(actionText({ operation: 'gmail_send_email', effectClass: 'send' })).toBe(
-      'Send an email',
-    );
+    expect(
+      actionText({
+        operation: 'gmail_send_email',
+        effectClass: 'send',
+        tool: { registrationId: 'gmail', role: 'email_send' },
+      }),
+    ).toBe('Send an email');
     expect(
       actionText({ operation: 'crm_lookup', effectClass: 'read' }, [
         { operation: 'crm_lookup', label: 'Look up the CRM' },
@@ -289,7 +298,15 @@ describe('runs and actions in words', () => {
 describe('one job in words', () => {
   const now = new Date('2026-12-18T20:00:00Z');
   const action = (operation: string, extra: object = {}) =>
-    ({ operation, effectClass: 'send', status: 'done', ...extra }) as JobActionView;
+    ({
+      operation,
+      effectClass: 'send',
+      status: 'done',
+      ...(operation === 'gmail_send_email'
+        ? { tool: { registrationId: 'gmail', role: 'email_send' } }
+        : {}),
+      ...extra,
+    }) as JobActionView;
 
   it('lists what a run did once per kind, leaving out reads', () => {
     expect(
@@ -312,6 +329,51 @@ describe('one job in words', () => {
     expect(didText([action('gmail_send_email', { status: 'unknown' })])).toEqual([
       'May have tried to send an email; it isn’t known whether it went through',
     ]);
+  });
+
+  it('shows the booked time in the workspace zone and the email details', () => {
+    expect(
+      didText(
+        [
+          action('google_calendar_create_event', {
+            tool: { registrationId: 'calendar', role: 'calendar_book' },
+            detail: {
+              kind: 'calendar_book',
+              text: 'x',
+              start: '2026-12-20T08:00:00Z',
+              end: '2026-12-20T09:00:00Z',
+              title: 'Visit',
+            },
+          }),
+          action('gmail_send_email', {
+            detail: {
+              kind: 'email_send',
+              text: 'x',
+              to: ['dana@example.test'],
+              subject: 'Your visit summary',
+            },
+          }),
+        ],
+        [],
+        'Asia/Jerusalem',
+      ),
+    ).toEqual(['Booked Sun 10:00', 'Emailed dana@example.test · Your visit summary']);
+  });
+
+  it('does not describe a calendar edit with an unchanged or missing start as a move', () => {
+    const from = '2026-12-20T08:00:00Z';
+    const move = (to: string | null) =>
+      action('google_calendar_update_event', {
+        tool: { registrationId: 'calendar', role: 'calendar_move' },
+        detail: { kind: 'calendar_move', text: 'x', title: 'Visit', from, to },
+      });
+    expect(didText([move(null), move(from)], [], 'Asia/Jerusalem')).toEqual([
+      'Updated a calendar entry (2 times)',
+    ]);
+    expect(didText([move('2026-12-20T09:00:00Z')], [], 'Asia/Jerusalem')).toEqual([
+      'Moved Sun 10:00 to Sun 11:00',
+    ]);
+    expect(didText([move('2026-12-20T09:00:00Z')], [])).toEqual(['Moved a calendar entry']);
   });
 
   it('says when, in words and with a weekday', () => {
@@ -359,6 +421,7 @@ describe('one job in words', () => {
             ],
           },
         }),
+        [{ operation: 'gmail_send_email', role: 'email_send', label: 'Send Gmail messages' }],
       ),
     ).toBe('Would send an email. Nothing was sent.');
     expect(dryRunText(report({ evidence: { operations: [], ending: 'finish' } }))).toBe(
@@ -518,7 +581,19 @@ describe('the one-automation page in words', () => {
 
   it('says what a plan can do: messages, calendar, records, limits and its stop rule', () => {
     const tool = (operation: string, effectClass: 'send' | 'write' = 'send') =>
-      ({ operation, effectClass }) as JobGrantCeiling['tools'][number];
+      ({
+        operation,
+        effectClass,
+        role:
+          (
+            {
+              google_calendar_create_event: 'calendar_book',
+              google_calendar_update_event: 'calendar_move',
+              google_calendar_cancel_event: 'calendar_cancel',
+              gmail_send_email: 'email_send',
+            } as Record<string, string>
+          )[operation] ?? null,
+      }) as JobGrantCeiling['tools'][number];
     const grant: JobGrantCeiling = {
       records: [
         { operation: 'records.get', objectTypeId: PATIENT },
@@ -546,6 +621,11 @@ describe('the one-automation page in words', () => {
       'Checks free and busy times in the calendar',
     );
     expect(calendarText({ tools: [] }, undefined)).toBeNull();
+    expect(calendarText({ tools: [tool('calendar_sync')] }, undefined)).toBeNull();
+    expect(messageLines({ tools: [tool('calendar_sync')] })).toEqual(['calendar_sync']);
+    expect(calendarText({ tools: [tool('google_calendar_cancel_event')] }, undefined)).toBe(
+      'Cancels appointments in the calendar',
+    );
     expect(recordsText(grant, objects, patients)).toBe(
       'Reads patients and searches tasks. Updates patients and saves facts about them. Only the patient and their family.',
     );
@@ -554,9 +634,33 @@ describe('the one-automation page in words', () => {
     );
     expect(
       messageLines({ ...grant, tools: [tool('gmail_send_email')] }, [], patients, [
-        'Send WhatsApp messages from +1 (Front desk)',
-        'visit (en)\nSee you soon',
-        'recall (en)\nTime for a check-up',
+        {
+          kind: 'whatsapp_sender',
+          numberId: 'n',
+          number: '+1',
+          agentName: 'Front desk',
+          text: 'x',
+        },
+        {
+          kind: 'whatsapp_template',
+          templateId: 'a',
+          name: 'visit',
+          language: 'en',
+          body: 'See you soon',
+          variables: [],
+          buttons: [],
+          text: 'x',
+        },
+        {
+          kind: 'whatsapp_template',
+          templateId: 'b',
+          name: 'recall',
+          language: 'en',
+          body: 'Time for a check-up',
+          variables: [],
+          buttons: [],
+          text: 'x',
+        },
       ]),
     ).toEqual([
       'Emails only the patient and their family',
@@ -602,7 +706,9 @@ describe('the one-automation page in words', () => {
   });
 
   it('says what turning it on starts, and from whose account', () => {
-    const grant = { tools: [{ operation: 'gmail_send_email', effectClass: 'send' }] } as never;
+    const grant = {
+      tools: [{ operation: 'gmail_send_email', role: 'email_send', effectClass: 'send' }],
+    } as never;
     expect(
       turnOnText({
         starts: [{ source: { kind: 'schedule', cron: '0 9 * * 0-4' } }],
@@ -665,4 +771,16 @@ describe('the one-automation page in words', () => {
       ),
     ).toEqual({ reason: 'Matched a rule that stops the automation', when: 'Stopped Dec 3' });
   });
+});
+
+it('words a raised limit with its data in English and Hebrew', () => {
+  const change = {
+    code: 'limit' as const,
+    key: 'maxSends' as const,
+    before: 40,
+    after: 60,
+    text: 'x',
+  };
+  expect(powerText(change)).toBe('Raises the limit from 40 to 60 sends');
+  expect(powerText(change, true)).toBe('מעלה את המגבלה מ-40 ל-60 שליחות');
 });

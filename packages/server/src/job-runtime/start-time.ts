@@ -16,7 +16,7 @@ export function startTiming(row: { start_at: Date | null; start_zone: string | n
 }
 
 /** Whether a live job's first-lease window closed before any run. */
-export function missedStart(job: JobView, now: Date) {
+export function missedStart(job: Pick<JobView, 'state' | 'start_at' | 'runs_started'>, now: Date) {
   return (
     isLiveJob(job.state) &&
     job.start_at !== null &&

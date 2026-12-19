@@ -1,5 +1,6 @@
 import { cronFields } from '@retainer/extension';
 import {
+  type AccessItem,
   type CustomerOutcome,
   JOB_SWEEP_DEFAULT_STARTS,
   type JobActionView,
@@ -10,6 +11,7 @@ import {
   type JobPlanRules,
   type JobPlanStats,
   type JobPlanVersion,
+  type JobPowerChange,
   type JobPreviewReport,
   type JobRecordFilter,
   type JobReenter,
@@ -18,6 +20,7 @@ import {
   type JobView,
   type ObjectView,
   type SchemaDescription,
+  type ToolRole,
 } from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
 import { automationCopy } from '../automations/copy.js';
@@ -100,7 +103,7 @@ export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messa
   if (grant.calls) return sends.length || grant.messages ? 'message or call' : 'call';
   if (grant.messages) return sends.length ? 'message' : 'WhatsApp message';
   if (!sends.length) return null;
-  return sends.every(({ operation }) => operation === 'gmail_send_email') ? 'email' : 'message';
+  return sends.every(({ role }) => role === 'email_send') ? 'email' : 'message';
 }
 
 /** The objects a plan names, by ID: the schema's view of each, and its field keys by name. */
@@ -387,24 +390,39 @@ export function callText({ status, call }: Pick<JobActionView, 'status' | 'call'
 }
 
 const operationWords: Record<string, string> = {
-  gmail_send_email: 'Send an email',
   'calls.place': 'Call a person',
   'whatsapp.send': 'Send a WhatsApp template',
-  google_calendar_create_event: 'Book a calendar entry',
   'records.patch': 'Update a record',
   'records.upsert': 'Save a record',
   'records.remember': 'Remember a fact',
 };
+const toolWords: Record<ToolRole, string> = {
+  email_send: 'Send an email',
+  calendar_book: 'Book a calendar entry',
+  calendar_move: 'Move a calendar entry',
+  calendar_cancel: 'Cancel a calendar entry',
+};
+type ToolWord = {
+  operation: string;
+  label: string;
+  role?: ToolRole | null;
+  registrationId?: string;
+};
 
-/** What an action asked to do, in words: known operations by name, the rest by their tool's label. */
 export function actionText(
-  action: Pick<JobActionView, 'operation' | 'effectClass'>,
-  tools: readonly { operation: string; label: string }[] = [],
+  action: Pick<JobActionView, 'operation' | 'effectClass' | 'tool'>,
+  tools: readonly ToolWord[] = [],
 ) {
-  const known = operationWords[action.operation];
+  const tool = tools.find(
+    ({ operation, registrationId }) =>
+      operation === action.operation &&
+      (!action.tool || registrationId === action.tool.registrationId),
+  );
+  const role = action.tool ? action.tool.role : tool?.role;
+  if (role) return toolWords[role];
+  const known = !action.tool && operationWords[action.operation];
   if (known) return known;
-  const tool = tools.find(({ operation }) => operation === action.operation)?.label;
-  if (tool) return tool;
+  if (tool) return tool.label;
   return action.effectClass === 'send'
     ? 'Send a message'
     : action.effectClass === 'write'
@@ -413,14 +431,55 @@ export function actionText(
 }
 
 const pastWords: Record<string, string> = {
-  gmail_send_email: 'Sent an email',
   'calls.place': 'Placed a call',
   'whatsapp.send': 'Sent a WhatsApp message',
-  google_calendar_create_event: 'Booked a calendar entry',
   'records.patch': 'Updated a record',
   'records.upsert': 'Saved a record',
   'records.remember': 'Saved a fact',
 };
+
+function appointmentTime(at: string | null, timeZone?: string) {
+  if (!timeZone || !at || !Number.isFinite(Date.parse(at))) return null;
+  const date = new Date(at);
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(date);
+  return `${weekday} ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(date)}`;
+}
+
+function actionDetailText(action: Pick<JobActionView, 'detail' | 'tool'>, timeZone?: string) {
+  const detail = action.detail;
+  const kind = detail?.kind ?? action.tool?.role;
+  switch (kind) {
+    case 'calendar_book': {
+      const start = detail?.kind === kind ? appointmentTime(detail.start, timeZone) : null;
+      return start ? `Booked ${start}` : 'Booked a calendar entry';
+    }
+    case 'calendar_move': {
+      const to = detail?.kind === kind ? appointmentTime(detail.to, timeZone) : null;
+      const from = detail?.kind === kind ? appointmentTime(detail.from, timeZone) : null;
+      if (
+        detail?.kind !== kind ||
+        !detail.to ||
+        (detail.from && Date.parse(detail.from) === Date.parse(detail.to))
+      )
+        return 'Updated a calendar entry';
+      return to ? `Moved ${from ? `${from} to ` : 'to '}${to}` : 'Moved a calendar entry';
+    }
+    case 'calendar_cancel': {
+      const start = detail?.kind === kind ? appointmentTime(detail.start, timeZone) : null;
+      return start ? `Cancelled ${start}` : 'Cancelled a calendar entry';
+    }
+    case 'email_send':
+      return detail?.kind === kind && detail.to.length
+        ? `Emailed ${detail.to.join(', ')}${detail.subject ? ` · ${detail.subject}` : ''}`
+        : 'Sent an email';
+    case 'whatsapp':
+      return detail?.kind === kind && detail.to
+        ? `Sent a WhatsApp message to ${detail.to}${detail.template ? ` · ${detail.template}` : ''}`
+        : 'Sent a WhatsApp message';
+    case 'call':
+      return detail?.kind === kind && detail.to ? `Called ${detail.to}` : 'Placed a call';
+  }
+}
 
 /**
  * What a run did, one bullet per kind of action and how it went. Reading and
@@ -429,9 +488,10 @@ const pastWords: Record<string, string> = {
 export function didText(
   actions: readonly Pick<
     JobActionView,
-    'operation' | 'effectClass' | 'status' | 'call' | 'whatsapp' | 'errorCode'
+    'operation' | 'effectClass' | 'status' | 'call' | 'whatsapp' | 'errorCode' | 'tool' | 'detail'
   >[],
-  tools: readonly { operation: string; label: string }[] = [],
+  tools: readonly ToolWord[] = [],
+  timeZone?: string,
 ): string[] {
   const counts = new Map<string, number>();
   for (const action of actions) {
@@ -447,7 +507,7 @@ export function didText(
           ? `May have tried to ${step}; it isn’t known whether it went through`
           : action.status === 'pending'
             ? `Started to ${step}`
-            : `${pastWords[action.operation] ?? `Done: ${what}`}${after ? ` · ${after}` : ''}`;
+            : `${actionDetailText(action, timeZone) ?? (!action.tool ? pastWords[action.operation] : undefined) ?? `Done: ${what}`}${after ? ` · ${after}` : ''}`;
     counts.set(text, (counts.get(text) ?? 0) + 1);
   }
   return [...counts].map(([text, n]) => (n > 1 ? `${text} (${n} times)` : text));
@@ -647,31 +707,53 @@ export const shortLimitsText = (limits: JobLimits, noun: string | null) =>
     ? `Up to ${count(limits.maxSends, noun)} over ${days(limits.maxDays)}.`
     : `Up to ${count(limits.maxRuns, 'run')} over ${days(limits.maxDays)}.`;
 
-const powerWords: Record<string, string> = {
-  'Access to additional record types or actions': 'Reads or changes more kinds of records',
-  'New tools or tool actions': 'Uses new tools',
-  'Can use AI models': 'Uses an AI model',
-  'Can read calendars': 'Reads calendars',
-  'New phone or Voice access': 'Phones people in a new way',
-  'New WhatsApp sender or templates': 'Sends WhatsApp messages from a new number or with new text',
-  'Different acting member or accounts': 'Acts for a different person or account',
-  'Changes to the recipient family restriction': 'Changes who it may contact',
-  'New record action audience': 'Can be started from a different kind of record',
-  'Additional action kinds': 'Takes new kinds of action',
-  'Changed input permissions': 'Asks for different details at the start',
-  'Changes to the stop rule': 'Changes when it stops early',
-  'Can send messages more frequently': 'Sends messages more often',
-  'Account access needs consent again': 'Needs its account allowed again',
-  'New or changed start rule audience or frequency': 'Starts for more records or more often',
+const powerWords = {
+  records: ['Reads or changes more kinds of records', 'קוראת או משנה סוגי רשומות נוספים'],
+  tools: ['Uses new tools', 'משתמשת בכלים חדשים'],
+  model: ['Uses an AI model', 'משתמשת במודל בינה מלאכותית'],
+  calendar: ['Reads calendars', 'קוראת יומנים'],
+  calls: ['Phones people in a new way', 'מתקשרת לאנשים בדרך חדשה'],
+  whatsapp: [
+    'Sends WhatsApp messages from a new number or with new text',
+    'שולחת הודעות וואטסאפ ממספר חדש או בנוסח חדש',
+  ],
+  acting_member: ['Acts for a different person or account', 'פועלת בשם אדם או חשבון אחר'],
+  fence: ['Changes who it may contact', 'משנה למי מותר לפנות'],
+  record_action: [
+    'Can be started from a different kind of record',
+    'אפשר להפעיל אותה מסוג רשומה אחר',
+  ],
+  action_kinds: ['Takes new kinds of action', 'מבצעת סוגי פעולות חדשים'],
+  input: ['Asks for different details at the start', 'מבקשת פרטים אחרים בהתחלה'],
+  stop_rule: ['Changes when it stops early', 'משנה מתי היא נעצרת מוקדם'],
+  send_gap: ['Sends messages more often', 'שולחת הודעות בתדירות גבוהה יותר'],
+  consent_again: ['Needs its account allowed again', 'זקוקה לאישור מחודש לחשבון'],
+  start_rule: [
+    'Starts for more records or more often',
+    'מופעלת עבור יותר רשומות או בתדירות גבוהה יותר',
+  ],
 };
 
 /** A new power an edit asks for, in the words a person would use. */
-export const powerText = (change: string) => powerWords[change] ?? change;
+export function powerText(change: JobPowerChange, hebrew = false) {
+  if (change.code === 'limit') {
+    const unit = {
+      maxRuns: ['runs', 'הרצות'],
+      maxDays: ['days', 'ימים'],
+      maxSends: ['sends', 'שליחות'],
+      runSeconds: ['seconds per run', 'שניות להרצה'],
+    }[change.key][hebrew ? 1 : 0];
+    return hebrew
+      ? `מעלה את המגבלה מ-${change.before} ל-${change.after} ${unit}`
+      : `Raises the limit from ${change.before} to ${change.after} ${unit}`;
+  }
+  return powerWords[change.code][hebrew ? 1 : 0];
+}
 
 /** What a dry run's report says happened. It holds the steps, not the words of a message. */
 export function dryRunText(
   report: Pick<JobPreviewReport, 'status' | 'evidence' | 'problems'>,
-  tools: readonly { operation: string; label: string }[] = [],
+  tools: readonly ToolWord[] = [],
 ) {
   if (report.status === 'queued' || report.status === 'running') return 'Trying it now…';
   if (report.status === 'failed')
@@ -681,8 +763,10 @@ export function dryRunText(
       (report.evidence?.operations ?? [])
         .filter(({ disposition }) => disposition !== 'sample_read')
         .map(({ operation }) => {
-          const known = operationWords[operation];
-          const label = known ?? tools.find((tool) => tool.operation === operation)?.label;
+          const tool = tools.find((tool) => tool.operation === operation);
+          const label = tool?.role
+            ? toolWords[tool.role]
+            : (operationWords[operation] ?? tool?.label);
           return label ? label.charAt(0).toLowerCase() + label.slice(1) : 'use a connected tool';
         }),
     ),
@@ -867,46 +951,80 @@ export function inputQuestions(inputSchema: unknown): string[] {
   });
 }
 
-const isCalendar = (operation: string) => /calendar/i.test(operation);
-
 /** How a plan reaches people: one line per way, from its grant. */
 export function messageLines(
   grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages' | 'fence'>,
   tools: readonly {
     operation: string;
     label: string;
+    registrationId?: string;
     account?: { provider: string } | null;
   }[] = [],
   focus?: FocusWords,
-  access: readonly string[] = [],
+  access: readonly AccessItem[] = [],
 ): string[] {
   const only = focus && grant.fence ? fenceWords(grant, focus) : null;
   const lines = grant.tools
-    .filter(({ effectClass, operation }) => effectClass === 'send' && !isCalendar(operation))
-    .map(({ operation }) => {
-      if (operation === 'gmail_send_email')
-        return only ? `Emails only ${only}` : 'Sends email from Gmail';
-      const label = tools.find((tool) => tool.operation === operation)?.label;
-      return label ? `${label.charAt(0).toUpperCase()}${label.slice(1)}` : 'Sends messages';
+    .filter(
+      ({ effectClass, role }) =>
+        effectClass === 'send' &&
+        role !== 'calendar_book' &&
+        role !== 'calendar_move' &&
+        role !== 'calendar_cancel',
+    )
+    .map(({ operation, role, registrationId }) => {
+      if (role === 'email_send') return only ? `Emails only ${only}` : 'Sends email from Gmail';
+      const label = tools.find(
+        (tool) => tool.operation === operation && tool.registrationId === registrationId,
+      )?.label;
+      return label ? capital(label) : operation;
     });
   if (grant.messages) {
-    // The server names the sender, then gives each reviewed template's own text.
-    const at = access.findIndex((entry) => entry.startsWith('Send WhatsApp messages from '));
-    const templates = count(grant.messages.templates.length, 'approved WhatsApp template');
+    const sender = access.find((item) => item.kind === 'whatsapp_sender');
     const limit = only ? `, only to ${only}` : '';
-    if (at < 0) lines.push(`Sends ${templates.replace(/^1 /, 'one ')}${limit}`);
+    if (sender?.number)
+      lines.push(
+        `Sends WhatsApp messages from ${sender.number}${sender.agentName ? ` (${sender.agentName})` : ''}${limit}`,
+      );
     else
       lines.push(
-        `${access[at]?.replace(/^Send/, 'Sends')}${limit}`,
-        ...access.slice(at + 1, at + 1 + grant.messages.templates.length),
+        `Sends ${count(grant.messages.templates.length, 'approved WhatsApp template')}${limit}`,
       );
+    for (const template of access.filter((item) => item.kind === 'whatsapp_template')) {
+      if (!template.name) {
+        lines.push('Unavailable WhatsApp template');
+        continue;
+      }
+      lines.push(
+        [
+          `${template.name} (${template.language})`,
+          template.header,
+          template.body,
+          template.footer,
+          template.variables.length
+            ? `Placeholders: ${template.variables.map((key) => `{{${key}}}`).join(', ')}`
+            : '',
+          ...template.buttons.map((button) =>
+            button.type === 'url'
+              ? `${button.text} → ${button.url}`
+              : button.type === 'phone'
+                ? `${button.text} → ${button.phone}`
+                : `Quick reply: ${button.text}`,
+          ),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
+    }
   }
-  if (grant.calls)
+  if (grant.calls) {
+    const call = access.find((item) => item.kind === 'call');
     lines.push(
-      access
-        .find((entry) => entry.startsWith('Call people as '))
-        ?.replace(/^Call people/, 'Phones people') ?? 'Phones people with the voice agent',
+      call
+        ? `Phones people as ${call.agentName ?? 'a removed agent'}, from ${call.number ?? 'a removed number'}`
+        : 'Phones people with the voice agent',
     );
+  }
   return [...new Set(lines)];
 }
 
@@ -915,13 +1033,14 @@ export function calendarText(
   grant: Pick<JobGrantCeiling, 'tools' | 'calendar'>,
   member: string | undefined,
 ) {
-  const operations = grant.tools.map(({ operation }) => operation).filter(isCalendar);
-  const books = operations.some((operation) => /create/i.test(operation));
-  const moves = operations.some((operation) => /update|move/i.test(operation));
+  const roles = grant.tools.map(({ role }) => role);
+  const verbs = [
+    ...(roles.includes('calendar_book') ? ['books'] : []),
+    ...(roles.includes('calendar_move') ? ['moves'] : []),
+    ...(roles.includes('calendar_cancel') ? ['cancels'] : []),
+  ];
   const whose = member ? `${member}’s calendar` : 'the calendar';
-  if (books || moves)
-    return `${books && moves ? 'Books and moves' : books ? 'Books' : 'Moves'} appointments in ${whose}`;
-  if (operations.length) return `Uses ${whose}`;
+  if (verbs.length) return `${capital(joinWords(verbs, 'and'))} appointments in ${whose}`;
   if (grant.calendar) return `Checks free and busy times in ${whose}`;
   return null;
 }
@@ -1061,11 +1180,18 @@ export function versionRows(
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools
-      .filter(({ effectClass, operation }) => effectClass !== 'send' && !isCalendar(operation))
+      .filter(
+        ({ effectClass, role }) =>
+          effectClass !== 'send' &&
+          role !== 'calendar_book' &&
+          role !== 'calendar_move' &&
+          role !== 'calendar_cancel',
+      )
       .map(
-        ({ operation }) =>
-          tools?.find((tool) => tool.operation === operation)?.label ??
-          operation.replaceAll('_', ' '),
+        ({ operation, registrationId }) =>
+          tools?.find(
+            (tool) => tool.operation === operation && tool.registrationId === registrationId,
+          )?.label ?? operation.replaceAll('_', ' '),
       ),
     ...(grant.model ? ['an AI model'] : []),
   ];

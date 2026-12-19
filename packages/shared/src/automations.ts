@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
 import {
+  allowedSchema,
   type JobCapabilities,
   type JobDetail,
   type JobPlanDetail,
@@ -171,10 +172,15 @@ const automationItem = z.object({
     'waiting',
   ]),
   attention: z.array(attention),
+  attentionCounts: z.partialRecord(attention, z.int().nonnegative()),
+  activeVersionId: z.uuid().nullable(),
+  actions: z.object({ retry: allowedSchema, stop: allowedSchema }),
   exceptions: z.array(
     z.object({
       ref: automationRef,
       recordLabel: z.string().nullable(),
+      jobId: z.uuid().optional(),
+      actions: z.object({ retry: allowedSchema }).optional(),
       attention: z.array(attention),
     }),
   ),

@@ -5,6 +5,7 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
+import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { workspaceTimeZone } from '../records/relative-date.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
@@ -135,6 +136,7 @@ export function jobCapabilities(
           );
           return {
             ...jobToolGrant(tool),
+            role: toolRole(tool.registrationId, tool.name),
             label: tool.title,
             inputSchema: tool.inputSchema,
             outputSchema: tool.outputSchema,
