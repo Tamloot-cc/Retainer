@@ -1439,7 +1439,7 @@ endpoint({
   security: jobAuthorSecurity,
   access: 'write',
   description:
-    'Creates or continues a typed request. No-new-power changes apply after validation. New power needs the returned decision. Retry with the original idempotencyKey and identical body.',
+    'Creates or continues a typed request. A new phone agent with a complete after-call Job can be staged together. No-new-power changes apply after validation. New power needs the returned decision. Retry with the original idempotencyKey and identical body.',
   response: { status: 202, schema: ref('AutomationStatus') },
 });
 endpoint({
@@ -1465,6 +1465,18 @@ endpoint({
   description:
     'Requires a signed-in member in the browser and the exact reviewed impact and choices. An identical retry returns its durable receipt.',
   response: { schema: ref('AutomationChangeReceipt') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/automations/requests/{id}/setup-decision',
+  operationId: 'decide-automation-setup',
+  summary: 'Decide a combined phone and after-call setup',
+  security: jobBrowserSecurity,
+  access: 'write',
+  description:
+    'Requires the signed-in setup owner, the exact request revision, the Voice access and impact digests, and the Job access digest. The checked Voice and after-call plan publish together for the assigned line, or neither publishes. An identical retry returns the recorded result.',
+  response: { schema: ref('AutomationStatus') },
 });
 endpoint({
   tag: 'Jobs',

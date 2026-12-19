@@ -25,3 +25,46 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
     ))
   )`;
 }
+
+/** A phone agent and its after-call plan staged for one decision. The request is aliased as a. */
+export const openCombinedSetup = (tx: Tx) =>
+  tx`a.journey and a.job_setup->>'combined'='true' and a.cancelled_at is null`;
+
+/** Who owns the combined setup that staged a Voice proposal, aliased as p. */
+export const combinedProposalOwner = (tx: Tx) => tx`(
+  select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id
+    and ${openCombinedSetup(tx)} and a.voice_receipt->>'revision'=p.id::text limit 1)`;
+
+/** A combined publication can only go live through its own decision. */
+export async function combinedAutomationRequest(
+  tx: Tx,
+  workspaceId: string,
+  component: { draftId: string } | { voiceId: string },
+) {
+  const [request] = await tx<{ id: string }[]>`
+    select a.id from automation_requests a
+    where a.workspace_id=${workspaceId} and ${openCombinedSetup(tx)}
+      and ${
+        'draftId' in component
+          ? tx`a.job_draft_id=${component.draftId}`
+          : tx`a.voice_receipt->>'savedId'=${component.voiceId}
+              and exists(select 1 from voice_agent_proposals p
+                where p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
+                  and p.published_version_id is null and p.withdrawn_at is null)`
+      }`;
+  return request;
+}
+
+/** The line an undecided combined setup reserved for an agent that is not live yet. */
+export async function reservedVoiceLine(tx: Tx, workspaceId: string, agentId: string) {
+  const [reserved] = await tx<{ line_id: string | null }[]>`
+    select d.proposed_triggers->0->'source'->>'lineId' as line_id
+    from automation_requests a
+    join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+    join voice_agent_proposals p on p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
+    where a.workspace_id=${workspaceId} and ${openCombinedSetup(tx)}
+      and d.cancelled_at is null and p.withdrawn_at is null
+      and p.published_version_id is null and p.agent_id=${agentId}
+      and d.proposed_triggers->0->'source'->>'agentId'=${agentId}`;
+  return reserved?.line_id ?? undefined;
+}

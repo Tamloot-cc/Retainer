@@ -52,6 +52,7 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.getByRole('button', { name: 'End test call' }).click();
   await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await page.getByRole('link', { name: 'Open voice settings' }).click();
   const how = page.getByRole('button', { name: 'How it works' });
@@ -246,6 +247,7 @@ for (const role of ['user', 'writer'] as const) {
     );
     await page.getByRole('button', { name: 'Show less' }).click();
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+    await page.getByRole('link', { name: 'Open decision' }).click();
     const publish = page.getByRole('button', { name: 'Turn on', exact: true });
     const shots = process.env.RETAINER_SCREENSHOT_DIR;
     if (shots) await more.blur();
@@ -274,6 +276,7 @@ for (const role of ['user', 'writer'] as const) {
         r.keys[role],
       );
       await page.goto(`${r.url}${edit.previewPath}`);
+      await page.getByRole('link', { name: 'Open decision' }).click();
       await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toBeVisible();
       if (shots) await page.screenshot({ path: `${shots}/voice-edit-phone.png`, fullPage: true });
       await page.getByRole('button', { name: 'Apply changes', exact: true }).click();
@@ -351,6 +354,7 @@ test('a failed publish leaves the same review available for retry', async ({
     if (attempts.length === 1) return route.abort();
     await route.continue();
   });
+  await page.getByRole('link', { name: 'Open decision' }).click();
   const publish = page.getByRole('button', { name: 'Turn on', exact: true });
   await publish.click();
   await expect(page.getByRole('alert')).toBeVisible();
@@ -380,6 +384,7 @@ test('shows what the agent knew, said and did in a call', async ({ page, retaine
   );
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}${draft.previewPath}`);
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.getByText('Voice published', { exact: true })).toBeVisible();
   const [agent] = await r.owner<{ id: string; workspace_id: string }[]>`
@@ -568,4 +573,7 @@ test('phone agent proposal renders identically when its disclosure text changes'
       path: `${process.env.RETAINER_SCREENSHOT_DIR}/voice-proposal-rtl-phone.png`,
       fullPage: true,
     });
+  await page.getByRole('link', { name: 'Open decision' }).click();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByText('Applied. The phone agent is live.')).toBeVisible();
 });

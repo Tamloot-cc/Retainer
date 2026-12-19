@@ -47,8 +47,10 @@ export function attentionLines(item: AutomationItem): AttentionLine[] {
   for (const review of reviews) lines.push({ kind: 'review', review });
   for (const setup of item.setupRequests ?? []) {
     const covered = reviews.some(
-      ({ kind }) =>
-        (kind === 'job' && setup.step === 'job') || (kind === 'voice' && setup.step === 'publish'),
+      ({ kind, requestId }) =>
+        requestId === setup.requestId ||
+        (kind === 'job' && setup.step === 'job') ||
+        (kind === 'voice' && setup.step === 'publish'),
     );
     if (!covered) lines.push({ kind: 'setup', setup });
   }

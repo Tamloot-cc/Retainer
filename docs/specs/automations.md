@@ -289,6 +289,17 @@ send tool, ask for an available alternative.
 
 ### When the voice still needs to be built
 
+For a new phone agent and after-call work on the publisher's own accounts,
+use a Voice create with the full `followUp` shared Job candidate. Retainer
+stages both, reserves the published Voice version and line, and checks the
+Job. An operator assigns the reserved number before the one decision
+publishes the Voice and enables the dedicated rule together. The staged
+Voice cannot answer before publication. The publisher may refine the Job
+in the same request.
+
+For outbound calling or a setup requiring a separate account owner's
+consent, the independent review flow stays available:
+
 1. **Voice draft.** Use `prepare_automation` with the full Voice definition
    and the Job goal, start description and direction in `jobSetup`. The
    request is private to the workspace member and persists across clients.

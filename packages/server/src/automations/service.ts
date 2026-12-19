@@ -11,12 +11,14 @@ import type {
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
+  AutomationSetupDecision,
   AutomationStatus,
   automationCandidate,
   automationPrepareInput,
   JobCapabilities,
   JobDraftInput,
 } from '@retainer/shared';
+import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -37,6 +39,8 @@ import { planTarget, planUndo } from '../jobs/plan-target.js';
 import { type Jobs, setPlanPause } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
+import { getSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import {
@@ -92,6 +96,32 @@ async function voiceEditTarget(
     expectedVersionId: current.active_version_id,
     expectedImpact: current.revision,
   };
+}
+
+/** The result saved when this exact decision was already made, for a retry after a lost response. */
+async function priorDecision<T>(
+  tx: Tx,
+  workspace: string,
+  userId: string,
+  decision: {
+    id: string;
+    operation: 'change_decision' | 'setup_decision';
+    key: string;
+    hash: string;
+  },
+) {
+  const [prior] = await tx<{ request_id: string; payload_digest: string; result: T }[]>`
+    select request_id,payload_digest,result from automation_request_steps where workspace_id=${workspace}
+      and owner_id=${userId} and operation=${decision.operation} and key=${decision.key}`;
+  if (prior && (prior.request_id !== decision.id || prior.payload_digest !== decision.hash))
+    throw new AppError(
+      409,
+      'idempotency_key_reused',
+      decision.operation === 'setup_decision'
+        ? 'Use the original setup decision with this key.'
+        : 'Use the original decision and request with this key.',
+    );
+  return prior?.result;
 }
 
 export class Automations {
@@ -714,22 +744,15 @@ export class Automations {
       const row = await loadRequest(tx, workspace, userId, id);
       if (row.intent !== 'change') throw notFound('automation change');
       const hash = requestHash([id, input]);
-      const [prior] = await tx<
-        { payload_digest: string; result: AutomationChangeReceipt; request_id: string }[]
-      >`
-        select payload_digest,result,request_id from automation_request_steps where workspace_id=${workspace}
-          and owner_id=${userId} and operation='change_decision' and key=${input.idempotencyKey}`;
       if ((!row.control || row.control.role === 'admin') && identity.role !== 'admin')
         throw forbidden('A workspace admin must confirm this automation change.');
-      if (prior) {
-        if (prior.request_id !== id || prior.payload_digest !== hash)
-          throw new AppError(
-            409,
-            'idempotency_key_reused',
-            'Use the original decision and request with this key.',
-          );
-        return prior.result;
-      }
+      const prior = await priorDecision<AutomationChangeReceipt>(tx, workspace, userId, {
+        id,
+        operation: 'change_decision',
+        key: input.idempotencyKey,
+        hash,
+      });
+      if (prior) return prior;
       const control = row.control;
       if (
         !control ||
@@ -821,6 +844,20 @@ export class Automations {
     return row;
   }
 
+  /** Withdraws whatever a setup staged and has not published. */
+  private async retireComponents(tx: Tx, workspace: string, row: RequestRow) {
+    if (row.voice_draft_id)
+      await this.builds.retireAutomationVoice(
+        tx,
+        workspace,
+        row.voice_draft_id,
+        true,
+        row.voice_receipt,
+      );
+    if (row.job_draft_id)
+      await this.jobs.cancelAutomationDraft(tx, workspace, row.job_draft_id, row.owner_id);
+  }
+
   prepare(caller: Caller, surface: BuildSurface, input: PrepareRequest) {
     const workspace = caller.workspaceId;
     return this.mutate(
@@ -855,16 +892,7 @@ export class Automations {
             cancelled_at: null,
           } satisfies RequestRow);
         if (input.intent === 'cancel') {
-          if (automation.voice_draft_id)
-            await this.builds.retireAutomationVoice(
-              tx,
-              workspace,
-              automation.voice_draft_id,
-              true,
-              automation.voice_receipt,
-            );
-          if (automation.job_draft_id)
-            await this.jobs.cancelAutomationDraft(tx, workspace, automation.job_draft_id, owner);
+          await this.retireComponents(tx, workspace, automation);
           automation.cancelled_at = new Date();
         } else if (input.intent === 'start') {
           this.requireJobs();
@@ -984,6 +1012,76 @@ export class Automations {
     );
   }
 
+  decideSetup(caller: Caller, id: string, input: AutomationSetupDecision) {
+    if (caller.person?.check.kind !== 'session' || caller.actor.type !== 'user' || caller.staff)
+      throw forbidden('A signed-in workspace member must confirm this automation setup.');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const workspace = caller.workspaceId;
+      const { userId } = await this.access(tx, caller, 'rest', true);
+      const initial = await loadRequest(tx, workspace, userId, id);
+      if (!initial.job_setup?.combined || !initial.job_draft_id) throw notFound('combined setup');
+      await this.jobs.lockAutomationGrant(tx, workspace, initial.job_draft_id);
+      await lockJobConfiguration(tx, workspace, true);
+      await this.access(tx, caller, 'rest', true);
+      const row = await loadRequest(tx, workspace, userId, id);
+      const hash = requestHash([id, input]);
+      const prior = await priorDecision<AutomationStatus>(tx, workspace, userId, {
+        id,
+        operation: 'setup_decision',
+        key: input.idempotencyKey,
+        hash,
+      });
+      if (prior) return prior;
+      if (
+        row.revision !== input.expectedRevision ||
+        row.cancelled_at ||
+        !row.job_draft_id ||
+        !row.voice_draft_id ||
+        !row.voice_receipt
+      )
+        throw new AppError(409, 'automation_request_changed', 'Read the current setup decision.');
+      const current = await requestStatus(tx, workspace, row, this.publicOrigin);
+      if (current.applied) return current;
+      const draft = await findJobDraft(tx, workspace, { id: row.job_draft_id });
+      if (input.decision === 'decline') {
+        await this.retireComponents(tx, workspace, row);
+        await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
+          where workspace_id=${workspace} and id=${id}`;
+        row.cancelled_at = new Date();
+      } else {
+        if (
+          !draft ||
+          jobDraftState(draft) !== 'pending' ||
+          !current.needsDecision ||
+          draft.validation.status !== 'valid' ||
+          !input.voiceAccess ||
+          !input.voiceImpact ||
+          !input.jobAccess
+        )
+          throw invalid('Wait for the phone number and the exact after-call check.');
+        // No calls can use the Voice until this transaction also publishes the
+        // checked Job and enables its dedicated, exact line rule.
+        await this.voice.publishCombinedVoice(
+          tx,
+          caller,
+          row.voice_receipt.savedId,
+          row.voice_receipt.revision,
+          row.id,
+          input.voiceAccess,
+          input.voiceImpact,
+          row.note,
+        );
+        await this.jobs.publishCombinedDraft(tx, caller, draft.id, row.id, input.jobAccess);
+      }
+      const result = await requestStatus(tx, workspace, row, this.publicOrigin);
+      await tx`insert into automation_request_steps
+        (workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
+        values(${workspace},${id},${userId},'setup_decision',${input.idempotencyKey},${hash},${row.revision},
+          ${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
+      return result;
+    });
+  }
+
   private async advanceDraft(
     tx: Tx,
     caller: Caller,
@@ -991,7 +1089,8 @@ export class Automations {
     row: RequestRow,
     draft: JobDraftRow,
   ) {
-    if (draft.start_request_id || jobDraftState(draft) !== 'pending') return;
+    if (row.job_setup?.combined || draft.start_request_id || jobDraftState(draft) !== 'pending')
+      return;
     const workspace = caller.workspaceId;
     const before = await planTarget(tx, workspace, draft.plan_id);
     const access = await this.access(tx, caller, surface, true);
@@ -1162,7 +1261,7 @@ export class Automations {
           } else if (undo.beforeStatus === 'archived') {
             await lockPlanRouting(tx, workspace, plan.id);
             const work = await routingWork(tx, workspace, plan.id);
-            if (work.captured || work.sweeps || work.lateCalls || work.unread)
+            if (hasRoutingWork(work))
               throw new AppError(
                 409,
                 'job_routing_work_pending',
@@ -1193,6 +1292,9 @@ export class Automations {
               );
             else
               await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
+            if (undo.beforeStatus === 'paused' && undo.beforeFailureStreak !== undefined)
+              await tx`update job_plans set paused_reason='failures',failed_streak=${undo.beforeFailureStreak}
+                where workspace_id=${workspace} and id=${plan.id}`;
             if (undo.beforeVersion)
               await this.jobs.restoreAutomationRules(
                 tx,
@@ -1258,6 +1360,8 @@ export class Automations {
         target = await voiceEditTarget(tx, workspace, input.target, input.expectedRevision);
       }
       if (input.intent === 'continue') {
+        if (request.job_setup?.combined)
+          throw invalid('Cancel and prepare both components again to replace this staged Voice.');
         if (!request.voice_draft_id) throw invalid('This setup does not have a Voice step.');
         const prior = await voiceStep(tx, workspace, request);
         if ((!prior || prior.expired) && !input.replaceClosed)
@@ -1298,6 +1402,14 @@ export class Automations {
         target,
       );
       request.title = candidate.definition.name;
+      if (
+        input.intent === 'create' &&
+        input.candidate.kind === 'voice_agent' &&
+        input.candidate.followUp
+      ) {
+        await this.prepareCombinedFollowUp(tx, caller, surface, request, input.candidate);
+        return;
+      }
       const access = await this.access(tx, caller, surface, true);
       const beforeVoice = target && (await voiceAutomationImpact(tx, workspace, target.id));
       // When it cannot go live as it is, the draft stays for a person to decide.
@@ -1391,9 +1503,94 @@ export class Automations {
       portable: true,
       ...(expectedRoutingDigest && { expectedRoutingDigest }),
       ...(input.intent === 'continue' && input.replaceClosed && { replaceClosed: true }),
+      ...(request.job_setup?.combined &&
+        request.voice_receipt && {
+          pendingVoiceProposal: request.voice_receipt.revision,
+        }),
     });
     request.job_draft_id = saved.reference.draftId;
     if (!request.voice_draft_id) request.title = candidate.version.name;
+  }
+
+  private async prepareCombinedFollowUp(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    request: RequestRow,
+    candidate: Extract<
+      Extract<PrepareRequest, { intent: 'create' }>['candidate'],
+      { kind: 'voice_agent' }
+    >,
+  ) {
+    const workspace = caller.workspaceId;
+    const followUp = candidate.followUp;
+    if (
+      !followUp ||
+      !request.voice_draft_id ||
+      candidate.jobSetup ||
+      !candidate.definition.voice ||
+      !this.availability.phone
+    )
+      throw invalid('Prepare a telephone Voice and its complete after-call plan together.');
+    this.requireJobs();
+    if (followUp.version.grantCeiling.calls && !followUp.version.grantCeiling.calls.voiceVersionId)
+      throw invalid('Use the exact published Voice version and number from capabilities.');
+    // The existing separate approval flow remains available when a different
+    // member's account requires an independent consent decision.
+    if (
+      followUp.version.grantCeiling.triggerMember?.userId !== request.owner_id ||
+      candidate.definition.actions.some(
+        (action) => 'accountOwner' in action && action.accountOwner !== request.owner_id,
+      )
+    )
+      throw invalid(
+        'A combined setup must use your own accounts. Request other owners’ consent in separate reviews.',
+      );
+    const schema = await getSchema(tx, workspace);
+    const event =
+      schema.objectsById.get(candidate.definition.event) ??
+      schema.objectsByUniversalId.get(candidate.definition.event);
+    const bindings = await readWorkspaceBindings(tx, workspace);
+    if (!event?.isEvent || !bindings?.contact.object)
+      throw invalid('The Voice must save calls to a visible event with a workspace contact.');
+    const saved = await this.voice.propose(tx, caller, candidate.definition);
+    // The proposal id is the reserved Voice version id. The operator assigns
+    // the reserved line; no live trigger points at either reservation yet.
+    const source = {
+      kind: 'inbound_call' as const,
+      agentId: saved.id,
+      voiceVersionId: saved.updatedAt,
+      lineId: randomUUID(),
+      objectTypeId: event.id,
+      focus: { objectTypeId: bindings.contact.object },
+    };
+    const draft = await this.jobs.proposeDraftInTransaction(
+      tx,
+      caller,
+      surface,
+      {
+        ...followUp,
+        triggers: [{ mode: 'start', keyMode: 'record', source }],
+      },
+      { portable: true, pendingVoiceProposal: saved.updatedAt },
+    );
+    request.job_setup = {
+      direction: 'inbound',
+      goal: followUp.version.goal.slice(0, 1500),
+      start: 'After answered calls',
+      combined: true,
+    };
+    request.job_draft_id = draft.reference.draftId;
+    request.voice_receipt = {
+      draftId: request.voice_draft_id,
+      action: 'propose',
+      savedId: saved.id,
+      revision: saved.updatedAt,
+      reviewer: caller.actor,
+      keptAt: new Date().toISOString(),
+    };
+    await tx`update feature_build_drafts set receipt=${tx.json(jsonValue(request.voice_receipt))}
+      where workspace_id=${workspace} and id=${request.voice_draft_id}`;
   }
 
   private async continueJob(
@@ -1420,6 +1617,18 @@ export class Automations {
       );
     const revise = prior ? { revisesDraftId: prior.id } : {};
     if (!request.job_setup || !request.voice_draft_id) return { ...draft, ...revise };
+    if (request.job_setup.combined) {
+      if (
+        !prior ||
+        draft.kind !== 'shared' ||
+        draft.triggers?.length ||
+        draft.version.grantCeiling.triggerMember?.userId !== request.owner_id
+      )
+        throw invalid(
+          'Revise the shared after-call plan with your own account and its reserved line.',
+        );
+      return { ...draft, ...revise, triggers: prior.proposed_triggers };
+    }
     const voice = await voiceStep(tx, workspace, request);
     const versionId = voice?.published_version_id;
     const agentId = voice?.receipt?.savedId;

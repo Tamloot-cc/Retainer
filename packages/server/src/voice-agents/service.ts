@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type {
   Actor,
   Allowed,
@@ -8,7 +8,11 @@ import type {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
+import {
+  automationDecisionAudience,
+  combinedAutomationRequest,
+  combinedProposalOwner,
+} from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -138,6 +142,7 @@ export type VersionRow = {
 };
 type ProposalRow = {
   id: string;
+  automation_owner_id?: string | null;
   proposed_by: Actor;
   proposed_by_staff: boolean;
   expected_impact: string | null;
@@ -232,7 +237,8 @@ function publisherError(caller: Caller, proposal: ProposalRow, ownerDecision = f
   if (
     !ownerDecision &&
     !caller.scopes.includes('admin') &&
-    proposal.proposed_by.id !== caller.actor.id
+    proposal.proposed_by.id !== caller.actor.id &&
+    (!caller.userId || proposal.automation_owner_id !== caller.userId)
   )
     return forbidden('The publisher must open the reviewed draft.');
 }
@@ -415,8 +421,9 @@ export class VoiceAgents {
       const proposals = await tx<
         ProposalRow[]
       >`select id,definition,proposed_by,base_version_id,published_version_id,
-        access_requested_by,account_decisions,expected_impact,proposed_by_staff
-        from voice_agent_proposals where agent_id = ${id} and published_version_id is null and withdrawn_at is null
+        access_requested_by,account_decisions,expected_impact,proposed_by_staff,
+        ${combinedProposalOwner(tx)} as automation_owner_id
+        from voice_agent_proposals p where agent_id = ${id} and published_version_id is null and withdrawn_at is null
         order by created_at desc,id desc`;
       const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
           from voice_agent_lines l join customer_numbers n
@@ -471,7 +478,9 @@ export class VoiceAgents {
   private canReadProposal(caller: Caller, proposal: ProposalRow) {
     return (
       caller.scopes.includes('admin') ||
-      (caller.actor.type === 'user' && proposal.proposed_by.id === caller.actor.id) ||
+      (caller.actor.type === 'user' &&
+        (proposal.proposed_by.id === caller.actor.id ||
+          (!!caller.userId && proposal.automation_owner_id === caller.userId))) ||
       (!!proposal.access_requested_by &&
         !!caller.userId &&
         proposal.definition.actions.some(
@@ -509,8 +518,9 @@ export class VoiceAgents {
   private async loadProposal(tx: Tx, id: string, proposalId: string) {
     const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id,
-          expected_impact, access_requested_by, account_decisions
-        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
+          expected_impact, access_requested_by, account_decisions,
+          ${combinedProposalOwner(tx)} as automation_owner_id
+        from voice_agent_proposals p where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
     return proposal;
   }
 
@@ -546,6 +556,28 @@ export class VoiceAgents {
   ) {
     requireDecision(caller);
     return this.commitPublication(tx, caller, id, proposalId, { allowAccess, reviewImpact, note });
+  }
+
+  async publishCombinedVoice(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    proposalId: string,
+    requestId: string,
+    allowAccess: string,
+    reviewImpact: string,
+    note?: string | null,
+  ) {
+    requireDecision(caller);
+    const review = await this.proposalReview(tx, caller, id, proposalId);
+    if (!review || review.impactDigest !== reviewImpact || review.accessDigest !== allowAccess)
+      throw new AppError(409, 'voice_uses_changed', 'Read the current phone agent review.');
+    return this.commitPublication(tx, caller, id, proposalId, {
+      allowAccess,
+      reviewImpact,
+      note,
+      combinedRequestId: requestId,
+    });
   }
 
   /** The portable authoring service has already admitted the member and locked configuration. */
@@ -681,7 +713,9 @@ export class VoiceAgents {
       authoringMember,
       ownerDecision = false,
       note,
+      combinedRequestId,
     }: {
+      combinedRequestId?: string;
       allowAccess?: string;
       reviewImpact?: string;
       authoringMember?: string;
@@ -696,6 +730,13 @@ export class VoiceAgents {
       proposalId,
       !!authoringMember,
     );
+    const combined = await combinedAutomationRequest(tx, caller.workspaceId, { voiceId: id });
+    if (combined && combined.id !== combinedRequestId)
+      throw new AppError(
+        409,
+        'automation_combined_decision',
+        'Review the phone agent and after-call automation together.',
+      );
     if (proposal.published_version_id) {
       const refused = publisherError(caller, proposal, ownerDecision);
       if (refused) throw refused;
@@ -735,8 +776,8 @@ export class VoiceAgents {
       owner.inboundLines = review.impact?.lines.map(({ id }) => id) ?? [];
     }
     const [version] = await tx<{ id: string }[]>`
-        insert into voice_agent_versions(workspace_id,agent_id,definition,contracts,published_by,note)
-        values (${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
+        insert into voice_agent_versions(id,workspace_id,agent_id,definition,contracts,published_by,note)
+        values (${combined ? proposal.id : randomUUID()},${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
          ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)},${note ?? null}) returning id`;
     if (!version) throw new Error('Voice agent version insertion returned no id');
     await tx`update voice_agents set active_version_id = ${version.id},

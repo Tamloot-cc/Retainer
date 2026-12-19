@@ -3,7 +3,7 @@ import type { VoiceAgentDefinition } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Button, Notice } from '../../ui/index.js';
-import { Decide, DecisionCard, linkClass } from '../jobs/decision.js';
+import { Decide, DecisionCard, type DecisionRow, linkClass } from '../jobs/decision.js';
 import { Clamped } from '../jobs/how.js';
 import { count } from '../jobs/plain.js';
 import { voiceBlockerText } from './preview.js';
@@ -82,6 +82,7 @@ export function VoiceDecisionCard({
   secondary,
   details,
   children,
+  afterCallRows = [],
 }: {
   definition: VoiceAgentDefinition;
   review: VoicePublicationReview | undefined;
@@ -96,6 +97,7 @@ export function VoiceDecisionCard({
   secondary?: ReactNode;
   details: ReactNode;
   children?: ReactNode;
+  afterCallRows?: readonly DecisionRow[];
 }) {
   const { name, actions, voice, instructions } = definition;
   const lines = review?.lines ?? [];
@@ -128,6 +130,7 @@ export function VoiceDecisionCard({
         ...(actions.length ? [{ label: 'Can do', value: actionSentences(actions).join(' ') }] : []),
         ...(uses ? [{ label: 'Uses', value: uses }] : []),
         { label: 'Each call', value: callLengthText(voice.maxSeconds) },
+        ...afterCallRows,
         ...(edit && review && (review.followUps || review.outbound)
           ? [
               {

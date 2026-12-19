@@ -2877,6 +2877,20 @@
                       },
                       "required": ["goal", "start", "direction"],
                       "additionalProperties": false
+                    },
+                    "followUp": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "shared"
+                        },
+                        "version": {
+                          "$ref": "#/components/schemas/JobPlanVersionInput"
+                        }
+                      },
+                      "required": ["kind", "version"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["kind", "definition"],
@@ -5355,6 +5369,43 @@
           "additionalProperties": false
         }
       ]
+    },
+    "decide-automation-setup": {
+      "type": "object",
+      "properties": {
+        "expectedRevision": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["approve", "decline"]
+        },
+        "voiceAccess": {
+          "type": ["string", "null"]
+        },
+        "voiceImpact": {
+          "type": ["string", "null"]
+        },
+        "jobAccess": {
+          "type": ["string", "null"]
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "expectedRevision",
+        "decision",
+        "voiceAccess",
+        "voiceImpact",
+        "jobAccess",
+        "idempotencyKey"
+      ],
+      "additionalProperties": false
     },
     "preview-automation": {
       "type": "object",
@@ -7969,6 +8020,7 @@
                       "enum": [
                         "voice",
                         "publish",
+                        "joint",
                         "continue",
                         "checking",
                         "fix",
@@ -8168,6 +8220,7 @@
                 "enum": [
                   "voice",
                   "publish",
+                  "joint",
                   "continue",
                   "checking",
                   "fix",
@@ -9720,6 +9773,10 @@
                 "direction": {
                   "type": "string",
                   "enum": ["inbound", "outbound"]
+                },
+                "combined": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": ["goal", "start", "direction"],

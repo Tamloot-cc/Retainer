@@ -1,11 +1,16 @@
-import type { JobDraftReview, JobPlanVersion, JobTriggerSource } from '@retainer/shared';
+import {
+  hasRoutingWork,
+  type JobDraftReview,
+  type JobPlanVersion,
+  type JobTriggerSource,
+} from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, Dialog, Notice, Radio } from '../../ui/index.js';
+import { Button, Dialog, Notice } from '../../ui/index.js';
 import { automationCopy, automationLanguage } from '../automations/copy.js';
-import { Decide, DoneStrip, JobStarted, linkClass, ProblemList, Strip } from './decision.js';
+import { Decide, DoneStrip, JobStarted, linkClass, ProblemList } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords, useRefreshJobs } from './model.js';
 import {
   changedRows,
@@ -22,8 +27,6 @@ import {
 } from './plain.js';
 import { jobTimingCopy } from './start-window.js';
 import { useMatchCount } from './triggers.js';
-
-type PendingWork = 'drain' | 'discard';
 
 /** A draft in words: what it is about, when it starts, its rows, and what it changes. */
 export function useDraftWords(draft: JobDraftReview) {
@@ -82,10 +85,7 @@ export function changeCount(
  */
 export function useDraftDecision(
   draft: JobDraftReview,
-  {
-    blocked = false,
-    onTurnedOn,
-  }: { blocked?: boolean; onTurnedOn?: (() => void) | undefined } = {},
+  { onTurnedOn }: { onTurnedOn?: (() => void) | undefined } = {},
 ) {
   const { session, accounts } = useWorkspace();
   const refresh = useRefreshJobs();
@@ -111,10 +111,12 @@ export function useDraftDecision(
     !declined &&
     (!needsAccess || !!grant?.canGrant) &&
     !draft.publisherBlocker;
-  // A request says what happens to pending starts. An older draft leaves the choice here.
-  const choose = replace && !draft.routing?.pending && !draft.automationRequestId;
-  const [pendingWork, setPendingWork] = useState<PendingWork>();
-  const work = replace ? (draft.routing?.pending ?? pendingWork ?? 'drain') : undefined;
+  const work = replace ? (draft.routing?.pending ?? 'drain') : undefined;
+  const cannotDrain =
+    work === 'drain' &&
+    words.plan?.status === 'paused' &&
+    !!draft.routing &&
+    hasRoutingWork(draft.routing.work);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const prepared = useQuery({
@@ -174,8 +176,7 @@ export function useDraftDecision(
 
   const jobId = draft.startedJobId ?? begin.data?.jobId;
   const proof = draft.canStart && !jobId && !prepared.error ? prepared.data : undefined;
-  const busy =
-    begin.isPending || publish.isPending || access.isPending || decline.isPending || blocked;
+  const busy = begin.isPending || publish.isPending || access.isPending || decline.isPending;
   const account = version.grantCeiling.tools.length || grant ? draft.member.name : null;
   const matches = useMatchCount(
     draft.planId,
@@ -339,7 +340,7 @@ export function useDraftDecision(
     secondary = declineButton;
     primary = (
       <Decide
-        disabled={busy || (choose && !pendingWork)}
+        disabled={busy || cannotDrain}
         onClick={() => (work === 'discard' ? setConfirmDiscard(true) : publish.mutate())}
       >
         {draft.baseVersionId ? 'Apply changes' : 'Turn on'}
@@ -390,15 +391,13 @@ export function useDraftDecision(
         ) : null}
         {replace ? (
           <ReplacedRules draft={draft} objects={objects}>
-            {choose ? (
-              <PendingStarts draftId={draftId} value={pendingWork} onChange={setPendingWork} />
-            ) : (
-              <p>
-                {work === 'discard'
-                  ? 'Starts already waiting are discarded.'
+            <p>
+              {work === 'discard'
+                ? 'Starts already waiting are discarded.'
+                : cannotDrain
+                  ? 'This plan is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts.'
                   : 'Starts already waiting still run.'}
-              </p>
-            )}
+            </p>
           </ReplacedRules>
         ) : null}
       </div>
@@ -448,21 +447,6 @@ export function useDraftDecision(
   };
 }
 
-/** The draft's decision as a page shows it: a strip under the title. */
-export function DraftStrip({ decision }: { decision: ReturnType<typeof useDraftDecision> }) {
-  return (
-    <>
-      {decision.done ?? (
-        <Strip title={decision.title} text={decision.text} details={decision.details}>
-          {decision.secondary}
-          {decision.primary}
-        </Strip>
-      )}
-      {decision.notices}
-    </>
-  );
-}
-
 /** The start rules an edit replaces, and what happens to what they already started. */
 function ReplacedRules({
   draft,
@@ -493,35 +477,5 @@ function ReplacedRules({
       </p>
       {children}
     </div>
-  );
-}
-
-export function PendingStarts({
-  draftId,
-  value,
-  onChange,
-}: {
-  draftId: string;
-  value: PendingWork | undefined;
-  onChange: (choice: PendingWork) => void;
-}) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="pb-1">Starts already waiting</legend>
-      <Radio
-        variant="card"
-        label="Let them run"
-        name={draftId}
-        checked={value === 'drain'}
-        onChange={() => onChange('drain')}
-      />
-      <Radio
-        variant="card"
-        label="Discard them"
-        name={draftId}
-        checked={value === 'discard'}
-        onChange={() => onChange('discard')}
-      />
-    </fieldset>
   );
 }

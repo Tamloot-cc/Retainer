@@ -211,8 +211,8 @@ export function PlanOverview({
               title="Five runs failed, so it paused itself"
               text={
                 canAskAgent
-                  ? 'The agent can find the cause and fix the plan. Then resume.'
-                  : 'Ask an editor to fix the plan, then resume.'
+                  ? 'The agent can find the cause. When the fix applies, the automation resumes.'
+                  : 'Ask an editor to fix the plan. When the fix applies, the automation resumes.'
               }
             >
               {canAskAgent ? fixWithAgent() : null}
@@ -242,14 +242,16 @@ export function PlanOverview({
                   className={buttonLinkClass}
                   to="/automations/decide/$requestId"
                   params={{ requestId: detail.data.setupRequestId }}
+                  search={{}}
                 >
                   Apply changes
                 </Link>
               ) : draft.reviewDraftId ? (
                 <Link
                   className={buttonLinkClass}
-                  to="/jobs/drafts/$draftId"
-                  params={{ draftId: draft.reviewDraftId }}
+                  to="/automations/decide/$requestId"
+                  params={{ requestId: draft.reviewDraftId }}
+                  search={{ kind: 'job' }}
                 >
                   Review changes
                 </Link>

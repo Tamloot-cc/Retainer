@@ -387,7 +387,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     );
     await captureState(ownerQueue, 'list-concurrent-reviews');
     await reception.getByRole('link', { name: 'Review access' }).click();
-    await expect(ownerQueue).toHaveURL(new URL(draft.reviewPath, accounts.url).href);
+    await expect(ownerQueue).toHaveURL(
+      new RegExp(`/automations/decide/${draft.draftId}\\?kind=job$`),
+    );
     const allow = ownerQueue.getByRole('button', { name: 'Allow', exact: true });
     await expect(allow).toBeVisible();
     await allow.click();

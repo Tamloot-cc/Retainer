@@ -197,16 +197,17 @@ an enabled trigger.
 ### Combined calling setup
 
 Use [automation authoring](automation-authoring.md) for durable setup in
-any supported client. `prepare_automation` can save the private Job goal
-and start condition alongside a Voice draft. After the exact proposal
-is published, the same member can find it with `list_automations` and
-continue the request using current capabilities. The follow-up has
-its own consent, approval and activation decisions.
+any supported client. For inbound after-call work on the author’s own
+accounts, `prepare_automation` saves the full `followUp` candidate alongside
+the Voice. Retainer reserves a version and line, checks the Job, then the
+person enables both with one decision after the operator assigns that line.
+For outbound or another owner’s account, `jobSetup` retains the separate
+review flow.
 
 An edit preserves current routing when routing is omitted. Submit
 `routing: { kind: "replace", triggers, pending }` to change the start
-rules and choose whether to drain or discard pending work. Review the
-new version first. Activation switches it and the proposed rules atomically.
+rules. Pending work drains by default. An explicitly requested discard
+still requires confirmation. Review the new version first. Activation switches it and the proposed rules atomically.
 
 ## 5. Acceptance
 

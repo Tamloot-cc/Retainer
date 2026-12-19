@@ -7,7 +7,7 @@ import type {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
+import { automationDecisionAudience, openCombinedSetup } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -90,6 +90,9 @@ export async function listAutomations(
         : [];
       const canReviewVoice = tx`${canPublishVoice} and (
         ${caller.scopes.includes('admin')} or proposal.proposed_by->>'id'=${caller.actor.id}
+        or exists (select 1 from automation_requests a where a.workspace_id=proposal.workspace_id
+          and ${openCombinedSetup(tx)} and a.owner_id=${setupOwner(caller)}
+          and a.voice_receipt->>'revision'=proposal.id::text)
         or (proposal.access_requested_by is not null and proposal.account_decisions->${caller.userId ?? ''}::text is null
           and proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)))
       )`;
@@ -477,7 +480,13 @@ export async function listAutomations(
       reviewed as (
         select *,case when review_at is null then attention else array_append(attention,'voice_review') end as reasons,
           coalesce(ended_at,greatest(changed_at,review_at)) as stamp,
-          kind='plan' and exists (select 1 from nested_follow_ups n where candidates.id=any(n.plan_ids)) as nested
+          kind='plan' and (exists (select 1 from nested_follow_ups n where candidates.id=any(n.plan_ids))
+            or exists (select 1 from automation_requests a join job_drafts d
+              on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+              join candidates voice on voice.kind='voice_agent' and voice.id::text=a.voice_receipt->>'savedId'
+              where a.workspace_id=${caller.workspaceId} and ${openCombinedSetup(tx)}
+                and d.plan_id=candidates.id and d.cancelled_at is null
+                and not exists(select 1 from job_plans p where p.id=d.plan_id and p.workspace_id=a.workspace_id and p.active_version_id is not null))) as nested
         from candidates
       ),
       saved_setups as (
@@ -757,6 +766,9 @@ function workspaceSetups(tx: Tx, caller: Caller, enabled: boolean) {
       select a.*,pr.agent_id,d.plan_id,
         case when a.control is not null then 'change'
           when a.bulk_review_id is not null then 'start'
+          when a.job_setup->>'combined'='true' and v.validation->>'status'='pending' then 'checking'
+          when a.job_setup->>'combined'='true' and v.validation->>'status'='invalid' then 'fix'
+          when a.job_setup->>'combined'='true' and pr.published_version_id is null then 'joint'
           when a.voice_draft_id is not null and pr.published_version_id is null
             then case when pr.id is null then 'voice' else 'publish' end
           when a.job_draft_id is null then 'continue'
@@ -769,7 +781,7 @@ function workspaceSetups(tx: Tx, caller: Caller, enabled: boolean) {
       and ${enabled && !!setupOwner(caller)}
     ) a
     join (values ('change','Open change request'),('start','Review Start'),
-      ('voice','Review Voice draft'),('publish','Review Voice publication'),
+      ('voice','Review Voice draft'),('publish','Review Voice publication'),('joint','Review phone and after-call work'),
       ('continue','Continue Job setup'),('checking','Checking Job draft'),('fix','Fix Job draft'),
       ('activate','Review start rules'),('job','Review Job draft')) as step(kind,label) on step.kind=a.step_kind
     where w.id=${caller.workspaceId}`;
@@ -795,7 +807,10 @@ async function listSetups(
       coalesce(a.target,case when pr.agent_id is not null then jsonb_build_object('kind','voice_agent','id',pr.agent_id)
         when d.plan_id is not null then jsonb_build_object('kind','plan','id',d.plan_id) end) as target,
       '/app/w/'||(select slug from workspaces where id=a.workspace_id)||'/automations/decide/'||a.id as "statusPath",
-      case when a.voice_draft_id is not null and pr.published_version_id is null
+      case when a.job_setup->>'combined'='true' and pr.published_version_id is null
+        then case when v.validation->>'status'='pending' then 'Checking after-call draft'
+          else 'Review phone and after-call work together' end
+        when a.voice_draft_id is not null and pr.published_version_id is null
         then case when pr.id is null then 'Review the Voice draft' else 'Review publication' end
         when a.job_draft_id is null then 'Continue the Job step'
         when v.validation->>'status'='pending' then 'Checking Job draft'

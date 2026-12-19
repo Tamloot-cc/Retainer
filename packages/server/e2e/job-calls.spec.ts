@@ -102,6 +102,7 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   const can = page.getByRole('region', { name: 'What it can do' });
   await expect(can.getByText(/Clinic follow-up.*\+12025550137/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/plan-review.png`, fullPage: true });
+  await page.getByRole('link', { name: 'Open decision' }).click();
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.getByText('On since just now.')).toBeVisible();
 

@@ -8,6 +8,7 @@ import type {
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
+  AutomationSetupDecision,
   AutomationStatus,
   AutomationUndoResult,
 } from '@retainer/shared';
@@ -24,6 +25,7 @@ export type {
   AutomationPreviewInput,
   AutomationPreviewResult,
   AutomationRef,
+  AutomationSetupDecision,
   AutomationStatus,
   AutomationUndoResult,
   JobPlanVersionInput,
@@ -825,6 +827,14 @@ export class RetainerClient {
   decideAutomationChange(id: string, input: AutomationChangeDecision, signal?: AbortSignal) {
     return this.post<AutomationChangeReceipt>(
       `/v1/automations/requests/${encodeURIComponent(id)}/decision`,
+      input,
+      signal,
+    );
+  }
+
+  decideAutomationSetup(id: string, input: AutomationSetupDecision, signal?: AbortSignal) {
+    return this.post<AutomationStatus>(
+      `/v1/automations/requests/${encodeURIComponent(id)}/setup-decision`,
       input,
       signal,
     );

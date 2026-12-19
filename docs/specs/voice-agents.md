@@ -801,7 +801,10 @@ An agent is published on one or more lines. A line belongs to one agent.
 operator acquires or selects a number, verifies it belongs to their account
 and sets its incoming call webhook to `POST /voice-agents/hooks/twilio/call`
 at the Retainer API's public HTTPS origin. Then the operator assigns it to
-the workspace's published agent.
+the workspace's published agent. For a pending combined phone and
+after-call setup, the operator can instead assign its reserved first line
+before publication. The line does not answer until the single decision
+publishes the Voice and enables the checked Job.
 
 ```
 retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>

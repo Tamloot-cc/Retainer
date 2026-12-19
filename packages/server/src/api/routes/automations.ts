@@ -5,6 +5,7 @@ import {
   automationListInput,
   automationPrepareInput,
   automationPreviewInput,
+  automationSetupDecision,
   JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
@@ -59,6 +60,11 @@ export function automationRoutes(
     const input = await readBody(c, automationChangeDecision, 16 * 1024);
     c.header('Cache-Control', 'no-store');
     return c.json(await service.decideChange(c.get('caller'), idParam(c), input));
+  });
+  app.post('/automations/requests/:id/setup-decision', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationSetupDecision, 16 * 1024);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.decideSetup(c.get('caller'), idParam(c), input));
   });
   app.post('/automations/prepare', requireScope('write'), async (c) => {
     const input = await readBody(c, automationPrepareInput, JOB_RUNTIME_LIMITS.planBodyBytes);

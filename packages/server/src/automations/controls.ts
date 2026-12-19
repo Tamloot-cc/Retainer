@@ -467,6 +467,17 @@ async function inspectVoice(
 // any cached response that could return deleted content after a replay.
 async function scrubRequests(tx: Tx, workspace: string, requestIds: string[]) {
   if (!requestIds.length) return;
+  // Deleting either half of an undecided joint setup also closes its other
+  // candidate before redacting the request that guards joint publication.
+  await tx`update voice_agent_proposals p set withdrawn_at=coalesce(p.withdrawn_at,clock_timestamp())
+    from automation_requests a where a.workspace_id=${workspace} and a.id=any(${requestIds}::uuid[])
+      and a.job_setup->>'combined'='true' and p.workspace_id=a.workspace_id
+      and p.id::text=a.voice_receipt->>'revision' and p.published_version_id is null`;
+  await tx`update job_plan_versions v set withdrawn_at=coalesce(v.withdrawn_at,clock_timestamp())
+    from automation_requests a join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+    where a.workspace_id=${workspace} and a.id=any(${requestIds}::uuid[])
+      and a.job_setup->>'combined'='true' and v.workspace_id=d.workspace_id
+      and v.id=d.version_id and v.approved_at is null`;
   await tx`update automation_requests set title='Deleted automation', job_setup=null,voice_draft_id=null,
     voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,note=null,undo=null,chat_id=null,cancelled_at=clock_timestamp()
     where workspace_id=${workspace} and id=any(${requestIds}::uuid[])`;
@@ -500,6 +511,7 @@ async function scrubDeletedPlan(tx: Tx, workspace: string, plan: string) {
 async function scrubDeletedVoice(tx: Tx, workspace: string, voice: string, drafts: string[]) {
   const rows = await tx<{ id: string }[]>`select id from automation_requests
     where workspace_id=${workspace} and (target=jsonb_build_object('kind','voice_agent','id',${voice}::uuid)
+      or voice_receipt->>'savedId'=${voice}
       or voice_draft_id=any(${drafts}::uuid[]))`;
   await scrubRequests(
     tx,
