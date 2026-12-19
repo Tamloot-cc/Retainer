@@ -4,7 +4,7 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## Unreleased
+## 5.0.0
 
 ### Breaking changes
 

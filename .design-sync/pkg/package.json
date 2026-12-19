@@ -1,6 +1,6 @@
 {
   "name": "@retainer/web-ui",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "description": "Reusable pieces of the Retainer web app, packaged for /design-sync.",
   "license": "MIT",
