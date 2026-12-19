@@ -4,6 +4,14 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## Unreleased
+
+### Changed
+
+- **Voice agents wait longer before they answer or say goodbye.** Calls start
+  with GPT-Live's `speech_eagerness` at `low`, and every voice agent gets
+  rules for interruptions, pauses and when a call is over.
+
 ## 5.0.0
 
 ### Breaking changes

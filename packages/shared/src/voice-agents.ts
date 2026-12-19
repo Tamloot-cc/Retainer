@@ -235,23 +235,52 @@ export type CustomerSession = {
   model: CustomerModel;
   recording: boolean;
 };
+/**
+ * How a live voice takes turns. The headings and most of the wording are
+ * OpenAI's for GPT-Live (developers.openai.com/api/docs/guides/live-prompting).
+ */
+const turnTaking = [
+  'Backchannel policy: Use few backchannels. Acknowledge naturally without competing with the main response.',
+  [
+    'Interruption policy:',
+    '- When the other person interrupts, stop speaking immediately, even in the middle of a sentence.',
+    "- Listen until they finish. If they pause, don't resume your explanation or start answering early.",
+    "- Respond to their latest request. Don't resume an answer they've replaced.",
+    '- After you finish a reply or ask a question, they have the next turn. Give them time to answer. Silence alone is not a reason to follow up, repeat yourself or say goodbye.',
+    '- Do not wait for them when the backend returns a result you owe them, or when you are told to speak.',
+  ].join('\n'),
+];
+
 // Admission and the voice runtime must count and send the same instructions.
 export function liveInstructions(session: Pick<CustomerSession, 'instructions' | 'tools'>) {
-  if (!session.tools.length) return session.instructions;
   const end = session.tools.find((tool) => tool.end)?.name;
   const voicemail = session.tools.find((tool) => tool.voicemail)?.name;
+  const ending = [
+    'Ending the call:',
+    '- The call is over only when the other person says goodbye, asks to stop, or makes clear that they need nothing else, or when your instructions tell you to end it.',
+    '- Finishing your task does not end the call. Neither does a pause, or a short reaction such as "nice", "thanks" or "OK, got it": they may still be talking.',
+    '- If they ask for something in the same turn as a closing phrase, answer it first.',
+    `- Then say one short goodbye, once${end ? `, and delegate ${end} in that same turn` : ''}.`,
+  ];
   // The model only speaks and listens, so it must know what to hand over, and when.
-  const delegation = [
-    'Your actions run in the backend. Delegate to it only to run one of these:',
+  const delegation = session.tools.length > 0 && [
+    'Delegation policy:',
+    'Backend tools:',
     ...session.tools.map(({ name, description }) => `- ${name}: ${description}`),
+    'Delegate to the backend only to run one of these.',
     'Never delegate to think or to look up what you already know. When you delegate, you may say a few words such as "one moment, I\'m checking" in that same turn. Only then: never say it when you are thinking or answering from what you know.',
     'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call. For pending_review, say only that it was sent for review.',
-    end &&
-      `The line stays open until ${end} runs. As soon as the conversation is over, or the other person says goodbye, say one short goodbye and delegate ${end} in that same turn.`,
     voicemail &&
       `If what you hear is a mailbox, a recording, an automatic announcement or a beep, nobody is there: do not speak at all, not even a greeting or a goodbye, and delegate ${voicemail} at once.`,
   ];
-  return [session.instructions, delegation.filter(Boolean).join('\n')].join('\n\n');
+  return [
+    session.instructions,
+    ...turnTaking,
+    ending.join('\n'),
+    delegation && delegation.filter(Boolean).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export const customerActionRequest = z.strictObject({

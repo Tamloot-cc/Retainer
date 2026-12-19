@@ -108,6 +108,8 @@ export function connectOpenAI(
       session: {
         model: session.model.model,
         instructions: liveInstructions(session),
+        // People pause in the middle of a thought. The default answers into the pause.
+        speech_eagerness: 'low',
         audio: {
           format: { type: 'audio/pcm', rate: 24_000 },
           output: { voice: session.model.voice },
