@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { Phone, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { Badge, Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
 import { SelectMenu } from '../../ui/picker.js';
@@ -414,29 +414,31 @@ function AttentionRow({
   );
 }
 
-/** "Omar Haddad and 11 others": the first record links to its job. */
+/** Show the count even when none of these jobs made the recent exceptions list. */
 function JobNames({
   jobs,
   total,
   origin,
 }: {
   jobs: AttentionJob[];
-  total: number | null;
+  total: number;
   origin: AutomationsSearch;
 }) {
   const copy = automationCopy();
   const [first] = jobs;
-  if (!first) return <>{copy.someJobs}</>;
-  const others = total === null ? null : total - 1;
+  const many = total > 1;
+  if (!first || (many && !first.label)) return <>{copy.jobCount(total)}</>;
   return (
-    <AutomationLink
-      target={first.ref}
-      origin={origin}
-      className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
-    >
-      <bdi>{first.label ?? copy.aJob}</bdi>
-      {others ? ` ${copy.others(others)}` : others === null ? ` ${copy.andMore}` : null}
-    </AutomationLink>
+    <>
+      {many ? `${copy.jobCount(total)}, ${copy.including} ` : null}
+      <AutomationLink
+        target={first.ref}
+        origin={origin}
+        className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
+      >
+        <bdi>{first.label ?? copy.aJob}</bdi>
+      </AutomationLink>
+    </>
   );
 }
 
@@ -459,15 +461,15 @@ function AttentionLineRow({
     ]);
   // How many went back in line: the bulk retry skips jobs that can't run again.
   const retry = useMutation({
-    mutationFn: async (jobs: AttentionJob[]): Promise<number> => {
-      const [only] = jobs;
-      if (only?.ref.kind === 'job' && line.kind === 'jobs' && line.total === 1) {
-        await api.retryJob(only.ref.id);
-        return 1;
+    mutationFn: async (target: 'plan' | AttentionJob[]): Promise<number> => {
+      if (target === 'plan') {
+        if (!item.activeVersionId) throw new Error(copy.reasons.stuck);
+        return (await api.retryJobPlanJobs(item.ref.id, item.activeVersionId)).affectedJobs;
       }
-      const plan = await api.jobPlan(item.ref.id);
-      if (!plan.activeVersionId) throw new Error(copy.reasons.stuck);
-      return (await api.retryJobPlanJobs(item.ref.id, plan.activeVersionId)).affectedJobs;
+      const results = await Promise.allSettled(target.map((job) => api.retryJob(job.jobId ?? '')));
+      const succeeded = results.filter(({ status }) => status === 'fulfilled').length;
+      if (!succeeded && results[0]?.status === 'rejected') throw results[0].reason;
+      return succeeded;
     },
     onSuccess: refresh,
   });
@@ -538,13 +540,20 @@ function AttentionLineRow({
         !many && first && (forQuestion || first.ref.kind !== 'question') ? first.ref : item.ref;
       const names = <JobNames jobs={line.jobs} total={line.total} origin={origin} />;
       if (line.reason === 'stuck') {
-        // A paused plan holds its jobs: retrying waits for the plan to be fixed.
-        const canRetry =
-          canMutate(session, many ? 'admin' : undefined) &&
-          (item.ref.kind === 'plan' || (item.ref.kind === 'job' && !many)) &&
-          !item.attention.includes('failure_pause') &&
-          item.state !== 'paused';
-        const target = many || item.ref.kind === 'job' ? line.jobs : line.jobs.slice(0, 1);
+        const sampled = line.jobs.filter((job) => job.jobId && job.retry?.ok);
+        const bulk =
+          item.ref.kind === 'plan' &&
+          !!item.activeVersionId &&
+          item.actions.retry.ok &&
+          (many || !first);
+        const canRetry = bulk || sampled.length > 0;
+        const target = bulk ? 'plan' : sampled;
+        const retryLabel =
+          bulk && many
+            ? copy.retryAll(line.total)
+            : sampled.length > 1
+              ? copy.retrySome(sampled.length)
+              : copy.retry;
         return (
           <AttentionRow
             title={
@@ -564,7 +573,7 @@ function AttentionLineRow({
             action={
               canRetry ? (
                 <Button touch disabled={retry.isPending} onClick={() => retry.mutate(target)}>
-                  {retry.isPending ? copy.retrying : many ? copy.retryAll(line.total) : copy.retry}
+                  {retry.isPending ? copy.retrying : retryLabel}
                 </Button>
               ) : (
                 <AutomationLink target={open()} origin={origin} className={actionClass}>
@@ -579,14 +588,18 @@ function AttentionLineRow({
         return (
           <AttentionRow
             title={
-              <>
-                {copy.wasSent(many)} {names} {copy.sentQuestion}
-              </>
+              first && !many ? (
+                <>
+                  {copy.wasSent} {names} {copy.sentQuestion}
+                </>
+              ) : (
+                copy.uncertainMessages(line.total)
+              )
             }
             text={copy.sentText(many)}
             action={
               <AutomationLink target={open()} origin={origin} className={actionClass}>
-                {copy.checkMessage(line.total ?? 0)}
+                {copy.checkMessage(line.total)}
               </AutomationLink>
             }
           />
@@ -599,7 +612,7 @@ function AttentionLineRow({
                 {names} {copy.hasQuestion(many)}
               </>
             }
-            text={copy.questionText}
+            text={copy.questionText(many)}
             action={
               <AutomationLink target={open(true)} origin={origin} className={actionClass}>
                 {copy.answer}

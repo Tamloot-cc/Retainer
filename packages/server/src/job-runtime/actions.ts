@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { jobIntentKey } from '@retainer/shared';
+import { z } from 'zod';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -7,6 +8,7 @@ import { admitJob, lockJobAdmission } from './authority.js';
 import { findJobThreadOwner, lockJobThread } from './delivery.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
+import { toolRole } from './review.js';
 import { lockJob } from './state.js';
 import {
   type IntentSteps,
@@ -26,6 +28,28 @@ import {
 
 const intentConflict = () =>
   new AppError(409, 'intent_conflict', 'this job intent is already bound to a different request');
+
+/** The time and title of the entry a calendar action is about to change, kept to say what it did. */
+async function calendarEntryNow(
+  tx: Tx,
+  workspaceId: string,
+  account: { connectionId: string | null; installationId: string },
+  input: unknown,
+) {
+  const parsed = z.object({ entry: z.uuid() }).safeParse(input);
+  if (!parsed.success) return undefined;
+  const [entry] = await tx<
+    { start: Date | null; title: string | null }[]
+  >`select p.starts_at as start,r.label as title
+    from calendar_copies p join calendars c on c.id=p.calendar_id and c.workspace_id=p.workspace_id
+    join calendar_meetings m on m.workspace_id=p.workspace_id and m.key=p.meeting_key
+    join records r on r.workspace_id=m.workspace_id and r.id=m.record_id
+    where m.workspace_id=${workspaceId} and m.record_id=${parsed.data.entry}
+      and not m.private and not m.suppressed and p.authority and p.source is null
+      and c.connection_id=${account.connectionId} and c.installation_id=${account.installationId}
+      and p.state='live' and r.deleted_at is null order by p.source_item_id limit 1`;
+  return entry && { start: entry.start?.toISOString() ?? null, title: entry.title };
+}
 
 export async function reserveJobAction(
   tx: Tx,
@@ -79,9 +103,14 @@ export async function reserveJobAction(
       ? ((await sendRefusal(tx, lease, request.rules)) ?? (await request.refuse?.()) ?? null)
       : null;
   if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
+  const role = admission.account && toolRole(admission.account.registrationId, operation.operation);
+  const calendarBefore =
+    !refusal && admission.account && (role === 'calendar_move' || role === 'calendar_cancel')
+      ? await calendarEntryNow(tx, lease.workspaceId, admission.account, input)
+      : undefined;
   const values = {
     hash,
-    body: tx.json(jsonValue(body)),
+    body: tx.json(jsonValue({ ...body, ...(calendarBefore && { calendarBefore }) })),
     resolved: tx.json(jsonValue(request.resolvedInput ?? input)),
     account: tx.json(jsonValue(admission.account)),
     actor: tx.json(jsonValue(admission.actor)),

@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { Actor, CustomerModel, VoiceAgentDefinition } from '@retainer/shared';
+import type {
+  Actor,
+  Allowed,
+  CustomerModel,
+  VoiceAgentDefinition,
+  VoicePublicationReview,
+} from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
 import { automationDecisionAudience } from '../db/automation-decisions.js';
@@ -203,6 +209,43 @@ function requireDecision(caller: Caller, admin = false) {
     throw forbidden('A workspace member must confirm this decision.');
 }
 
+type PublicationAction = keyof VoicePublicationReview['actions'];
+
+/** Every publication action, allowed unless `refusal` gives a code for it. */
+function publicationDecisions(
+  refusal: (action: PublicationAction) => string | undefined,
+): VoicePublicationReview['actions'] {
+  const decide = (action: PublicationAction): Allowed => {
+    const code = refusal(action);
+    return code ? { ok: false, code } : { ok: true };
+  };
+  return {
+    publish: decide('publish'),
+    request: decide('request'),
+    allow: decide('allow'),
+    decline: decide('decline'),
+    review: decide('review'),
+  };
+}
+
+function publisherError(caller: Caller, proposal: ProposalRow, ownerDecision = false) {
+  if (
+    !ownerDecision &&
+    !caller.scopes.includes('admin') &&
+    proposal.proposed_by.id !== caller.actor.id
+  )
+    return forbidden('The publisher must open the reviewed draft.');
+}
+
+function decisionError(caller: Caller) {
+  try {
+    requireDecision(caller);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    return error;
+  }
+}
+
 export async function loadAgent(tx: Tx, id: string, lock = false) {
   const [agent] = await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
     from voice_agents where id = ${id} ${lock ? tx`for no key update` : tx``}`;
@@ -400,22 +443,26 @@ export class VoiceAgents {
         proposals: await Promise.all(
           proposals
             .filter((proposal) => this.canReadProposal(caller, proposal))
-            .map(async (proposal) => ({
-              id: proposal.id,
-              automationRequestId: (
-                await tx<
-                  { id: string }[]
-                >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
-                  and a.voice_receipt->>'revision'=${proposal.id} and a.cancelled_at is null
-                  and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))} limit 1`
-              )[0]?.id,
-              definition: proposal.definition,
-              proposed_by: proposal.proposed_by,
-              base_version_id: proposal.base_version_id,
-              published_version_id: proposal.published_version_id,
-              check: await this.checkInTransaction(tx, caller.workspaceId, proposal.definition),
-              review: await this.publicationReview(tx, caller, proposal.definition, id, proposal),
-            })),
+            .map(async (proposal) => {
+              const check = await this.checkInTransaction(
+                tx,
+                caller.workspaceId,
+                proposal.definition,
+              );
+              const review = await this.publicationReview(tx, caller, proposal.definition, id, {
+                proposal,
+              });
+              return {
+                id: proposal.id,
+                automationRequestId: review.requestId,
+                definition: proposal.definition,
+                proposed_by: proposal.proposed_by,
+                base_version_id: proposal.base_version_id,
+                published_version_id: proposal.published_version_id,
+                check,
+                review,
+              };
+            }),
         ),
       };
     });
@@ -459,6 +506,14 @@ export class VoiceAgents {
     );
   }
 
+  private async loadProposal(tx: Tx, id: string, proposalId: string) {
+    const [proposal] = await tx<ProposalRow[]>`
+        select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id,
+          expected_impact, access_requested_by, account_decisions
+        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
+    return proposal;
+  }
+
   private async publicationCandidate(
     tx: Tx,
     caller: Caller,
@@ -470,10 +525,7 @@ export class VoiceAgents {
     const agent = await loadAgent(tx, id, true);
     if (agent.pause_reason === 'archived')
       throw new AppError(409, 'voice_agent_archived', 'This voice agent is archived');
-    const [proposal] = await tx<ProposalRow[]>`
-        select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id,
-          expected_impact, access_requested_by, account_decisions
-        from voice_agent_proposals where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
+    const proposal = await this.loadProposal(tx, id, proposalId);
     if (!proposal) throw notFound('voice agent proposal');
     if (
       !this.canReadProposal(caller, proposal) &&
@@ -644,50 +696,27 @@ export class VoiceAgents {
       proposalId,
       !!authoringMember,
     );
-    if (
-      !ownerDecision &&
-      !caller.scopes.includes('admin') &&
-      proposal.proposed_by.id !== caller.actor.id
-    )
-      throw forbidden('The publisher must open the reviewed draft.');
-    if (proposal.published_version_id) return { versionId: proposal.published_version_id };
+    if (proposal.published_version_id) {
+      const refused = publisherError(caller, proposal, ownerDecision);
+      if (refused) throw refused;
+      return { versionId: proposal.published_version_id };
+    }
     if (agent.active_version_id && !proposal.expected_impact && !reviewImpact)
       throw new AppError(
         409,
         'voice_uses_changed',
         'Refresh the current Voice review before publishing.',
       );
-    await requireVoiceImpact(tx, caller.workspaceId, id, proposal.expected_impact ?? reviewImpact);
-    if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
-      throw new AppError(
-        422,
-        'workspace_setup_required',
-        'Complete workspace schema setup before publishing a voice agent.',
-      );
-    if (proposal.base_version_id !== agent.active_version_id)
-      throw new AppError(409, 'build_target_changed', 'Propose again against the active version');
     const review = await this.accessFor(tx, caller.workspaceId, proposal.definition, id, proposal);
+    const errors = await this.publicationActions(tx, caller, review, agent, proposal, {
+      authoringMember,
+      ownerDecision,
+      reviewImpact,
+    });
+    if (errors.publish) throw errors.publish;
     const contracts = review.contracts;
-    if (agent.active_version_id && review.impact?.outbound) {
-      const previous = await loadCustomerVersion(tx, agent.active_version_id);
-      if (
-        (Object.keys(previous.contracts.owners).length || Object.keys(contracts.owners).length) &&
-        !sameVoiceAccountUse(previous, { definition: proposal.definition, contracts })
-      )
-        throw new AppError(
-          409,
-          'voice_linked_access_changed',
-          'The linked outbound plans use this Voice. Review their account access before changing these actions.',
-        );
-    }
-
-    if (review.declined.length)
-      throw new AppError(409, 'voice_access_declined', 'An account owner declined this use.');
     if (review.missing.length) {
-      if (
-        review.missing.some(({ id }) => id !== (authoringMember ?? caller.userId)) ||
-        allowAccess !== review.scope
-      )
+      if (allowAccess !== review.scope)
         throw new AppError(
           409,
           'voice_consent_required',
@@ -933,54 +962,226 @@ export class VoiceAgents {
     };
   }
 
+  /** Compute the decision errors once, for both presentation and mutation. */
+  private async publicationActions(
+    tx: Tx,
+    caller: Caller,
+    review: Awaited<ReturnType<VoiceAgents['accessFor']>>,
+    agent: AgentRow | undefined,
+    proposal: ProposalRow | undefined,
+    options: {
+      authoringMember?: string;
+      ownerDecision?: boolean;
+      reviewImpact?: string;
+      requestId?: string;
+      repeatRequest?: boolean;
+    } = {},
+  ) {
+    const errors: Partial<Record<PublicationAction, AppError>> = {};
+    const deny = (action: PublicationAction, error: AppError) => {
+      errors[action] ??= error;
+    };
+    const denyDecisions = (error: AppError) => {
+      for (const action of ['publish', 'request', 'allow', 'decline'] as const) deny(action, error);
+    };
+    if (!options.authoringMember && !options.ownerDecision) {
+      const error = decisionError(caller);
+      if (error) {
+        denyDecisions(error);
+        deny('review', error);
+      }
+    }
+    if (
+      proposal &&
+      !this.canReadProposal(caller, proposal) &&
+      !(options.authoringMember && proposal.proposed_by.id === caller.actor.id)
+    ) {
+      const error = notFound('voice agent proposal');
+      denyDecisions(error);
+      deny('review', error);
+    }
+    if (agent?.pause_reason === 'archived')
+      denyDecisions(new AppError(409, 'voice_agent_archived', 'This voice agent is archived'));
+    if (
+      proposal?.published_version_id ||
+      (proposal && proposal.base_version_id !== (agent?.active_version_id ?? null))
+    )
+      denyDecisions(new AppError(409, 'build_target_changed', 'Open the current Voice review.'));
+    const expectedImpact = proposal?.expected_impact ?? options.reviewImpact;
+    if (expectedImpact && review.impact?.revision !== expectedImpact)
+      denyDecisions(
+        new AppError(
+          409,
+          'voice_uses_changed',
+          'Read the Voice and its current uses before preparing another review.',
+        ),
+      );
+
+    const notPublisher = proposal && publisherError(caller, proposal, options.ownerDecision);
+    if (notPublisher) {
+      deny('publish', notPublisher);
+      deny('request', notPublisher);
+    }
+    const member = options.authoringMember ?? caller.userId;
+    if (review.declined.length) {
+      const error = new AppError(
+        409,
+        'voice_access_declined',
+        'An account owner declined this use.',
+      );
+      deny('publish', error);
+      deny('request', error);
+    }
+    const otherOwners = review.missing.some(({ id }) => id !== member);
+    if (otherOwners)
+      deny(
+        'publish',
+        new AppError(
+          409,
+          'voice_consent_required',
+          'Confirm access to the private account before publishing.',
+        ),
+      );
+    if (!otherOwners || (proposal?.access_requested_by && !options.repeatRequest))
+      deny(
+        'request',
+        new AppError(
+          409,
+          'voice_access_not_required',
+          'There is no outstanding request for another owner.',
+        ),
+      );
+    if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
+      deny(
+        'publish',
+        new AppError(
+          422,
+          'workspace_setup_required',
+          'Complete workspace schema setup before publishing a voice agent.',
+        ),
+      );
+    if (agent?.active_version_id && review.impact?.outbound) {
+      const previous = await loadCustomerVersion(tx, agent.active_version_id);
+      if (
+        (Object.keys(previous.contracts.owners).length ||
+          Object.keys(review.contracts.owners).length) &&
+        !sameVoiceAccountUse(previous, {
+          definition: proposal?.definition ?? previous.definition,
+          contracts: review.contracts,
+        })
+      )
+        deny(
+          'publish',
+          new AppError(
+            409,
+            'voice_linked_access_changed',
+            'The linked outbound plans use this Voice. Review their account access before changing these actions.',
+          ),
+        );
+    }
+    if (
+      !proposal?.access_requested_by ||
+      !caller.userId ||
+      proposal.account_decisions[caller.userId] ||
+      !review.missing.some(({ id }) => id === caller.userId)
+    ) {
+      const error = forbidden(
+        'Only the requested account owner can decide on the exact Voice review.',
+      );
+      deny('allow', error);
+      deny('decline', error);
+    }
+    if (!options.requestId) deny('review', notFound('automation request'));
+    return errors;
+  }
+
   async publicationReview(
     tx: Tx,
     caller: Caller,
     definition: VoiceAgentDefinition,
     agentId?: string,
-    proposal?: ProposalRow,
-  ) {
+    options: {
+      proposal?: ProposalRow;
+      target?: VoiceEditTarget;
+      requestId?: string;
+      /** Why a build can't be decided now; its open request can still be reviewed. */
+      unavailable?: string;
+    } = {},
+  ): Promise<VoicePublicationReview> {
+    const { proposal, target, unavailable } = options;
+    let { requestId } = options;
+    if (proposal && !requestId) {
+      const [request] = await tx<{ id: string }[]>`select a.id from automation_requests a
+          where a.workspace_id=${caller.workspaceId} and a.voice_receipt->>'revision'=${proposal.id} and a.cancelled_at is null
+          and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))} limit 1`;
+      requestId = request?.id;
+    }
     try {
+      const agent = agentId ? await loadAgent(tx, agentId) : undefined;
+      // A build is reviewed as a proposal the caller would create, without persisting it.
+      const candidate = proposal ?? {
+        id: '',
+        proposed_by: caller.actor,
+        proposed_by_staff: !!caller.staff,
+        expected_impact: target?.expectedImpact ?? null,
+        definition,
+        base_version_id: target ? target.expectedVersionId : (agent?.active_version_id ?? null),
+        published_version_id: null,
+        access_requested_by: null,
+        account_decisions: {},
+      };
       const review = await this.accessFor(tx, caller.workspaceId, definition, agentId, proposal);
+      const errors = await this.publicationActions(tx, caller, review, agent, candidate, {
+        requestId,
+      });
       return {
         accessDigest: review.scope,
         missingOwners: review.missing,
         declinedOwners: review.declined,
         requested: !!proposal?.access_requested_by,
-        canDecideAccess:
-          !!proposal?.access_requested_by &&
-          proposal.access_requested_by.id !== caller.actor.id &&
-          review.missing.some(({ id }) => id === caller.userId),
         impactDigest: review.impact?.revision ?? null,
-        canPublish:
-          caller.actor.type === 'user' &&
-          !caller.agent &&
-          (caller.scopes.includes('admin') || caller.scopes.includes('write')) &&
-          (!proposal ||
-            caller.scopes.includes('admin') ||
-            proposal.proposed_by.id === caller.actor.id),
+        actions: publicationDecisions(
+          (action) => (action === 'review' ? undefined : unavailable) ?? errors[action]?.code,
+        ),
+        ...(requestId ? { requestId } : {}),
+        baseVersionId: candidate.base_version_id,
         lines: review.impact
           ? review.impact.lines.map(({ number }) => number).filter((number) => number !== null)
           : [],
-        followUps: review.impact ? review.impact.bindings.length : 0,
-        outbound: review.impact?.outbound ? review.impact.outbound.split(',').length : 0,
+        followUps: review.impact?.bindings.length ?? 0,
+        outbound: review.impact?.outboundCount ?? 0,
+        ...(errors.publish?.status === 422
+          ? { blocker: { code: errors.publish.code, text: errors.publish.message } }
+          : {}),
       };
     } catch (error) {
       if (!(error instanceof AppError) || error.status !== 422) throw error;
+      const canReview =
+        requestId &&
+        !decisionError(caller) &&
+        (!proposal || this.canReadProposal(caller, proposal));
       return {
         accessDigest: null,
         missingOwners: [],
         declinedOwners: [],
         requested: false,
-        canDecideAccess: false,
         impactDigest: null,
-        canPublish: false,
+        actions: publicationDecisions((action) =>
+          action === 'review' && canReview ? undefined : error.code,
+        ),
+        ...(requestId ? { requestId } : {}),
         lines: [],
         followUps: 0,
         outbound: 0,
-        blocker: error.message,
+        blocker: { code: error.code, text: error.message },
       };
     }
+  }
+
+  async proposalReview(tx: Tx, caller: Caller, id: string, revision: string) {
+    const proposal = await this.loadProposal(tx, id, revision);
+    if (!proposal || !this.canReadProposal(caller, proposal)) return undefined;
+    return this.publicationReview(tx, caller, proposal.definition, id, { proposal });
   }
 
   private async recordAccess(
@@ -1014,16 +1215,12 @@ export class VoiceAgents {
   ) {
     requireDecision(caller);
     const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
-    if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
-      throw new AppError(409, 'build_target_changed', 'Open the current Voice review.');
-    await requireVoiceImpact(tx, caller.workspaceId, id, proposal.expected_impact);
     const review = await this.accessFor(tx, caller.workspaceId, proposal.definition, id, proposal);
-    if (!review.missing.some((owner) => owner.id !== caller.userId))
-      throw new AppError(
-        409,
-        'voice_access_not_required',
-        'There is no outstanding request for another owner.',
-      );
+    // The Ask button is hidden once requested, but a retried mutation is still valid.
+    const errors = await this.publicationActions(tx, caller, review, agent, proposal, {
+      repeatRequest: true,
+    });
+    if (errors.request) throw errors.request;
     if (review.missing.some((owner) => owner.id === caller.userId)) {
       if (digest !== review.scope)
         throw new AppError(
@@ -1044,9 +1241,6 @@ export class VoiceAgents {
         where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId} and journey and cancelled_at is null`;
       if (request) await lockJobMember(tx, caller.workspaceId, request.owner_id);
       const { agent, proposal } = await this.publicationCandidate(tx, caller, id, proposalId);
-      if (proposal.published_version_id || proposal.base_version_id !== agent.active_version_id)
-        throw new AppError(409, 'build_target_changed', 'Open the current Voice review.');
-      await requireVoiceImpact(tx, caller.workspaceId, id, proposal.expected_impact);
       const review = await this.accessFor(
         tx,
         caller.workspaceId,
@@ -1056,15 +1250,20 @@ export class VoiceAgents {
       );
       const member = caller.userId;
       const prior = member && proposal.account_decisions[member];
-      if (prior && prior.allowed === allow && prior.scope === scope && scope === review.scope)
-        return { allowed: allow };
+      const errors = await this.publicationActions(tx, caller, review, agent, proposal);
       if (
-        !proposal.access_requested_by ||
-        !member ||
-        prior ||
-        review.scope !== scope ||
-        !review.missing.some((owner) => owner.id === member)
+        prior &&
+        prior.allowed === allow &&
+        prior.scope === scope &&
+        scope === review.scope &&
+        !proposal.published_version_id &&
+        proposal.base_version_id === agent.active_version_id &&
+        (!proposal.expected_impact || review.impact?.revision === proposal.expected_impact)
       )
+        return { allowed: allow };
+      const refused = errors[allow ? 'allow' : 'decline'];
+      if (refused) throw refused;
+      if (!member || review.scope !== scope)
         throw forbidden('Only the requested account owner can decide on the exact Voice review.');
       const decision = await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
       if (allow) {

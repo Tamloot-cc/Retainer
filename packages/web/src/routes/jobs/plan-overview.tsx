@@ -342,10 +342,7 @@ function PlanPeople({
   const navigate = useNavigate();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
   const planActive = plan.status === 'active';
-  const control =
-    canMutate(session, 'admin') && plan.activeVersionId && plan.status !== 'archived'
-      ? plan.activeVersionId
-      : null;
+  const control = plan.actions.retry.ok && plan.activeVersionId ? plan.activeVersionId : null;
   const [message, setMessage] = useState<string>();
   // No stuck job to pin first when the counts say there are none.
   const pinStuck = show === 'live' && (stats?.live.stuck ?? 1) > 0;
@@ -396,7 +393,7 @@ function PlanPeople({
     <section className="flex flex-col gap-3" aria-label={focus.title}>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div>
-          {show === 'live' && control && planActive && stuckCount > 1 ? (
+          {show === 'live' && control && stuckCount > 1 ? (
             <Button touch disabled={retryAll.isPending} onClick={() => retryAll.mutate()}>
               {retryAll.isPending ? 'Retrying…' : `Retry all ${stuckCount}`}
             </Button>
@@ -454,7 +451,6 @@ function PlanPeople({
                 key={job.id}
                 job={job}
                 planActive={planActive}
-                control={!!control}
                 now={now}
                 onRetried={refresh}
               />
@@ -493,13 +489,11 @@ function JobName({ job }: { job: JobView }) {
 function LiveRow({
   job,
   planActive,
-  control,
   now,
   onRetried,
 }: {
   job: JobView;
   planActive: boolean;
-  control: boolean;
   now: Date;
   onRetried: () => Promise<unknown>;
 }) {
@@ -519,7 +513,7 @@ function LiveRow({
         <p className="wrap-anywhere text-muted-foreground">{liveJobText(job, planActive)}</p>
         {retry.error ? <p className="text-destructive">{retry.error.message}</p> : null}
       </div>
-      {job.state === 'stuck' && planActive && control ? (
+      {job.actions.retry.ok ? (
         <Button touch disabled={retry.isPending} onClick={() => retry.mutate()}>
           {retry.isPending ? 'Retrying…' : 'Retry'}
         </Button>

@@ -610,13 +610,28 @@ export class FeatureBuilds {
         expiresAt: draft.expires_at.toISOString(),
       };
       const receipt = await this.receipt(tx, caller, draft, false);
-      if (receipt)
+      if (receipt) {
+        const publicationReview =
+          draft.feature === 'voice_agent' &&
+          'savedId' in receipt &&
+          'revision' in receipt &&
+          typeof receipt.savedId === 'string' &&
+          typeof receipt.revision === 'string'
+            ? await this.customerService().proposalReview(
+                tx,
+                caller,
+                receipt.savedId,
+                receipt.revision,
+              )
+            : undefined;
         return {
           ...base,
           status: 'kept' as const,
           receipt,
           ...(await this.publication(tx, draft, receipt)),
+          ...(publicationReview && { publicationReview }),
         };
+      }
       if (!draft.definition || (draft.expired && !draft.chat_id))
         return { ...base, status: 'expired' as const };
       const schema = await getSchema(tx, caller.workspaceId);
@@ -656,14 +671,21 @@ export class FeatureBuilds {
           caller.workspaceId,
           draft.definition,
         );
-        const publicationReview = !checked.problems.length
-          ? await this.customerService().publicationReview(
-              tx,
-              caller,
-              draft.definition,
-              draft.target?.id,
-            )
-          : undefined;
+        const publicationReview = await this.customerService().publicationReview(
+          tx,
+          caller,
+          draft.definition,
+          draft.target?.id,
+          {
+            target: draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
+            requestId: journey?.id,
+            unavailable: draft.expired
+              ? 'build_expired'
+              : target?.stale
+                ? 'build_target_changed'
+                : undefined,
+          },
+        );
         return {
           ...previewBase,
           voiceAgent: draft.definition,

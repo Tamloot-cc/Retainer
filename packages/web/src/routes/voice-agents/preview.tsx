@@ -4,7 +4,7 @@ import type {
   FeatureBuildProblem,
   VoicePublicationReview,
 } from '@retainer/sdk';
-import type { CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
+import type { Blocker, CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -15,7 +15,6 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { useDraft } from '../draft.js';
 import { Clamped, Fact, Group } from '../jobs/how.js';
 import { browserCustomerCall } from './audio.js';
-import { plainName } from './conversation-steps.js';
 import { actionSentences, callsText, languageText } from './words.js';
 
 export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
@@ -30,12 +29,62 @@ export function missingVoiceOwners(
   };
 }
 
-/** "create: Task · Title" as "Adds Task · Title"; a tool's name loses its underscores. */
-const changeText = (entry: string) =>
-  entry
-    .replace(/^create: /, 'Adds ')
-    .replace(/^update: /, 'Updates ')
-    .replace(/^[a-z0-9]+(_[a-z0-9]+)+$/, plainName);
+export function voiceBlockerText(blocker: Blocker) {
+  switch (blocker.code) {
+    case 'account_owner_unavailable':
+      return 'The calendar account owner must connect their account.';
+    case 'workspace_setup_required':
+      return 'Complete workspace schema setup before publishing a voice agent.';
+    case 'invalid_voice_agent':
+      return 'The phone agent needs changes before it can be published.';
+    default:
+      return 'The phone agent cannot be published yet.';
+  }
+}
+
+const fieldText = ({ object, label }: { object: string; label: string }) =>
+  object ? `${object} · ${label}` : label;
+function hearText(item: CustomerDisclosure['hear'][number]) {
+  switch (item.kind) {
+    case 'field':
+      return fieldText(item);
+    case 'record_history':
+      return `Dates and summaries of recent events on matching${item.linked ? ' and linked' : ''} records`;
+    case 'family_history':
+      return 'The same for people linked to a matching record, such as their children, and the records linked to them';
+    case 'conversation_history':
+      return 'Dates and summaries of recent conversations with this agent from the same number';
+    case 'text_history':
+      return 'Up to 12 turns of a previous text conversation from the same number within 48 hours';
+    case 'calendar_times':
+      return 'Available calendar times';
+    case 'tool_output':
+      return `${item.operation} · ${item.output}`;
+  }
+}
+
+function changeText(item: CustomerDisclosure['change'][number]) {
+  switch (item.kind) {
+    case 'create':
+    case 'update':
+      return `${item.kind === 'create' ? 'Adds' : 'Updates'} ${item.fields.map((field) => `${item.object} · ${field.label}`).join(', ')}`;
+    case 'tool':
+      switch (item.role) {
+        case 'calendar_book':
+          return 'Books calendar events';
+        case 'calendar_move':
+          return 'Moves calendar events';
+        case 'calendar_cancel':
+          return 'Cancels calendar events';
+        case 'email_send':
+          return 'Sends email';
+        default:
+          return item.label;
+      }
+    case 'whatsapp_confirmation':
+      return `Send WhatsApp booking confirmation · ${item.name}`;
+  }
+}
 
 export function VoiceDefinition({
   definition,
@@ -49,8 +98,8 @@ export function VoiceDefinition({
   const access =
     disclosure &&
     ([
-      ['Finds people by', disclosure.match],
-      ['Can hear', disclosure.hear],
+      ['Finds people by', disclosure.match.map(fieldText)],
+      ['Can hear', disclosure.hear.map(hearText)],
       ['Can change', disclosure.change.map(changeText)],
       ['Uses accounts of', disclosure.accounts],
     ] as const);

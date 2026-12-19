@@ -63,7 +63,14 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   if (!person || !appointmentId || !contactId || !callEvent)
     throw new Error('Missing workspace fixtures');
   const actor = db.json({ type: 'user', id: person.id });
-  const authority = db.json({ ...version.grantCeiling, principalUserId: person.id });
+  const authority = db.json({
+    ...version.grantCeiling,
+    principalUserId: person.id,
+    questionRecipientUserId: person.id,
+    trigger: false,
+    scopes: ['read', 'write'],
+    accounts: [],
+  });
   const app = `${accounts.url}/app/w/cedar-clinic`;
   const headers = {
     origin: accounts.url,
@@ -194,7 +201,12 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'paused',
   );
   await db`update job_plans set paused_reason='failures' where id=${failed.id}`;
-  await job(failed, 'stuck');
+  for (let i = 0; i < 5; i++) {
+    const id = await job(failed, 'waiting');
+    await db`insert into job_questions (workspace_id,job_id,recipient_user_id,question)
+      values (${workspace},${id},${person.id},'Which coverage option?')`;
+  }
+  for (let i = 0; i < 30; i++) await job(failed, 'stuck');
   await plan(
     'New patient welcome',
     'Send a welcome note when a new patient is registered.',
@@ -239,7 +251,8 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const insurance = group('Insurance details · בדיקת ביטוח');
   await expect(insurance.getByText('Paused after five failed runs')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
-  await expect(insurance.getByText(/A job\s*is stuck/)).toBeVisible();
+  await expect(insurance.getByText('30 jobs are stuck')).toBeVisible();
+  await expect(insurance.getByText('5 jobs have questions for you')).toBeVisible();
   const draft = group('Referral intake');
   await expect(draft).toHaveCount(1);
   await expect(draft.getByText('Draft to review')).toBeVisible();

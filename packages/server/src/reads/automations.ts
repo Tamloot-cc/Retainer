@@ -13,11 +13,24 @@ import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { jobControlRole } from '../job-runtime/review.js';
 import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
-import { accountLabels, admin, editor, jobVisible, member, planRows } from './jobs.js';
+import {
+  accountLabels,
+  admin,
+  editor,
+  type JobRow,
+  jobRows,
+  jobVisible,
+  member,
+  notAvailable,
+  planActions,
+  planRows,
+  retryActions,
+} from './jobs.js';
 
 type Input = z.output<typeof automationListInput>;
 export type AutomationAvailability = {
@@ -94,6 +107,10 @@ export async function listAutomations(
         attention: AutomationItem['attention'];
         exceptions: AutomationItem['exceptions'];
         counts: AutomationItem['counts'] | null;
+        attention_counts: AutomationItem['attentionCounts'] | null;
+        active_version_id: string | null;
+        plan_status: string | null;
+        actions: AutomationItem['actions'];
         follow_ups: AutomationItem['followUps'] | null;
         setup_request_id: string | null;
         voice_review: Extract<AutomationItem['review'], { kind: 'voice' }> | null;
@@ -106,7 +123,7 @@ export async function listAutomations(
         priority: number;
         stamp: string;
       };
-      return tx<
+      const result = await tx<
         [
           {
             page: (
@@ -183,13 +200,19 @@ export async function listAutomations(
         select j.plan_id,jsonb_agg(jsonb_build_object(
           'ref',jsonb_build_object('kind',case when j.question_id is null then 'job' else 'question' end,
             'id',coalesce(j.question_id,j.id)),
-          'recordLabel',j.label,'attention',j.attention) order by j.rank) as items
+          'recordLabel',j.label,'attention',j.attention,'jobId',j.id) order by j.rank) as items
         from ranked_exceptions j where j.rank<=5 group by j.plan_id
       ),
       exception_reasons as (
         select j.plan_id,array_agg(distinct reason order by reason) as reasons
         from ranked_exceptions j cross join lateral unnest(j.attention) reason
         group by j.plan_id
+      ),
+      reason_counts as (
+        select plan_id,jsonb_object_agg(reason,n) as counts
+        from (select j.plan_id,reason,count(*)::int as n from ranked_exceptions j
+          cross join lateral unnest(j.attention) reason group by j.plan_id,reason) groups
+        group by plan_id
       ),
       start_rules as (
         select t.*,(t.status='enabled' or (t.status='blocked' or ${!!view} and t.status='disabled') and
@@ -546,11 +569,50 @@ export async function listAutomations(
                   and t.status='enabled' and t.source_kind='inbound_call' and t.source_spec->>'agentId'=r.id::text))
               order by draft.created_at desc,draft.draft_id desc limit 1)`
           } as job_review
+        ,(select counts from reason_counts where plan_id=r.id and r.kind='plan') as attention_counts
+        ,(select active_version_id from visible_plans where id=r.id and r.kind='plan') as active_version_id
+        ,(select status from visible_plans where id=r.id and r.kind='plan') as plan_status
         from paged r
       )
       select attention_count,coalesce((select jsonb_agg(to_jsonb(r)||jsonb_build_object('stamp',r.cursor_stamp)
         order by priority desc,stamp desc,kind desc,id desc) from presented r),'[]'::jsonb) as page
       from workspace_count`;
+      const page = result[0].page;
+      const jobIds = [
+        ...new Set(
+          page.flatMap((row) =>
+            row.kind === 'setup'
+              ? []
+              : [
+                  ...(row.kind === 'job' ? [row.id] : []),
+                  ...row.exceptions.flatMap((exception) =>
+                    exception.jobId ? [exception.jobId] : [],
+                  ),
+                ],
+          ),
+        ),
+      ];
+      const jobs = jobIds.length
+        ? await tx<JobRow[]>`${jobRows(tx, caller)} and j.id=any(${jobIds}::uuid[])`
+        : [];
+      const retry = await retryActions(tx, caller, jobs);
+      const planIdentity = await jobControlRole(tx, caller, 'admin');
+      for (const row of page) {
+        if (row.kind === 'setup') continue;
+        row.actions =
+          row.kind === 'plan'
+            ? planActions(planIdentity, {
+                kind: 'shared',
+                status: row.plan_status ?? '',
+                active_version_id: row.active_version_id,
+              })
+            : { retry: retry.get(row.id) ?? notAvailable, stop: notAvailable };
+        row.exceptions = row.exceptions.map((exception) => ({
+          ...exception,
+          actions: { retry: retry.get(exception.jobId ?? '') ?? notAvailable },
+        }));
+      }
+      return result;
     },
     member(caller) ?? undefined,
   );
@@ -571,6 +633,9 @@ export async function listAutomations(
           attention,
           exceptions,
           counts,
+          attention_counts,
+          active_version_id,
+          actions,
           follow_ups,
           setup_request_id,
           voice_review,
@@ -589,6 +654,12 @@ export async function listAutomations(
           start,
           attention,
           exceptions,
+          attentionCounts: {
+            ...Object.fromEntries(attention.map((reason) => [reason, 1])),
+            ...attention_counts,
+          },
+          activeVersionId: active_version_id,
+          actions,
           ...(counts ? { counts } : {}),
           ...(follow_ups ? { followUps: follow_ups } : {}),
           ...(setup_request_id && { setupRequestId: setup_request_id }),

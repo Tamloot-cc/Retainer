@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Notice, Radio } from '../../ui/index.js';
-import { automationCopy } from '../automations/copy.js';
+import { automationCopy, automationLanguage } from '../automations/copy.js';
 import { Decide, DoneStrip, JobStarted, linkClass, ProblemList, Strip } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords, useRefreshJobs } from './model.js';
 import {
@@ -299,7 +299,10 @@ export function useDraftDecision(
     secondary = declineButton;
   } else if (draft.publisherBlocker) {
     title = `${version.name} can’t be turned on yet`;
-    text = draft.publisherBlocker;
+    text =
+      draft.publisherBlocker.code === 'linked_voice_private_account'
+        ? 'The linked Voice uses a private account. Its owner must review and publish the Job.'
+        : 'This automation cannot be published yet.';
     secondary = declineButton;
   } else if (ask) {
     badge = waiting;
@@ -369,7 +372,9 @@ export function useDraftDecision(
     access.error ??
     decline.error ??
     (draft.canStart && !jobId ? prepared.error : null);
-  const power = pending ? (draft.newPower ?? []).map(powerText) : [];
+  const power = pending
+    ? (draft.newPower ?? []).map((change) => powerText(change, automationLanguage() === 'he'))
+    : [];
   const details =
     turnOn && (power.length || replace) ? (
       <div className="flex flex-col gap-3">

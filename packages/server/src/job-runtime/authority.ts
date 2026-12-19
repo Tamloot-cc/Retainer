@@ -68,7 +68,7 @@ export function jobAccountEffect(
 export async function checkLiveAuthority(
   tx: Tx,
   workspaceId: string,
-  job: JobView,
+  job: Pick<JobView, 'plan_id' | 'version_id' | 'authority' | 'id'>,
 ): Promise<JobAdmission> {
   const [version] = await tx<{ available: boolean }[]>`select v.withdrawn_at is null
     and v.approved_at is not null and w.deletion_scheduled_at is null

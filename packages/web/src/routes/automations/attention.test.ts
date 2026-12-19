@@ -10,6 +10,12 @@ const item = (extra: Partial<AutomationItem> = {}): AutomationItem => ({
   start: { kind: 'schedule' },
   state: 'active',
   attention: [],
+  attentionCounts: {},
+  activeVersionId: null,
+  actions: {
+    retry: { ok: false, code: 'not_available' },
+    stop: { ok: false, code: 'not_available' },
+  },
   exceptions: [],
   ...extra,
 });
@@ -20,31 +26,27 @@ const job = (id: string, label: string, attention: AutomationItem['attention']) 
 });
 
 describe('attentionLines', () => {
-  it('names a reason no sampled job shows, and counts nothing it can’t see', () => {
-    // The five newest are stuck; an older sixth job waits for an answer.
+  it('counts all 30 stuck jobs and five waiting answers even when only the newest five are sampled', () => {
     const five = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id, id, ['stuck']));
     const lines = attentionLines(
       item({
         attention: ['question', 'stuck'],
+        attentionCounts: { stuck: 30, question: 5 },
         exceptions: five,
-        counts: { active: 9, attention: 6 },
+        counts: { active: 40, attention: 35 },
       }),
     );
     expect(lines).toEqual([
-      expect.objectContaining({ kind: 'jobs', reason: 'stuck', total: null }),
-      { kind: 'jobs', reason: 'question', jobs: [], total: null },
+      expect.objectContaining({ kind: 'jobs', reason: 'stuck', total: 30 }),
+      { kind: 'jobs', reason: 'question', jobs: [], total: 5 },
     ]);
-    // Without counts, five rows may be only the newest five.
-    const [cut] = attentionLines(item({ attention: ['stuck'], exceptions: five }));
-    expect(cut).toMatchObject({ kind: 'jobs', reason: 'stuck', total: null });
-    const [whole] = attentionLines(item({ attention: ['stuck'], exceptions: five.slice(0, 4) }));
-    expect(whole).toMatchObject({ kind: 'jobs', reason: 'stuck', total: 4 });
   });
 
   it('puts the review first, then the plan’s own problem, then its jobs by reason', () => {
     const lines = attentionLines(
       item({
         attention: ['review', 'failure_pause', 'stuck', 'external_action'],
+        attentionCounts: { stuck: 2, external_action: 1 },
         reviews: [{ kind: 'job', draftId: '00000000-0000-4000-8000-000000000002' }],
         exceptions: [
           job('a', 'Omar Haddad', ['stuck']),
@@ -66,22 +68,6 @@ describe('attentionLines', () => {
     });
   });
 
-  it('counts every job when the list is cut short and all share one reason, else says “others”', () => {
-    const five = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id, id, ['stuck']));
-    const [stuck] = attentionLines(
-      item({ attention: ['stuck'], exceptions: five, counts: { active: 20, attention: 12 } }),
-    );
-    expect(stuck).toMatchObject({ kind: 'jobs', reason: 'stuck', total: 12 });
-    const [mixed] = attentionLines(
-      item({
-        attention: ['stuck', 'question'],
-        exceptions: [...five.slice(0, 4), job('q', 'q', ['question'])],
-        counts: { active: 20, attention: 12 },
-      }),
-    );
-    expect(mixed).toMatchObject({ kind: 'jobs', reason: 'stuck', total: null });
-  });
-
   it('treats a job or a question in the list as its own exception', () => {
     expect(
       attentionLines(
@@ -89,13 +75,21 @@ describe('attentionLines', () => {
           ref: { kind: 'job', id: 'j' },
           recordLabel: 'Dana Levi',
           attention: ['missed_start'],
+          attentionCounts: { missed_start: 1 },
         }),
       ),
     ).toEqual([
       {
         kind: 'jobs',
         reason: 'missed_start',
-        jobs: [{ ref: { kind: 'job', id: 'j' }, label: 'Dana Levi' }],
+        jobs: [
+          {
+            ref: { kind: 'job', id: 'j' },
+            label: 'Dana Levi',
+            jobId: 'j',
+            retry: { ok: false, code: 'not_available' },
+          },
+        ],
         total: 1,
       },
     ]);

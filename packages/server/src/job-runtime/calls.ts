@@ -1,9 +1,9 @@
-import type { CustomerOutcome } from '@retainer/shared';
+import type { AccessItem, CustomerOutcome } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { resolveJobAction } from './actions.js';
 import { lockPlanRouting, routeJobDelivery } from './delivery.js';
 import { type JobAction, type JobGrantCeiling, liveJobStates } from './types.js';
-import { jobWhatsAppLabel } from './whatsapp.js';
+import { jobWhatsAppAccess } from './whatsapp.js';
 
 /** The columns of a conversation that decide which job its result wakes. */
 export type CallForJobs = {
@@ -36,18 +36,25 @@ export async function currentJobVoice(
 }
 
 /** "Call people as Clinic follow-up, from +972…", for the reviews of a plan. */
-async function jobCallsLabel(tx: Tx, workspaceId: string, grant: Pick<JobGrantCeiling, 'calls'>) {
+async function jobCallsAccess(tx: Tx, workspaceId: string, grant: Pick<JobGrantCeiling, 'calls'>) {
   if (!grant.calls) return undefined;
   const [row] = await tx<{ name: string | null; number: string | null }[]>`select
     (select name from voice_agents where workspace_id=${workspaceId} and id=${grant.calls.agentId}) as name,
     (select number from customer_numbers where workspace_id=${workspaceId} and id=${grant.calls.numberId}) as number`;
-  return `Call people as ${row?.name ?? 'a removed agent'}, from ${row?.number ?? 'a removed number'}`;
+  return {
+    kind: 'call',
+    agentId: grant.calls.agentId,
+    numberId: grant.calls.numberId,
+    agentName: row?.name ?? null,
+    number: row?.number ?? null,
+    text: `Call people as ${row?.name ?? 'a removed agent'}, from ${row?.number ?? 'a removed number'}`,
+  } satisfies AccessItem;
 }
 
-export async function jobExternalLabels(tx: Tx, workspace: string, grant: JobGrantCeiling) {
+export async function jobExternalAccess(tx: Tx, workspace: string, grant: JobGrantCeiling) {
   const [call, messages] = await Promise.all([
-    jobCallsLabel(tx, workspace, grant),
-    jobWhatsAppLabel(tx, workspace, grant),
+    jobCallsAccess(tx, workspace, grant),
+    jobWhatsAppAccess(tx, workspace, grant),
   ]);
   return [...(call ? [call] : []), ...(messages ?? [])];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JobVersion } from '../job-runtime/types.js';
-import { addsJobPower, withinTriggerPower } from './power.js';
+import { addsJobPower, jobPowerChanges, withinTriggerPower } from './power.js';
 
 const live = {
   goal: 'Remind a patient before a visit',
@@ -70,4 +70,115 @@ describe('automation power', () => {
     expect(withinTriggerPower(narrowed, source)).toBe(false);
     expect(withinTriggerPower(source, { ...source, cron: '0 9 * * *' })).toBe(false);
   });
+});
+
+it('reports the old and new send limit as structured power', () => {
+  const before = { ...live, limits: { ...live.limits, maxSends: 40 } };
+  const after = { ...before, limits: { ...before.limits, maxSends: 60 } };
+  expect(jobPowerChanges(before, after)).toEqual([
+    {
+      code: 'limit',
+      key: 'maxSends',
+      before: 40,
+      after: 60,
+      text: 'Raises the limit from 40 to 60 sends',
+    },
+  ]);
+  expect(addsJobPower(before, after)).toBe(true);
+  expect(addsJobPower(after, before)).toBe(false);
+});
+
+it.each([
+  [
+    'records',
+    live,
+    {
+      ...live,
+      grant_ceiling: {
+        ...live.grant_ceiling,
+        records: [{ operation: 'records.get', objectTypeId: 'patient' }],
+      },
+    },
+  ],
+  [
+    'tools',
+    live,
+    {
+      ...live,
+      grant_ceiling: {
+        ...live.grant_ceiling,
+        tools: [
+          {
+            operation: 'lookup',
+            functionId: 'lookup',
+            effectClass: 'read' as const,
+            inputDigest: 'input',
+            outputDigest: 'output',
+            registrationId: 'tool',
+            connection: 'workspace' as const,
+            model: false,
+          },
+        ],
+      },
+    },
+  ],
+  ['model', live, { ...live, grant_ceiling: { ...live.grant_ceiling, model: true } }],
+  [
+    'calendar',
+    live,
+    { ...live, grant_ceiling: { ...live.grant_ceiling, calendar: true as const } },
+  ],
+  [
+    'calls',
+    live,
+    {
+      ...live,
+      grant_ceiling: { ...live.grant_ceiling, calls: { agentId: 'voice', numberId: 'line' } },
+    },
+  ],
+  [
+    'whatsapp',
+    live,
+    {
+      ...live,
+      grant_ceiling: {
+        ...live.grant_ceiling,
+        messages: { numberId: 'line', templates: ['template'] },
+      },
+    },
+  ],
+  [
+    'acting_member',
+    live,
+    {
+      ...live,
+      grant_ceiling: { ...live.grant_ceiling, triggerMember: { userId: 'member', accounts: [] } },
+    },
+  ],
+  [
+    'fence',
+    { ...live, grant_ceiling: { ...live.grant_ceiling, fence: { family: ['parent'] } } },
+    live,
+  ],
+  ['record_action', live, { ...live, record_action: { objectTypeId: 'patient', label: 'Review' } }],
+  [
+    'action_kinds',
+    live,
+    { ...live, intent_steps: { send: { scope: 'job' as const, operation: 'send' } } },
+  ],
+  [
+    'input',
+    live,
+    { ...live, input_schema: { type: 'object', properties: { text: { type: 'string' } } } },
+  ],
+  [
+    'stop_rule',
+    { ...live, rules: { stopWhen: { objectTypeId: 'patient', filter: { stopped: true } } } },
+    live,
+  ],
+  ['send_gap', { ...live, rules: { sendGapHours: 24 } }, { ...live, rules: { sendGapHours: 12 } }],
+] as const)('reports new power as the %s code', (code, before, after) => {
+  expect(jobPowerChanges(before as JobVersion, after as JobVersion)).toMatchObject([
+    { code, text: expect.any(String) },
+  ]);
 });

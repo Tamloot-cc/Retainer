@@ -1,11 +1,73 @@
 import type { VoicePublicationReview } from '@retainer/sdk';
 import type { VoiceAgentDefinition } from '@retainer/shared';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { Notice } from '../../ui/index.js';
-import { DecisionCard } from '../jobs/decision.js';
+import { Button, Notice } from '../../ui/index.js';
+import { Decide, DecisionCard, linkClass } from '../jobs/decision.js';
 import { Clamped } from '../jobs/how.js';
 import { count } from '../jobs/plain.js';
+import { voiceBlockerText } from './preview.js';
 import { actionSentences, callLengthText } from './words.js';
+
+export type VoiceDecisionAction = 'allow' | 'decline' | 'request' | 'publish';
+
+export function VoiceDecisionButtons({
+  review,
+  edit,
+  others,
+  busy,
+  onAction,
+  reviewing = false,
+}: {
+  review?: VoicePublicationReview;
+  edit: boolean;
+  others: string;
+  busy: boolean;
+  onAction: (action: VoiceDecisionAction) => void;
+  /** The decision page is already the destination of Review. */
+  reviewing?: boolean;
+}) {
+  if (!review) return null;
+  const { actions } = review;
+  if (actions.review.ok && review.requestId && !reviewing)
+    return (
+      <Link
+        className={linkClass}
+        to="/automations/decide/$requestId"
+        params={{ requestId: review.requestId }}
+      >
+        Review
+      </Link>
+    );
+  if (actions.allow.ok || actions.decline.ok)
+    return (
+      <>
+        {actions.allow.ok && (
+          <Decide disabled={busy} onClick={() => onAction('allow')}>
+            Allow
+          </Decide>
+        )}
+        {actions.decline.ok && (
+          <Button touch disabled={busy} onClick={() => onAction('decline')}>
+            Decline
+          </Button>
+        )}
+      </>
+    );
+  if (actions.request.ok)
+    return (
+      <Decide disabled={busy} onClick={() => onAction('request')}>
+        Ask {others} for access
+      </Decide>
+    );
+  if (actions.publish.ok)
+    return (
+      <Decide disabled={busy} onClick={() => onAction('publish')}>
+        {edit ? 'Apply changes' : 'Turn on'}
+      </Decide>
+    );
+  return null;
+}
 
 /** A phone agent waiting to be turned on, changed, or let use an account. */
 export function VoiceDecisionCard({
@@ -91,7 +153,7 @@ export function VoiceDecisionCard({
       }
     >
       {children}
-      {review?.blocker ? <Notice error>{review.blocker}</Notice> : null}
+      {review?.blocker ? <Notice error>{voiceBlockerText(review.blocker)}</Notice> : null}
       {review?.declinedOwners.length ? (
         <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
       ) : null}

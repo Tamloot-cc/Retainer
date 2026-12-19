@@ -1,11 +1,13 @@
 import {
   type CustomerAction,
   type CustomerBinding,
+  type CustomerDisclosure,
   type CustomerTool,
   customerHandlePattern,
   customerPhone,
   type ToolContract,
   type VoiceAgentDefinition,
+  type VoiceDisclosureField,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -13,6 +15,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
 import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
 import { validTimeZone } from '../job-runtime/cron.js';
+import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
@@ -396,7 +399,7 @@ export async function checkDefinition(
     problems,
     warnings,
     contracts,
-    disclosure: disclosure(schema, definition, templateNames),
+    disclosure: disclosure(schema, definition, templateNames, contracts),
   };
 }
 
@@ -404,10 +407,19 @@ function disclosure(
   schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   templateNames: ReadonlyMap<string, string>,
-) {
-  const fieldLabel = (id: string) => {
+  contracts: CustomerContracts,
+): CustomerDisclosure {
+  const field = (id: string): VoiceDisclosureField => {
     const info = activeField(schema, id);
-    return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
+    const object = info?.object.state.labelSingular ?? '';
+    const label = info?.field.label ?? id;
+    return {
+      objectTypeId: info?.object.id ?? '',
+      fieldId: info?.field.id ?? id,
+      object,
+      label,
+      text: object ? `${object} · ${label}` : label,
+    };
   };
   const matched = definition.records.match.flatMap((id) => activeField(schema, id)?.object ?? []);
   // Links between records of a matched type, such as a parent's children, are followed once more.
@@ -419,46 +431,94 @@ function disclosure(
       relationTargets(schema, info.field).some((target) => matched.includes(target))
     );
   });
-  const history = [
+  const history: CustomerDisclosure['hear'] = [
     ...(matched.length
       ? [
-          `Dates and summaries of recent events on matching${definition.records.links.length ? ' and linked' : ''} records`,
+          {
+            kind: 'record_history' as const,
+            linked: !!definition.records.links.length,
+            text: `Dates and summaries of recent events on matching${definition.records.links.length ? ' and linked' : ''} records`,
+          },
         ]
       : []),
     ...(family
       ? [
-          'The same for people linked to a matching record, such as their children, and the records linked to them',
+          {
+            kind: 'family_history' as const,
+            text: 'The same for people linked to a matching record, such as their children, and the records linked to them',
+          },
         ]
       : []),
-    'Dates and summaries of recent conversations with this agent from the same number',
-    'Up to 12 turns of a previous text conversation from the same number within 48 hours',
+    {
+      kind: 'conversation_history',
+      text: 'Dates and summaries of recent conversations with this agent from the same number',
+    },
+    {
+      kind: 'text_history',
+      text: 'Up to 12 turns of a previous text conversation from the same number within 48 hours',
+    },
+  ];
+  const hear: CustomerDisclosure['hear'] = [
+    ...definition.records.brief.map((id) => ({ kind: 'field' as const, ...field(id) })),
+    ...history,
+    ...definition.actions.flatMap((action): CustomerDisclosure['hear'] => {
+      if (action.kind === 'read')
+        return action.fields.map((id) => ({ kind: 'field', ...field(id) }));
+      if (action.kind === 'tool')
+        return action.outputs.map((output) => ({
+          kind: 'tool_output',
+          registrationId: contracts[action.name]?.registrationId ?? null,
+          operation: action.tool,
+          output,
+          text: `${action.tool} · ${output}`,
+        }));
+      if (action.kind === 'find_times')
+        return [{ kind: 'calendar_times', text: 'Available calendar times' }];
+      return [];
+    }),
   ];
   return {
-    match: definition.records.match.map(fieldLabel),
-    /** Jobs can have this agent call people, and whoever picks up can hear and change the same. */
+    match: definition.records.match.map(field),
     calls: !!definition.voice.outboundGreeting,
-    hear: [
-      ...new Set([
-        ...definition.records.brief.map(fieldLabel),
-        ...history,
-        ...definition.actions.flatMap((action) =>
-          action.kind === 'read' ? action.fields.map(fieldLabel) : [],
-        ),
-        ...definition.actions.flatMap((action) => {
-          if (action.kind === 'tool')
-            return action.outputs.map((output) => `${action.tool} · ${output}`);
-          return action.kind === 'find_times' ? ['Available calendar times'] : [];
-        }),
-      ]),
-    ],
-    change: definition.actions.flatMap((action) => {
-      if (action.kind === 'create' || action.kind === 'update')
-        return [`${action.kind}: ${Object.keys(action.values).map(fieldLabel).join(', ')}`];
-      if (action.kind === 'tool') return [action.tool];
-      if (action.kind === 'whatsapp_template')
+    hear: [...new Map(hear.map((item) => [JSON.stringify(item), item])).values()],
+    change: definition.actions.flatMap((action): CustomerDisclosure['change'] => {
+      if (action.kind === 'create' || action.kind === 'update') {
+        const object = definitionObject(schema, action.object);
+        const fields = Object.keys(action.values).map(field);
         return [
-          `Send WhatsApp booking confirmation · ${templateNames.get(action.template) ?? action.template}`,
+          {
+            kind: action.kind,
+            objectTypeId: object?.id ?? action.object,
+            object: object?.state.labelSingular ?? action.object,
+            fields: fields.map(({ fieldId, label }) => ({ id: fieldId, label })),
+            text: `${action.kind}: ${fields.map(({ text }) => text).join(', ')}`,
+          },
         ];
+      }
+      if (action.kind === 'tool') {
+        const registrationId = contracts[action.name]?.registrationId ?? null;
+        return [
+          {
+            kind: 'tool',
+            registrationId,
+            operation: action.tool,
+            label: action.tool,
+            role: registrationId ? toolRole(registrationId, action.tool) : null,
+            text: action.tool,
+          },
+        ];
+      }
+      if (action.kind === 'whatsapp_template') {
+        const name = templateNames.get(action.template) ?? action.template;
+        return [
+          {
+            kind: 'whatsapp_confirmation',
+            templateId: action.template,
+            name,
+            text: `Send WhatsApp booking confirmation · ${name}`,
+          },
+        ];
+      }
       return [];
     }),
     accounts: [

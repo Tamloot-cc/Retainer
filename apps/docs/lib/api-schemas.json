@@ -7463,6 +7463,103 @@
                   ]
                 }
               },
+              "attentionCounts": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "question",
+                    "stuck",
+                    "external_action",
+                    "blocked_trigger",
+                    "failure_pause",
+                    "review",
+                    "voice_blocked",
+                    "voice_review",
+                    "missed_start",
+                    "follow_up",
+                    "assignment",
+                    "unavailable"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "activeVersionId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "actions": {
+                "type": "object",
+                "properties": {
+                  "retry": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": ["ok"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": false
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["ok", "code"]
+                      }
+                    ]
+                  },
+                  "stop": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": ["ok"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": false
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["ok", "code"]
+                      }
+                    ]
+                  }
+                },
+                "required": ["retry", "stop"]
+              },
               "exceptions": {
                 "type": "array",
                 "items": {
@@ -7486,6 +7583,44 @@
                     },
                     "recordLabel": {
                       "type": ["string", "null"]
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "actions": {
+                      "type": "object",
+                      "properties": {
+                        "retry": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "ok": {
+                                  "type": "boolean",
+                                  "const": true
+                                }
+                              },
+                              "required": ["ok"]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "ok": {
+                                  "type": "boolean",
+                                  "const": false
+                                },
+                                "code": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["ok", "code"]
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["retry"]
                     },
                     "attention": {
                       "type": "array",
@@ -7902,6 +8037,9 @@
               "start",
               "state",
               "attention",
+              "attentionCounts",
+              "activeVersionId",
+              "actions",
               "exceptions"
             ]
           }
@@ -10395,6 +10533,18 @@
                   },
                   "model": {
                     "type": "boolean"
+                  },
+                  "role": {
+                    "description": "Derived by Retainer. Accepted when copying a tool grant and ignored.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["calendar_book", "calendar_move", "calendar_cancel", "email_send"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -11207,6 +11357,22 @@
                       },
                       "model": {
                         "type": "boolean"
+                      },
+                      "role": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "calendar_book",
+                              "calendar_move",
+                              "calendar_cancel",
+                              "email_send"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -11217,7 +11383,8 @@
                       "outputDigest",
                       "registrationId",
                       "connection",
-                      "model"
+                      "model",
+                      "role"
                     ],
                     "additionalProperties": false
                   }
@@ -11450,7 +11617,303 @@
             "access": {
               "type": "array",
               "items": {
-                "type": "string"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "records"
+                      },
+                      "objectTypeId": {
+                        "type": "string"
+                      },
+                      "object": {
+                        "type": "string"
+                      },
+                      "actions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": ["read", "search", "create", "update", "remember"]
+                        }
+                      }
+                    },
+                    "required": ["text", "kind", "objectTypeId", "object", "actions"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "tool"
+                      },
+                      "registrationId": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "calendar_book",
+                              "calendar_move",
+                              "calendar_cancel",
+                              "email_send"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "account": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "kind",
+                      "registrationId",
+                      "operation",
+                      "label",
+                      "role",
+                      "account"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "call"
+                      },
+                      "agentId": {
+                        "type": "string"
+                      },
+                      "agentName": {
+                        "type": ["string", "null"]
+                      },
+                      "numberId": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["text", "kind", "agentId", "agentName", "numberId", "number"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "whatsapp_sender"
+                      },
+                      "numberId": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": ["string", "null"]
+                      },
+                      "agentName": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["text", "kind", "numberId", "number", "agentName"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": ["string", "null"]
+                      },
+                      "language": {
+                        "type": ["string", "null"]
+                      },
+                      "body": {
+                        "type": ["string", "null"]
+                      },
+                      "header": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "footer": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "variables": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[1-9][0-9]{0,2}$"
+                        }
+                      },
+                      "buttons": {
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "reply"
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["type", "text"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "url"
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["type", "text", "url"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "phone"
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "phone": {
+                                  "type": "string",
+                                  "format": "e164",
+                                  "pattern": "^\\+[1-9]\\d{6,14}$"
+                                }
+                              },
+                              "required": ["type", "text", "phone"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "whatsapp_template"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "templateId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "language",
+                      "body",
+                      "variables",
+                      "buttons",
+                      "kind",
+                      "text",
+                      "templateId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "fence"
+                      },
+                      "calendarEntryField": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "family": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "calendarEntryLabel": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["text", "kind", "family"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "calendar_read"
+                      },
+                      "calendars": {
+                        "type": "string",
+                        "enum": ["availability", "meetings"]
+                      }
+                    },
+                    "required": ["text", "kind", "calendars"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "model"
+                      }
+                    },
+                    "required": ["text", "kind"]
+                  }
+                ]
               }
             },
             "approvalDigest": {
@@ -11927,14 +12390,17 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
         },
-        "changes": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "publisherBlocker": {
-          "type": "string"
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": ["code", "text"]
         },
         "separateDecisions": {
           "type": "boolean"
@@ -11950,7 +12416,60 @@
         "newPower": {
           "type": "array",
           "items": {
-            "type": "string"
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "records",
+                      "tools",
+                      "model",
+                      "calendar",
+                      "calls",
+                      "whatsapp",
+                      "acting_member",
+                      "fence",
+                      "record_action",
+                      "action_kinds",
+                      "input",
+                      "stop_rule",
+                      "send_gap",
+                      "consent_again",
+                      "start_rule"
+                    ]
+                  }
+                },
+                "required": ["text", "code"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "const": "limit"
+                  },
+                  "key": {
+                    "type": "string",
+                    "enum": ["maxRuns", "maxDays", "maxSends", "runSeconds"]
+                  },
+                  "before": {
+                    "type": "number"
+                  },
+                  "after": {
+                    "type": "number"
+                  }
+                },
+                "required": ["text", "code", "key", "before", "after"]
+              }
+            ]
           }
         },
         "consentRequest": {

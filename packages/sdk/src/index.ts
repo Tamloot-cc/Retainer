@@ -82,6 +82,7 @@ import type {
   ContextInput,
   ContextPack,
   CreateViewInput,
+  CustomerDisclosure,
   DecisionResult,
   DeleteImpact,
   DeleteRecordResult,
@@ -169,6 +170,7 @@ import type {
   UpdateViewInput,
   UpsertRecordsResponse,
   ViewCheckResult,
+  VoicePublicationReview,
   WorkspaceBindingsInput,
   WorkspaceFeedInput,
   WorkspaceFeedPage,
@@ -271,14 +273,7 @@ const isFailedChange = (body: unknown) =>
 export type BuildContext = { chatId: string; draftKey: string };
 
 export type FeatureBuildKind = 'dashboard' | 'view' | 'voice_agent';
-export type CustomerDisclosure = {
-  match: string[];
-  hear: string[];
-  change: string[];
-  accounts: string[];
-  /** Jobs can have this agent call people. */
-  calls?: boolean;
-};
+export type { CustomerDisclosure, VoicePublicationReview };
 export type VoiceAgentItem = {
   id: string;
   name: string;
@@ -290,19 +285,6 @@ export type VoiceAgentList = {
   availability: { voice: boolean; text: boolean };
 };
 export type CustomerWebLink = { id: string; slug: string; created_at: string };
-export type VoicePublicationReview = {
-  accessDigest: string | null;
-  missingOwners: { id: string; name: string }[];
-  declinedOwners: string[];
-  requested: boolean;
-  canDecideAccess?: boolean;
-  impactDigest?: string | null;
-  canPublish: boolean;
-  lines: string[];
-  followUps: number;
-  outbound: number;
-  blocker?: string;
-};
 export type VoiceAgentDetail = {
   agent: VoiceAgentItem;
   /** Conversations with customers, without tests: all of them, and the last 30 days'. */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Allowed, Blocker, ToolRole } from './jobs-api.js';
 
 const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
@@ -300,4 +301,54 @@ export type CustomerConversationDetail = {
   /** Null when the runtime sent none: a message conversation, or an older call. */
   trace: CustomerTrace | null;
   usage: CustomerFinish['usage'] | null;
+};
+
+/** The fields and operations a customer can reach through a Voice agent. */
+export type VoiceDisclosureField = {
+  objectTypeId: string;
+  fieldId: string;
+  object: string;
+  label: string;
+  text: string;
+};
+export type CustomerDisclosure = {
+  match: VoiceDisclosureField[];
+  hear: ({ text: string } & (
+    | ({ kind: 'field' } & VoiceDisclosureField)
+    | { kind: 'record_history'; linked: boolean }
+    | { kind: 'family_history' | 'conversation_history' | 'text_history' | 'calendar_times' }
+    | { kind: 'tool_output'; registrationId: string | null; operation: string; output: string }
+  ))[];
+  change: ({ text: string } & (
+    | {
+        kind: 'create' | 'update';
+        objectTypeId: string;
+        object: string;
+        fields: { id: string; label: string }[];
+      }
+    | {
+        kind: 'tool';
+        registrationId: string | null;
+        operation: string;
+        label: string;
+        role: ToolRole | null;
+      }
+    | { kind: 'whatsapp_confirmation'; templateId: string; name: string }
+  ))[];
+  accounts: string[];
+  calls?: boolean;
+};
+export type VoicePublicationReview = {
+  accessDigest: string | null;
+  missingOwners: { id: string; name: string }[];
+  declinedOwners: string[];
+  requested: boolean;
+  impactDigest: string | null;
+  actions: Record<'publish' | 'request' | 'allow' | 'decline' | 'review', Allowed>;
+  requestId?: string;
+  baseVersionId?: string | null;
+  lines: string[];
+  followUps: number;
+  outbound: number;
+  blocker?: Blocker;
 };

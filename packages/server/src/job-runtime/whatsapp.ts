@@ -1,4 +1,4 @@
-import type { WhatsAppTemplateContent } from '@retainer/shared';
+import type { AccessItem, WhatsAppTemplateContent } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import type { JobGrantCeiling } from './types.js';
 
@@ -33,7 +33,11 @@ export function whatsappLines(tx: Tx, workspace: string, numberId?: string, lock
       ${lockAgent ? tx`for share of a` : tx``}`;
 }
 
-export async function jobWhatsAppLabel(tx: Tx, workspace: string, grant: JobGrantCeiling) {
+export async function jobWhatsAppAccess(
+  tx: Tx,
+  workspace: string,
+  grant: JobGrantCeiling,
+): Promise<AccessItem[] | undefined> {
   if (!grant.messages) return undefined;
   const { numberId, templates } = grant.messages;
   const [[line], registered] = await Promise.all([
@@ -42,27 +46,50 @@ export async function jobWhatsAppLabel(tx: Tx, workspace: string, grant: JobGran
   ]);
   const sender = line ? `${line.number} (${line.agent})` : 'an unavailable sender';
   return [
-    `Send WhatsApp messages from ${sender}`,
-    ...templates.map((id) => {
+    {
+      kind: 'whatsapp_sender',
+      numberId,
+      number: line?.number ?? null,
+      agentName: line?.agent ?? null,
+      text: `Send WhatsApp messages from ${sender}`,
+    },
+    ...templates.map((id): AccessItem => {
       const template = registered.find((row) => row.id === id)?.content;
-      if (!template) return 'Unavailable WhatsApp template';
+      if (!template)
+        return {
+          kind: 'whatsapp_template',
+          templateId: id,
+          name: null,
+          language: null,
+          body: null,
+          variables: [],
+          buttons: [],
+          text: 'Unavailable WhatsApp template',
+        };
       const { name, language, header, body, footer, variables, buttons } = template;
-      return [
-        `${name} (${language})`,
-        header,
-        body,
-        footer,
-        variables.length ? `Placeholders: ${variables.map((key) => `{{${key}}}`).join(', ')}` : '',
-        ...buttons.map((button) =>
-          button.type === 'url'
-            ? `${button.text} → ${button.url}`
-            : button.type === 'phone'
-              ? `${button.text} → ${button.phone}`
-              : `Quick reply: ${button.text}`,
-        ),
-      ]
-        .filter(Boolean)
-        .join('\n');
+      return {
+        kind: 'whatsapp_template',
+        templateId: id,
+        ...template,
+        text: [
+          `${name} (${language})`,
+          header,
+          body,
+          footer,
+          variables.length
+            ? `Placeholders: ${variables.map((key) => `{{${key}}}`).join(', ')}`
+            : '',
+          ...buttons.map((button) =>
+            button.type === 'url'
+              ? `${button.text} → ${button.url}`
+              : button.type === 'phone'
+                ? `${button.text} → ${button.phone}`
+                : `Quick reply: ${button.text}`,
+          ),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      };
     }),
   ];
 }

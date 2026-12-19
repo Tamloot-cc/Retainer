@@ -1572,6 +1572,7 @@ it('lets the named member consent to an installed tool using its advertised bind
   const fixture = await parityToolJob('read');
   const { api, owner } = fixture;
   const { account, tool } = await advertisedTool(fixture, 'workspace_lookup');
+  expect(tool.role).toBeNull();
   expect(account).toMatchObject({ connectionId: null, ownerId: null, generation: null });
   const plan = await api.createPlan(owner, 'shared');
   const version = await api.createVersion(owner, plan.id, {
@@ -1583,7 +1584,7 @@ it('lets the named member consent to an installed tool using its advertised bind
     grantCeiling: {
       records: [],
       model: false,
-      tools: [tool],
+      tools: [{ ...tool, role: 'email_send' }],
       triggerMember: { userId: owner.userId, accounts: [account] },
     },
     intentSteps: { lookup: { scope: 'job', operation: tool.operation } },
@@ -1592,6 +1593,10 @@ it('lets the named member consent to an installed tool using its advertised bind
   await expect(
     api.consent(owner, plan.id, version.id, version.approvalDigest),
   ).resolves.toMatchObject({ consent: { granted: true } });
+  const [stored] =
+    await db.owner`select grant_ceiling from job_plan_versions where id=${version.id}`;
+  expect(stored?.grant_ceiling.tools[0]).not.toHaveProperty('role');
+  expect((await api.plan(owner, plan.id)).versions[0]?.grantCeiling.tools[0]?.role).toBeNull();
 });
 
 /** The owner's tool as Jobs advertises it: its account, and the rest as a grant. */
@@ -2151,12 +2156,22 @@ it('names a Gmail job and lists the mailbox it sends from wherever it is shown',
   expect(before.versions[0]).toMatchObject({
     ...named,
     permissions: ['Send Gmail messages'],
-    access: ['Send Gmail messages from the owner’s account'],
+    access: [
+      {
+        kind: 'tool',
+        role: 'email_send',
+        account: 'the owner’s account',
+        text: 'Send Gmail messages from the owner’s account',
+      },
+    ],
   });
 
   const input = { expectedVersionId: version.id, input: {} };
   const prepared = await api.prepare(owner, plan.id, input);
-  expect(prepared).toMatchObject({ ...named, access: [mailbox] });
+  expect(prepared).toMatchObject({
+    ...named,
+    access: [{ kind: 'tool', role: 'email_send', account: 'operator@example.test', text: mailbox }],
+  });
   expect(prepared.accounts).toEqual([{ label: 'operator@example.test', provider: 'gmail' }]);
   const { jobId } = await api.start(
     owner,
@@ -2168,7 +2183,7 @@ it('names a Gmail job and lists the mailbox it sends from wherever it is shown',
   expect(await api.job(owner, jobId)).toMatchObject({
     ...named,
     goal: expect.stringContaining('Remind each'),
-    access: [mailbox],
+    access: [{ kind: 'tool', role: 'email_send', account: 'operator@example.test', text: mailbox }],
   });
   expect((await api.listJobs(owner, { limit: 10 })).items).toEqual([
     expect.objectContaining({ id: jobId, ...named }),

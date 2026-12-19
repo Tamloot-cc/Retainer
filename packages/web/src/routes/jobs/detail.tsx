@@ -308,7 +308,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       ) : null}
       {live && job.state === 'stuck' ? (
         <Strip title="It stopped trying" text={stateReasonText(job)}>
-          {job.canControl ? (
+          {job.actions.retry.ok ? (
             <Button
               touch
               variant="primary"
@@ -647,7 +647,7 @@ function JobStory({
   refresh: () => Promise<void>;
   now: Date;
 }) {
-  const { tools } = useJobWords();
+  const { tools, timeZone } = useJobWords();
   const runs = useInfiniteQuery({
     queryKey: [...queryKey, 'runs'],
     queryFn: ({ pageParam, signal }) =>
@@ -709,6 +709,7 @@ function JobStory({
             next={index > 0 || !job.timer}
             sweep={!!job.focus}
             tools={tools}
+            timeZone={timeZone}
             refresh={refresh}
             now={now}
           />
@@ -744,6 +745,7 @@ function RunStep({
   next,
   sweep,
   tools,
+  timeZone,
   refresh,
   now,
 }: {
@@ -753,11 +755,12 @@ function RunStep({
   next: boolean;
   sweep: boolean;
   tools: readonly { operation: string; label: string }[];
+  timeZone?: string;
   refresh: () => Promise<void>;
   now: Date;
 }) {
   const ending = endingText(run);
-  const bullets = [...didText(actions, tools), ...(ending ? [ending] : [])];
+  const bullets = [...didText(actions, tools, timeZone), ...(ending ? [ending] : [])];
   const wait = next && run.ending && run.ending.kind !== 'finish' ? run.ending.next : null;
   return (
     <Step

@@ -20,14 +20,16 @@ import {
   type JobStartReceipt,
   jobStartAtForInstant,
   type PreparedJob,
+  type VoicePublicationReview,
+  voiceAgentDefinition,
 } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
-import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
+import { cliOAuthSettings, lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
-import { lockWhatsAppAuthorization } from '../../src/db/tx.js';
+import { inWorkspace, lockWhatsAppAuthorization } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
@@ -37,6 +39,7 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
 import { VERSION } from '../../src/version.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -207,7 +210,7 @@ async function cliAccess(f: Fixture) {
         reason: 'Review the automation',
       }),
     });
-  return { request, client, elevate, remoteDecision };
+  return { request, client, elevate, remoteDecision, token };
 }
 
 async function oauth(f: Fixture, cookie = f.admin.cookie, otherApp = false, scope = 'read write') {
@@ -1794,10 +1797,187 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
     const { draftId } = await json<{ draftId: string }>(response);
     const path = `/v1/builds/${draftId}`;
     const { publicationReview } = await json<{
-      publicationReview: { accessDigest: string; missingOwners: { id: string }[] };
+      publicationReview: VoicePublicationReview;
     }>(f.browser(path, undefined, cookie));
     return { path: `${path}/keep`, ...publicationReview };
   }
+  // Each attempted action gets a fresh proposal so earlier decisions cannot affect later rows.
+  const cli = await cliAccess(f);
+  const cases = [
+    {
+      name: 'proposer',
+      cookie: f.named.cookie,
+      proposer: f.named.cookie,
+      requested: false,
+      allowed: ['publish'],
+    },
+    {
+      name: 'admin',
+      cookie: f.admin.cookie,
+      proposer: f.named.cookie,
+      requested: false,
+      allowed: ['request'],
+    },
+    {
+      name: 'asked owner',
+      cookie: f.named.cookie,
+      proposer: f.admin.cookie,
+      requested: true,
+      allowed: ['allow', 'decline'],
+    },
+    {
+      name: 'read-only owner',
+      cookie: f.named.cookie,
+      proposer: f.admin.cookie,
+      requested: true,
+      allowed: [],
+    },
+    {
+      name: 'CLI caller',
+      cookie: f.admin.cookie,
+      proposer: f.named.cookie,
+      requested: false,
+      allowed: [],
+    },
+    {
+      name: 'open automation request',
+      cookie: f.named.cookie,
+      proposer: f.admin.cookie,
+      requested: true,
+      allowed: ['allow', 'decline', 'review'],
+    },
+  ];
+  for (const test of cases) {
+    for (const action of ['publish', 'request', 'allow', 'decline', 'review'] as const) {
+      const candidate = { ...definition, name: `Decision ${test.name} ${action}` };
+      const journey =
+        test.name === 'open automation request'
+          ? await json<AutomationStatus>(
+              f.browser(
+                '/v1/automations/prepare',
+                {
+                  intent: 'create',
+                  idempotencyKey: randomUUID(),
+                  candidate: { kind: 'voice_agent', definition: candidate },
+                },
+                test.proposer,
+              ),
+              202,
+            )
+          : undefined;
+      const draftId = journey?.steps[0]?.draftId;
+      const build = draftId
+        ? {
+            path: `/v1/builds/${draftId}/keep`,
+            ...(
+              await json<{ publicationReview: VoicePublicationReview }>(
+                f.browser(`/v1/builds/${draftId}`, undefined, test.proposer),
+              )
+            ).publicationReview,
+          }
+        : await prepare(test.proposer, candidate);
+      const pendingAction = test.proposer === f.named.cookie ? 'publish' : 'request';
+      expect(build.actions[pendingAction].ok).toBe(true);
+      expect(build.actions.allow.ok).toBe(false);
+      expect(build.actions.decline.ok).toBe(false);
+      expect(build.actions.review.ok).toBe(!!journey);
+      const proposal = await json<Saved>(
+        f.browser(
+          build.path,
+          { action: test.requested ? 'request_access' : 'propose' },
+          test.proposer,
+        ),
+      );
+      const requestId = journey?.requestId;
+      if (test.name === 'read-only owner')
+        await setWorkspaceMember(db.owner, {
+          workspace,
+          email: f.named.profile.email,
+          role: 'viewer',
+        });
+      try {
+        const path = `/v1/voice-agents/${proposal.savedId}`;
+        const send = (p: string, body?: unknown) =>
+          test.name === 'CLI caller' ? cli.request(p, body) : f.browser(p, body, test.cookie);
+        const read = await send(path);
+        if (test.name === 'CLI caller') expect(read.status).toBe(403);
+        const current = read.ok
+          ? await json<{ proposals: { id: string; review: VoicePublicationReview }[] }>(read)
+          : { proposals: [] };
+        const review = current.proposals.find(({ id }) => id === proposal.revision)?.review;
+        const buildPath = build.path.replace(/\/keep$/, '');
+        const kept = await send(buildPath);
+        if (test.cookie === test.proposer && test.name !== 'CLI caller') {
+          const keptReview = (await json<{ publicationReview: VoicePublicationReview }>(kept))
+            .publicationReview;
+          expect(keptReview.actions).toEqual(review?.actions);
+        } else {
+          // Build drafts retain their existing private review scope. Account owners review the proposal.
+          expect([403, 404]).toContain(kept.status);
+        }
+        if (test.name === 'CLI caller') {
+          const caller = await lookupOAuthToken(
+            f.sql,
+            cli.token,
+            cliOAuthSettings(ORIGIN),
+            workspace,
+          );
+          const agents = new VoiceAgents(f.sql, { accounts: true, catalog: extensions.runtime });
+          const projection = await inWorkspace(f.sql, workspace, (tx) =>
+            agents.publicationReview(
+              tx,
+              caller,
+              voiceAgentDefinition.parse(candidate),
+              proposal.savedId,
+            ),
+          );
+          expect(Object.values(projection.actions).every(({ ok }) => !ok)).toBe(true);
+        }
+        const expected = test.allowed.includes(action);
+        expect(review?.actions[action].ok ?? false, `${test.name} ${action}`).toBe(expected);
+        if (action === 'review') {
+          if (requestId)
+            expect((await send(`/v1/automations/requests/${requestId}/status`)).ok).toBe(expected);
+          continue;
+        }
+        const digest = review?.accessDigest ?? build.accessDigest;
+        const response = await send(
+          action === 'publish' ? `${path}/publish` : `${path}/access`,
+          action === 'publish'
+            ? {
+                proposalId: proposal.revision,
+                allowAccess: digest,
+                reviewImpact: review?.impactDigest ?? undefined,
+              }
+            : { proposalId: proposal.revision, action, digest },
+        );
+        expect(response.ok, `${test.name} ${action}: ${await response.text()}`).toBe(expected);
+        if (action === 'request' && expected) {
+          const requested = await json<{
+            proposals: { id: string; review: VoicePublicationReview }[];
+          }>(send(path));
+          const current = requested.proposals.find(({ id }) => id === proposal.revision)?.review;
+          expect(current?.actions.request.ok).toBe(false);
+          const repeat = () =>
+            json<{ status: string }>(
+              send(`${path}/access`, { proposalId: proposal.revision, action, digest }),
+            );
+          expect(await Promise.all([repeat(), repeat()])).toEqual([
+            { status: 'requested' },
+            { status: 'requested' },
+          ]);
+        }
+      } finally {
+        if (test.name === 'read-only owner')
+          await setWorkspaceMember(db.owner, {
+            workspace,
+            email: f.named.profile.email,
+            role: 'editor',
+          });
+      }
+    }
+  }
+
   const first = await prepare(f.named.cookie, definition);
   expect(first.missingOwners.map(({ id }) => id)).toEqual([f.named.userId]);
   await json(f.browser(first.path, { action: 'publish' }, f.named.cookie), 409);
@@ -1945,6 +2125,19 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
       allowAccess: bothReview.publicationReview.accessDigest,
     }),
   );
+  await db.owner`update extension_connections set state='disconnected' where workspace_id=${workspace} and owner_id=${f.named.userId}`;
+  try {
+    const blocked = await json<{ proposals: { review: VoicePublicationReview }[] }>(
+      f.browser(`/v1/voice-agents/${bothRequest.savedId}`),
+    );
+    expect(blocked.proposals[0]?.review).toMatchObject({
+      requestId: both.requestId,
+      blocker: { code: 'account_owner_unavailable' },
+      actions: { review: { ok: true }, publish: { ok: false } },
+    });
+  } finally {
+    await db.owner`update extension_connections set state='active' where workspace_id=${workspace} and owner_id=${f.named.userId}`;
+  }
   await json(
     f.browser(
       `/v1/voice-agents/${bothRequest.savedId}/access`,
@@ -2164,6 +2357,9 @@ it('applies only no-new-power edits against the current live version and restore
     expect(loweredAgain.outcome.applied).toBe(true);
     const broadened = await edit(4, 'Increase the number of runs');
     expect(broadened.outcome.needsDecision).toBeDefined();
+    expect(
+      (await review(f, { draftId: broadened.step.draftId } as JobDraftReference)).newPower,
+    ).toMatchObject([{ code: 'limit', key: 'maxRuns', before: 3, after: 4 }]);
     expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
       { active_version_id: loweredAgain.step.revisionId },
     ]);
@@ -3184,4 +3380,39 @@ it('lets pending delete reads share the lock with deliveries and each other', as
   } finally {
     await delivery.release();
   }
+});
+
+it('projects CLI retry permissions from current elevation and uses the same route rules', async () => {
+  const f = await fixture();
+  const cli = await cliAccess(f);
+  const draft = await prepare(f, oneOff(f, 'Retry the job'));
+  await validate(f, draft);
+  const { start } = await review(f, draft);
+  if (!start) throw new Error('Missing start');
+  const path = `/v1/job-plans/${draft.planId}/jobs`;
+  const proof = await json<PreparedJob>(f.browser(`${path}/prepare`, start.input));
+  const { jobId } = await json<JobStartReceipt>(
+    f.browser(
+      path,
+      { ...start.input, approvalProof: proof.approvalProof },
+      f.admin.cookie,
+      start.requestId,
+    ),
+    202,
+  );
+  await db.owner`update jobs set state='stuck' where id=${jobId}`;
+  expect((await cli.client.job(jobId)).actions.retry.ok).toBe(false);
+  await expect(cli.client.retryJob(jobId)).rejects.toMatchObject({ status: 403 });
+  await cli.elevate();
+  expect((await cli.client.job(jobId)).actions.retry.ok).toBe(true);
+  expect((await cli.client.retryJob(jobId)).state).toBe('waiting');
+
+  const sharedDraft = await prepare(f, shared());
+  await validate(f, sharedDraft);
+  await json(f.browser(`/v1/job-drafts/${sharedDraft.draftId}/publish`, {}));
+  const plan = await cli.client.jobPlan(sharedDraft.planId);
+  expect(plan.actions).toEqual({ retry: { ok: true }, stop: { ok: true } });
+  expect(await cli.client.retryJobPlanJobs(plan.id, sharedDraft.versionId)).toMatchObject({
+    affectedJobs: 0,
+  });
 });

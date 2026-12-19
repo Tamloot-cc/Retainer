@@ -120,7 +120,7 @@ export function registerJobTools(
     'get_job_plan',
     {
       description:
-        'Read a plan, its visible versions with their names, validation, permissions and access, and its triggers.',
+        'Read a plan, its visible versions with their names, validation, permission items (with kind and English text), and its triggers.',
       inputSchema: z.strictObject({ planId: z.uuid() }),
       annotations: readOnly,
     },

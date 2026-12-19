@@ -24,6 +24,7 @@ function setup(hasInputs: boolean, single = false) {
     id: 'plan',
     kind: 'shared',
     status: 'active',
+    actions: { retry: { ok: true }, stop: { ok: true } },
     activeVersionId: 'v2',
     name: 'Personal follow-up',
     description: null,
@@ -74,7 +75,17 @@ function setup(hasInputs: boolean, single = false) {
     member: { id: 'me', name: 'Casey' },
     accounts: [{ label: 'casey@example.test', provider: 'gmail' }],
     permissions: ['Send Gmail email'],
-    access: ['Send Gmail email'],
+    access: [
+      {
+        kind: 'tool',
+        operation: 'gmail_send_email',
+        role: 'email_send',
+        registrationId: 'gmail',
+        label: 'Send Gmail messages',
+        account: null,
+        text: 'Send Gmail email',
+      },
+    ],
     limits: { maxRuns: 3, maxDays: 10, maxSends: 1 },
     input: hasInputs ? { introduction: 'Hi there', urgent: false } : {},
     records: [

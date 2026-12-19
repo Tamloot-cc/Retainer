@@ -136,8 +136,8 @@ const english = {
   accessToAllow: 'Account access to allow',
   accessText: 'It can’t use the account until you allow it.',
   voiceChanges: 'Voice changes to approve',
-  others: (n: number): string => (n === 1 ? 'and 1 other' : `and ${n} others`),
-  andMore: 'and others',
+  jobCount: (n: number): string => (n === 1 ? '1 job' : `${n} jobs`),
+  including: 'including',
   aJob: 'A job',
   isStuck: (many: boolean): string => (many ? 'are stuck' : 'is stuck'),
   stuckText: (many: boolean): string =>
@@ -146,16 +146,18 @@ const english = {
       : 'Two runs failed in a row. Retry once the cause is fixed.',
   retry: 'Retry',
   retrying: 'Retrying…',
-  retryAll: (n: number | null): string => (n ? `Retry all ${n}` : 'Retry all'),
+  retryAll: (n: number): string => `Retry all ${n}`,
+  retrySome: (n: number) => `Retry ${n}`,
   retried: (n: number): string =>
     n === 0
       ? 'None could be retried. Open them to see why.'
       : n === 1
         ? '1 is back in line.'
         : `${n} are back in line.`,
-  someJobs: 'Some of its jobs',
-  wasSent: (many: boolean): string => (many ? 'Were the messages to' : 'Was the message to'),
+  wasSent: 'Was the message to',
   sentQuestion: 'sent?',
+  uncertainMessages: (n: number): string =>
+    n === 1 ? 'Was the message sent?' : `Were all ${n} messages sent?`,
   sentText: (many: boolean): string =>
     many
       ? 'The connection dropped while sending. They wait for your answer.'
@@ -163,7 +165,8 @@ const english = {
   checkMessage: (n: number): string => (n > 1 ? `Check ${n} messages` : 'Check message'),
   hasQuestion: (many: boolean): string =>
     many ? 'have questions for you' : 'has a question for you',
-  questionText: 'It waits for your answer.',
+  questionText: (many: boolean): string =>
+    many ? 'They wait for your answer.' : 'It waits for your answer.',
   answer: 'Answer',
   missedStart: (many: boolean): string => (many ? 'missed their start' : 'missed its start'),
   missedText: 'It didn’t start at its time. Start it again or dismiss it.',
@@ -316,33 +319,34 @@ const hebrew: typeof english = {
   accessToAllow: 'גישה לחשבון לאישור',
   accessText: 'היא לא תשתמש בחשבון עד שתאשרו.',
   voiceChanges: 'שינויי קול לאישור',
-  others: (n) => (n === 1 ? 'ועוד אחד' : `ועוד ${n}`),
-  andMore: 'ועוד',
+  jobCount: (n) => (n === 1 ? 'משימה אחת' : `${n} משימות`),
+  including: 'כולל',
   aJob: 'משימה',
-  isStuck: (many) => (many ? 'תקועים' : 'תקוע'),
+  isStuck: (many) => (many ? 'תקועות' : 'תקוע'),
   stuckText: (many) =>
     many
       ? 'שתי הרצות נכשלו ברצף אצל כל אחד. אפשר לנסות שוב אחרי תיקון הסיבה.'
       : 'שתי הרצות נכשלו ברצף. אפשר לנסות שוב אחרי תיקון הסיבה.',
   retry: 'ניסיון חוזר',
   retrying: 'מנסה שוב…',
-  retryAll: (n) => (n ? `ניסיון חוזר לכל ${n}` : 'ניסיון חוזר לכולם'),
+  retryAll: (n) => `ניסיון חוזר לכל ${n}`,
+  retrySome: (n) => `ניסיון חוזר ל-${n}`,
   retried: (n) =>
     n === 0
       ? 'לא ניתן היה לנסות שוב. פתחו כדי לראות למה.'
       : n === 1
         ? 'אחד חזר לתור.'
         : `${n} חזרו לתור.`,
-  someJobs: 'חלק מהמשימות שלה',
-  wasSent: (many) => (many ? 'האם ההודעות אל' : 'האם ההודעה אל'),
-  sentQuestion: 'נשלחו?',
+  wasSent: 'האם ההודעה אל',
+  sentQuestion: 'נשלחה?',
+  uncertainMessages: (n) => (n === 1 ? 'האם ההודעה נשלחה?' : `האם כל ${n} ההודעות נשלחו?`),
   sentText: (many) =>
     many
       ? 'החיבור נותק בזמן השליחה. הן ממתינות לתשובה שלך.'
       : 'החיבור נותק בזמן השליחה. היא ממתינה לתשובה שלך.',
   checkMessage: (n) => (n > 1 ? `בדיקת ${n} הודעות` : 'בדיקת ההודעה'),
-  hasQuestion: (many) => (many ? 'ממתינים לתשובה שלך' : 'ממתין לתשובה שלך'),
-  questionText: 'יש שאלה שממתינה לתשובה שלך.',
+  hasQuestion: (many) => (many ? 'ממתינות לתשובה שלך' : 'ממתין לתשובה שלך'),
+  questionText: (many) => (many ? 'יש שאלות שממתינות לתשובה שלך.' : 'יש שאלה שממתינה לתשובה שלך.'),
   answer: 'מענה',
   missedStart: (many) => (many ? 'החמיצו את מועד ההתחלה' : 'החמיץ את מועד ההתחלה'),
   missedText: 'היא לא התחילה בזמן. אפשר להפעיל שוב או לסגור.',

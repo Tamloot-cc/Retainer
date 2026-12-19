@@ -11,7 +11,7 @@ import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
-import { jobExternalLabels } from '../../job-runtime/calls.js';
+import { jobExternalAccess } from '../../job-runtime/calls.js';
 import { jobAccess } from '../../job-runtime/review.js';
 import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
@@ -84,7 +84,7 @@ export function createJobsApi(
             await getSchema(tx, caller.workspaceId),
             grant,
             { accounts },
-            await jobExternalLabels(tx, caller.workspaceId, grant),
+            await jobExternalAccess(tx, caller.workspaceId, grant),
           ),
         };
       },
@@ -118,7 +118,7 @@ export function createJobsApi(
         ),
         inWorkspace(sql, workspaceId, async (tx) => ({
           schema: await getSchema(tx, workspaceId),
-          externalLabels: await jobExternalLabels(
+          externalItems: await jobExternalAccess(
             tx,
             workspaceId,
             jobGrantCeiling.parse(version.grant_ceiling),
@@ -163,7 +163,7 @@ export function createJobsApi(
         review.kind,
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
-        presentation.externalLabels,
+        presentation.externalItems,
       );
       return {
         ...status,

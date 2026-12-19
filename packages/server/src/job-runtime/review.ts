@@ -1,8 +1,22 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
-import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import {
+  type AccessItem,
+  type Allowed,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  jobGrantCeiling,
+  type JobGrantCeiling as PresentedGrant,
+  type RecordAction,
+  type ToolRole,
+} from '@retainer/shared';
+import type { Caller } from '../caller.js';
+import { currentCliRole, hasElevation } from '../db/cli.js';
+import type { Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import type { JobGrantCeiling, PlanKind } from './types.js';
+import { jobCliIdentity } from './cli-access.js';
+import { missedStart, startTimePassed } from './start-time.js';
+import type { JobGrantCeiling, JobView, PlanKind } from './types.js';
 
 export function canEditJobPlan(
   plan: { kind: PlanKind; owner_user_id: string | null },
@@ -12,89 +26,106 @@ export function canEditJobPlan(
   return plan.kind === 'shared' ? admin : userId !== null && plan.owner_user_id === userId;
 }
 
-const recordPermission = new Map([
-  ['records.get', 'Read'],
-  ['records.query', 'Search'],
-  ['records.upsert', 'Create or update'],
-  ['records.patch', 'Update'],
-  ['records.remember', 'Remember facts about'],
+const recordPermission = new Map<string, { label: string; actions: RecordAction[] }>([
+  ['records.get', { label: 'Read', actions: ['read'] }],
+  ['records.query', { label: 'Search', actions: ['search'] }],
+  ['records.upsert', { label: 'Create or update', actions: ['create', 'update'] }],
+  ['records.patch', { label: 'Update', actions: ['update'] }],
+  ['records.remember', { label: 'Remember facts about', actions: ['remember'] }],
 ]);
 
-const toolPermission = new Map([
-  [`${gmailRegistrationId}:gmail_send_email`, 'Send Gmail messages'],
+const toolPermission = new Map<string, { label: string; role: ToolRole }>([
+  [`${gmailRegistrationId}:gmail_send_email`, { label: 'Send Gmail messages', role: 'email_send' }],
   [
     `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_create_event`,
-    'Create Google Calendar events',
+    { label: 'Create Google Calendar events', role: 'calendar_book' },
   ],
   [
     `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_update_event`,
-    'Update Google Calendar events',
+    { label: 'Update Google Calendar events', role: 'calendar_move' },
   ],
   [
     `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_cancel_event`,
-    'Cancel Google Calendar events',
+    { label: 'Cancel Google Calendar events', role: 'calendar_cancel' },
   ],
 ]);
 
-/**
- * First-party tools have a label, matched by registration so another
- * extension's tool of the same name never borrows it. Any other tool keeps its
- * exact operation name for review.
- */
-const toolPermissionLabel = (registrationId: string, operation: string) =>
-  toolPermission.get(`${registrationId}:${operation}`) ?? operation;
+export function toolRole(registrationId: string, operation: string) {
+  return toolPermission.get(`${registrationId}:${operation}`)?.role ?? null;
+}
 
-/**
- * The permissions in plain words. With `sendsFrom`, each send also names its
- * account: the
- * bound account's label where it is known, or `fallback` (such as "the
- * account of the member who starts it") for a member's account that is not.
- */
+/** Project roles when reading a grant; they are derived from tool identity, never stored authority. */
+export function presentGrant(grant: JobGrantCeiling): PresentedGrant {
+  return {
+    ...jobGrantCeiling.parse(grant),
+    tools: grant.tools.map((tool) => ({
+      ...tool,
+      role: toolRole(tool.registrationId, tool.operation),
+    })),
+  };
+}
+
 export function jobAccess(
   schema: CompiledSchema,
   grant: JobGrantCeiling,
   sendsFrom?: { accounts: { registrationId: string; label: string }[]; fallback?: string },
-  /** Sender and reviewed communication content. */
-  externalLabels?: string[],
-) {
-  return [
-    ...new Set([
-      ...grant.records.map(({ operation, objectTypeId }) => {
-        const object = schema.objectsById.get(objectTypeId);
-        return `${recordPermission.get(operation) ?? operation} ${object?.state.labelPlural ?? objectTypeId}`;
-      }),
-      ...grant.tools.map(({ operation, effectClass, registrationId, connection }) => {
-        const label = toolPermissionLabel(registrationId, operation);
-        if (!sendsFrom || effectClass !== 'send') return label;
-        const account =
-          sendsFrom.accounts.find((entry) => entry.registrationId === registrationId)?.label ??
-          (connection === 'member' ? sendsFrom.fallback : undefined);
-        return account ? `${label} from ${account}` : label;
-      }),
-      ...(externalLabels ?? [
-        ...(grant.calls ? ['Call people by phone'] : []),
-        ...(grant.messages ? ['Send WhatsApp templates'] : []),
-      ]),
-      ...(grant.fence
-        ? [
-            `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). Recipients limited to family.`,
-          ]
-        : []),
-      ...(grant.fence?.calendarEntryField
-        ? [
-            `Move guestless family bookings referenced by ${schema.fieldOwners.get(grant.fence.calendarEntryField)?.fieldsById.get(grant.fence.calendarEntryField)?.label ?? 'the approved appointment field'}`,
-          ]
-        : []),
-      ...(grant.calendar
-        ? [
-            grant.fence
-              ? 'Read calendar free/busy and coverage'
-              : 'Read calendar availability and meetings',
-          ]
-        : []),
-      ...(grant.model ? ['Use a model'] : []),
-    ]),
-  ];
+  externalItems: AccessItem[] = [],
+): AccessItem[] {
+  const items: AccessItem[] = [];
+  for (const { operation, objectTypeId } of grant.records) {
+    const permission = recordPermission.get(operation);
+    if (!permission) continue;
+    const object = schema.objectsById.get(objectTypeId)?.state.labelPlural ?? objectTypeId;
+    items.push({
+      kind: 'records',
+      objectTypeId,
+      object,
+      actions: permission.actions,
+      text: `${permission.label} ${object}`,
+    });
+  }
+  for (const { operation, effectClass, registrationId, connection } of grant.tools) {
+    const permission = toolPermission.get(`${registrationId}:${operation}`);
+    const label = permission?.label ?? operation;
+    const account =
+      effectClass === 'send' && sendsFrom
+        ? (sendsFrom.accounts.find((entry) => entry.registrationId === registrationId)?.label ??
+          (connection === 'member' ? sendsFrom.fallback : undefined))
+        : undefined;
+    items.push({
+      kind: 'tool',
+      registrationId,
+      operation,
+      label,
+      role: permission?.role ?? null,
+      account: account ?? null,
+      text: account ? `${label} from ${account}` : label,
+    });
+  }
+  items.push(...externalItems);
+  if (grant.fence) {
+    const field = grant.fence.calendarEntryField;
+    const calendarEntryLabel = field
+      ? (schema.fieldOwners.get(field)?.fieldsById.get(field)?.label ??
+        'the approved appointment field')
+      : undefined;
+    items.push({
+      kind: 'fence',
+      ...grant.fence,
+      calendarEntryLabel,
+      text: `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). Recipients limited to family.${calendarEntryLabel ? ` Move guestless family bookings referenced by ${calendarEntryLabel}` : ''}`,
+    });
+  }
+  if (grant.calendar)
+    items.push({
+      kind: 'calendar_read',
+      calendars: grant.fence ? 'availability' : 'meetings',
+      text: grant.fence
+        ? 'Read calendar free/busy and coverage'
+        : 'Read calendar availability and meetings',
+    });
+  if (grant.model) items.push({ kind: 'model', text: 'Use a model' });
+  return items;
 }
 
 /**
@@ -132,4 +163,82 @@ export function jobReviewDigest(version: ReviewVersion) {
     ...(version.record_action ? { recordAction: version.record_action } : {}),
     ...(version.rules ? { rules: version.rules } : {}),
   });
+}
+
+export const allowed = (error?: AppError): Allowed =>
+  error ? { ok: false, code: error.code } : { ok: true };
+
+export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'admin') {
+  const cli = jobCliIdentity(caller);
+  if (cli) {
+    const role = await currentCliRole(tx, caller.workspaceId, cli);
+    const elevated = await hasElevation(tx, cli, scope === 'admin' ? 'admin' : 'editor');
+    return {
+      canWrite: elevated && (role === 'editor' || role === 'admin'),
+      // Just as controlMember, job-level CLI controls act on its own jobs.
+      admin: elevated && scope === 'admin' && role === 'admin',
+      userId: cli.userId,
+    };
+  }
+  const human =
+    !caller.staff &&
+    !caller.agent &&
+    caller.actor.type === 'user' &&
+    !!caller.userId &&
+    caller.person?.check.kind === 'session';
+  return {
+    canWrite: human && (caller.scopes.includes('admin') || caller.scopes.includes('write')),
+    admin: human && caller.scopes.includes('admin'),
+    userId: caller.userId ?? null,
+  };
+}
+
+export function jobRetryError(
+  job: Pick<JobView, 'state' | 'start_at' | 'runs_started' | 'expires_at'> & {
+    limits: { maxRuns: number };
+  },
+  now: Date,
+  openRun: boolean,
+) {
+  if (job.state !== 'stuck')
+    return new AppError(409, 'job_not_stuck', 'only Stuck jobs can be retried');
+  if (missedStart(job, now)) return startTimePassed();
+  if (job.expires_at <= now || (!openRun && job.runs_started >= job.limits.maxRuns))
+    return new AppError(409, 'job_run_limit', 'the job has exhausted its run limit');
+}
+
+export function jobControlError(
+  identity: { canWrite: boolean; admin: boolean; userId: string | null },
+  principal: string | null,
+) {
+  if (!identity.canWrite)
+    return forbidden('the workspace role cannot make this job control decision');
+  if (!identity.admin && principal !== identity.userId) return notFound('job');
+}
+
+type ControlledPlan = { kind: string; status: string; active_version_id: string | null };
+
+export const staleVersion = () =>
+  new AppError(409, 'stale_version', 'the plan version has changed');
+
+export function sharedVersionError(
+  plan: ControlledPlan,
+  versionId: string | null,
+  statuses: readonly string[],
+) {
+  if (
+    plan.kind !== 'shared' ||
+    !statuses.includes(plan.status) ||
+    !versionId ||
+    plan.active_version_id !== versionId
+  )
+    return staleVersion();
+}
+
+/** A plan whose jobs an admin can control: paused counts, archived and draft do not. */
+export const controllablePlans = ['active', 'paused'] as const;
+
+export function planControlError(identity: { admin: boolean }, plan: ControlledPlan) {
+  if (!identity.admin) return forbidden('the workspace role cannot make this job control decision');
+  return sharedVersionError(plan, plan.active_version_id, controllablePlans);
 }

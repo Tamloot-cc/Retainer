@@ -4,10 +4,22 @@ import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
 import type { CustomerOutcome } from './voice-agents.js';
-import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
+import {
+  type WhatsAppDeliveryStatus,
+  type WhatsAppTemplate,
+  whatsappTemplateContent,
+} from './whatsapp-templates.js';
 
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
+
+export const toolRoleSchema = z.enum([
+  'calendar_book',
+  'calendar_move',
+  'calendar_cancel',
+  'email_send',
+]);
+export type ToolRole = z.infer<typeof toolRoleSchema>;
 
 export const jobPlanKind = z.enum(['one_off', 'shared']);
 export const jobState = z.enum([
@@ -111,6 +123,19 @@ export const jobGrantCeiling = z.strictObject({
 
 /** A version's grant as an author writes it: Retainer fills in the named member's accounts. */
 const jobGrantCeilingInput = jobGrantCeiling.extend({
+  // Clients can copy a tool from capabilities or a previous plan. Its role is derived on read.
+  tools: z
+    .array(
+      jobGrantCeiling.shape.tools.element
+        .extend({
+          role: toolRoleSchema
+            .nullable()
+            .optional()
+            .describe('Derived by Retainer. Accepted when copying a tool grant and ignored.'),
+        })
+        .transform(({ role: _role, ...tool }) => tool),
+    )
+    .max(20),
   triggerMember: z
     .strictObject({
       userId: z.uuid(),
@@ -372,9 +397,100 @@ export const jobDraftCard = z.discriminatedUnion('kind', [
 export type JobPlanKind = z.infer<typeof jobPlanKind>;
 export type JobState = z.infer<typeof jobState>;
 export type JobLimits = z.infer<typeof jobLimits>;
-export type JobGrantCeiling = z.infer<typeof jobGrantCeiling>;
+export const allowedSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), code: z.string() }),
+]);
+export type Allowed = z.infer<typeof allowedSchema>;
+export const blockerSchema = z.object({ code: z.string(), text: z.string() });
+export type Blocker = z.infer<typeof blockerSchema>;
+const recordActionSchema = z.enum(['read', 'search', 'create', 'update', 'remember']);
+export type RecordAction = z.infer<typeof recordActionSchema>;
+const item = z.object({ text: z.string() });
+export const accessItemSchema = z.discriminatedUnion('kind', [
+  item.extend({
+    kind: z.literal('records'),
+    objectTypeId: z.string(),
+    object: z.string(),
+    actions: z.array(recordActionSchema),
+  }),
+  item.extend({
+    kind: z.literal('tool'),
+    registrationId: z.string(),
+    operation: z.string(),
+    label: z.string(),
+    role: toolRoleSchema.nullable(),
+    account: z.string().nullable(),
+  }),
+  item.extend({
+    kind: z.literal('call'),
+    agentId: z.string(),
+    agentName: z.string().nullable(),
+    numberId: z.string(),
+    number: z.string().nullable(),
+  }),
+  item.extend({
+    kind: z.literal('whatsapp_sender'),
+    numberId: z.string(),
+    number: z.string().nullable(),
+    agentName: z.string().nullable(),
+  }),
+  whatsappTemplateContent.extend({
+    kind: z.literal('whatsapp_template'),
+    text: z.string(),
+    templateId: z.string(),
+    name: z.string().nullable(),
+    language: z.string().nullable(),
+    body: z.string().nullable(),
+  }),
+  item.extend({
+    kind: z.literal('fence'),
+    ...jobFenceSchema.shape,
+    calendarEntryLabel: z.string().optional(),
+  }),
+  item.extend({
+    kind: z.literal('calendar_read'),
+    calendars: z.enum(['availability', 'meetings']),
+  }),
+  item.extend({ kind: z.literal('model') }),
+]);
+export type AccessItem = z.infer<typeof accessItemSchema>;
+export const jobPowerChangeSchema = z.discriminatedUnion('code', [
+  item.extend({
+    code: z.enum([
+      'records',
+      'tools',
+      'model',
+      'calendar',
+      'calls',
+      'whatsapp',
+      'acting_member',
+      'fence',
+      'record_action',
+      'action_kinds',
+      'input',
+      'stop_rule',
+      'send_gap',
+      'consent_again',
+      'start_rule',
+    ]),
+  }),
+  item.extend({
+    code: z.literal('limit'),
+    key: z.enum(['maxRuns', 'maxDays', 'maxSends', 'runSeconds']),
+    before: z.number(),
+    after: z.number(),
+  }),
+]);
+export type JobPowerChange = z.infer<typeof jobPowerChangeSchema>;
+export const jobGrantCeilingPresentation = jobGrantCeiling.extend({
+  tools: z
+    .array(jobGrantCeiling.shape.tools.element.extend({ role: toolRoleSchema.nullable() }))
+    .max(20),
+});
+export type JobGrantCeiling = z.infer<typeof jobGrantCeilingPresentation>;
 export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
-export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
+export type JobPlanVersionInput = z.input<typeof jobPlanVersionInput>;
 export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
 export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
@@ -446,12 +562,11 @@ export type JobDraftReview = JobDraftStatus & {
   }[];
   /** Live jobs of a shared plan that will continue on this version once it is approved. */
   liveJobs?: number;
-  changes?: string[];
-  publisherBlocker?: string;
+  publisherBlocker?: Blocker;
   separateDecisions?: boolean;
   reusableConsent?: boolean;
   automationRequestId?: string;
-  newPower?: string[];
+  newPower?: JobPowerChange[];
   consentRequest?: 'requested' | 'declined' | null;
   routing?: {
     kind: JobEditRouting['kind'];
@@ -533,7 +648,7 @@ export type JobPlanVersion = Omit<
   validation: { status: 'pending' | 'valid' | 'invalid'; problems?: string[] };
   permissions: string[];
   /** The permissions in plain words, with the account each send uses where it is known. */
-  access: string[];
+  access: AccessItem[];
   source?: string;
   approvalDigest: string;
   reviewDraftId?: string;
@@ -570,6 +685,7 @@ export type JobPlanDetail = JobPlan & {
   triggers: JobTrigger[];
   /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */
   canEdit?: boolean;
+  actions: { retry: Allowed; stop: Allowed };
 };
 
 export type JobStartReceipt = { jobId: string; receiptId: string };
@@ -619,7 +735,7 @@ export type PreparedJob = {
   member: { id: string; name: string };
   accounts: { label: string; provider: string }[];
   permissions: string[];
-  access: string[];
+  access: AccessItem[];
   limits: JobLimits;
   input: JobJson;
   startAt?: JobStartAt;
@@ -634,6 +750,7 @@ export type JobView = {
   goal: string;
   focus: { id: string; label: string | null } | null;
   state: JobState;
+  actions: { retry: Allowed };
   /** Why a job is Stuck or Stopped, in the server's words. */
   stateReason: string | null;
   startedBy: Actor;
@@ -649,7 +766,7 @@ export type JobView = {
 
 export type JobDetail = JobView & {
   completionCriteria: string;
-  access: string[];
+  access: AccessItem[];
   expiresAt: string;
   question: JobQuestion | null;
   notes: JobJson;
@@ -710,11 +827,22 @@ export type JobRunEnding =
   | { kind: 'ask'; question: string; next: { at: string; reason: string } | null }
   | { kind: 'finish'; outcome: string };
 
+export type JobActionDetail = { text: string } & (
+  | { kind: 'calendar_book'; start: string | null; end: string | null; title: string | null }
+  | { kind: 'calendar_move'; from: string | null; to: string | null; title: string | null }
+  | { kind: 'calendar_cancel'; start: string | null; title: string | null }
+  | { kind: 'email_send'; to: string[]; subject: string | null }
+  | { kind: 'whatsapp'; to: string | null; template: string | null }
+  | { kind: 'call'; to: string | null }
+);
+
 export type JobActionView = {
   id: string;
   /** The run that first asked for the action. */
   runId: string;
   operation: string;
+  tool?: { registrationId: string; role: ToolRole | null };
+  detail?: JobActionDetail;
   effectClass: 'read' | 'write' | 'send';
   status: 'pending' | 'done' | 'failed' | 'unknown';
   createdAt: string;

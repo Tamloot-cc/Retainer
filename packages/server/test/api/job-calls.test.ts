@@ -2099,7 +2099,7 @@ it('sends one template for concurrent calls, then tracks late failure on its eve
   const person = await world.person('Dana', dana);
   const j = await job(world, person, { ...world.options, rules: { sendGapHours: 24 } });
   expect(j.checked.artifact, JSON.stringify(j.checked)).toBeDefined();
-  expect(j.approval.access).toEqual(
+  expect(j.approval.access.map(({ text }) => text)).toEqual(
     expect.arrayContaining([
       expect.stringContaining(clinic),
       expect.stringContaining('https://clinic.example/visit/{{2}}'),
@@ -2251,6 +2251,32 @@ it('refuses a changed number on an authorized resend and keeps the original Unkn
   expect(world.send).toHaveBeenCalledTimes(1);
   const [row] = await db.owner`select send_count from jobs where id=${j.jobId}`;
   expect(row?.send_count).toBe(1);
+});
+
+it('keeps the recipient binding independent of template display metadata on a resend', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person, world.options);
+  world.send.mockRejectedValueOnce(new Error('lost provider response'));
+  const original = await world.message(j.lease, person);
+  await wait(world, j.lease);
+  const [action] =
+    await db.owner`update job_actions set resolved_input=resolved_input-'templateName'
+    where id=${original.actionId} returning request_hash`;
+  const replacement = await world.jobs.authorizeActionRetry(
+    world.owner,
+    j.jobId,
+    original.actionId,
+    { acknowledgeUnknown: true, expectedRequestHash: action?.request_hash },
+    'same-recipient',
+  );
+  const claim = required(await world.engine.claim(world.workspaceId, j.jobId));
+  expect(await world.broker.dispatchRetry(claim.lease, replacement.id)).toMatchObject({
+    status: 'done',
+  });
+  expect(world.send).toHaveBeenCalledTimes(2);
+  const [sent] = await db.owner`select resolved_input from job_actions where id=${replacement.id}`;
+  expect(sent?.resolved_input).toMatchObject({ templateName: booking.name });
 });
 
 it('does not grant another workspace’s registration, even when both use the same Twilio account', async () => {

@@ -1,6 +1,9 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import type {
+  AccessItem,
   Actor,
+  Allowed,
+  JobActionDetail,
   JobActionView,
   JobDetail,
   JobEnding,
@@ -26,9 +29,21 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { jobExternalLabels } from '../job-runtime/calls.js';
+import { checkLiveAuthority } from '../job-runtime/authority.js';
+import { jobExternalAccess } from '../job-runtime/calls.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
-import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
+import {
+  allowed,
+  canEditJobPlan,
+  jobAccess,
+  jobControlError,
+  jobControlRole,
+  jobRetryError,
+  jobReviewDigest,
+  planControlError,
+  presentGrant,
+  toolRole,
+} from '../job-runtime/review.js';
 import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
 import {
   type JobAccountBinding,
@@ -71,7 +86,7 @@ export type JobVersionProjection = {
   goal: string;
   completion_criteria: string;
   input_schema: JobPlanVersion['inputSchema'];
-  grant_ceiling: JobPlanVersion['grantCeiling'];
+  grant_ceiling: JobGrantCeiling;
   limits: JobLimits;
   intent_steps: JobPlanVersion['intentSteps'];
   record_action: JobRecordActionConfig | null;
@@ -91,7 +106,7 @@ export type JobVersionProjection = {
   created_at: Date;
   created_by: Actor;
 };
-type JobRow = {
+export type JobRow = {
   id: string;
   plan_id: string;
   version_id: string;
@@ -119,6 +134,9 @@ type JobRow = {
   runs_started: number;
   send_count: number;
   principal: string | null;
+  authority: JobAuthority;
+  open_run: boolean;
+  checked_at: Date;
   stamp: string;
 };
 type QuestionRow = {
@@ -195,17 +213,17 @@ export async function jobAccountLabels(
 /** The Access list, with the sender of a member's account that no binding names yet. */
 function versionAccess(
   schema: CompiledSchema,
-  grant: JobPlanVersion['grantCeiling'],
+  grant: JobGrantCeiling,
   kind: JobPlan['kind'],
   accounts: JobAccountLabel[],
-  externalLabels: string[] | undefined,
+  externalItems: AccessItem[] | undefined,
 ) {
   const fallback = grant.triggerMember
     ? undefined
     : kind === 'one_off'
       ? 'the owner’s account'
       : 'the account of the member who starts it';
-  return jobAccess(schema, grant, { accounts, fallback }, externalLabels);
+  return jobAccess(schema, grant, { accounts, fallback }, externalItems);
 }
 
 function presentPlan(row: PlanRow): JobPlan {
@@ -227,7 +245,7 @@ export function presentJobVersion(
   kind: JobPlan['kind'],
   caller: Caller,
   schema: CompiledSchema,
-  externalLabels?: string[],
+  externalItems?: AccessItem[],
 ): JobPlanVersion {
   const digest = jobReviewDigest(row);
   const triggerMember = row.grant_ceiling.triggerMember;
@@ -252,14 +270,16 @@ export function presentJobVersion(
     goal: row.goal,
     completionCriteria: row.completion_criteria,
     inputSchema: row.input_schema,
-    grantCeiling: row.grant_ceiling,
+    grantCeiling: presentGrant(row.grant_ceiling),
     limits: row.limits,
     intentSteps: row.intent_steps,
     ...(row.record_action ? { recordAction: row.record_action } : {}),
     ...(row.rules ? { rules: row.rules } : {}),
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
-    permissions: jobAccess(schema, row.grant_ceiling, undefined, externalLabels),
-    access: versionAccess(schema, row.grant_ceiling, kind, row.accounts, externalLabels),
+    permissions: jobAccess(schema, row.grant_ceiling, undefined, externalItems).map(
+      ({ text }) => text,
+    ),
+    access: versionAccess(schema, row.grant_ceiling, kind, row.accounts, externalItems),
     ...(row.source ? { source: row.source } : {}),
     ...(row.draft_id && { reviewDraftId: row.draft_id }),
     approvalDigest: digest,
@@ -287,7 +307,47 @@ export function presentJobVersion(
   };
 }
 
-function presentJob(row: JobRow): JobView {
+/** An action this item never offers, or whose job is no longer there to check. */
+export const notAvailable = { ok: false as const, code: 'not_available' };
+
+/** Whether the caller can retry each job, by job ID. */
+export async function retryActions(tx: Tx, caller: Caller, rows: readonly JobRow[]) {
+  if (!rows.length) return new Map<string, Allowed>();
+  const identity = await jobControlRole(tx, caller, 'write');
+  // Jobs of a plan mostly share their authority, so each distinct one is checked once.
+  const authorities = new Map<string, Promise<Allowed>>();
+  const authorityFor = (row: JobRow) => {
+    const key = JSON.stringify([row.plan_id, row.version_id, row.authority]);
+    const found =
+      authorities.get(key) ??
+      checkLiveAuthority(tx, caller.workspaceId, row).then(
+        () => allowed(),
+        (error: unknown) => {
+          if (!(error instanceof AppError)) throw error;
+          return allowed(error);
+        },
+      );
+    authorities.set(key, found);
+    return found;
+  };
+  return new Map(
+    await Promise.all(
+      rows.map(async (row) => {
+        const error =
+          jobControlError(identity, row.principal) ??
+          jobRetryError(row, row.checked_at, row.open_run);
+        return [row.id, error ? allowed(error) : await authorityFor(row)] as const;
+      }),
+    ),
+  );
+}
+
+export function planActions(...args: Parameters<typeof planControlError>) {
+  const decision = allowed(planControlError(...args));
+  return { retry: decision, stop: decision };
+}
+
+function presentJob(row: JobRow, actions: ReadonlyMap<string, Allowed>): JobView {
   return {
     id: row.id,
     planId: row.plan_id,
@@ -297,6 +357,7 @@ function presentJob(row: JobRow): JobView {
     goal: row.goal,
     focus: ref(row.focus_record_id, row.label),
     state: row.state,
+    actions: { retry: actions.get(row.id) ?? notAvailable },
     stateReason: row.state_reason,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
@@ -352,7 +413,7 @@ export function jobRows(tx: Tx, caller: Caller) {
       j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
       j.start_at,j.start_zone,j.missed_start_acknowledged_at,${jobStartStatus(tx)} as start_status,
-      j.authority->>'principalUserId' as principal
+      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at,exists (select 1 from job_runs run where run.job_id=j.id and run.state in ('leased','retry_due')) as open_run
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
     where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)}`;
@@ -476,6 +537,86 @@ export async function readJobTriggers(
   }));
 }
 
+function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+function string(value: unknown) {
+  return typeof value === 'string' ? value : null;
+}
+export function actionPresentation(row: {
+  kind: string;
+  operation: string;
+  registration_id: string | null;
+  request: unknown;
+  status: JobActionView['status'];
+  resolved_input: unknown;
+  result: unknown;
+  call_to: string | null;
+  template: string | null;
+}): Pick<JobActionView, 'tool' | 'detail'> {
+  const input = object(row.resolved_input);
+  const request = object(row.request);
+  const prior = row.status === 'done' ? object(request.calendarBefore) : {};
+  const result = object(row.result);
+  const role = row.registration_id ? toolRole(row.registration_id, row.operation) : null;
+  const tool =
+    row.kind === 'tool' && row.registration_id
+      ? { registrationId: row.registration_id, role }
+      : undefined;
+  let detail: JobActionDetail | undefined;
+  switch (role) {
+    case 'calendar_book':
+      detail = {
+        kind: role,
+        text: 'Book a calendar entry',
+        start: string(result.start ?? input.start),
+        end: string(result.end ?? input.end),
+        title: string(result.title ?? input.title),
+      };
+      break;
+    case 'calendar_move':
+      detail = {
+        kind: role,
+        text: 'Update a calendar entry',
+        from: string(result.from ?? prior.start),
+        to: string(result.to ?? input.start),
+        title: string(result.title ?? input.title ?? prior.title),
+      };
+      break;
+    case 'calendar_cancel':
+      detail = {
+        kind: role,
+        text: 'Cancel a calendar entry',
+        start: string(result.start ?? prior.start),
+        title: string(result.title ?? prior.title),
+      };
+      break;
+    case 'email_send':
+      detail = {
+        kind: role,
+        text: 'Send an email',
+        to: Array.isArray(input.to)
+          ? input.to.filter((value): value is string => typeof value === 'string')
+          : [],
+        subject: string(input.subject),
+      };
+      break;
+  }
+  if (row.kind === 'whatsapp')
+    detail = {
+      kind: 'whatsapp',
+      text: 'Send a WhatsApp template',
+      to: string(input.to),
+      template:
+        string(input.templateName) ?? row.template ?? string(object(request.input).template),
+    };
+  if (row.kind === 'call')
+    detail = { kind: 'call', text: 'Call a person', to: row.call_to ?? string(input.number) };
+  return { ...(tool && { tool }), ...(detail && { detail }) };
+}
+
 export class JobReads {
   constructor(private readonly sql: Sql) {}
 
@@ -561,10 +702,10 @@ export class JobReads {
             or d.member_id=${consentingViewer} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
       // Versions mostly share their grants, so each distinct one is labeled once.
-      const labels = new Map<string, Promise<string[]>>();
+      const labels = new Map<string, Promise<AccessItem[]>>();
       const labelsFor = (grant: JobGrantCeiling) => {
         const key = JSON.stringify([grant.calls, grant.messages]);
-        const found = labels.get(key) ?? jobExternalLabels(tx, caller.workspaceId, grant);
+        const found = labels.get(key) ?? jobExternalAccess(tx, caller.workspaceId, grant);
         labels.set(key, found);
         return found;
       };
@@ -581,6 +722,7 @@ export class JobReads {
         ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), true),
+        actions: planActions(await jobControlRole(tx, caller, 'admin'), plan),
         versions: await Promise.all(
           versions.map(async (version) =>
             presentJobVersion(
@@ -612,7 +754,8 @@ export class JobReads {
         and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
-      return { ...result, items: result.items.map(presentJob) };
+      const retries = await retryActions(tx, caller, result.items);
+      return { ...result, items: result.items.map((row) => presentJob(row, retries)) };
     });
   }
 
@@ -636,13 +779,13 @@ export class JobReads {
       const { authority } = row;
       const accounts = await jobAccountLabels(tx, caller.workspaceId, authority.accounts ?? []);
       return {
-        ...presentJob(job),
+        ...presentJob(job, await retryActions(tx, caller, [job])),
         completionCriteria: job.completion_criteria,
         access: jobAccess(
           schema,
           authority,
           { accounts },
-          await jobExternalLabels(tx, caller.workspaceId, authority),
+          await jobExternalAccess(tx, caller.workspaceId, authority),
         ),
         expiresAt: job.expires_at.toISOString(),
         question: question ? presentQuestion(question) : null,
@@ -727,6 +870,13 @@ export class JobReads {
           id: string;
           first_run_id: string;
           operation: string;
+          kind: string;
+          registration_id: string | null;
+          request: unknown;
+          resolved_input: unknown;
+          result: unknown;
+          call_to: string | null;
+          template: string | null;
           effect_class: JobActionView['effectClass'];
           status: JobActionView['status'];
           created_at: Date;
@@ -738,6 +888,8 @@ export class JobReads {
           stamp: string;
         }[]
       >`select a.id,a.first_run_id,a.operation,a.effect_class,a.status,a.created_at,a.finished_at,a.error_code,a.created_at::text as stamp,
+        a.kind,a.account_binding->>'registrationId' as registration_id,a.request,a.resolved_input,a.result,c.caller_number as call_to,
+        (select content->>'name' from whatsapp_templates t where t.workspace_id=a.workspace_id and t.id::text=a.request#>>'{input,template}') as template,
         case when ${canRetry} and a.status='unknown' and a.effect_class='send' and not exists (
           select 1 from job_actions retry where retry.workspace_id=a.workspace_id and retry.retry_of=a.id
             and not (retry.status='failed' and retry.dispatch_state='reserved'
@@ -758,6 +910,7 @@ export class JobReads {
             id: row.id,
             runId: row.first_run_id,
             operation: row.operation,
+            ...actionPresentation(row),
             effectClass: row.effect_class,
             status: row.status,
             createdAt: row.created_at.toISOString(),
