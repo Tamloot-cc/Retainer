@@ -45,7 +45,7 @@ export function registerAutomationTools(
     'get_automation_status',
     {
       description:
-        'Read the current state and next decision of a saved setup. Any authorized client for the same member can resume it. Use list_automations with filter setups if you do not know the request ID.',
+        'Read the current state and next decision of a saved setup. Once a Job edit that adds no new power passes its checks, your first status read with write access also publishes it. Any authorized client for the same member can resume it. Use list_automations with filter setups if you do not know the request ID.',
       inputSchema: automationStatusInput,
       annotations: {
         readOnlyHint: false,
@@ -78,7 +78,7 @@ export function registerAutomationTools(
     'request_automation_change',
     {
       description:
-        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Reversible changes apply directly. Permanent deletion and discarding held work require a person’s decision.',
+        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Reversible changes apply directly. Stopping a single job also applies at once and cannot be undone, so confirm it with the person first. Permanent deletion and discarding held work require a person’s decision.',
       inputSchema: automationChangeInput,
       annotations: prepare,
     },

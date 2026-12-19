@@ -4,14 +4,75 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## 3.0.0
+## 4.0.0
 
 ### Breaking changes
 
 - **Extension AI access.** The workspace-wide setting and its API and SDK
-  methods are removed. Installed extensions can use their declared AI
+  methods (`extensionAiConsent` and `setExtensionAiConsent`) are removed, as
+  are `aiConsent` on an extension install and `AiConsentRequired` in
+  `@retainer/extension`. Installed extensions can use their declared AI
   capabilities. An upgrade adding model or agent access waits for an admin
   to apply it.
+- **Some automation changes no longer wait for a decision.** Pausing,
+  resuming and other reversible changes apply as soon as they are requested.
+  Stopping a single job also applies at once and cannot be undone, so confirm
+  with the person before you request it. Stopping a plan with live jobs still
+  waits for a decision.
+- **Reading a setup's status can publish it.** When an edit adds no new power
+  and passes its checks, its author's next status read with write access
+  publishes it. This applies to `get_automation_status`,
+  `retainer automation status` and
+  `GET /v1/automations/requests/:id/status`. Monitor with a read-only
+  connection if an edit should not go live yet.
+
+### Before you upgrade
+
+- **Self-hosted extensions.** 4.0.0 runs only extension releases that accept
+  the 4.0 server line. Deploy the new extension bundles and upgrade every
+  installation, including disabled ones, before you switch the server. An
+  installation left on an older release stops running its work. See
+  [extension compatibility](docs/extensions-execution.md).
+- **Voice edits waiting for publication.** Publishing an edit prepared before
+  the upgrade can return `voice_uses_changed`. Read the agent again with
+  `voiceAgent(id)`, review where it is used, and pass its
+  `review.impactDigest` as `reviewImpact`.
+
+### Added
+
+- **Phone people for any purpose.** A Job can give each call its own opening
+  and up to 24,000 characters of instructions, so one voice agent can place
+  every kind of call.
+- **Lighter automation changes.** Edits that add no new power apply without a
+  decision. When a receipt offers undo, use `retainer automation undo`,
+  `undoAutomationChange` in the SDK or `undo_automation_change` over MCP.
+  New power still waits for one decision. Requests can carry a short note.
+- **Redesigned Automations.** The list, each automation, its runs, versions
+  and decisions have new screens. People can take back answers and notes a
+  job has not read, decline drafts and restore earlier versions.
+- **Family-scoped Jobs.** A plan can limit a job and its agent to one family
+  and their records. Plans can also be larger.
+- **Voice booking.** Voice agents can book visits without guests and send a
+  WhatsApp confirmation to people who opted in.
+
+### Changed
+
+- **Every event from an imported calendar becomes a calendar entry**,
+  including private ones and ones without guests. Calendars set to block
+  booking still show busy time only.
+- The Clinic and Real Estate templates use objects of their own domains.
+- Workspace navigation, Home review and the records toolbar are simpler.
+
+### Fixed
+
+- A refused Job plan names the fields at fault, and the Jobs guide lists the
+  input schema keywords that work.
+- The voice guide no longer tells agents to reveal a call's purpose in the
+  greeting.
+
+## 3.0.0
+
+### Breaking changes
 
 - **Jobs replaces Routines.** Use Jobs for new plans, schedules, and ongoing
   work. Upgrading deletes Routine definitions, schedules, enrollments, run
