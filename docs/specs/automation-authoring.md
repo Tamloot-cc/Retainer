@@ -96,13 +96,13 @@ enforces a limit. Never treat an answered call as evidence of a booking.
 
 | Request | Representation and decision |
 | --- | --- |
-| Do something now or once at a specific time | Private one-off and signed Start or Schedule confirmation. Rescheduling requires a fresh review. |
-| Let the team run this from a record or selection | Shared plan, optional record action and exact single or bulk Start review |
+| Do something now or once at a specific time | Private one-off. The checker can start or schedule it directly within limits on the author’s own account when it has no send or call grant. Other one-offs require Start or Schedule confirmation. Rescheduling requires a fresh candidate. |
+| Let the team run this from a record or selection | Shared plan, optional record action and exact single or bulk Start within limits |
 | Every morning, on a change, or after an event | Shared plan and its schedule, sweep, record or event rules. Distinguish starting work from waking a live job. |
 | Place a call as part of any eligible Job | Published Voice and permitted number in the Job grant. Reuse or prepare a Voice first. |
 | Answer by phone, web or an existing supported text channel | Published Voice with the applicable line or channel. Show all uses before changing it. |
 | Answer a telephone line and follow up | Answering Voice plus one dedicated shared plan per participating line, linked by the inbound rule |
-| Make this reusable or schedule it again | Owner reviews a fresh candidate. Generalize private details before sharing. Never reuse consent, history or a previous Start. |
+| Make this reusable or schedule it again | Prepare a fresh candidate and apply the journey’s decision rules. Generalize private details before sharing. Never reuse consent, history or a previous Start. |
 
 Keep the eligibility, timing, retry, delivery and booking rules of
 [Automations §§4–7](automations.md#4-creating-reviewing-and-reusing-work).

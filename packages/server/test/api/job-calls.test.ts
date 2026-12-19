@@ -2421,6 +2421,65 @@ function automationControls(world: World) {
   );
 }
 
+it('keeps Start review for a one-off that can call', async () => {
+  const world = await clinicWorkspace();
+  const automations = automationControls(world);
+  const focusRecordId = await world.person('Dana', dana);
+  const voice = await automations.detail(world.owner, 'rest', {
+    target: { kind: 'voice_agent', id: world.agentId },
+  });
+  const definition: JobPlanVersionInput = {
+    name: 'Call once',
+    goal: 'Book a visit',
+    completionCriteria: 'The visit is booked',
+    source: `export async function main(): Promise<JobReport> {
+      return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+    }`,
+    inputSchema: { type: 'object', additionalProperties: false },
+    grantCeiling: {
+      records: [{ objectTypeId: world.personObject, operation: 'records.get' }],
+      model: false,
+      calls: {
+        agentId: world.agentId,
+        numberId: world.numberId,
+        voiceVersionId: required(voice.voice?.versionId),
+      },
+      tools: [],
+    },
+    limits: { maxRuns: 20, maxDays: 5, maxSends: 5, runSeconds: 60 },
+    intentSteps: { call: { scope: 'job', operation: JOB_CALL_OPERATION } },
+  };
+  const prepared = await automations.prepare(world.owner, 'rest', {
+    intent: 'create',
+    idempotencyKey: randomUUID(),
+    candidate: { kind: 'one_off', version: definition, input: {}, focusRecordId },
+  });
+  const candidate = required(await world.jobs.claimValidation(world.workspaceId));
+  const sdk = await jobSdkDescription(
+    world.sql,
+    world.workspaceId,
+    candidate,
+    new ExtensionCatalog().runtime,
+    { model: false, agent: false },
+  );
+  const checked = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(20_000));
+  expect(checked.problems).toEqual([]);
+  await world.jobs.recordValidation(world.workspaceId, candidate.plan_id, candidate.id, {
+    status: 'valid',
+    sourceDigest: candidate.source_digest,
+    sdkVersion: candidate.sdk_version,
+    artifact: required(checked.artifact),
+  });
+  const status = await automations.status(world.owner, 'rest', prepared.requestId);
+  expect(status).toMatchObject({
+    needsDecision: { path: prepared.statusPath },
+    steps: [{ state: 'needs_start' }],
+    decisions: [{ kind: 'start' }],
+  });
+  expect(status.applied).toBeUndefined();
+  expect(await db.owner`select id from jobs where plan_id=${candidate.plan_id}`).toEqual([]);
+});
+
 async function changeFollowUp(world: World, action: 'pause' | 'resume' | 'remove_follow_up') {
   const automations = automationControls(world);
   const target = { kind: 'voice_agent', id: world.agentId } as const;

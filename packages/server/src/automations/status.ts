@@ -23,6 +23,7 @@ import {
 import { readJobPreview } from '../jobs/previews.js';
 import { setupMatches, setupSources } from '../reads/automations.js';
 import { member } from '../reads/jobs.js';
+import { getSchema } from '../schema/compiled.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { SavedControl } from './controls.js';
 
@@ -377,9 +378,23 @@ export async function requestStatus(
             : 'Fix the Job validation issues.',
         );
       } else if (draft.start_request_id) {
-        state = 'needs_start';
-        requireStep('The owner must review the exact Start.');
-        decide('start', 'owner', review.reviewPath);
+        const [focus] = draft.focus_record_id
+          ? await tx<{ object_type_id: string }[]>`select object_type_id from records
+            where workspace_id=${workspaceId} and id=${draft.focus_record_id}
+              and deleted_at is null and merged_into_id is null and private_to_user is null`
+          : [];
+        if (
+          draft.focus_record_id &&
+          (!focus ||
+            !(await getSchema(tx, workspaceId)).visibleObjectIds.includes(focus.object_type_id))
+        ) {
+          state = 'unavailable';
+          requireStep('The focus record is unavailable. Prepare a fresh one-off.');
+        } else {
+          state = 'needs_start';
+          requireStep('The owner must review the exact Start.');
+          decide('start', 'owner', review.reviewPath);
+        }
       } else {
         const [candidate] =
           version.named && !version.consented_by
@@ -522,7 +537,9 @@ export async function requestStatus(
         : publication ||
             steps.some(
               (step) =>
-                step.state === 'waiting_for_review' || step.state === 'waiting_for_publication',
+                step.state === 'waiting_for_review' ||
+                step.state === 'waiting_for_publication' ||
+                (!!draft?.start_request_id && step.state === 'needs_start'),
             )
           ? {
               needsDecision: {

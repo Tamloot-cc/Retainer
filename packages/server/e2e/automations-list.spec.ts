@@ -92,7 +92,14 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     data: {
       intent: 'create',
       idempotencyKey: randomUUID(),
-      candidate: { kind: 'shared', version: { ...version, name: 'Referral intake' } },
+      candidate: {
+        kind: 'shared',
+        version: {
+          ...version,
+          name: 'Referral intake',
+          grantCeiling: { ...version.grantCeiling, model: true },
+        },
+      },
     },
   });
   expect(referral.ok(), await referral.text()).toBe(true);
@@ -230,7 +237,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const group = (name: string) =>
     needs.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
   await page.goto(`${app}/automations`);
-  await expect(page.getByRole('heading', { name: /Needs attention\s*3/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
   await expect(list.getByRole('link', { name: 'Review changes' })).toHaveCount(0);
   const reception = list.getByRole('listitem').filter({
@@ -262,9 +269,13 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   );
   await captureState(page, 'list-attention');
   await page.goto(`${accounts.url}${setup.statusPath}`);
-  await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Automation change applied' })).toContainText(
+    'Applied',
+  );
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await captureState(page, 'one-off-auto-start');
   await page.goto(`${app}/automations?filter=setups`);
-  await expect(page.getByRole('heading', { name: /Needs attention\s*3/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
 
   await status.click();
@@ -302,7 +313,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(more).toBeVisible();
   await more.click();
   await expect(more).toHaveCount(0);
-  await expect(list.locator(':scope > li')).toHaveCount(3);
+  await expect(list.locator(':scope > li')).toHaveCount(4);
   await page.getByRole('searchbox', { name: 'Search automations' }).fill('Patient follow-up');
   await expect(nested).toBeVisible();
   await expect(reminder).toHaveCount(0);
@@ -621,10 +632,11 @@ async function checkHebrew(context: BrowserContext, app: string) {
   const title = page.getByRole('heading', { name: 'אוטומציות' });
   await expect(title).toBeVisible();
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /דורש טיפול\s*3/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /דורש טיפול\s*2/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
   await captureState(page, 'list-active-hebrew');
   await expect(page.getByText('הטיוטה בבדיקה')).toHaveCount(0);
-  await expect(page.getByText('סקירת התחלה', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('סקירת התחלה', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Review next week’s appointments/ })).toBeVisible();
   await captureState(page, 'list-attention-hebrew');
 }

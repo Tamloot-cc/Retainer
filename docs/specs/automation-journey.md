@@ -1,6 +1,7 @@
 # A lighter automation journey
 
-**Status** · Proposed, 2026-12-18. Changes
+**Status** · PR 1 server rules implemented, 2026-12-19. Remaining journey
+changes proposed. Changes
 [Simpler automation publishing](automation-publishing.md) and
 [Authoring and managing Automations](automation-authoring.md). Where they
 differ, this spec wins. The journey map it starts from is on the
@@ -29,8 +30,9 @@ Move safety from **approve before** to **limits, undo and watching after**:
    on the empty list. Each opens a new chat for the new automation.
 2. **Build in chat.** The agent asks only what changes the outcome,
    prepares the plan, and runs a dry run on its own (see Dry run below).
-3. **Turn on.** The chat ends in a decision card with one button. Start
-   rules shown on the card turn on with it. There is no separate trigger step.
+3. **Turn on.** A new plan that only reads or updates CRM records with the
+   author’s existing access applies after validation. Other new plans show a
+   decision card with one button. Start rules turn on with the plan.
 4. **Live.** The plan page opens. Its chat panel is the same conversation,
    so later edits continue where the build left off.
 
@@ -67,26 +69,38 @@ already compares consent scope ([When to ask for consent
 again](automation-publishing.md#when-to-ask-for-consent-again)). A change
 with no new power is applied at once:
 
-- Wording, instructions, the goal, bug fixes and when it runs, within
-  the same tools, audience and purpose.
-- Lower limits or a narrower audience.
+- Wording, instructions, the goal, program, bug fixes and when it runs,
+  within the same executable authority and start scope.
+- Lower limits or a narrower audience. Removing input fields, tightening
+  input bounds and stopping on more conditions also apply directly. Adding
+  a family fence or removing its calendar-entry permission is narrowing.
+  Changes to the family relations themselves can change related-record
+  access and require review unless the set is unchanged.
 - Pause and resume. Stop one job. Turn a start rule off, or turn one back
   on that was on in an earlier live version.
 - Archive. An archived automation can be restored with its last version and
   the start rules that were on.
 - Start jobs for records, one or many, within the plan's limits.
 - Restore an earlier version whose scope is no wider than the live one's.
+- Turn on a new shared plan confined to reading and patching CRM records
+  with the author's access. Pause undoes this.
+- Start a private one-off within its limits when its grant has no sends,
+  calls or workspace extension accounts. Stop undoes this, including for
+  a scheduled one-off.
 
 The result says **Applied**, names what changed and gives the undo: a
 click in the web app, or one call for an agent. Undo restores the version
-before the change. It can't unsend messages or reverse effects already made.
+before an edit, pauses a directly applied new plan, or stops a directly
+started one-off. It can't unsend messages or reverse effects already made.
 
 ## New power: one click from the person
 
 A change needs the person's click when it:
 
-- turns on a **new** automation;
-- adds a tool, an action kind or a channel;
+- turns on a **new** automation with external tools, AI, calendar or
+  other authority beyond reading and patching CRM records;
+- adds a tool, an action kind or a channel, or changes a pinned outbound
+  Voice version;
 - uses a different account or acting member;
 - reaches a broader audience, or turns on a start rule that contacts
   people automatically that no earlier live version had;
@@ -117,7 +131,13 @@ already sends for each action.
 
 ## Dry run
 
-Validation always runs on its own. Before showing a decision card, the
+Validation runs asynchronously and applies an eligible saved request in
+the same transaction as its successful check. The checker rechecks the
+author’s current workspace role, originating OAuth or CLI connection,
+account availability and live version. The original turn or elevation can
+end after preparing the request. A
+new edit based on a version that has since changed cannot go live. No
+status read is needed to apply the change. Before showing a decision card, the
 agent runs a dry run on a few eligible records and the card shows the
 result ("Tried on 3 patients: would send 3 emails, 1 calendar invite").
 If nothing is eligible, the card says so. A failed dry run is shown on the
@@ -136,13 +156,17 @@ in Details. It is no longer a step.
 
 `prepare_automation` and `request_automation_change` return one of
 `applied`, `needsDecision` or `waitingFor` (a named person) with the plain
-summary. Agents relay it in a sentence instead of sending the person to a
-page. The plan page shows recent direct changes at the top: "Changed by
+summary once checked. A Job can first return `checking`; it applies on
+its own if eligible. Read status for the result and Undo. Agents relay it
+in a sentence instead of sending the person to a page. The plan page shows recent direct changes at the top: "Changed by
 Claude Code for Ariel, 2 min ago · Undo".
 
 ## What stays strict
 
-- **Another person's account.** Only its owner allows it.
+- **Another person's account.** Only its owner allows first or wider
+  access. Later edits can reuse an unwithdrawn approval if both the original grant and current live scope
+  cover the new access, limits and exact start rules. Goal, completion
+  criteria and program text do not affect the grant.
 - **Limits and auto-pause.** Sending and spending limits, and the pause
   after five failed runs, are what make the rest safe. A limit can be
   lowered freely and raised only with a click.
@@ -177,8 +201,9 @@ Claude Code for Ariel, 2 min ago · Undo".
   publish it", and "No agent can confirm its own pending review", for
   changes with no new power.
 
-We have no users, so there is no migration: open drafts and setup requests
-from before the change are discarded.
+We have no users, so there is no data backfill. Open drafts and setup
+requests from before the change can be discarded. The draft stores a
+non-secret reference to the admitting credential for the checker.
 
 ## Acceptance checks
 
@@ -196,8 +221,13 @@ from before the change are discarded.
 - Five small edits that together widen the audience need a click on the
   one that crosses the line. The comparison is with the live scope, not
   the previous edit.
-- Using another person's account always waits for them, from every client.
-  When they allow, the change goes live without the publisher.
+- First or wider use of another person’s account waits for them, from every
+  client. When they allow, the change goes live without the publisher. An
+  editor’s later wording or program change uses the same consent and applies
+  with Undo.
+- A new record-only plan goes live after validation without reading status. An
+  owned one-off without sends or calls starts after validation. Undo pauses
+  the plan or stops the one-off.
 - A CLI unattended window decides a new-power change, and the person gets
   the email.
 - A Viewer's agent gets a refusal for every change, from every client.

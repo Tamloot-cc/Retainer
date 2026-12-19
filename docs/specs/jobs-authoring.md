@@ -104,8 +104,11 @@ Reuse the background Jobs validator. Report `pending`, `valid`, or `invalid`
 for the exact candidate and include bounded diagnostics on failure. Show a
 distinct review state when a draft is superseded, withdrawn, approved, or
 started. An agent can present a pending review with that status. It can say
-the plan is ready only after validation passes. Automatic validation may
-compile the plan. A dry run is a separate request against the exact version
+the plan is ready only after validation passes. Automatic validation compiles the plan. For requests prepared through the
+[automation journey](automation-journey.md), it also applies eligible
+changes and starts eligible private one-offs in the same transaction.
+The saved draft identifies the OAuth client or CLI login that admitted it
+so the checker can recheck that connection before applying. A dry run is a separate request against the exact version
 and sample, using the existing sandbox preview with its effect reporting and
 limits. Keep reports private to their requesting member and recheck version
 access when polling.
@@ -117,8 +120,8 @@ acting member and account where applicable.
 For a one-off, show the focus, starting inputs and timing. A scheduled
 review shows the reviewed zone, the scheduled date and the exact closing
 time of the one-hour first-run window. Calls and sends can occur later.
-Use the existing
-browser-only Start preparation and proof with the stored request ID. The
+When a Start decision is required, use the existing browser-only Start
+preparation and proof with the stored request ID. The
 server rechecks the reviewed version, input, focus, timing, account binding and
 browser credential at confirmation. Record the resulting job ID against the
 exact draft in the Start transaction. Any current authorized browser session
@@ -126,7 +129,7 @@ of the owner can see that the draft started and open the job. Receipt replay
 still requires the browser credential that approved Start.
 
 Stop cancels a scheduled job. After cancellation or a missed start,
-**Schedule again** opens Chat for a fresh one-off review. Keep the earlier
+**Schedule again** opens Chat for a fresh one-off candidate. Keep the earlier
 job and its history. See [Schedule once](automations.md#5-once-at-a-particular-time).
 
 For a shared plan, show the version being edited, existing triggers, and

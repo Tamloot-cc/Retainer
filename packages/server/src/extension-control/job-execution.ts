@@ -65,8 +65,8 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     rules: jobRules,
   });
   const sources = new JobSources(sql);
-  const plans = new Jobs(sql);
   const catalog = parseExtensionCatalog(config.RETAINER_EXTENSION_CATALOG).runtime;
+  const plans = new Jobs(sql, { catalog });
   const modelOrigin = config.RETAINER_MODEL_ORIGIN
     ? new URL(config.RETAINER_MODEL_ORIGIN)
     : config.RETAINER_EXTENSION_DRIVER === 'launcher'

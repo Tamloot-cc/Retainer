@@ -93,7 +93,9 @@ An answered call alone never means “Confirmed”.
 ### What gets a row
 
 - **Once** opens the job. Never show its private plan as another row.
-  Pending one-off reviews stay in Chat until accepted.
+  A one-off prepared through the automation journey starts after validation
+  if its grant has no sends, calls or workspace extension accounts. A
+  pending Start review stays in Chat until accepted.
 - **Reusable** opens the existing plan with its start methods, activity and
   settings. Its jobs sit under it, so a 5,000-person campaign is one row.
   Show the record and next action for work needing attention.
@@ -193,9 +195,9 @@ to that record.
 
 | Decision | Person and effect |
 | --- | --- |
-| Start or schedule once | The owning editor or admin confirms exact input, focus, version, timing and accounts through the signed Start flow, in their browser session. |
-| Save for the team | An eligible author prepares a shared candidate. An admin approves a version. Show admins how many live jobs would adopt an edit. |
-| Act on a member's behalf | The named trigger member consents to the version and accounts before admin approval. |
+| Start or schedule once | The checker starts an eligible owned journey request within its limits. A one-off with sends, calls or workspace extension accounts requires the owner’s signed Start confirmation. |
+| Save for the team | An eligible author prepares a shared candidate. A new record-only plan or no-new-power edit applies after validation. New power requires a decision. Show how many live jobs would adopt an edit. |
+| Act on a member's behalf | The named trigger member consents to first or wider use of their accounts. Later edits within their approved scope reuse consent. |
 | Enable a start rule | An admin enables the specific reviewed trigger. Approval alone starts nothing on a new plan. |
 | Publish or change a voice | Keep the proposal, then the existing admin decision. Before it, show the affected lines and the visible automations that use it, since later calls use the new version. Assigning a line remains a distinct decision. |
 | Start an approved record action | Current member checks and the exact single or bulk review. |
@@ -215,7 +217,8 @@ Only after the owner accepts the generalized text, use `prepare_job` with
 `kind: shared` and no edit target. Generate fresh code and permissions.
 Copy no inputs, history, account bindings, consent or execution state.
 Ordinary shared approval applies. Saving leaves the private job unchanged
-and cannot repeat the call. “Again for Dana” needs a fresh one-off review.
+and cannot repeat the call. “Again for Dana” needs a fresh one-off candidate,
+with Start review when it can call or send.
 
 ## 5. Once, at a particular time
 

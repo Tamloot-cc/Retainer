@@ -8,6 +8,7 @@ import {
 } from '../job-runtime/types.js';
 import type { JobDraftRow } from './drafts.js';
 import { currentRouting } from './edit-routing.js';
+import { addsJobPower } from './power.js';
 
 export type JobTriggerSpec =
   | TriggerSource
@@ -72,7 +73,7 @@ export async function jobPublicationRules(
   };
 }
 
-/** Free-form intent or program changes cannot establish a narrower private use. */
+/** The owner consents to executable access, limits and start rules. */
 export async function jobConsentScope(
   tx: Tx,
   workspace: string,
@@ -91,14 +92,10 @@ export async function jobConsentScope(
     : [];
   return {
     use: requestHash({
-      goal: version.goal,
-      completion: version.completion_criteria,
-      program: version.source_digest,
-      sdk: version.sdk_version,
       input: version.input_schema,
-      intent: version.intent_steps,
+      intent: Object.values(version.intent_steps).map(requestHash).sort(),
       authority: version.grant_ceiling,
-      action: version.record_action,
+      action: version.record_action?.objectTypeId ?? null,
       rules: version.rules,
     }),
     zone: settings?.zone ?? null,
@@ -108,8 +105,11 @@ export async function jobConsentScope(
 }
 
 export function withinJobConsent(grant: Scope, candidate: Scope) {
+  return grant.use === candidate.use && withinConsentLimits(grant, candidate);
+}
+
+function withinConsentLimits(grant: Scope, candidate: Scope) {
   return (
-    grant.use === candidate.use &&
     (grant.zone ?? null) === (candidate.zone ?? null) &&
     candidate.rules.every((rule) => grant.rules.includes(rule)) &&
     candidate.limits.maxRuns <= grant.limits.maxRuns &&
@@ -127,18 +127,32 @@ export async function reusableJobConsent(
 ) {
   const member = version.grant_ceiling.triggerMember?.userId;
   if (!member) return undefined;
-  const [latest] = await tx<Pick<JobVersion, 'id' | 'consent_scope' | 'consent_withdrawn_at'>[]>`
-    select id,consent_scope,consent_withdrawn_at from job_plan_versions
-    where workspace_id=${workspace} and plan_id=${version.plan_id}
-      and consented_by=${member} and consent_scope is not null and consent_source_id is null
-      and approved_at is not null and withdrawn_at is null
-    order by consented_at desc,id desc limit 1`;
+  const [live] = await tx<JobVersion[]>`select v.* from job_plans p
+    join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where p.workspace_id=${workspace} and p.id=${version.plan_id}`;
   if (
-    latest?.consent_scope &&
-    !latest.consent_withdrawn_at &&
-    withinJobConsent(latest.consent_scope, scope)
+    !live?.consent_scope ||
+    live.consented_by !== member ||
+    live.consent_withdrawn_at ||
+    !withinConsentLimits(live.consent_scope, scope) ||
+    addsJobPower(live, version)
   )
-    return latest.id;
+    return;
+  // Reuse the root of the live grant so withdrawing that approval also
+  // withdraws every version that relied on it, including after Undo.
+  const [root] = await tx<JobVersion[]>`
+    select * from job_plan_versions
+    where workspace_id=${workspace} and plan_id=${version.plan_id}
+      and id=${live.consent_source_id ?? live.id}
+      and consented_by=${member} and consent_source_id is null
+      and approved_at is not null and withdrawn_at is null`;
+  if (
+    root?.consent_scope &&
+    !root.consent_withdrawn_at &&
+    withinConsentLimits(root.consent_scope, scope) &&
+    !addsJobPower(root, version)
+  )
+    return root.id;
 }
 
 export function scopedJobDigest(versionDigest: string, scope: Scope) {
