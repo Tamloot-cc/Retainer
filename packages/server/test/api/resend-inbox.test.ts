@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { executeResendInbox } from '@retainer/runner/resend-inbox';
 import { RESEND_INBOX, resendInboxManifest } from '@retainer/runner/resend-inbox-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
@@ -18,6 +19,7 @@ import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
+import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { jobToolBinding, jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { VERSION } from '../../src/version.js';
@@ -850,7 +852,7 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
     (await w.events()).find(({ external_id }) => external_id.endsWith(`:${email}`));
   return {
     ...w,
-    ...{ workspaceId, inbox, account, engine, sources, broker },
+    ...{ workspaceId, inbox, account, engine, sources, broker, actor, grants },
     ...{ plan, person, claim, start, invoke, send, settle, receive, woke, sync, eventOf },
   };
 }
@@ -1136,6 +1138,38 @@ describe('Replies to mail a Job sent from the inbox', () => {
     expect(await b.woke(jobB.jobId)).toEqual([]);
     expect(await a.woke(jobA.jobId)).toEqual([]);
   });
+});
+
+it('refuses a plan version whose inbox send step is not job scope', async () => {
+  const d = await deployment();
+  const w = await jobInbox(d);
+  const jobs = new Jobs(d.app.sql, { catalog: d.catalog.runtime });
+  const token = randomUUID();
+  await db.owner`insert into sessions(token,user_id,expires_at)
+    values(${token},${w.actor.id},now()+interval '1 hour')`;
+  const caller: Caller = {
+    workspaceId: w.workspaceId,
+    userId: w.actor.id,
+    actor: w.actor,
+    scopes: ['read', 'write'],
+    person: { id: w.actor.id, name: 'Operator', check: { kind: 'session', token } },
+  };
+  const plan = await jobs.createPlan(caller, 'shared');
+  const save = (scope: 'batch' | 'job') =>
+    jobs.createVersion(caller, plan.id, {
+      name: 'Follow up',
+      goal: 'Get an answer',
+      completionCriteria: 'Answered',
+      source: 'export async function main() {}',
+      inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+      grantCeiling: { records: [], model: false, tools: w.grants },
+      limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+      intentSteps: { follow_up: { scope, operation: 'inbox_send_email' } },
+    });
+  await expect(save('batch')).rejects.toMatchObject({
+    message: 'step "follow_up" sends with inbox_send_email, so it must use job scope',
+  });
+  await expect(save('job')).resolves.toMatchObject({ plan_id: plan.id });
 });
 
 it('checks fenced inbox sends and the resolved reply recipient before dispatch', async () => {

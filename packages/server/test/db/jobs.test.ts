@@ -13,6 +13,7 @@ import {
   lockSchemaShared,
   lockWhatsAppAuthorization,
 } from '../../src/db/tx.js';
+import type { AppError } from '../../src/errors.js';
 import {
   claimJobThread,
   reserveJobAction,
@@ -1255,6 +1256,23 @@ describe('Jobs transaction engine', () => {
     expect((await reserve(recovered.lease)).id).toBe(a.id);
     await f.jobs.stop(f.caller, id);
     await expect(reserve(recovered.lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  });
+
+  it('keeps the code and message of the refused call that ended a run', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const refused = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      reserveJobAction(tx, run.lease, {
+        ...modelAction,
+        intent: { ...modelAction.intent, step: 'undeclared' },
+      }),
+    ).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: 'invalid_intent' });
+    const { code, message } = refused as AppError;
+    await f.engine.fail(run.lease, code, message);
+    const { items } = await new JobReads(f.sql).runs(f.caller, id, { limit: 10 });
+    expect(items).toEqual([expect.objectContaining({ failureCode: code, logLine: message })]);
   });
 
   it('serializes Stop with effect admission and leaves a consistent ledger', async () => {

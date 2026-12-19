@@ -1082,6 +1082,7 @@ async function parityToolJob(
     plan,
     startInput: input,
     run,
+    grant,
     workspaceId,
     installationId,
     connectionId,
@@ -1095,6 +1096,26 @@ async function parityToolJob(
     engine,
   };
 }
+
+it('refuses a plan version whose Calendar send step is not job scope', async () => {
+  const { jobs, owner, grant } = await parityToolJob('send');
+  const plan = await jobs.createPlan(owner, 'one_off');
+  const save = (scope: 'batch' | 'job') =>
+    jobs.createVersion(owner, plan.id, {
+      name: 'Book a visit',
+      goal: 'Book a visit',
+      completionCriteria: 'The visit is booked',
+      source: 'export async function main() {}',
+      inputSchema,
+      grantCeiling: { records: [], model: false, tools: [grant] },
+      limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+      intentSteps: { book: { scope, operation: grant.operation } },
+    });
+  await expect(save('batch')).rejects.toMatchObject({
+    message: `step "book" sends with ${grant.operation}, so it must use job scope`,
+  });
+  await expect(save('job')).resolves.toMatchObject({ plan_id: plan.id });
+});
 
 it('requires a fresh Calendar approval after a generation or account change', async () => {
   const { api, owner, approval, plan, startInput, connectionId, installationId, workspaceId } =
