@@ -2905,6 +2905,55 @@ it('binds an MCP form answer to the exact request and connection and applies con
     expect(deleteResult.structuredContent.needsDecision).toBeTruthy();
     expect(await db.owner`select id from job_plans where id=${draft.planId}`).toHaveLength(1);
 
+    // A reversible rule change with a captured start presents its impact in the client.
+    const scheduled = await prepare(
+      f,
+      shared({
+        version: {
+          ...version,
+          grantCeiling: { ...version.grantCeiling, triggerMember: { userId: f.admin.userId } },
+        },
+        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } }],
+      }),
+    );
+    await validate(f, scheduled);
+    const scheduledReview = await review(f, scheduled);
+    await json(
+      f.browser(`/v1/job-drafts/${scheduled.draftId}/publish`, {
+        allowAccess: scheduledReview.version.consent?.bindingDigest,
+      }),
+    );
+    await db.owner`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
+      select workspace_id,plan_id,${scheduled.versionId},id,${f.record},'occurrence','[]',0 from job_triggers
+      where plan_id=${scheduled.planId} and status='enabled'`;
+    const scheduledDetail = await json<AutomationDetail>(
+      f.browser(`/v1/automations/plan/${scheduled.planId}`),
+    );
+    const disable = scheduledDetail.controls?.find(({ action }) => action === 'disable');
+    if (!disable) throw new Error('Missing rule control');
+    const disableArgs = { ...disable, target: scheduledDetail.ref, idempotencyKey: randomUUID() };
+    const disableQuestion = await post('request_automation_change', disableArgs);
+    expect(
+      disableQuestion.inputRequests?.decision?.params.message,
+      JSON.stringify(disableQuestion),
+    ).toContain('Waiting starts: 1');
+    const disableAnswer = {
+      requestState: disableQuestion.requestState,
+      inputResponses: { decision: { action: 'accept', content: {} } },
+    };
+    const [disabled, replayed] = await Promise.all([
+      post('request_automation_change', disableArgs, disableAnswer),
+      post('request_automation_change', disableArgs, disableAnswer),
+    ]);
+    expect(disabled.structuredContent, JSON.stringify(disabled)).toMatchObject({ applied: true });
+    expect(replayed.structuredContent).toEqual(disabled.structuredContent);
+    expect(
+      await db.owner`select status from job_triggers where plan_id=${scheduled.planId}`,
+    ).toMatchObject([{ status: 'disabled' }]);
+    expect(
+      await db.owner`select count(*)::int as count from automation_request_steps where request_id=${disabled.structuredContent.requestId} and operation='change_decision'`,
+    ).toEqual([{ count: 1 }]);
+
     // A newly offered form cannot outlive an explicit opt-out, expiry or revision.
     const second = await post('prepare_automation', {
       request: {
