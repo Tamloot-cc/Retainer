@@ -14,6 +14,7 @@ import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { decisionLink } from '../automations/decision-link.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { linkClass } from '../jobs/decision.js';
@@ -127,9 +128,11 @@ function KeptBuild({
         (detailsOnly && savedId ? (
           <Link
             className={linkClass}
-            to="/automations/decide/$requestId"
-            params={{ requestId: review.requestId ?? savedId }}
-            search={review.requestId ? {} : { kind: 'voice', proposal: receipt.revision }}
+            {...decisionLink(review.requestId, {
+              id: savedId,
+              kind: 'voice',
+              proposal: receipt.revision,
+            })}
           >
             Open decision
           </Link>
@@ -350,9 +353,7 @@ export function BuildPreview({
               standalone ? (
                 <Link
                   className={linkClass}
-                  to="/automations/decide/$requestId"
-                  params={{ requestId: review?.requestId ?? draftId }}
-                  search={review?.requestId ? {} : { kind: 'build' }}
+                  {...decisionLink(review?.requestId, { id: draftId, kind: 'build' })}
                 >
                   Open decision
                 </Link>

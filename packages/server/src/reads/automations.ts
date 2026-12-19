@@ -7,7 +7,7 @@ import type {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
+import { automationDecisionAudience, openCombinedSetup } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -91,8 +91,8 @@ export async function listAutomations(
       const canReviewVoice = tx`${canPublishVoice} and (
         ${caller.scopes.includes('admin')} or proposal.proposed_by->>'id'=${caller.actor.id}
         or exists (select 1 from automation_requests a where a.workspace_id=proposal.workspace_id
-          and a.journey and a.job_setup->>'combined'='true' and a.owner_id=${setupOwner(caller)}
-          and a.voice_receipt->>'revision'=proposal.id::text and a.cancelled_at is null)
+          and ${openCombinedSetup(tx)} and a.owner_id=${setupOwner(caller)}
+          and a.voice_receipt->>'revision'=proposal.id::text)
         or (proposal.access_requested_by is not null and proposal.account_decisions->${caller.userId ?? ''}::text is null
           and proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)))
       )`;
@@ -484,8 +484,8 @@ export async function listAutomations(
             or exists (select 1 from automation_requests a join job_drafts d
               on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
               join candidates voice on voice.kind='voice_agent' and voice.id::text=a.voice_receipt->>'savedId'
-              where a.workspace_id=${caller.workspaceId} and a.journey and a.job_setup->>'combined'='true'
-                and a.cancelled_at is null and d.plan_id=candidates.id and d.cancelled_at is null
+              where a.workspace_id=${caller.workspaceId} and ${openCombinedSetup(tx)}
+                and d.plan_id=candidates.id and d.cancelled_at is null
                 and not exists(select 1 from job_plans p where p.id=d.plan_id and p.workspace_id=a.workspace_id and p.active_version_id is not null))) as nested
         from candidates
       ),

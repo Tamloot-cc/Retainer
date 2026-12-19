@@ -11,6 +11,7 @@ import type { VerifyCustomerChallenge } from '../config.js';
 import {
   automationDecisionAudience,
   combinedAutomationRequest,
+  combinedProposalOwner,
 } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -421,9 +422,7 @@ export class VoiceAgents {
         ProposalRow[]
       >`select id,definition,proposed_by,base_version_id,published_version_id,
         access_requested_by,account_decisions,expected_impact,proposed_by_staff,
-        (select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id and a.journey
-          and a.job_setup->>'combined'='true' and a.voice_receipt->>'revision'=p.id::text and a.cancelled_at is null
-          limit 1) as automation_owner_id
+        ${combinedProposalOwner(tx)} as automation_owner_id
         from voice_agent_proposals p where agent_id = ${id} and published_version_id is null and withdrawn_at is null
         order by created_at desc,id desc`;
       const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
@@ -520,9 +519,7 @@ export class VoiceAgents {
     const [proposal] = await tx<ProposalRow[]>`
         select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id,
           expected_impact, access_requested_by, account_decisions,
-          (select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id and a.journey
-            and a.job_setup->>'combined'='true' and a.voice_receipt->>'revision'=p.id::text and a.cancelled_at is null
-            limit 1) as automation_owner_id
+          ${combinedProposalOwner(tx)} as automation_owner_id
         from voice_agent_proposals p where id = ${proposalId} and agent_id = ${id} and withdrawn_at is null`;
     return proposal;
   }

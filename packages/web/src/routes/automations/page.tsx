@@ -12,6 +12,7 @@ import { canStart } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
 import { automationCopy, automationLanguage } from './copy.js';
+import { decisionLink } from './decision-link.js';
 import type { AutomationsSearch } from './search.js';
 
 const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as const;
@@ -934,37 +935,15 @@ function AutomationReviewLink({
     automationsSearch: origin,
     automationItem: `automation-${target.kind}-${target.id}`,
   };
-  if (review.requestId)
-    return (
-      <Link
-        className={actionClass}
-        to="/automations/decide/$requestId"
-        params={{ requestId: review.requestId }}
-        search={{}}
-        state={state}
-      >
-        {label}
-      </Link>
-    );
-  if (review.kind === 'job') {
-    return (
-      <Link
-        className={actionClass}
-        to="/automations/decide/$requestId"
-        params={{ requestId: review.draftId }}
-        search={{ kind: 'job' }}
-        state={state}
-      >
-        {label}
-      </Link>
-    );
-  }
   return (
     <Link
       className={actionClass}
-      to="/automations/decide/$requestId"
-      params={{ requestId: review.id }}
-      search={{ kind: 'voice', proposal: review.proposalId }}
+      {...decisionLink(
+        review.requestId,
+        review.kind === 'job'
+          ? { id: review.draftId, kind: 'job' }
+          : { id: review.id, kind: 'voice', proposal: review.proposalId },
+      )}
       state={state}
     >
       {label}

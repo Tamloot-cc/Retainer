@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { reservedVoiceLine } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
@@ -67,19 +69,11 @@ export async function assignCustomerNumber(
       for share`;
     // A joint setup reserves its first line before the decision. It cannot
     // receive calls until its exact Voice and follow-up are both published.
-    const [reserved] =
+    const reservedLine =
       agent && !agent.active_version_id
-        ? await tx<{ line_id: string }[]>`
-        select d.proposed_triggers->0->'source'->>'lineId' as line_id
-        from automation_requests a
-        join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-        join voice_agent_proposals p on p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
-        where a.workspace_id=${workspace.id} and a.journey and a.job_setup->>'combined'='true'
-          and a.cancelled_at is null and d.cancelled_at is null and p.withdrawn_at is null
-          and p.published_version_id is null and p.agent_id=${input.agent}
-          and d.proposed_triggers->0->'source'->>'agentId'=${input.agent}`
-        : [];
-    if (!agent || (!agent.active_version_id && !reserved?.line_id))
+        ? await reservedVoiceLine(tx, workspace.id, agent.id)
+        : undefined;
+    if (!agent || (!agent.active_version_id && !reservedLine))
       throw notFound('published voice agent or pending phone setup in that workspace');
     if (input.confirmWorkspace !== workspace.id) {
       throw new AppError(
@@ -115,8 +109,8 @@ export async function assignCustomerNumber(
     }
 
     if (
-      reserved &&
-      (await tx`select id from voice_agent_lines where id=${reserved.line_id}`).length
+      reservedLine &&
+      (await tx`select id from voice_agent_lines where id=${reservedLine}`).length
     )
       throw new AppError(
         409,
@@ -127,12 +121,8 @@ export async function assignCustomerNumber(
       (workspace_id, number, provider, provider_id, assigned_by)
       values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(OPERATOR)}) returning id`;
     if (!row) throw new Error('Number insertion returned no id');
-    if (reserved)
-      await tx`insert into voice_agent_lines (id, workspace_id, agent_id, number_id)
-        values (${reserved.line_id}, ${workspace.id}, ${agent.id}, ${row.id})`;
-    else
-      await tx`insert into voice_agent_lines (workspace_id, agent_id, number_id)
-      values (${workspace.id}, ${agent.id}, ${row.id})`;
+    await tx`insert into voice_agent_lines (id, workspace_id, agent_id, number_id)
+      values (${reservedLine ?? randomUUID()}, ${workspace.id}, ${agent.id}, ${row.id})`;
     return { number, workspace, agent };
   });
 }

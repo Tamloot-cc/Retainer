@@ -7,6 +7,7 @@ import { Badge, Button, Loading, Notice, Page, SelectMenu } from '../../ui/index
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
+import { decisionLink } from '../automations/decision-link.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
@@ -75,9 +76,7 @@ function DecidableVersion({ draft, ...props }: Shared & { draft: JobDraftReview 
         <Strip title="Changes to approve" text={decision.text} details={decision.details}>
           <Link
             className={linkClass}
-            to="/automations/decide/$requestId"
-            params={{ requestId: draft.automationRequestId ?? draft.draftId }}
-            search={draft.automationRequestId ? {} : { kind: 'job' }}
+            {...decisionLink(draft.automationRequestId, { id: draft.draftId, kind: 'job' })}
           >
             Review changes
           </Link>

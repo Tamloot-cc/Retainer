@@ -27,6 +27,7 @@ import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
 import { automationCopy } from '../automations/copy.js';
+import { decisionLink } from '../automations/decision-link.js';
 import { changeLabel, useAutomationChanges } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
@@ -320,24 +321,19 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
           : 'They change how it answers from the next call. Check and test them first.'
       }
     >
-      {proposal.review?.actions.review.ok && proposal.review.requestId ? (
-        <Link
-          className={buttonLinkClass}
-          to="/automations/decide/$requestId"
-          params={{ requestId: proposal.review.requestId }}
-        >
-          Review changes
-        </Link>
-      ) : (
-        <Link
-          className={buttonLinkClass}
-          to="/automations/decide/$requestId"
-          params={{ requestId: id }}
-          search={{ kind: 'voice', proposal: proposal.id }}
-        >
-          Review changes
-        </Link>
-      )}
+      <Link
+        className={buttonLinkClass}
+        {...decisionLink(
+          proposal.review?.actions.review.ok ? proposal.review.requestId : undefined,
+          {
+            id,
+            kind: 'voice',
+            proposal: proposal.id,
+          },
+        )}
+      >
+        Review changes
+      </Link>
     </Strip>
   );
 }
@@ -360,9 +356,11 @@ function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal
       <Strip title={title} text="Review the exact proposed changes on the decision card.">
         <Link
           className={buttonLinkClass}
-          to="/automations/decide/$requestId"
-          params={{ requestId: review?.requestId ?? id }}
-          search={review?.requestId ? {} : { kind: 'voice', proposal: proposal.id }}
+          {...decisionLink(review?.requestId, {
+            id,
+            kind: 'voice',
+            proposal: proposal.id,
+          })}
         >
           Open decision
         </Link>

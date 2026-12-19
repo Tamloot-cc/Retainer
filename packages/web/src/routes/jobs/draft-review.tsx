@@ -6,6 +6,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { automationCopy } from '../automations/copy.js';
+import { decisionLink } from '../automations/decision-link.js';
 import { QueryError } from '../state.js';
 import { DecisionCard, linkClass, StatusLine, Strip } from './decision.js';
 import { useDraftDecision } from './draft-decision.js';
@@ -85,9 +86,7 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
         <Strip title={decision.title} text={decision.text} details={decision.details}>
           <Link
             className={linkClass}
-            to="/automations/decide/$requestId"
-            params={{ requestId: draft.automationRequestId ?? draft.draftId }}
-            search={draft.automationRequestId ? {} : { kind: 'job' }}
+            {...decisionLink(draft.automationRequestId, { id: draft.draftId, kind: 'job' })}
           >
             Open decision
           </Link>
@@ -270,9 +269,8 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
   const refresh = useRefreshJobs();
   const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
   const replace = draft.routing?.kind === 'replace';
-  const pendingWork = 'drain';
   const publish = useMutation({
-    mutationFn: () => api.publishJobDraft(draft.draftId, { pendingWork }),
+    mutationFn: () => api.publishJobDraft(draft.draftId, { pendingWork: 'drain' }),
     onSettled: refresh,
   });
   if (!remaining.length) return null;

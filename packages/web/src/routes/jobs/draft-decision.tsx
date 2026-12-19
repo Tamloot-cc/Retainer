@@ -1,4 +1,9 @@
-import type { JobDraftReview, JobPlanVersion, JobTriggerSource } from '@retainer/shared';
+import {
+  hasRoutingWork,
+  type JobDraftReview,
+  type JobPlanVersion,
+  type JobTriggerSource,
+} from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
@@ -107,17 +112,11 @@ export function useDraftDecision(
     (!needsAccess || !!grant?.canGrant) &&
     !draft.publisherBlocker;
   const work = replace ? (draft.routing?.pending ?? 'drain') : undefined;
-  const waitingStarts = draft.routing?.work;
   const cannotDrain =
     work === 'drain' &&
     words.plan?.status === 'paused' &&
-    !!waitingStarts &&
-    !!(
-      waitingStarts.captured ||
-      waitingStarts.sweeps ||
-      waitingStarts.lateCalls ||
-      waitingStarts.unread
-    );
+    !!draft.routing &&
+    hasRoutingWork(draft.routing.work);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const prepared = useQuery({

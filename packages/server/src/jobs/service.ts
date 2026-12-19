@@ -3,6 +3,7 @@ import {
   type Actor,
   type AutomationCallSample,
   checkInputSchema,
+  hasRoutingWork,
   inputSchema,
   JOB_CALL_OPERATION,
   JOB_PLAN_LIVE_JOBS_MAX,
@@ -2162,7 +2163,7 @@ export class Jobs {
     for (const rule of rules) {
       if (!ruleIds.includes(rule.id) && rule.status === 'enabled') {
         const work = await routingWork(tx, workspace, planId, rule.id);
-        if (work.captured || work.sweeps || work.lateCalls || work.unread)
+        if (hasRoutingWork(work))
           throw conflict(
             'job_routing_work_pending',
             'Let the pending starts finish before undoing this change.',
@@ -2515,7 +2516,7 @@ export class Jobs {
     if (inboundSource(routing.triggers) || inboundSource(draft.proposed_triggers))
       await lockPhoneBudget(tx);
     const work = await routingWork(tx, workspaceId, plan.id);
-    if (work.captured || work.sweeps || work.lateCalls || work.unread) {
+    if (hasRoutingWork(work)) {
       if (binding.pending !== 'discard')
         throw new AppError(
           409,

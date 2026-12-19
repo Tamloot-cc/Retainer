@@ -581,6 +581,10 @@ export type JobDraftReview = JobDraftStatus & {
   canUndo: boolean;
 };
 
+/** Whether earlier start rules still have work waiting to be dispatched. */
+export const hasRoutingWork = (work: NonNullable<JobDraftReview['routing']>['work']) =>
+  work.captured > 0 || work.sweeps > 0 || work.lateCalls > 0 || work.unread;
+
 export type JobCapabilities = {
   timeZone: string;
   objects: {

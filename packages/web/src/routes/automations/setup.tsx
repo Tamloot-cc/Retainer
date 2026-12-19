@@ -18,7 +18,7 @@ import { StoredJobDraftCard, useDraft } from '../jobs/draft-review.js';
 import { useJobWords, useRefreshJobs } from '../jobs/model.js';
 import { count, dryRunText, versionRows } from '../jobs/plain.js';
 import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decision-card.js';
-import { missingVoiceOwners } from '../voice-agents/preview.js';
+import { missingVoiceOwners, voiceAgentsKey } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { AutomationLink, ContinueAutomation } from './page.js';
 
@@ -84,7 +84,7 @@ export function AutomationSetup({
   useEffect(() => {
     if (query.data?.applied) {
       void refresh();
-      void client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] });
+      void client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) });
     }
   }, [query.data?.applied, refresh, client, session.workspace.id]);
   useEffect(() => {
@@ -96,7 +96,7 @@ export function AutomationSetup({
     onSuccess: () =>
       Promise.all([
         refresh(),
-        client.invalidateQueries({ queryKey: [session.workspace.id, 'voice-agents'] }),
+        client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
       ]),
   });
   const [deciding, setDeciding] = useState<string>();
@@ -263,6 +263,15 @@ function SetupProgress({
   );
 }
 
+/** What a setup's dry runs returned, and whether any is still going. */
+function dryRuns(preview: AutomationStatus['preview']) {
+  const reports = preview?.reports ?? (preview?.report ? [preview.report] : []);
+  const running =
+    preview?.state === 'queued' ||
+    reports.some(({ status }) => status === 'queued' || status === 'running');
+  return { reports, running };
+}
+
 function JobDecision({
   result,
   draftId,
@@ -276,10 +285,7 @@ function JobDecision({
   const { tools } = useJobWords();
   const { preview } = result;
   const planId = result.steps.find(({ kind }) => kind === 'job')?.ref?.id;
-  const reports = preview?.reports ?? (preview?.report ? [preview.report] : []);
-  const running =
-    preview?.state === 'queued' ||
-    reports.some(({ status }) => status === 'queued' || status === 'running');
+  const { reports, running } = dryRuns(preview);
   const tried = !preview ? null : running ? (
     'Trying it now…'
   ) : reports.length ? (
@@ -350,7 +356,7 @@ function CombinedDecision({
   const navigate = useNavigate();
   const { objects, tools } = useJobWords();
   const voice = useQuery({
-    queryKey: [session.workspace.id, 'voice-agents', voiceId],
+    queryKey: [...voiceAgentsKey(session.workspace.id), voiceId],
     queryFn: ({ signal }) => api.voiceAgent(voiceId, signal),
     refetchInterval: result.complete ? false : 1500,
   });
@@ -392,10 +398,7 @@ function CombinedDecision({
     !!review?.actions.publish.ok &&
     !!version.consent?.bindingDigest;
   const preview = result.preview;
-  const reports = preview?.reports ?? (preview?.report ? [preview.report] : []);
-  const waiting =
-    preview?.state === 'queued' ||
-    reports.some((item) => item.status === 'queued' || item.status === 'running');
+  const { reports, running } = dryRuns(preview);
   return (
     <VoiceDecisionCard
       definition={proposal.definition}
@@ -427,7 +430,7 @@ function CombinedDecision({
           ? [
               {
                 label: 'Tried',
-                value: waiting ? (
+                value: running ? (
                   'Trying it now…'
                 ) : (
                   <span role="status">
@@ -484,7 +487,7 @@ function VoiceAccessDecision({
   const { session } = useWorkspace();
   const client = useQueryClient();
   const query = useQuery({
-    queryKey: [session.workspace.id, 'voice-agents', id],
+    queryKey: [...voiceAgentsKey(session.workspace.id), id],
     queryFn: ({ signal }) => api.voiceAgent(id, signal),
   });
   const proposal = query.data?.proposals.find((p) => p.id === proposalId);

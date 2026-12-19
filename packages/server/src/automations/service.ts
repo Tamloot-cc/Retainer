@@ -18,6 +18,7 @@ import type {
   JobCapabilities,
   JobDraftInput,
 } from '@retainer/shared';
+import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -95,6 +96,32 @@ async function voiceEditTarget(
     expectedVersionId: current.active_version_id,
     expectedImpact: current.revision,
   };
+}
+
+/** The result saved when this exact decision was already made, for a retry after a lost response. */
+async function priorDecision<T>(
+  tx: Tx,
+  workspace: string,
+  userId: string,
+  decision: {
+    id: string;
+    operation: 'change_decision' | 'setup_decision';
+    key: string;
+    hash: string;
+  },
+) {
+  const [prior] = await tx<{ request_id: string; payload_digest: string; result: T }[]>`
+    select request_id,payload_digest,result from automation_request_steps where workspace_id=${workspace}
+      and owner_id=${userId} and operation=${decision.operation} and key=${decision.key}`;
+  if (prior && (prior.request_id !== decision.id || prior.payload_digest !== decision.hash))
+    throw new AppError(
+      409,
+      'idempotency_key_reused',
+      decision.operation === 'setup_decision'
+        ? 'Use the original setup decision with this key.'
+        : 'Use the original decision and request with this key.',
+    );
+  return prior?.result;
 }
 
 export class Automations {
@@ -717,22 +744,15 @@ export class Automations {
       const row = await loadRequest(tx, workspace, userId, id);
       if (row.intent !== 'change') throw notFound('automation change');
       const hash = requestHash([id, input]);
-      const [prior] = await tx<
-        { payload_digest: string; result: AutomationChangeReceipt; request_id: string }[]
-      >`
-        select payload_digest,result,request_id from automation_request_steps where workspace_id=${workspace}
-          and owner_id=${userId} and operation='change_decision' and key=${input.idempotencyKey}`;
       if ((!row.control || row.control.role === 'admin') && identity.role !== 'admin')
         throw forbidden('A workspace admin must confirm this automation change.');
-      if (prior) {
-        if (prior.request_id !== id || prior.payload_digest !== hash)
-          throw new AppError(
-            409,
-            'idempotency_key_reused',
-            'Use the original decision and request with this key.',
-          );
-        return prior.result;
-      }
+      const prior = await priorDecision<AutomationChangeReceipt>(tx, workspace, userId, {
+        id,
+        operation: 'change_decision',
+        key: input.idempotencyKey,
+        hash,
+      });
+      if (prior) return prior;
       const control = row.control;
       if (
         !control ||
@@ -824,6 +844,20 @@ export class Automations {
     return row;
   }
 
+  /** Withdraws whatever a setup staged and has not published. */
+  private async retireComponents(tx: Tx, workspace: string, row: RequestRow) {
+    if (row.voice_draft_id)
+      await this.builds.retireAutomationVoice(
+        tx,
+        workspace,
+        row.voice_draft_id,
+        true,
+        row.voice_receipt,
+      );
+    if (row.job_draft_id)
+      await this.jobs.cancelAutomationDraft(tx, workspace, row.job_draft_id, row.owner_id);
+  }
+
   prepare(caller: Caller, surface: BuildSurface, input: PrepareRequest) {
     const workspace = caller.workspaceId;
     return this.mutate(
@@ -858,16 +892,7 @@ export class Automations {
             cancelled_at: null,
           } satisfies RequestRow);
         if (input.intent === 'cancel') {
-          if (automation.voice_draft_id)
-            await this.builds.retireAutomationVoice(
-              tx,
-              workspace,
-              automation.voice_draft_id,
-              true,
-              automation.voice_receipt,
-            );
-          if (automation.job_draft_id)
-            await this.jobs.cancelAutomationDraft(tx, workspace, automation.job_draft_id, owner);
+          await this.retireComponents(tx, workspace, automation);
           automation.cancelled_at = new Date();
         } else if (input.intent === 'start') {
           this.requireJobs();
@@ -1000,20 +1025,13 @@ export class Automations {
       await this.access(tx, caller, 'rest', true);
       const row = await loadRequest(tx, workspace, userId, id);
       const hash = requestHash([id, input]);
-      const [prior] = await tx<
-        { request_id: string; payload_digest: string; result: AutomationStatus }[]
-      >`
-        select request_id,payload_digest,result from automation_request_steps
-        where workspace_id=${workspace} and owner_id=${userId} and operation='setup_decision' and key=${input.idempotencyKey}`;
-      if (prior) {
-        if (prior.request_id !== id || prior.payload_digest !== hash)
-          throw new AppError(
-            409,
-            'idempotency_key_reused',
-            'Use the original setup decision with this key.',
-          );
-        return prior.result;
-      }
+      const prior = await priorDecision<AutomationStatus>(tx, workspace, userId, {
+        id,
+        operation: 'setup_decision',
+        key: input.idempotencyKey,
+        hash,
+      });
+      if (prior) return prior;
       if (
         row.revision !== input.expectedRevision ||
         row.cancelled_at ||
@@ -1026,14 +1044,7 @@ export class Automations {
       if (current.applied) return current;
       const draft = await findJobDraft(tx, workspace, { id: row.job_draft_id });
       if (input.decision === 'decline') {
-        await this.builds.retireAutomationVoice(
-          tx,
-          workspace,
-          row.voice_draft_id,
-          true,
-          row.voice_receipt,
-        );
-        if (draft) await this.jobs.cancelAutomationDraft(tx, workspace, draft.id, userId);
+        await this.retireComponents(tx, workspace, row);
         await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
           where workspace_id=${workspace} and id=${id}`;
         row.cancelled_at = new Date();
@@ -1250,7 +1261,7 @@ export class Automations {
           } else if (undo.beforeStatus === 'archived') {
             await lockPlanRouting(tx, workspace, plan.id);
             const work = await routingWork(tx, workspace, plan.id);
-            if (work.captured || work.sweeps || work.lateCalls || work.unread)
+            if (hasRoutingWork(work))
               throw new AppError(
                 409,
                 'job_routing_work_pending',
