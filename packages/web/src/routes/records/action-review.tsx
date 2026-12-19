@@ -18,13 +18,9 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
   if (confirm.data) {
     return (
       <Notice>
-        {input.kind === 'delete' ? (
-          'Record deleted.'
-        ) : (
-          <Link to="/r/$id" params={{ id: confirm.data.id }}>
-            Open merged record
-          </Link>
-        )}
+        <Link to="/r/$id" params={{ id: confirm.data.id }}>
+          Open merged record
+        </Link>
       </Notice>
     );
   }
@@ -61,66 +57,32 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
             variant="primary"
             disabled={confirm.isPending || review.isFetching}
             onClick={() =>
-              confirm.mutate(
-                preview.kind === 'delete'
-                  ? {
-                      kind: 'delete',
-                      recordId: preview.record.id,
-                      expectedUpdatedAt: preview.record.updatedAt,
-                      fingerprint: preview.fingerprint,
-                    }
-                  : {
-                      kind: 'merge',
-                      recordId: preview.record.id,
-                      mergedId: preview.merged.id,
-                      keptUpdatedAt: preview.record.updatedAt,
-                      mergedUpdatedAt: preview.merged.updatedAt,
-                    },
-              )
+              confirm.mutate({
+                kind: 'merge',
+                recordId: preview.record.id,
+                mergedId: preview.merged.id,
+                keptUpdatedAt: preview.record.updatedAt,
+                mergedUpdatedAt: preview.merged.updatedAt,
+              })
             }
           >
-            {preview.kind === 'delete' ? 'Delete record' : 'Merge records'}
+            Merge records
           </Button>
         )
       }
     >
-      {preview.kind === 'delete' ? (
-        <>
-          <p>
-            Delete{' '}
-            <strong className="wrap-anywhere">{preview.record.label ?? preview.record.id}</strong>.
-          </p>
-          {preview.records.length > 0 && (
-            <>
-              <p>This action also deletes these related records.</p>
-              <ul aria-label="Related records to delete">
-                {preview.records.map(({ object, count }) => (
-                  <li key={object}>
-                    {object} · {count}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          <p>
-            Merge{' '}
-            <strong className="wrap-anywhere">{preview.merged.label ?? preview.merged.id}</strong>{' '}
-            into{' '}
-            <strong className="wrap-anywhere">{preview.record.label ?? preview.record.id}</strong>.
-          </p>
-          <p>
-            The surviving record keeps the combined history and values under Retainer’s merge rules.
-          </p>
-          <ul aria-label="Merged record impact">
-            <li>Incoming record links · {preview.impact.relations}</li>
-            <li>Direct event links · {preview.impact.events}</li>
-            <li>Fact rows · {preview.impact.facts}</li>
-          </ul>
-        </>
-      )}
+      <p>
+        Merge <strong className="wrap-anywhere">{preview.merged.label ?? preview.merged.id}</strong>{' '}
+        into <strong className="wrap-anywhere">{preview.record.label ?? preview.record.id}</strong>.
+      </p>
+      <p>
+        The surviving record keeps the combined history and values under Retainer’s merge rules.
+      </p>
+      <ul aria-label="Merged record impact">
+        <li>Incoming record links · {preview.impact.relations}</li>
+        <li>Direct event links · {preview.impact.events}</li>
+        <li>Fact rows · {preview.impact.facts}</li>
+      </ul>
       {!writable && <Notice>Write access is required to confirm this action.</Notice>}
     </DraftCard>
   );
@@ -130,15 +92,13 @@ export function RecordActionReviewPage() {
   const { workspaceId, recordId, mergedId } = useParams({ strict: false }) as {
     workspaceId: string;
     recordId: string;
-    mergedId?: string;
+    mergedId: string;
   };
   const { session } = useWorkspace();
   return (
-    <Page title={mergedId ? 'Review record merge' : 'Review record deletion'}>
+    <Page title="Review record merge">
       {workspaceId === session.workspace.id ? (
-        <RecordActionCard
-          input={mergedId ? { kind: 'merge', recordId, mergedId } : { kind: 'delete', recordId }}
-        />
+        <RecordActionCard input={{ kind: 'merge', recordId, mergedId }} />
       ) : (
         <Notice error>This record action is unavailable in the current workspace.</Notice>
       )}

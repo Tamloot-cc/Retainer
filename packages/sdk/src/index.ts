@@ -241,30 +241,20 @@ export type UpsertRecordsItem = Omit<UpsertInput, 'values'> & {
 };
 export type { MoveEventsInput, MoveEventsResult };
 export type LogEventInput = EventInput & { bindings?: BindingWriteStamp };
-export type RecordActionInput =
-  { kind: 'delete'; recordId: string } | { kind: 'merge'; recordId: string; mergedId: string };
+export type RecordActionInput = { kind: 'merge'; recordId: string; mergedId: string };
 type ReviewedRecord = { id: string; label: string | null; updatedAt: string };
 export type RecordActionPreview = {
+  kind: 'merge';
   record: ReviewedRecord;
+  merged: ReviewedRecord;
+  impact: { relations: number; events: number; facts: number };
   previewUrl?: string;
   previewPath: string;
-} & (
-  | { kind: 'delete'; records: DeleteImpact['records']; fingerprint: string }
-  | {
-      kind: 'merge';
-      merged: ReviewedRecord;
-      impact: { relations: number; events: number; facts: number };
-    }
-);
-export type ConfirmRecordActionInput =
-  | { kind: 'delete'; recordId: string; expectedUpdatedAt: string; fingerprint: string }
-  | {
-      kind: 'merge';
-      recordId: string;
-      mergedId: string;
-      keptUpdatedAt: string;
-      mergedUpdatedAt: string;
-    };
+};
+export type ConfirmRecordActionInput = RecordActionInput & {
+  keptUpdatedAt: string;
+  mergedUpdatedAt: string;
+};
 
 type Participant = { handle?: string; recordId?: string; role?: string };
 const isFailedChange = (body: unknown) =>
@@ -751,7 +741,7 @@ export class RetainerClient {
     return this.post<RecordActionPreview>('/v1/record-actions', input, signal);
   }
   confirmRecordAction(input: ConfirmRecordActionInput) {
-    return this.post<DeleteRecordResult | MergeResult>('/v1/record-actions/confirm', input);
+    return this.post<MergeResult>('/v1/record-actions/confirm', input);
   }
   /** Asks a person to delete records; the request waits in the review inbox. */
   requestDeletion(input: { recordIds: string[]; reason: string }) {

@@ -1674,7 +1674,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `/v1/agent/chats/*`                               | The caller's private chats with the workspace agent ([spec](docs/specs/agent.md)) |
 | `POST /v1/calendar/query` · `/v1/calendar/sources` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
 | `/v1/deletion-requests/*`                         | Ask a person to delete records, and their decision |
-| `/v1/record-actions/*`                            | Preview a merge or delete, then confirm it as a person |
+| `/v1/record-actions/*`                            | Preview a merge, then confirm it as a person |
 | `POST /v1/events/:id/correction`                  | Correct a synced event's title or summary; a user with `admin` |
 | `POST /v1/feed/:id/revert`                        | Retract the field writes of one Home card |
 | `GET /v1/agent-briefing`                          | What agents are told: instructions, tools and guides (6.2) |
