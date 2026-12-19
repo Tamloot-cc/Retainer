@@ -239,30 +239,18 @@ export function AutomationsPage() {
   );
 }
 
-/** Keep the same accessible label in the aligned columns and stacked rows. */
-function UsageIndicators({
-  usage,
-  aligned = false,
-}: {
-  usage: AutomationItem['usage'];
-  aligned?: boolean;
-}) {
+/** Labels collapse into the column headings only inside a wide automation list. */
+function UsageIndicators({ usage }: { usage: AutomationItem['usage'] }) {
   const copy = automationCopy();
   return usageKeys.map((key) => (
     <span
       key={key}
-      className={
-        aligned
-          ? `items-center gap-1 text-xs text-muted-foreground @[48rem]/automation-list:justify-center ${usage[key] ? 'inline-flex' : 'hidden @[48rem]/automation-list:block'}`
-          : `items-center gap-1 text-xs text-muted-foreground ${usage[key] ? 'inline-flex' : 'hidden'}`
-      }
+      className={`items-center gap-1 text-xs text-muted-foreground @[48rem]/automation-list:justify-center ${usage[key] ? 'inline-flex' : 'hidden @[48rem]/automation-list:block'}`}
     >
       {usage[key] && (
         <>
           <Check size={14} aria-hidden />
-          <span className={aligned ? '@[48rem]/automation-list:sr-only' : undefined}>
-            {copy.usage[key]}
-          </span>
+          <span className="@[48rem]/automation-list:sr-only">{copy.usage[key]}</span>
         </>
       )}
     </span>
@@ -831,7 +819,7 @@ function AutomationRow({
             ) : null}
           </p>
         </div>
-        <UsageIndicators usage={item.usage} aligned />
+        <UsageIndicators usage={item.usage} />
         <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
         <Cell label={copy.columns.lastRan}>
           {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
@@ -865,7 +853,7 @@ function AutomationRow({
               </>
             ) : null}
           </p>
-          <UsageIndicators usage={followUp.usage} aligned />
+          <UsageIndicators usage={followUp.usage} />
           <Cell label={copy.columns.progress}>
             {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
           </Cell>

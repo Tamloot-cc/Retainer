@@ -269,7 +269,7 @@ export async function listAutomations(
           j.created_at,j.last_run_at,null::timestamptz as last_conversation_at,null::jsonb as activity,
           j.plan_kind<>'one_off' and (j.ended_at is not null or exists (
             select 1 from visible_plans p where p.id=j.plan_id and p.status<>'archived'
-          )) as history_only,j.usage
+          )) as history_only,null::jsonb as usage
         from visible_jobs j
         where ${
           view
@@ -313,7 +313,7 @@ export async function listAutomations(
           case when g.plan_id is not null then
             jsonb_build_object('running',g.running_count,'waiting',g.waiting_count) end as activity,
           false as history_only,
-          ${jobUsage(tx, tx`p.grant_ceiling#>>'{calls,agentId}' is not null`, tx`p.intent_steps`)} as usage
+          ${jobUsage(tx, tx`p.grant_ceiling`, tx`p.intent_steps`)} as usage
         from visible_plans p
         left join job_groups g on g.plan_id=p.id
         left join job_reviews reviews on reviews.plan_id=p.id
@@ -531,7 +531,7 @@ export async function listAutomations(
           case when ${!!view} then r.created_at end as created_at,
           case when ${!!view} then r.last_run_at end as last_run_at,
           case when ${!!view} then r.last_conversation_at end as last_conversation_at,
-          greatest(r.stamp,s.stamp) as stamp,r.voice_id,r.usage,
+          greatest(r.stamp,s.stamp) as stamp,r.voice_id,r.usage as row_usage,
           case when ${filter === 'completed'} then 0
             when ${!!view} then 2 when cardinality(reasons)>0 then 3
             when active then 2 when ended_at is null then 1 else 0 end as priority
@@ -555,6 +555,10 @@ export async function listAutomations(
       ),
       presented as (
         select r.*,r.stamp::text as cursor_stamp,
+          -- Read job definitions only for the jobs on this page, not for all visible history.
+          coalesce(r.row_usage,(select ${jobUsage(tx, tx`j.authority`, tx`v.intent_steps`)}
+            from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+            where r.kind='job' and j.workspace_id=${caller.workspaceId} and j.id=r.id)) as usage,
           ${
             view
               ? tx`null::uuid`
@@ -849,8 +853,8 @@ function match(tx: Tx, query: string | undefined, ...columns: ReturnType<Tx>[]) 
 }
 
 /** Job capabilities come from its shown/pinned version and effective call authority. */
-function jobUsage(tx: Tx, phone: ReturnType<Tx>, steps: ReturnType<Tx>) {
-  return tx`jsonb_build_object('phone',${phone},
+function jobUsage(tx: Tx, authority: ReturnType<Tx>, steps: ReturnType<Tx>) {
+  return tx`jsonb_build_object('phone',${authority}#>>'{calls,agentId}' is not null,
     'agent',coalesce(jsonb_path_exists(${steps},'$.* ? (@.operation == "agent.turn")'),false),
     'llm',coalesce(jsonb_path_exists(${steps},'$.* ? (@.operation == "model.generate")'),false))`;
 }
@@ -889,7 +893,6 @@ function jobCandidates(
       j.start_at,j.start_zone,timing.status='missed_start' as missed_start,
       case when j.state in ('waiting','needs_you') and timing.status is null then j.timer_at end as next_check,
       q.id as question_id,j.authority#>>'{calls,agentId}' as voice_id,
-      ${jobUsage(tx, tx`j.authority#>>'{calls,agentId}' is not null`, tx`v.intent_steps`)} as usage,
       greatest(j.started_at,j.ended_at,q.created_at,recent.finished_at) as changed_at,
       case when j.plan_kind='one_off' then p.created_at else j.started_at end as created_at,
       recent.last_at as last_run_at,coalesce(recent.executing,false) as executing,
