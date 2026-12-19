@@ -15,6 +15,37 @@ include breaking changes.
   `retainer record delete <record> [<record> ...] --reason <reason>` now
   files a deletion request in the Review inbox. SDK callers can use
   `requestDeletion({ recordIds, reason })`.
+- **Automation reviews and actions return data instead of sentences.** This
+  changes the REST, SDK, MCP and CLI `--json` responses. Each item has a
+  `kind` or `code`, or the IDs of its field, and keeps the English sentence
+  in `text`.
+  - `access` on Job plan versions, jobs and prepared jobs, and `newPower` on
+    draft reviews, are lists of objects.
+  - `match`, `hear` and `change` in a voice agent's disclosure are lists of
+    objects.
+  - `publisherBlocker` on draft reviews and `blocker` on voice publication
+    reviews are `{ code, text }`.
+  - `changes` is removed from draft reviews.
+  - `canPublish` and `canDecideAccess` on voice publication reviews are
+    replaced by `actions`, which says whether the caller may `publish`,
+    `request`, `allow`, `decline` or `review`, with a `code` when they may
+    not.
+
+### Before you upgrade
+
+- **Self-hosted extensions.** 5.0.0 runs only extension releases that accept
+  the 5.0 server line. Deploy the new extension bundles and upgrade every
+  installation, including disabled ones, before you switch the server. An
+  installation left on an older release stops running its work. See
+  [extension compatibility](docs/extensions-execution.md).
+
+### Added
+
+- **Counts and allowed actions for automations.** The automation list counts
+  the jobs that need attention by reason, and says whether you can retry or
+  stop them.
+- **Details in run history.** Actions show the appointment time, the email
+  recipient and subject, the WhatsApp template or the number called.
 
 ## 4.0.0
 
