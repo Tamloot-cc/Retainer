@@ -359,9 +359,7 @@ function Layout() {
                 count: reviewCount,
                 loading:
                   !settingUp &&
-                  (inbox.isPending ||
-                    proposals.isPending ||
-                    (accessRequests.isPending && accessRequests.fetchStatus === 'fetching')),
+                  (inbox.isPending || proposals.isPending || accessRequests.isLoading),
               }}
             >
               <Outlet />

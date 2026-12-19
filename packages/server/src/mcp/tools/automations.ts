@@ -81,14 +81,16 @@ export function registerAutomationTools(
       });
     }
     if (!supportsForm && !supportsUrl) return run(caller, scope, work);
+    const held: { prepared?: Awaited<ReturnType<Automations['offerClientDecision']>> } = {};
     const result = await run(caller, scope, async () => {
       const status = await work();
-      return supportsForm ? service.offerClientDecision(caller, status, digest) : { status };
+      held.prepared = supportsForm
+        ? await service.offerClientDecision(caller, status, digest)
+        : { status };
+      return held.prepared.status;
     });
-    if (result.isError) return result;
-    const prepared = result.structuredContent as Awaited<
-      ReturnType<Automations['offerClientDecision']>
-    >;
+    const { prepared } = held;
+    if (result.isError || !prepared) return result;
     if (!prepared.offer) {
       const url = prepared.status.needsDecision?.url;
       if (supportsUrl && url)
@@ -100,7 +102,7 @@ export function registerAutomationTools(
             }),
           },
         });
-      return run(caller, scope, async () => prepared.status);
+      return result;
     }
     return inputRequired({
       requestState: prepared.offer.key,

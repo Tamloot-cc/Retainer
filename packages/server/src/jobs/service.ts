@@ -1591,9 +1591,7 @@ export class Jobs {
           throw forbidden('The publisher can request access from another account owner.');
         if (version.consent_declined_at)
           throw conflict('job_access_declined', 'The account owner declined access.');
-        await tx`update job_plan_versions set consent_requested_by=coalesce(consent_requested_by,${tx.json(caller.actor)})
-          where workspace_id=${workspace} and id=${version.id}`;
-        await requestAccessNotice(tx, workspace, 'job', draft.id, [owner]);
+        await this.requestOwnerConsent(tx, caller, draft, owner);
       } else {
         if (owner !== identity.userId || !version.consent_requested_by)
           throw forbidden('The requested account owner can decline access.');
@@ -1602,6 +1600,13 @@ export class Jobs {
       }
       return { status: action === 'request' ? 'requested' : 'declined' };
     });
+  }
+
+  /** The request and the owner's notice go together: Home and email need both. */
+  private async requestOwnerConsent(tx: Tx, caller: Caller, draft: JobDraftRow, owner: string) {
+    await tx`update job_plan_versions set consent_requested_by=coalesce(consent_requested_by,${tx.json(caller.actor)})
+      where workspace_id=${caller.workspaceId} and id=${draft.version_id}`;
+    await requestAccessNotice(tx, caller.workspaceId, 'job', draft.id, [owner]);
   }
 
   approveVersion(
@@ -2178,8 +2183,7 @@ export class Jobs {
           (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
         )
           throw staleEditBase();
-        await tx`update job_plan_versions set consent_requested_by=${tx.json(caller.actor)} where workspace_id=${caller.workspaceId} and id=${version.id}`;
-        await requestAccessNotice(tx, caller.workspaceId, 'job', draft.id, [named.userId]);
+        await this.requestOwnerConsent(tx, caller, draft, named.userId);
         await recheckCliDataWrite(tx, caller.workspaceId, cli, 'editor', {
           kind: 'Requested automation access',
           detail: version.name,

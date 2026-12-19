@@ -124,6 +124,15 @@ async function priorDecision<T>(
   return prior?.result;
 }
 
+/** Irreversible, admin-only and start-rule changes stay on the browser review. */
+const clientDecidable = ({ state, role, action, impact }: AutomationChangeReview) =>
+  state === 'pending' &&
+  !impact.blockers.length &&
+  role !== 'admin' &&
+  action !== 'delete' &&
+  action !== 'stop' &&
+  !impact.rules;
+
 export class Automations {
   private readonly reads: JobReads;
 
@@ -1053,10 +1062,7 @@ export class Automations {
       if (current.applied) return current;
       const draft = await findJobDraft(tx, workspace, { id: row.job_draft_id });
       if (input.decision === 'decline') {
-        await this.retireComponents(tx, workspace, row);
-        await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
-          where workspace_id=${workspace} and id=${id}`;
-        row.cancelled_at = new Date();
+        await this.declineSetup(tx, workspace, row);
       } else {
         if (
           !draft ||
@@ -1091,6 +1097,13 @@ export class Automations {
     });
   }
 
+  private async declineSetup(tx: Tx, workspace: string, row: RequestRow) {
+    await this.retireComponents(tx, workspace, row);
+    await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
+      where workspace_id=${workspace} and id=${row.id}`;
+    row.cancelled_at = new Date();
+  }
+
   /** The bearer token is not itself approval authority. The member must have
    * opted in to trusting this exact OAuth connection to present MCP forms. */
   private async clientApproval(tx: Tx, caller: Caller) {
@@ -1113,16 +1126,8 @@ export class Automations {
     if (row.intent === 'change') {
       const status = await this.controlStatus(tx, workspace, row, identity);
       const change = status.change;
-      if (!change || change.state !== 'pending' || change.impact.blockers.length) return;
+      if (!change || !clientDecidable(change)) return;
       const { impact } = change;
-      // Keep irreversible and admin-only decisions on the existing browser review.
-      if (
-        change.role === 'admin' ||
-        change.action === 'delete' ||
-        change.action === 'stop' ||
-        impact.rules
-      )
-        return;
       const message = [
         `${change.action.replaceAll('_', ' ')} ${row.title}?`,
         `Live jobs: ${impact.live}. Scheduled: ${impact.scheduled}. Waiting starts: ${impact.held}. Admitted starts: ${impact.admitted}.`,
@@ -1197,6 +1202,8 @@ export class Automations {
    * tool arguments stay server-side; an agent cannot submit an approval as a tool argument. */
   async offerClientDecision(caller: Caller, status: AutomationStatus, callDigest: string) {
     if (!status.needsDecision || status.ownerId !== caller.person?.id) return { status };
+    // Skip the exclusive configuration lock for changes only the browser can decide.
+    if (status.change && !clientDecidable(status.change)) return { status };
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.clientApproval(tx, caller);
       if (!identity) return { status };
@@ -1312,9 +1319,7 @@ export class Automations {
             }),
           });
         } else if (answer === 'decline') {
-          await this.retireComponents(tx, workspace, row);
-          await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
-            where workspace_id=${workspace} and id=${row.id}`;
+          await this.declineSetup(tx, workspace, row);
         } else {
           if (offer.voice)
             await this.voice.publishClientAutomationVoice(
@@ -1338,11 +1343,11 @@ export class Automations {
             );
         }
       }
-      row = await loadRequest(tx, workspace, identity.userId, row.id);
-      const result =
-        row.intent === 'change'
-          ? await this.controlStatus(tx, workspace, row, identity)
-          : await requestStatus(tx, workspace, row, this.publicOrigin);
+      let result: AutomationStatus = offer.status;
+      if (answer !== 'cancel') {
+        row = await loadRequest(tx, workspace, identity.userId, row.id);
+        result = await this.controlStatus(tx, workspace, row, identity);
+      }
       await tx`update automation_request_steps set result=${tx.json(jsonValue({ ...question.result, answer, status: result }))}
         where workspace_id=${workspace} and owner_id=${identity.userId} and operation='client_question' and key=${key}`;
       return result;
