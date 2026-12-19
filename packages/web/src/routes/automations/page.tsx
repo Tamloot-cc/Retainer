@@ -1,7 +1,7 @@
 import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
-import { Phone, Search } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -22,7 +22,9 @@ const actionClass =
   'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
 const nameLink =
   'inline-flex items-center rounded-sm font-medium text-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
-const columns = 'md:grid md:grid-cols-[minmax(0,1fr)_96px_88px_136px] md:gap-x-4';
+const columns =
+  '@[48rem]/automation-list:grid @[48rem]/automation-list:grid-cols-[minmax(0,1fr)_3rem_3rem_2.5rem_5rem_5.5rem_7.5rem] @[48rem]/automation-list:gap-x-3';
+const usageKeys = ['phone', 'agent', 'llm'] as const;
 
 export function AutomationsPage() {
   const copy = automationCopy();
@@ -174,12 +176,17 @@ export function AutomationsPage() {
           )}
           {query.isPending && <Loading>{copy.loading}</Loading>}
           {(items.length > 0 || setups.length > 0) && (
-            <div>
+            <div className="@container/automation-list">
               <div
                 aria-hidden
                 className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
               >
                 <div>{copy.columns.automation}</div>
+                {usageKeys.map((key) => (
+                  <div key={key} className="text-center">
+                    {copy.usage[key]}
+                  </div>
+                ))}
                 <div>{copy.columns.progress}</div>
                 <div>{copy.columns.lastRan}</div>
                 <div>{copy.columns.next}</div>
@@ -232,14 +239,34 @@ export function AutomationsPage() {
   );
 }
 
-/** Phone automations carry a small label beside their name. */
-function PhoneLabel() {
-  return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-      <Phone size={14} aria-hidden />
-      {automationCopy().phone}
+/** Keep the same accessible label in the aligned columns and stacked rows. */
+function UsageIndicators({
+  usage,
+  aligned = false,
+}: {
+  usage: AutomationItem['usage'];
+  aligned?: boolean;
+}) {
+  const copy = automationCopy();
+  return usageKeys.map((key) => (
+    <span
+      key={key}
+      className={
+        aligned
+          ? `items-center gap-1 text-xs text-muted-foreground @[48rem]/automation-list:justify-center ${usage[key] ? 'inline-flex' : 'hidden @[48rem]/automation-list:block'}`
+          : `items-center gap-1 text-xs text-muted-foreground ${usage[key] ? 'inline-flex' : 'hidden'}`
+      }
+    >
+      {usage[key] && (
+        <>
+          <Check size={14} aria-hidden />
+          <span className={aligned ? '@[48rem]/automation-list:sr-only' : undefined}>
+            {copy.usage[key]}
+          </span>
+        </>
+      )}
     </span>
-  );
+  ));
 }
 
 /** Reopens the chat an automation request came from. */
@@ -351,7 +378,7 @@ function AttentionSection({
                       (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
                   </bdi>
                 </AutomationLink>
-                {item.ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
+                <UsageIndicators usage={item.usage} />
               </h3>
               <ul>
                 {lines.map((line) => (
@@ -712,10 +739,10 @@ function dayLabel(at: string, timeZone: string) {
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="text-muted-foreground tabular-nums max-md:text-[13px]">
+    <div className="text-muted-foreground tabular-nums @max-[48rem]/automation-list:text-[13px]">
       {children ? (
         <>
-          <span className="md:hidden">{label}: </span>
+          <span className="@[48rem]/automation-list:hidden">{label}: </span>
           {children}
         </>
       ) : null}
@@ -762,14 +789,13 @@ function AutomationRow({
   return (
     <li className="min-w-0">
       <div
-        className={`flex flex-wrap gap-x-4 gap-y-1 px-3 py-3 md:items-center md:px-4 ${columns}`}
+        className={`flex flex-wrap gap-x-4 gap-y-1 px-3 py-3 @[48rem]/automation-list:items-center md:px-4 ${columns}`}
       >
         <div className="min-w-0 basis-full">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <AutomationLink target={ref} origin={origin} className={nameLink}>
               <bdi className="wrap-anywhere">{title}</bdi>
             </AutomationLink>
-            {ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
             {start.missed && state !== 'archived' ? (
               <Badge tone="pending">{copy.reasons.missed_start}</Badge>
             ) : !quiet || origin.filter ? (
@@ -805,6 +831,7 @@ function AutomationRow({
             ) : null}
           </p>
         </div>
+        <UsageIndicators usage={item.usage} aligned />
         <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
         <Cell label={copy.columns.lastRan}>
           {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
@@ -818,7 +845,7 @@ function AutomationRow({
       {item.followUps?.map((followUp) => (
         <div
           key={followUp.planId}
-          className={`flex flex-wrap gap-x-4 gap-y-1 px-3 pb-3 md:items-center md:px-4 ${columns}`}
+          className={`flex flex-wrap gap-x-4 gap-y-1 px-3 pb-3 @[48rem]/automation-list:items-center md:px-4 ${columns}`}
         >
           <p className="min-w-0 basis-full">
             <span className="text-muted-foreground">{copy.afterCall}: </span>
@@ -838,13 +865,14 @@ function AutomationRow({
               </>
             ) : null}
           </p>
+          <UsageIndicators usage={followUp.usage} aligned />
           <Cell label={copy.columns.progress}>
             {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
           </Cell>
           <Cell label={copy.columns.lastRan}>
             {followUp.lastRunAt ? <bdi>{dayLabel(followUp.lastRunAt, timeZone)}</bdi> : null}
           </Cell>
-          <div className="max-md:hidden" />
+          <div className="hidden @[48rem]/automation-list:block" />
         </div>
       ))}
     </li>

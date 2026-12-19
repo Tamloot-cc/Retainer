@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { BrowserContext, Locator } from '@playwright/test';
+import { join } from 'node:path';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import type {
   AutomationDetail,
   AutomationStatus,
@@ -173,6 +174,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'Patient follow-up · מעקב',
     'Check for a booking the following morning.',
   );
+  const agentStep = { scope: 'batch', operation: 'agent.turn' };
+  const modelStep = { scope: 'job', operation: 'model.generate' };
+  await db`update job_plan_versions set intent_steps=${db.json({ turn: agentStep })},grant_ceiling=${db.json({ ...version.grantCeiling, model: true })} where id=${followUp.revision}`;
   await db`insert into job_triggers(workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by)
     values (${workspace},${followUp.id},'enabled','start','inbound_call',
       ${db.json({
@@ -192,6 +196,12 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'active',
     true,
   );
+  const [number] = await db<
+    { id: string }[]
+  >`select id from customer_numbers where workspace_id=${workspace}`;
+  if (!number) throw new Error('Missing clinic number');
+  const callGrant = { ...version.grantCeiling, calls: { agentId: voice, numberId: number.id } };
+  await db`update job_plan_versions set grant_ceiling=${db.json(callGrant)} where id=${appointmentReminder.revision}`;
   const recordActions = await context.request.get(
     `${accounts.url}/v1/job-record-actions?objectTypeId=${appointmentId}`,
     { headers },
@@ -200,6 +210,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     items: [{ planId: appointmentReminder.id, label: 'Send reminder' }],
   });
   const digest = await plan('Morning intake digest', 'Summarize yesterday’s appointment requests.');
+  await db`update job_plan_versions set intent_steps=${db.json({ turn: agentStep, summarize: modelStep })},grant_ceiling=${db.json({ ...version.grantCeiling, model: true })} where id=${digest.revision}`;
   await db`insert into job_triggers(workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by,next_tick_at)
     values (${workspace},${digest.id},'enabled','start','schedule','{"kind":"schedule","cron":"0 9 * * 1-5"}','occurrence',${actor},now()+interval '1 day')`;
   const failed = await plan(
@@ -208,6 +219,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'paused',
   );
   await db`update job_plans set paused_reason='failures' where id=${failed.id}`;
+  await db`update job_plan_versions set grant_ceiling=${db.json(callGrant)} where id=${failed.revision}`;
   for (let i = 0; i < 5; i++) {
     const id = await job(failed, 'waiting');
     await db`insert into job_questions (workspace_id,job_id,recipient_user_id,question)
@@ -219,7 +231,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'Send a welcome note when a new patient is registered.',
     'paused',
   );
-  await job(
+  const phoneJob = await job(
     await plan(
       'December handoff · מסירה חד־פעמית',
       'Check follow-up notes.',
@@ -229,6 +241,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     ),
     'done',
   );
+  await db`update jobs set authority=authority||${db.json({ calls: callGrant.calls })} where id=${phoneJob}`;
   await job(digest, 'done');
 
   const list = page.getByRole('list', { name: 'Automations' });
@@ -243,7 +256,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const reception = list.getByRole('listitem').filter({
     has: page.getByRole('link', { name: 'Reception · קבלה' }),
   });
-  await expect(reception).toContainText('Phone');
+  await expect(reception.locator(':scope > div').first()).toContainText('Phone');
+  await expect(reception.locator(':scope > div').first()).not.toContainText('Agent');
+  await expect(reception).toContainText('Agent');
   await expect(reception).toContainText('Dec 12');
   const nested = list.getByRole('link', { name: 'Patient follow-up · מעקב' });
   await expect(reception).toContainText(/After the call:\s*Patient follow-up · מעקב/);
@@ -253,9 +268,25 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       has: page.getByRole('link', { name: /Appointment reminder/ }),
     }),
   ).toContainText(/From a record · Appointment/);
+  const reminderRow = list
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: /Appointment reminder/ }) });
+  await expect(reminderRow).toContainText('Phone');
+  await expect(reminderRow.locator(':scope > div').first()).toHaveCSS('display', 'grid');
+  await expect(reminderRow).not.toContainText('LLM');
+  const digestRow = list.getByRole('listitem').filter({ hasText: 'Morning intake digest' });
+  await expect(digestRow).toContainText('Agent');
+  await expect(digestRow).toContainText('LLM');
+  await expect(digestRow).not.toContainText('Phone');
+  const manualRow = list
+    .getByRole('listitem')
+    .filter({ hasText: 'Review next week’s appointments' });
+  await expect(manualRow).not.toContainText(/Phone|Agent|LLM/);
   await captureState(page, 'list-active');
+  await captureMobileList(page, 'list-active-mobile', 'Automations');
 
   const insurance = group('Insurance details · בדיקת ביטוח');
+  await expect(insurance.getByText('Phone', { exact: true })).toBeVisible();
   await expect(insurance.getByText('Paused after five failed runs')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
   await expect(insurance.getByText('30 jobs are stuck')).toBeVisible();
@@ -283,6 +314,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(page).toHaveURL(/filter=completed/);
   await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
     'Done',
+  );
+  await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
+    'Phone',
   );
   await expect(
     list.getByRole('listitem').filter({ hasText: 'Morning intake digest' }),
@@ -620,6 +654,22 @@ test('confirms stopping every live job, and asks which start rules a restore tur
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
+async function captureMobileList(page: Page, state: string, label: string) {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('Missing test viewport');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const list = page.getByRole('list', { name: label });
+  const firstRow = list.locator(':scope > li > div').first();
+  await expect(firstRow).toHaveCSS('display', 'flex');
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  if (process.env.RETAINER_STATE_AUDIT_SCREENSHOTS)
+    await page.getByRole('region', { name: label, exact: true }).screenshot({
+      path: join(process.env.RETAINER_STATE_AUDIT_SCREENSHOTS, `${state}.png`),
+      animations: 'disabled',
+    });
+  await page.setViewportSize(viewport);
+}
+
 async function checkHebrew(context: BrowserContext, app: string) {
   const page = await context.newPage();
   await page.addInitScript(`{
@@ -636,7 +686,20 @@ async function checkHebrew(context: BrowserContext, app: string) {
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: /דורש טיפול\s*2/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
+  const reminder = page
+    .getByRole('list', { name: 'אוטומציות' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Appointment reminder' });
+  await expect(reminder.getByText('טלפון', { exact: true })).toBeVisible();
+  await expect(reminder.getByText('טלפון', { exact: true })).toHaveCSS('position', 'static');
+  const digest = page
+    .getByRole('list', { name: 'אוטומציות' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Morning intake digest' });
+  await expect(digest.getByText('סוכן', { exact: true })).toBeVisible();
+  await expect(digest.getByText('LLM', { exact: true })).toBeVisible();
   await captureState(page, 'list-active-hebrew');
+  await captureMobileList(page, 'list-active-hebrew-mobile', 'אוטומציות');
   await expect(page.getByText('הטיוטה בבדיקה')).toHaveCount(0);
   await expect(page.getByText('סקירת התחלה', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Review next week’s appointments/ })).toBeVisible();

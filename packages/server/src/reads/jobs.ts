@@ -427,11 +427,11 @@ export function planRows(tx: Tx, caller: Caller) {
   const draftMember = editor(caller) ? member(caller) : null;
   return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
       p.created_at::text as stamp,p.operator_pauses,p.updated_at,p.feed_error,
-      shown.name,shown.description,shown.goal,shown.grant_ceiling,shown.record_action,shown.created_at as version_created_at
+      shown.name,shown.description,shown.goal,shown.grant_ceiling,shown.intent_steps,shown.record_action,shown.created_at as version_created_at
     from job_plans p
     -- The active version, or before approval the latest version the caller may see.
     left join lateral (
-      select v.name,v.description,v.goal,v.grant_ceiling,v.record_action,v.created_at from job_plan_versions v
+      select v.name,v.description,v.goal,v.grant_ceiling,v.intent_steps,v.record_action,v.created_at from job_plan_versions v
       where v.workspace_id=p.workspace_id and v.plan_id=p.id
        and (v.id=p.active_version_id or ${admin(caller)} or p.owner_user_id=${member(caller)}
          or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}

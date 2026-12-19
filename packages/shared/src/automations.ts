@@ -85,7 +85,10 @@ export const automationAccessRequest = z.strictObject({
 });
 export type AutomationAccessRequest = z.infer<typeof automationAccessRequest>;
 
+const automationUsage = z.object({ phone: z.boolean(), agent: z.boolean(), llm: z.boolean() });
+
 const callFollowUp = z.object({
+  usage: automationUsage,
   planId: z.uuid(),
   name: z.string().nullable(),
   goal: z.string().nullable(),
@@ -137,6 +140,7 @@ const workspaceSetup = automationSetupSummary.extend({
 export type AutomationWorkspaceSetup = z.infer<typeof workspaceSetup>;
 
 const automationItem = z.object({
+  usage: automationUsage,
   ref: automationRef,
   name: z.string().nullable(),
   description: z.string().nullable(),
