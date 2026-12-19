@@ -426,17 +426,19 @@ function JobNames({
 }) {
   const copy = automationCopy();
   const [first] = jobs;
-  if (!first) return <>{copy.jobCount(total)}</>;
   const many = total > 1;
+  if (!first || (many && !first.label)) return <>{copy.jobCount(total)}</>;
   return (
-    <AutomationLink
-      target={first.ref}
-      origin={origin}
-      className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
-    >
+    <>
       {many ? `${copy.jobCount(total)}, ${copy.including} ` : null}
-      <bdi>{first.label ?? copy.aJob}</bdi>
-    </AutomationLink>
+      <AutomationLink
+        target={first.ref}
+        origin={origin}
+        className="inline-flex items-center font-medium text-foreground underline underline-offset-4 pointer-coarse:min-h-11"
+      >
+        <bdi>{first.label ?? copy.aJob}</bdi>
+      </AutomationLink>
+    </>
   );
 }
 
