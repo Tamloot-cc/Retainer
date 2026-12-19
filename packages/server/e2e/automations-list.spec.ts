@@ -112,6 +112,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     status = 'active',
     recordAction = false,
     kind = 'shared',
+    uses: { intentSteps?: JobPlanVersionInput['intentSteps']; calls?: string } = {},
   ) {
     const id = randomUUID();
     const revision = randomUUID();
@@ -121,7 +122,8 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       completion_criteria,source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by,record_action,
       approved_at,approved_by)
       values (${revision},${workspace},${id},1,${name},${description},${version.goal},${version.completionCriteria},
-        ${version.source},'fixture','2',${db.json(version.inputSchema)},'{}',${db.json(version.grantCeiling)},
+        ${version.source},'fixture','2',${db.json(version.inputSchema)},${db.json(uses.intentSteps ?? {})},
+        ${db.json({ ...version.grantCeiling, ...(uses.calls && { calls: { agentId: uses.calls } }) })},
         ${db.json(version.limits)},${actor},${recordAction ? db.json({ objectTypeId: appointmentId ?? '', label: 'Send reminder' }) : null},
         now(),${actor})`;
     await db`update job_plans set status=${status},active_version_id=${revision} where id=${id}`;
@@ -191,6 +193,8 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     'Send a reminder when a teammate starts it from an appointment.',
     'active',
     true,
+    'shared',
+    { calls: voice, intentSteps: { call: { scope: 'job', operation: 'calls.place' } } },
   );
   const recordActions = await context.request.get(
     `${accounts.url}/v1/job-record-actions?objectTypeId=${appointmentId}`,
@@ -199,13 +203,23 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   expect(await recordActions.json()).toMatchObject({
     items: [{ planId: appointmentReminder.id, label: 'Send reminder' }],
   });
-  const digest = await plan('Morning intake digest', 'Summarize yesterday’s appointment requests.');
+  const digest = await plan(
+    'Morning intake digest',
+    'Summarize yesterday’s appointment requests.',
+    'active',
+    false,
+    'shared',
+    { intentSteps: { summary: { scope: 'job', operation: 'model.generate' } } },
+  );
   await db`insert into job_triggers(workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by,next_tick_at)
     values (${workspace},${digest.id},'enabled','start','schedule','{"kind":"schedule","cron":"0 9 * * 1-5"}','occurrence',${actor},now()+interval '1 day')`;
   const failed = await plan(
     'Insurance details · בדיקת ביטוח',
     'Check that the insurance details are complete.',
     'paused',
+    false,
+    'shared',
+    { intentSteps: { ask: { scope: 'job', operation: 'agent.turn' } } },
   );
   await db`update job_plans set paused_reason='failures' where id=${failed.id}`;
   for (let i = 0; i < 5; i++) {
@@ -243,8 +257,26 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const reception = list.getByRole('listitem').filter({
     has: page.getByRole('link', { name: 'Reception · קבלה' }),
   });
-  await expect(reception).toContainText('Phone');
   await expect(reception).toContainText('Dec 12');
+  // Phone, Agent and LLM each have their own aligned column, apart from the name.
+  const uses = (row: Locator) =>
+    Promise.all(
+      ['phone', 'agent', 'model'].map((key) =>
+        row.locator(`:scope > div > [data-uses="${key}"]`).first().textContent(),
+      ),
+    );
+  const row = (name: RegExp | string) =>
+    list.locator(':scope > li').filter({ has: page.getByRole('link', { name }) });
+  expect(await uses(row('Reception · קבלה'))).toEqual(['Phone', '', '']);
+  expect(await uses(row(/Appointment reminder/))).toEqual(['Phone', '', '']);
+  expect(await uses(row('Morning intake digest'))).toEqual(['', '', 'LLM']);
+  await expect(row('Reception · קבלה').getByRole('link', { name: 'Reception · קבלה' })).toHaveText(
+    'Reception · קבלה',
+  );
+  const columns = await page
+    .locator('[data-uses="phone"]')
+    .evaluateAll((cells) => new Set(cells.map((cell) => cell.getBoundingClientRect().left)).size);
+  expect(columns).toBe(1);
   const nested = list.getByRole('link', { name: 'Patient follow-up · מעקב' });
   await expect(reception).toContainText(/After the call:\s*Patient follow-up · מעקב/);
   const reminder = list.getByRole('link', { name: /Appointment reminder/ });
@@ -256,6 +288,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await captureState(page, 'list-active');
 
   const insurance = group('Insurance details · בדיקת ביטוח');
+  await expect(insurance.getByText('Agent', { exact: true })).toBeVisible();
+  await expect(insurance.getByText('Phone', { exact: true })).toHaveCount(0);
+  await expect(insurance.getByRole('heading')).toHaveText('Insurance details · בדיקת ביטוח');
   await expect(insurance.getByText('Paused after five failed runs')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
   await expect(insurance.getByText('30 jobs are stuck')).toBeVisible();
@@ -634,6 +669,18 @@ async function checkHebrew(context: BrowserContext, app: string) {
   const title = page.getByRole('heading', { name: 'אוטומציות' });
   await expect(title).toBeVisible();
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
+  // Stacked on a phone: the same capabilities as a labelled line, not beside the name.
+  const rows = page.getByRole('list', { name: 'אוטומציות' }).locator(':scope > li');
+  const row = (name: RegExp | string) => rows.filter({ has: page.getByRole('link', { name }) });
+  for (const [name, label, absent] of [
+    ['Reception · קבלה', 'טלפון', 'LLM'],
+    [/Appointment reminder/, 'טלפון', 'סוכן'],
+    ['Morning intake digest', 'LLM', 'טלפון'],
+  ] as const) {
+    await expect(row(name).locator('p').getByText(label, { exact: true })).toBeVisible();
+    await expect(row(name).getByText(absent, { exact: true })).toHaveCount(0);
+    await expect(row(name).locator('[data-uses]').first()).toBeHidden();
+  }
   await expect(page.getByRole('heading', { name: /דורש טיפול\s*2/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
   await captureState(page, 'list-active-hebrew');

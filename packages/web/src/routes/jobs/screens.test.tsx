@@ -140,6 +140,7 @@ it('groups what needs attention by automation, one action per line', async () =>
     attention: ['stuck' as const],
     attentionCounts: { stuck: 1 },
     activeVersionId: 'clinic-v1',
+    uses: { phone: false, agent: false, model: false },
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [
       {
@@ -181,6 +182,91 @@ it('groups what needs attention by automation, one action per line', async () =>
   expect(list).toHaveBeenCalledWith(expect.objectContaining({ view: 'active' }));
 });
 
+it('shows Phone, Agent and LLM in their own columns and as a labelled line when stacked', async () => {
+  const base = {
+    description: null,
+    recordLabel: null,
+    state: 'active' as const,
+    start: { kind: 'manual' as const },
+    attention: [],
+    attentionCounts: {},
+    activeVersionId: null,
+    actions: {
+      retry: { ok: false as const, code: 'not_available' },
+      stop: { ok: false as const, code: 'not_available' },
+    },
+    exceptions: [],
+  };
+  const none = { phone: false, agent: false, model: false };
+  const consult = {
+    ...base,
+    ref: { kind: 'job' as const, id: 'consult' },
+    name: 'מעקב אחרי ייעוץ',
+    uses: { ...none, agent: true, model: true },
+  };
+  const items = [
+    {
+      ...base,
+      ref: { kind: 'voice_agent' as const, id: 'reception' },
+      name: 'Reception · קבלה',
+      start: { kind: 'incoming' as const },
+      uses: { ...none, phone: true },
+    },
+    {
+      ...base,
+      ref: { kind: 'plan' as const, id: 'reminder' },
+      name: 'תזכורת טלפונית לתור',
+      uses: { ...none, phone: true },
+    },
+    consult,
+    { ...base, ref: { kind: 'plan' as const, id: 'digest' }, name: 'Digest', uses: none },
+  ];
+  vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
+    items:
+      view === 'attention'
+        ? [{ ...consult, attention: ['stuck' as const], attentionCounts: { stuck: 1 } }]
+        : items,
+    nextCursor: null,
+    unavailable: [],
+  }));
+  for (const language of ['en', 'he'] as const) {
+    document.documentElement.lang = language;
+    const [phone, agent, model] =
+      language === 'he' ? ['טלפון', 'סוכן', 'LLM'] : ['Phone', 'Agent', 'LLM'];
+    const { unmount } = show(<AutomationsPage />);
+    const list = await screen.findByRole('list', {
+      name: language === 'he' ? 'אוטומציות' : 'Automations',
+    });
+    const row = (name: string) =>
+      within(list).getByRole('link', { name }).closest('li') as HTMLElement;
+    const cells = (name: string) =>
+      ['phone', 'agent', 'model'].map(
+        (key) => row(name).querySelector(`[data-uses="${key}"]`)?.textContent,
+      );
+    const stacked = (name: string) =>
+      [...row(name).querySelectorAll('p.md\\:hidden > span')].map((span) => span.textContent);
+    expect(cells('Reception · קבלה')).toEqual([phone, '', '']);
+    expect(cells('תזכורת טלפונית לתור')).toEqual([phone, '', '']);
+    expect(cells('מעקב אחרי ייעוץ')).toEqual(['', agent, model]);
+    expect(cells('Digest')).toEqual(['', '', '']);
+    expect(stacked('Reception · קבלה')).toEqual([phone]);
+    expect(stacked('מעקב אחרי ייעוץ')).toEqual([agent, model]);
+    expect(stacked('Digest')).toEqual([]);
+    // The name stays on its own, with no capability text beside it.
+    expect(
+      within(list).getByRole('link', { name: 'Reception · קבלה' }).parentElement?.textContent,
+    ).toBe('Reception · קבלה');
+    const group = await screen.findByRole('list', {
+      name: language === 'he' ? 'דורש טיפול' : 'Needs attention',
+    });
+    expect(within(group).getByRole('heading').textContent).toBe('מעקב אחרי ייעוץ');
+    expect(within(group).getByText(agent)).toBeTruthy();
+    expect(within(group).queryByText(phone)).toBeNull();
+    unmount();
+  }
+  document.documentElement.lang = '';
+});
+
 it('says how many a bulk retry put back, keeps Retry for the rest, and answers questions where they are', async () => {
   const two = ['noa', 'eli'].map((id) => ({
     ref: { kind: 'job' as const, id },
@@ -202,6 +288,7 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
     attention: ['stuck' as const, 'external_action' as const],
     attentionCounts: { stuck: 2, external_action: 1 },
     activeVersionId: 'clinic-v1',
+    uses: { phone: false, agent: false, model: false },
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [...two, asked],
     counts: { active: 5, attention: 3 },
@@ -238,6 +325,7 @@ it('shows exact attention counts even when a reason has no sampled jobs', async 
     attention: ['stuck' as const, 'question' as const],
     attentionCounts: { stuck: 30, question: 5 },
     activeVersionId: 'clinic-v1',
+    uses: { phone: false, agent: false, model: false },
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: Array.from({ length: 5 }, (_, i) => ({
       ref: { kind: 'job' as const, id: String(i) },
@@ -273,6 +361,7 @@ it.each([
       attention: ['stuck' as const],
       attentionCounts: { stuck: jobs },
       activeVersionId: 'clinic-v1',
+      uses: { phone: false, agent: false, model: false },
       actions: {
         retry: bulk ? { ok: true as const } : { ok: false as const, code: 'forbidden' },
         stop: { ok: false as const, code: 'forbidden' },

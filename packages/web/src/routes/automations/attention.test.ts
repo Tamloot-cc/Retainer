@@ -17,6 +17,7 @@ const item = (extra: Partial<AutomationItem> = {}): AutomationItem => ({
     stop: { ok: false, code: 'not_available' },
   },
   exceptions: [],
+  uses: { phone: false, agent: false, model: false },
   ...extra,
 });
 const job = (id: string, label: string, attention: AutomationItem['attention']) => ({

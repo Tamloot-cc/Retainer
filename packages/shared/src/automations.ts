@@ -201,6 +201,13 @@ const automationItem = z.object({
   reviews: z.array(automationReview).optional(),
   setupRequests: z.array(workspaceSetup).optional(),
   activity: automationActivity.optional(),
+  /**
+   * How the automation runs, from its effective definition and authority:
+   * `phone` when it answers or places calls through a Voice, `agent` for a
+   * `retainer.agent` turn and `model` for a `retainer.model` call. A model a
+   * Voice or an agent turn uses internally doesn't set `model`.
+   */
+  uses: z.object({ phone: z.boolean(), agent: z.boolean(), model: z.boolean() }),
   createdAt: z.iso.datetime({ offset: true }).optional(),
   lastRunAt: z.iso.datetime({ offset: true }).optional(),
   lastConversationAt: z.iso.datetime({ offset: true }).optional(),

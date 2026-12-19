@@ -775,3 +775,60 @@ it('counts every attention reason and projects retry controls from the real job 
   await expect(writer.retryJob(foreign)).rejects.toMatchObject({ status: 404 });
   await expect(client(viewer).retryJob(foreign)).rejects.toMatchObject({ status: 403 });
 });
+
+it('reports phone, agent and model use from each row’s effective definition and authority', async () => {
+  const { owner, client, ws, plan, job } = await setup('uses');
+  const admin = client(owner);
+  const reception = randomUUID();
+  const outreach = randomUUID();
+  await db.owner`insert into voice_agents (id,workspace_id,name) values
+    (${reception},${ws},'Reception'),(${outreach},${ws},'Outreach')`;
+  await db.owner`insert into voice_agent_lines (workspace_id,agent_id,slug) values (${ws},${reception},'answer')`;
+  const steps = async (p: { version: string }, operations: Record<string, string>) => {
+    const intents = Object.fromEntries(
+      Object.entries(operations).map(([key, operation]) => [key, { scope: 'job', operation }]),
+    );
+    await db.owner`update job_plan_versions set intent_steps=${db.owner.json(intents)} where id=${p.version}`;
+  };
+  // A reusable plan with the outbound calls grant, before any call is placed and
+  // while its Voice is still unpublished.
+  const reminder = await plan('Phone reminder', 'shared', null, 'active', outreach);
+  await steps(reminder, { call: 'calls.place' });
+  // A single outbound job: its own authority carries the calls grant.
+  const once = await plan('Call once', 'one_off', owner.userId, 'active', outreach);
+  const call = await job(once, owner.userId, 'waiting');
+  // An agent turn and a typed model call, without phone.
+  const consult = await plan('Consult follow-up', 'shared', null, 'active');
+  await steps(consult, { ask: 'agent.turn', classify: 'model.generate' });
+  const agentOnly = await plan('Agent only', 'shared', null, 'active');
+  await steps(agentOnly, { ask: 'agent.turn' });
+  const plain = await plan('Plain digest', 'shared', null, 'active');
+  // A draft that will use the model once approved already says so.
+  const draft = await plan('Draft summary', 'shared', null, 'draft');
+  await steps(draft, { summary: 'model.generate' });
+
+  const none = { phone: false, agent: false, model: false };
+  const expected = new Map([
+    [reception, { ...none, phone: true }],
+    [reminder.id, { ...none, phone: true }],
+    [call, { ...none, phone: true }],
+    [consult.id, { ...none, agent: true, model: true }],
+    [agentOnly.id, { ...none, agent: true }],
+    [plain.id, none],
+    [draft.id, { ...none, model: true }],
+  ]);
+  const all = new Map(
+    (await admin.listAutomations({ limit: 100 })).items.map((item) => [item.ref.id, item.uses]),
+  );
+  for (const [id, value] of expected) expect(all.get(id), id).toEqual(value);
+  // The workspace's own views read the same capability.
+  const active = (await admin.listAutomations({ view: 'active', limit: 100 })).items;
+  expect(active.find((item) => item.ref.id === consult.id)?.uses).toEqual(expected.get(consult.id));
+  // Needs attention reads the same capability as the main list.
+  await db.owner`update jobs set state='stuck' where id=${call}`;
+  const attention = await admin.listAutomations({ view: 'attention' });
+  expect(attention.items.find((item) => item.ref.id === call)?.uses).toEqual({
+    ...none,
+    phone: true,
+  });
+});

@@ -1,7 +1,7 @@
 import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
-import { Phone, Search } from 'lucide-react';
+import { Bot, Phone, Search, Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -22,7 +22,7 @@ const actionClass =
   'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
 const nameLink =
   'inline-flex items-center rounded-sm font-medium text-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
-const columns = 'md:grid md:grid-cols-[minmax(0,1fr)_96px_88px_136px] md:gap-x-4';
+const columns = 'md:grid md:grid-cols-[minmax(0,1fr)_repeat(3,44px)_96px_88px_136px] md:gap-x-4';
 
 export function AutomationsPage() {
   const copy = automationCopy();
@@ -180,6 +180,9 @@ export function AutomationsPage() {
                 className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
               >
                 <div>{copy.columns.automation}</div>
+                {capabilities.map(([key]) => (
+                  <div key={key}>{copy.columns[key]}</div>
+                ))}
                 <div>{copy.columns.progress}</div>
                 <div>{copy.columns.lastRan}</div>
                 <div>{copy.columns.next}</div>
@@ -232,13 +235,51 @@ export function AutomationsPage() {
   );
 }
 
-/** Phone automations carry a small label beside their name. */
-function PhoneLabel() {
+/** What an automation uses, in the order of its columns. */
+const capabilities = [
+  ['phone', Phone],
+  ['agent', Bot],
+  ['model', Sparkles],
+] as const;
+
+/** The capabilities an automation uses, each with its icon and name. */
+function UsesLine({ uses, className = '' }: { uses: AutomationItem['uses']; className?: string }) {
+  const copy = automationCopy();
+  const used = capabilities.filter(([key]) => uses[key]);
+  if (!used.length) return null;
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-      <Phone size={14} aria-hidden />
-      {automationCopy().phone}
-    </span>
+    <p className={`flex flex-wrap items-center gap-x-3 text-muted-foreground ${className}`}>
+      {used.map(([key, Icon]) => (
+        <span key={key} className="inline-flex items-center gap-1">
+          <Icon size={14} aria-hidden />
+          {copy.columns[key]}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** One aligned column per capability; a single labelled line when the row stacks. */
+function UsesCells({ uses }: { uses: AutomationItem['uses'] }) {
+  const copy = automationCopy();
+  return (
+    <>
+      <UsesLine uses={uses} className="md:hidden max-md:text-[13px]" />
+      {capabilities.map(([key, Icon]) => (
+        <div
+          key={key}
+          data-uses={key}
+          className="flex items-center text-muted-foreground max-md:hidden"
+        >
+          {uses[key] ? (
+            <span title={copy.columns[key]} className="inline-flex">
+              <Icon size={16} aria-hidden />
+              <span className="sr-only">{copy.columns[key]}</span>
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -344,15 +385,17 @@ function AttentionSection({
           ))}
           {shownGroups.map(({ item, lines }) => (
             <li key={`${item.ref.kind}:${item.ref.id}`} className="px-3 py-3 md:px-4">
-              <h3 className="flex min-h-7 flex-wrap items-center gap-x-2">
-                <AutomationLink target={item.ref} origin={origin} className={nameLink}>
-                  <bdi className="wrap-anywhere">
-                    {item.name ??
-                      (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
-                  </bdi>
-                </AutomationLink>
-                {item.ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
-              </h3>
+              <div className="flex min-h-7 flex-wrap items-center gap-x-3">
+                <h3 className="flex min-w-0 items-center">
+                  <AutomationLink target={item.ref} origin={origin} className={nameLink}>
+                    <bdi className="wrap-anywhere">
+                      {item.name ??
+                        (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
+                    </bdi>
+                  </AutomationLink>
+                </h3>
+                <UsesLine uses={item.uses} className="text-xs" />
+              </div>
               <ul>
                 {lines.map((line) => (
                   <AttentionLineRow key={lineKey(line)} item={item} line={line} origin={origin} />
@@ -769,7 +812,6 @@ function AutomationRow({
             <AutomationLink target={ref} origin={origin} className={nameLink}>
               <bdi className="wrap-anywhere">{title}</bdi>
             </AutomationLink>
-            {ref.kind === 'voice_agent' ? <PhoneLabel /> : null}
             {start.missed && state !== 'archived' ? (
               <Badge tone="pending">{copy.reasons.missed_start}</Badge>
             ) : !quiet || origin.filter ? (
@@ -805,6 +847,7 @@ function AutomationRow({
             ) : null}
           </p>
         </div>
+        <UsesCells uses={item.uses} />
         <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
         <Cell label={copy.columns.lastRan}>
           {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
@@ -838,6 +881,9 @@ function AutomationRow({
               </>
             ) : null}
           </p>
+          {capabilities.map(([key]) => (
+            <div key={key} className="max-md:hidden" />
+          ))}
           <Cell label={copy.columns.progress}>
             {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
           </Cell>
