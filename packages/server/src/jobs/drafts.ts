@@ -12,7 +12,7 @@ import type { JobVersion } from '../job-runtime/types.js';
 import { currentRouting, type RoutingReview } from './edit-routing.js';
 
 export type JobAuthoringCredential =
-  { kind: 'oauth'; clientId: string } | { kind: 'cli'; loginId: string };
+  { kind: 'oauth'; clientId: string } | { kind: 'cli'; loginId: string } | { kind: 'member' };
 
 export type JobDraftRow = {
   id: string;

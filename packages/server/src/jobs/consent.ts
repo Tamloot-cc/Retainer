@@ -127,32 +127,25 @@ export async function reusableJobConsent(
 ) {
   const member = version.grant_ceiling.triggerMember?.userId;
   if (!member) return undefined;
+  const covers = (granted: JobVersion) =>
+    !!granted.consent_scope &&
+    !granted.consent_withdrawn_at &&
+    withinConsentLimits(granted.consent_scope, scope) &&
+    !addsJobPower(granted, version);
   const [live] = await tx<JobVersion[]>`select v.* from job_plans p
     join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where p.workspace_id=${workspace} and p.id=${version.plan_id}`;
-  if (
-    !live?.consent_scope ||
-    live.consented_by !== member ||
-    live.consent_withdrawn_at ||
-    !withinConsentLimits(live.consent_scope, scope) ||
-    addsJobPower(live, version)
-  )
-    return;
+  if (!live || live.consented_by !== member || !covers(live)) return;
   // Reuse the root of the live grant so withdrawing that approval also
   // withdraws every version that relied on it, including after Undo.
+  if (!live.consent_source_id) return live.approved_at && !live.withdrawn_at ? live.id : undefined;
   const [root] = await tx<JobVersion[]>`
     select * from job_plan_versions
     where workspace_id=${workspace} and plan_id=${version.plan_id}
-      and id=${live.consent_source_id ?? live.id}
+      and id=${live.consent_source_id}
       and consented_by=${member} and consent_source_id is null
       and approved_at is not null and withdrawn_at is null`;
-  if (
-    root?.consent_scope &&
-    !root.consent_withdrawn_at &&
-    withinConsentLimits(root.consent_scope, scope) &&
-    !addsJobPower(root, version)
-  )
-    return root.id;
+  if (root && covers(root)) return root.id;
 }
 
 export function scopedJobDigest(versionDigest: string, scope: Scope) {

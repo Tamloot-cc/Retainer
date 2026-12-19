@@ -275,6 +275,27 @@ async function chat(f: Fixture, cli?: Awaited<ReturnType<typeof cliAccess>>): Pr
   };
 }
 
+type Candidate = NonNullable<Awaited<ReturnType<Jobs['claimValidation']>>>;
+
+async function compileCandidate(f: Fixture, candidate: Candidate) {
+  const sdk = await jobSdkDescription(f.sql, f.workspace.id, candidate, f.runtimeCatalog, {
+    agent: false,
+    model: false,
+  });
+  const { artifact, problems } = await checkJobPlan(
+    candidate.source,
+    sdk,
+    AbortSignal.timeout(10_000),
+  );
+  if (!artifact) throw new Error(JSON.stringify(problems));
+  return {
+    status: 'valid' as const,
+    artifact,
+    sourceDigest: artifact.sourceDigest,
+    sdkVersion: String(artifact.sdkVersion),
+  };
+}
+
 async function validate(
   f: Fixture,
   draft: JobDraftReference,
@@ -284,27 +305,13 @@ async function validate(
   // A replacement can leave its predecessor queued for the existing validator.
   while (candidate) {
     const pending = candidate;
-    const sdk = await jobSdkDescription(f.sql, f.workspace.id, pending, f.runtimeCatalog, {
-      agent: false,
-      model: false,
-    });
-    const { artifact, problems } = await checkJobPlan(
-      pending.source,
-      sdk,
-      AbortSignal.timeout(10_000),
-    );
-    if (!artifact) throw new Error(JSON.stringify(problems));
+    const checked = await compileCandidate(f, pending);
     if (pending.id === draft.versionId) await beforeRecord?.();
     await f.jobs.recordValidation(
       f.workspace.id,
       pending.plan_id,
       pending.id,
-      {
-        status: 'valid',
-        artifact,
-        sourceDigest: artifact.sourceDigest,
-        sdkVersion: String(artifact.sdkVersion),
-      },
+      checked,
       pending.validation.attempt,
     );
     if (pending.id === draft.versionId) return;
@@ -3518,18 +3525,7 @@ it.each([false, true])(
     const draft = stepDraft(first);
     const candidate = await f.jobs.claimValidation(f.workspace.id);
     if (!candidate) throw new Error('Missing one-off candidate');
-    const sdk = await jobSdkDescription(f.sql, f.workspace.id, candidate, catalog, {
-      model: false,
-      agent: false,
-    });
-    const { artifact } = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
-    if (!artifact) throw new Error('Missing compiled one-off');
-    const checked = {
-      status: 'valid' as const,
-      artifact,
-      sourceDigest: artifact.sourceDigest,
-      sdkVersion: String(artifact.sdkVersion),
-    };
+    const checked = await compileCandidate(f, candidate);
     await Promise.all(
       [0, 1].map(() =>
         f.jobs.recordValidation(
@@ -3655,22 +3651,12 @@ it('reuses another member’s consent for wording and code, and serializes compe
   await Promise.all(
     checks.map(async (candidate) => {
       if (!candidate) throw new Error('Missing concurrent candidate');
-      const sdk = await jobSdkDescription(f.sql, f.workspace.id, candidate, f.runtimeCatalog, {
-        agent: false,
-        model: false,
-      });
-      const { artifact } = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
-      if (!artifact) throw new Error('Missing artifact');
+      const checked = await compileCandidate(f, candidate);
       await f.jobs.recordValidation(
         f.workspace.id,
         candidate.plan_id,
         candidate.id,
-        {
-          status: 'valid',
-          artifact,
-          sourceDigest: artifact.sourceDigest,
-          sdkVersion: String(artifact.sdkVersion),
-        },
+        checked,
         candidate.validation.attempt,
       );
     }),
@@ -3720,23 +3706,13 @@ it('reuses another member’s consent for wording and code, and serializes compe
   const candidate = await f.jobs.claimValidation(f.workspace.id);
   if (!candidate || candidate.id !== pendingDraft.versionId)
     throw new Error('Missing pending edit');
-  const sdk = await jobSdkDescription(f.sql, f.workspace.id, candidate, f.runtimeCatalog, {
-    model: false,
-    agent: false,
-  });
-  const { artifact } = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
-  if (!artifact) throw new Error('Missing artifact');
+  const checked = await compileCandidate(f, candidate);
   const [_, withdrawn] = await Promise.all([
     f.jobs.recordValidation(
       f.workspace.id,
       candidate.plan_id,
       candidate.id,
-      {
-        status: 'valid',
-        sourceDigest: artifact.sourceDigest,
-        sdkVersion: String(artifact.sdkVersion),
-        artifact,
-      },
+      checked,
       candidate.validation.attempt,
     ),
     f.app.v1(`/v1/job-plans/${target.id}/versions/${lastVersion}/consent`, {
@@ -3778,28 +3754,18 @@ it('does not apply a checked request after its author loses write access', async
   const draft = stepDraft(prepared);
   const candidate = await f.jobs.claimValidation(f.workspace.id);
   if (!candidate) throw new Error('Missing candidate');
-  const sdk = await jobSdkDescription(f.sql, f.workspace.id, candidate, catalog, {
-    model: false,
-    agent: false,
-  });
-  const { artifact } = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
-  if (!artifact) throw new Error('Missing compiled candidate');
+  const checked = await compileCandidate(f, candidate);
   const held = await holdLock(
     db,
     (tx) => lockWhatsAppAuthorization(tx, f.workspace.id, f.named.userId, false),
     (tx) => tx`update workspace_members set role='viewer'
       where workspace_id=${f.workspace.id} and user_id=${f.named.userId}`,
   );
-  const checked = f.jobs.recordValidation(
+  const recorded = f.jobs.recordValidation(
     f.workspace.id,
     candidate.plan_id,
     candidate.id,
-    {
-      status: 'valid',
-      artifact,
-      sourceDigest: artifact.sourceDigest,
-      sdkVersion: String(artifact.sdkVersion),
-    },
+    checked,
     candidate.validation.attempt,
   );
   try {
@@ -3807,7 +3773,7 @@ it('does not apply a checked request after its author loses write access', async
   } finally {
     await held.release();
   }
-  await checked;
+  await recorded;
   expect(await db.owner`select active_version_id from job_plans where id=${draft.planId}`).toEqual([
     { active_version_id: null },
   ]);

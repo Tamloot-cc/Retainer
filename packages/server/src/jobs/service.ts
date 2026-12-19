@@ -676,20 +676,13 @@ export class Jobs {
         caller.actor.id !== oauthActorId(client, userId)
       )
         throw forbidden('job authoring needs a workspace-bound OAuth connection');
-      const [grant] = await tx<{ role: WorkspaceRole; scopes: string[] }[]>`
-        select role,scopes from retainer_token_access(${subject},${workspace},${client})`;
       const scope = write ? 'write' : 'read';
-      if (
-        !grant?.role ||
-        !WORKSPACE_ROLE_SCOPES[grant.role].includes(scope) ||
-        ![grant.scopes, caller.scopes].every(
-          (scopes) => scopes.includes(scope) || scopes.includes('admin'),
-        )
-      )
+      const role = await this.oauthAuthoringRole(tx, workspaceId, userId, client, scope);
+      if (!role || !(caller.scopes.includes(scope) || caller.scopes.includes('admin')))
         throw forbidden('the OAuth connection no longer has access to author jobs');
       return {
         userId,
-        role: grant.role,
+        role,
         identity: `oauth:${requestHash(client)}:${userId}`,
         oauth: client,
       };
@@ -1278,11 +1271,10 @@ export class Jobs {
     }
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const draft =
-        validation.status === 'valid' && (await findJobDraft(tx, workspaceId, { versionId }));
-      const [journey] = draft
-        ? await tx`select 1 from automation_requests where workspace_id=${workspaceId} and job_draft_id=${draft.id}
-          and owner_id=${draft.member_id} and journey and cancelled_at is null`
-        : [];
+        validation.status === 'valid'
+          ? await findJobDraft(tx, workspaceId, { versionId })
+          : undefined;
+      const journey = draft && (await this.journeyOrigin(tx, workspaceId, draft));
       if (draft && journey) {
         await lockSchemaShared(tx, workspaceId);
         await lockJobMember(tx, workspaceId, draft.member_id);
@@ -1296,35 +1288,43 @@ export class Jobs {
         and sdk_version=${validation.sdkVersion} and validation->>'status'='pending' and approved_at is null and withdrawn_at is null
         and (${attempt ?? null}::int is null or (job_plan_versions.validation->>'attempt')::int=${attempt ?? null}) returning *`;
       if (row) {
-        if (draft && journey) {
-          const [request] = await tx<{ origin: Actor }[]>`select origin from automation_requests
-            where workspace_id=${workspaceId} and job_draft_id=${draft.id}
-              and owner_id=${draft.member_id} and journey and cancelled_at is null`;
-          const member = request && (await liveJobMember(tx, workspaceId, draft.member_id));
-          const current = request && (await findJobDraft(tx, workspaceId, { id: draft.id }));
-          if (current && member && member.role !== 'viewer') {
-            const applied = await unlessRefused(tx, (sp) =>
-              this.applyAdmittedAutomationDraft(
-                sp,
-                {
-                  workspaceId,
-                  actor: request.origin,
-                  userId: draft.member_id,
-                  scopes: WORKSPACE_ROLE_SCOPES[member.role],
-                },
-                current,
-                draft.member_id,
-              ),
-            );
-            if (applied) return this.version(tx, workspaceId, planId, versionId);
-          }
-        }
-        return row;
+        const applied =
+          draft && journey && (await this.applyCheckedDraft(tx, workspaceId, draft.id));
+        return applied ? this.version(tx, workspaceId, planId, versionId) : row;
       }
       const prior = await this.version(tx, workspaceId, planId, versionId);
       if (requestHash(prior.validation) === requestHash(validation)) return prior;
       throw staleVersion();
     });
+  }
+
+  /** Who saved the open journey request behind this draft, if there is one. */
+  private async journeyOrigin(tx: Tx, workspaceId: string, draft: JobDraftRow) {
+    const [request] = await tx<{ origin: Actor }[]>`select origin from automation_requests
+      where workspace_id=${workspaceId} and job_draft_id=${draft.id}
+        and owner_id=${draft.member_id} and journey and cancelled_at is null`;
+    return request?.origin;
+  }
+
+  /** The caller holds the configuration lock; reread what could change while waiting for it. */
+  private async applyCheckedDraft(tx: Tx, workspaceId: string, draftId: string) {
+    const draft = await findJobDraft(tx, workspaceId, { id: draftId });
+    const origin = draft && (await this.journeyOrigin(tx, workspaceId, draft));
+    if (!origin) return;
+    const member = await liveJobMember(tx, workspaceId, draft.member_id);
+    if (!member || member.role === 'viewer') return;
+    return unlessRefused(tx, (sp) =>
+      this.applyAdmittedAutomationDraft(
+        sp,
+        {
+          workspaceId,
+          actor: origin,
+          userId: draft.member_id,
+          scopes: WORKSPACE_ROLE_SCOPES[member.role],
+        },
+        draft,
+      ),
+    );
   }
 
   async claimValidation(workspaceId: string) {
@@ -1779,11 +1779,24 @@ export class Jobs {
       await this.publishDraftRules(tx, caller, review, publication.pendingWork);
       // A directly applied first version gets a Pause undo below.
       if (before)
-        await tx`update automation_requests
-          set undo=${tx.json(planUndo(before, await planTarget(tx, workspaceId, planId)))},updated_at=clock_timestamp()
-          where workspace_id=${workspaceId} and job_draft_id=${review.id} and journey and cancelled_at is null`;
+        await this.saveAutomationUndo(
+          tx,
+          workspaceId,
+          review.id,
+          planUndo(before, await planTarget(tx, workspaceId, planId)),
+        );
     }
     return this.version(tx, caller.workspaceId, planId, versionId);
+  }
+
+  private async saveAutomationUndo(
+    tx: Tx,
+    workspaceId: string,
+    draftId: string,
+    undo: ReturnType<typeof planUndo> & { jobs?: string[] },
+  ) {
+    await tx`update automation_requests set undo=${tx.json(undo)},updated_at=clock_timestamp()
+      where workspace_id=${workspaceId} and job_draft_id=${draftId} and journey and cancelled_at is null`;
   }
 
   async automationPower(tx: Tx, workspace: string, draft: JobDraftRow) {
@@ -1866,25 +1879,41 @@ export class Jobs {
       tx,
       { ...caller, actor: origin },
       draft,
-      access.userId,
       unattended,
       access.cli,
     );
+  }
+
+  /** The member's role if their OAuth connection still allows this scope. */
+  private async oauthAuthoringRole(
+    tx: Tx,
+    workspaceId: string,
+    userId: string,
+    clientId: string,
+    scope: 'read' | 'write',
+  ) {
+    const [grant] = await tx<{ role: WorkspaceRole; scopes: string[] }[]>`
+      select role,scopes from retainer_token_access(${userId},${workspaceId},${clientId})`;
+    if (
+      grant?.role &&
+      WORKSPACE_ROLE_SCOPES[grant.role].includes(scope) &&
+      (grant.scopes.includes(scope) || grant.scopes.includes('admin'))
+    )
+      return grant.role;
   }
 
   /** The exact saved request survives the authoring turn and its elevation,
    * but disconnecting the client that authorized it stops automatic apply. */
   private async automationAuthorAvailable(tx: Tx, workspaceId: string, draft: JobDraftRow) {
     const credential = draft.authoring_credential;
-    if (credential?.kind === 'oauth') {
-      const [grant] = await tx<{ role: WorkspaceRole; scopes: string[] }[]>`
-        select role,scopes from retainer_token_access(${draft.member_id},${workspaceId},${credential.clientId})`;
-      return (
-        !!grant?.role &&
-        WORKSPACE_ROLE_SCOPES[grant.role].includes('write') &&
-        (grant.scopes.includes('write') || grant.scopes.includes('admin'))
-      );
-    }
+    if (credential?.kind === 'oauth')
+      return !!(await this.oauthAuthoringRole(
+        tx,
+        workspaceId,
+        draft.member_id,
+        credential.clientId,
+        'write',
+      ));
     if (credential?.kind === 'cli') {
       const role = await currentCliRole(tx, workspaceId, {
         userId: draft.member_id,
@@ -1902,17 +1931,17 @@ export class Jobs {
     tx: Tx,
     caller: Caller,
     draft: JobDraftRow,
-    userId: string,
     unattended = false,
-    cli?: Awaited<ReturnType<Jobs['authoringAccess']>>['cli'],
+    cli?: AuthoringAccess['cli'],
   ) {
+    const userId = draft.member_id;
     const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
     if (version.validation.status !== 'valid' || jobDraftState(draft) !== 'pending') return false;
     if (!(await this.automationAuthorAvailable(tx, caller.workspaceId, draft))) return false;
     const plan = await this.plan(tx, caller, draft.plan_id, false, userId);
     if (draft.start_request_id) {
       if (!directOneOff(version)) return false;
-      await this.startAutomationOneOff(tx, caller, draft, userId);
+      await this.startAutomationOneOff(tx, caller, draft);
       return true;
     }
     if (
@@ -1920,10 +1949,12 @@ export class Jobs {
       (await routingReviewStale(tx, caller.workspaceId, draft, plan.active_version_id))
     )
       return false;
-    const newPower = await this.automationPower(tx, caller.workspaceId, draft);
+    const named = version.grant_ceiling.triggerMember;
+    const otherOwner = !!named && named.userId !== userId;
+    const newPower =
+      (!unattended || otherOwner) && (await this.automationPower(tx, caller.workspaceId, draft));
     if (!unattended && newPower) return false;
     if (draft.routing_review?.pending === 'discard') return false;
-    const named = version.grant_ceiling.triggerMember;
     const scope = await jobConsentScope(
       tx,
       caller.workspaceId,
@@ -1931,8 +1962,7 @@ export class Jobs {
       await jobPublicationRules(tx, caller.workspaceId, draft.plan_id, draft),
     );
     if (
-      named &&
-      named.userId !== userId &&
+      otherOwner &&
       (newPower || !(await reusableJobConsent(tx, caller.workspaceId, version, scope)))
     ) {
       if (unattended && !version.consent_requested_by && !version.consent_declined_at) {
@@ -1959,15 +1989,23 @@ export class Jobs {
     );
     if (!plan.active_version_id) {
       const after = await planTarget(tx, caller.workspaceId, plan.id);
-      const pause = { ...planUndo(after, after), beforeStatus: 'paused' };
-      await tx`update automation_requests set undo=${tx.json(pause)},updated_at=clock_timestamp()
-        where workspace_id=${caller.workspaceId} and job_draft_id=${draft.id} and journey and cancelled_at is null`;
+      await this.saveAutomationUndo(tx, caller.workspaceId, draft.id, {
+        ...planUndo(after, after),
+        beforeStatus: 'paused',
+      });
     }
     return true;
   }
 
   async lockAutomationStart(tx: Tx, workspaceId: string, planId: string, versionId: string) {
-    const version = await this.version(tx, workspaceId, planId, versionId);
+    await this.lockVersionTools(
+      tx,
+      workspaceId,
+      await this.version(tx, workspaceId, planId, versionId),
+    );
+  }
+
+  private async lockVersionTools(tx: Tx, workspaceId: string, version: JobVersion) {
     for (const id of [
       ...new Set(version.grant_ceiling.tools.map((tool) => tool.registrationId)),
     ].sort())
@@ -2137,8 +2175,7 @@ export class Jobs {
         workspaceId,
         authorityFor(version, member.userId, true, member.accounts),
       );
-    else if (version.grant_ceiling.tools.length)
-      await this.lockAutomationStart(tx, workspaceId, planId, versionId);
+    else await this.lockVersionTools(tx, workspaceId, version);
   }
 
   private async linkedVoiceBlocker(
@@ -3301,7 +3338,7 @@ export class Jobs {
     return result;
   }
 
-  private async startAutomationOneOff(tx: Tx, caller: Caller, draft: JobDraftRow, userId: string) {
+  private async startAutomationOneOff(tx: Tx, caller: Caller, draft: JobDraftRow) {
     if (!draft.start_request_id) throw staleVersion();
     let receipt: DeliveryReceipt;
     try {
@@ -3311,7 +3348,11 @@ export class Jobs {
         draft.plan_id,
         draftStartInput(draft),
         draft.start_request_id,
-        { userId, admin: false, credential: requestHash(['automation', draft.id]) },
+        {
+          userId: draft.member_id,
+          admin: false,
+          credential: requestHash(['automation', draft.id]),
+        },
         true,
       );
     } catch (error) {
@@ -3324,9 +3365,10 @@ export class Jobs {
     }
     if (receipt.disposition !== 'started' || !receipt.jobId) throw staleVersion();
     const plan = await planTarget(tx, caller.workspaceId, draft.plan_id);
-    const undo = { ...planUndo(plan, plan), jobs: [receipt.jobId] };
-    await tx`update automation_requests set undo=${tx.json(undo)},updated_at=clock_timestamp()
-      where workspace_id=${caller.workspaceId} and job_draft_id=${draft.id} and journey and cancelled_at is null`;
+    await this.saveAutomationUndo(tx, caller.workspaceId, draft.id, {
+      ...planUndo(plan, plan),
+      jobs: [receipt.jobId],
+    });
   }
 
   private async startInTransaction(
