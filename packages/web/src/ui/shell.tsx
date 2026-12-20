@@ -1,4 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { useDirection } from '@radix-ui/react-direction';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
 import type { SimpleSidebarTool } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
@@ -48,7 +49,6 @@ import userAnimation from 'react-useanimations/lib/user';
 import usersAnimation from 'react-useanimations/lib/users';
 import xSquareAnimation from 'react-useanimations/lib/xSquare';
 import zoomInAnimation from 'react-useanimations/lib/zoomIn';
-import { useUiLanguage } from '../locales/context.js';
 import { automationCopy } from '../routes/automations/copy.js';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
@@ -362,8 +362,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
 
 function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
   const id = useId();
-  const { locale } = useUiLanguage();
-  const direction = locale === 'he' ? -1 : 1;
+  const direction = useDirection() === 'rtl' ? -1 : 1;
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(WIDTH_KEY));
@@ -812,7 +811,7 @@ function Sidebar({
               <MenuSeparator />
             </>
           ) : null}
-          {!accounts ? keyLanguageMenu : null}
+          {keyLanguageMenu}
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
               View
@@ -1010,7 +1009,7 @@ function RecordButton({
   portalContainer?: HTMLElement | null | undefined;
 }) {
   const description = useId();
-  const { locale } = useUiLanguage();
+  const rtl = useDirection() === 'rtl';
   const label = recorder.label ?? 'Record';
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
   return (
@@ -1024,7 +1023,7 @@ function RecordButton({
         label={label}
         open={recorder.open}
         onOpenChange={recorder.onOpenChange}
-        side={portalContainer ? 'bottom' : locale === 'he' ? 'left' : 'right'}
+        side={portalContainer ? 'bottom' : rtl ? 'left' : 'right'}
         portalContainer={portalContainer}
         className="w-[min(92vw,24rem)]"
         trigger={

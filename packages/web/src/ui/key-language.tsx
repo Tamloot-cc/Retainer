@@ -27,7 +27,6 @@ function LanguageSteps() {
           saveKeyLanguage(next);
           apply(next);
         }}
-        onCurrentSelect={() => saveKeyLanguage(locale)}
       />
       <MenuSeparator />
     </>

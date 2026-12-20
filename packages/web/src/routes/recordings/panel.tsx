@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingConfig, RecordingView, Session as WebSession } from '@retainer/shared';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,15 @@ const listKey = (workspace: string) => [workspace, 'recordings', 'list'] as cons
 const PAGE = 20;
 /** Whose recordings these are on this browser (§12): never another member's. */
 export const recordingOwner = (session: WebSession) => `${session.actor.type}:${session.actor.id}`;
+
+const MARK_WORDS = {
+  recording: {
+    label: msg({ message: 'Recording', context: 'recording status' }),
+    description: msg`Recording now`,
+  },
+  busy: { label: msg`Processing`, description: msg`A recording is being processed` },
+  failed: { label: msg`Needs attention`, description: msg`A recording needs attention` },
+};
 
 /** Whether the workspace records, read once a session; shared by Settings. */
 export function useRecordingConfig(workspace: string, enabled = true) {
@@ -114,21 +124,12 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
     live.phase === 'recording' || live.phase === 'stopping'
       ? 'recording'
       : recordingsMark(mine.data?.recordings ?? []);
+  const words = mark ? MARK_WORDS[mark] : undefined;
   return {
     mark,
     label: i18n._(RECORD_ACTION),
-    markLabel:
-      mark === 'recording'
-        ? t({ message: 'Recording', context: 'recording status' })
-        : mark === 'busy'
-          ? t`Processing`
-          : t`Needs attention`,
-    markDescription:
-      mark === 'recording'
-        ? t`Recording now`
-        : mark === 'busy'
-          ? t`A recording is being processed`
-          : t`A recording needs attention`,
+    markLabel: words && i18n._(words.label),
+    markDescription: words && i18n._(words.description),
     open,
     onOpenChange: setOpen,
     panel: (

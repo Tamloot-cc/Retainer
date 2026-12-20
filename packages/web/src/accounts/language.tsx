@@ -6,6 +6,12 @@ import type { UiLocale } from '../locales/preference.js';
 import { Button, Notice, Panel } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 
+/** Each language is shown under its own name in every UI language. */
+const LANGUAGES = [
+  ['en', 'English'],
+  ['he', 'עברית'],
+] as const;
+
 export function AccountLanguage() {
   const { preview } = useUiLanguage();
   return preview ? <LanguagePreference /> : null;
@@ -36,28 +42,19 @@ function LanguagePreference() {
         <legend className="sr-only">
           <Trans>Language</Trans>
         </legend>
-        <Button
-          touch
-          lang="en"
-          aria-pressed={locale === 'en'}
-          variant={locale === 'en' ? 'primary' : 'outline'}
-          disabled={pending !== null}
-          onClick={() => void save('en')}
-        >
-          {/* i18n-lint-ignore: display the language’s autonym in every UI language */}
-          English
-        </Button>
-        <Button
-          touch
-          lang="he"
-          aria-pressed={locale === 'he'}
-          variant={locale === 'he' ? 'primary' : 'outline'}
-          disabled={pending !== null}
-          onClick={() => void save('he')}
-        >
-          {/* i18n-lint-ignore: display the language’s autonym in every UI language */}
-          עברית
-        </Button>
+        {LANGUAGES.map(([value, label]) => (
+          <Button
+            key={value}
+            touch
+            lang={value}
+            aria-pressed={locale === value}
+            variant={locale === value ? 'primary' : 'outline'}
+            disabled={pending !== null}
+            onClick={() => void save(value)}
+          >
+            {label}
+          </Button>
+        ))}
       </fieldset>
       {pending ? (
         <p role="status">

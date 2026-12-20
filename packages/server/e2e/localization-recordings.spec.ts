@@ -30,6 +30,8 @@ test('key language switches in place with a busy recording, mixed title and port
     r.keys.user,
   );
   await signIn(page, r.url, r.keys.user);
+  await chooseKeyLanguage(page, 'en');
+  expect(await page.evaluate("localStorage.getItem('retainer:key:ui-language')")).toBe('en');
   const bootUrl = page.url();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const english = page.getByRole('dialog', { name: 'Record' });

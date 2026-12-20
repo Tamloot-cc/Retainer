@@ -208,15 +208,15 @@ export function LocalizedQueryError(props: Omit<Parameters<typeof QueryError>[0]
   return (
     <QueryError
       {...props}
-      {...(preview
-        ? {
-            copy: {
+      copy={
+        preview
+          ? {
               detail: i18n._(readErrorMessage(props.error)),
               retrying: t`Retrying…`,
               retry: i18n._(commonMessages.tryAgain),
-            },
-          }
-        : {})}
+            }
+          : undefined
+      }
     />
   );
 }

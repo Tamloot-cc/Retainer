@@ -5,20 +5,22 @@ import { UiLanguageContext } from './context.js';
 import { createUiI18n } from './i18n.js';
 import { previewEnabled, resolveLocale, type UiLocale } from './preference.js';
 
+const directionOf = (locale: UiLocale) => (locale === 'he' ? 'rtl' : 'ltr');
+
 function setDocumentLanguage(locale: UiLocale) {
   document.documentElement.lang = locale;
-  document.documentElement.dir = locale === 'he' ? 'rtl' : 'ltr';
+  document.documentElement.dir = directionOf(locale);
 }
 
 /** The same providers stay mounted for the lifetime of the page. */
 export function UiLanguageProvider({ children }: { children: ReactNode }) {
   const [preview] = useState(previewEnabled);
-  const [i18n] = useState(() => createUiI18n(resolveLocale(preview)));
   const [locale, setLocale] = useState(() => {
     const initial = resolveLocale(preview);
     setDocumentLanguage(initial);
     return initial;
   });
+  const [i18n] = useState(() => createUiI18n(locale));
   const lastApplied = useRef(-1);
   const apply = useCallback(
     (preference?: UiLocale | null, readStartedAt = performance.now()) => {
@@ -34,7 +36,7 @@ export function UiLanguageProvider({ children }: { children: ReactNode }) {
   return (
     <UiLanguageContext.Provider value={{ preview, locale, apply }}>
       <I18nProvider i18n={i18n}>
-        <DirectionProvider dir={locale === 'he' ? 'rtl' : 'ltr'}>{children}</DirectionProvider>
+        <DirectionProvider dir={directionOf(locale)}>{children}</DirectionProvider>
       </I18nProvider>
     </UiLanguageContext.Provider>
   );

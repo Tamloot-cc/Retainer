@@ -62,10 +62,11 @@ body, touch targets and focus return.
   tooling tests pass. Lint coverage now includes the Recordings list and
   panel and both preference controls. The release-wide lint can run
   `pnpm --filter @retainer/web exec node scripts/i18n-lint.mjs --all`.
-- Web unit suite (819 tests), real account API tests (47 tests), recording API tests (17 tests), built app
+- Web unit suite (822 tests), real account API tests (47 tests), recording API tests (17 tests), built app
   and affected Playwright tests (9 tests) passed. The migration was generated with Drizzle, and tests
   verified the database constraint, session boundary, CSRF protection
-  and Better Auth generic-update protection.
+  and Better Auth generic-update protection. The design-system package also
+  built locally and all 95 exports loaded through its plain esbuild pipeline.
 
 ## Initial compressed JavaScript
 
@@ -80,9 +81,9 @@ interaction-triggered chunks.
 
 | Initial screen | Base Brotli | Foundation Brotli | Base gzip | Foundation gzip |
 | --- | ---: | ---: | ---: | ---: |
-| Signed-in Activity | 341,399 | 349,806 | 407,805 | 418,095 |
-| Simple Home | 402,143 | 410,540 | 475,194 | 485,456 |
-| Public call | 325,365 | 333,824 | 390,110 | 400,490 |
+| Signed-in Activity | 341,399 | 349,949 | 407,805 | 418,504 |
+| Simple Home | 402,143 | 410,728 | 475,194 | 485,874 |
+| Public call | 325,365 | 334,024 | 390,110 | 400,896 |
 
 The current overhead is about 8 KB Brotli per initial route. Remeasure
 with the complete catalogs before release and split by language if the

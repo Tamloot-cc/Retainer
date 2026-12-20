@@ -10,7 +10,7 @@ export function wordsLocale(language: UiLocale, regionLocale: string): string {
   try {
     const regional = new Intl.Locale(regionLocale);
     if (regional.language === language) return regional.toString();
-    const region = regional.region ?? regional.maximize().region;
+    const region = regional.maximize().region;
     return region ? `${language}-${region}` : language;
   } catch {
     return language;
@@ -24,13 +24,21 @@ export function uiFormat(language: UiLocale, regional?: string) {
   } catch {
     regional = language;
   }
-  const words = wordsLocale(language, new Intl.DateTimeFormat(regional).resolvedOptions().locale);
+  // Most callers format only numbers and clocks, so resolve this when first needed.
+  let resolvedWords: string | undefined;
+  const words = () => {
+    resolvedWords ??= wordsLocale(
+      language,
+      new Intl.DateTimeFormat(regional).resolvedOptions().locale,
+    );
+    return resolvedWords;
+  };
   const date = (value: Date | number, options?: Intl.DateTimeFormatOptions) => {
     const named =
       ['long', 'short', 'narrow'].includes(options?.month ?? '') ||
       !!options?.weekday ||
       ['full', 'long', 'medium'].includes(options?.dateStyle ?? '');
-    return new Intl.DateTimeFormat(named ? words : regional, options).format(value);
+    return new Intl.DateTimeFormat(named ? words() : regional, options).format(value);
   };
   const time = (value: Date | number, options?: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(regional, options).format(value);
@@ -48,24 +56,17 @@ export function uiFormat(language: UiLocale, regional?: string) {
     ) =>
       dateOptions || timeOptions
         ? `${date(value, dateOptions ?? { dateStyle: 'short' })}, ${time(value, timeOptions ?? { timeStyle: 'medium' })}`
-        : new Intl.DateTimeFormat(regional, {
-            year: 'numeric',
-            month: 'numeric',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: 'numeric',
-            second: 'numeric',
-          }).format(value),
+        : new Date(value).toLocaleString(regional),
     number: (value: number, options?: Intl.NumberFormatOptions) =>
-      new Intl.NumberFormat(options?.style === 'unit' ? words : regional, options).format(value),
+      new Intl.NumberFormat(options?.style === 'unit' ? words() : regional, options).format(value),
     money: (value: number, currency: string, options?: Intl.NumberFormatOptions) =>
       new Intl.NumberFormat(regional, { ...options, style: 'currency', currency }).format(value),
     relative: (
       value: number,
       unit: Intl.RelativeTimeFormatUnit,
       options?: Intl.RelativeTimeFormatOptions,
-    ) => new Intl.RelativeTimeFormat(words, options).format(value, unit),
-    weekStartsOn: () => weekStartsOn(regional ?? navigator.language),
+    ) => new Intl.RelativeTimeFormat(words(), options).format(value, unit),
+    weekStartsOn: () => weekStartsOn(regional),
   };
 }
 

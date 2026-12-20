@@ -193,13 +193,11 @@ export function MenuSteps<T extends string>({
   value,
   options,
   onChange,
-  onCurrentSelect,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string; lang?: string }[];
   onChange: (value: T) => void;
-  onCurrentSelect?: () => void;
 }) {
   const index = Math.max(
     0,
@@ -241,10 +239,7 @@ export function MenuSteps<T extends string>({
         <MenuPrimitive.RadioItem
           key={o.value}
           value={o.value}
-          onSelect={(e) => {
-            e.preventDefault();
-            if (o.value === value) onCurrentSelect?.();
-          }}
+          onSelect={(e) => e.preventDefault()}
           className={cn(
             'group relative flex flex-1 cursor-pointer select-none flex-col items-center gap-1.5 rounded-md px-1.5 pb-1.5 pt-1 text-xs text-muted-foreground outline-none transition-colors data-highlighted:bg-hover data-highlighted:text-foreground data-[state=checked]:font-medium data-[state=checked]:text-foreground pointer-coarse:min-h-11',
             options.length > 3 && 'max-sm:flex-row max-sm:gap-3 max-sm:px-3',
