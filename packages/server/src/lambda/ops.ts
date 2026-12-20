@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { migrateAgentStore } from '../agent-runtime/store-migration.js';
 import { accountsMode, type Config, loadConfig, mailOrigin, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
-import { applyLogins, loginsPending } from '../db/logins.js';
+import { applyLogins, enableOwnerIam, loginsPending, resolveHostedOwnerUrl } from '../db/logins.js';
 import {
   applyMigrationJournal,
   applyOnlineTables,
@@ -72,6 +72,7 @@ const journalProof = z.strictObject({
 const opsEvent = z.discriminatedUnion('command', [
   ...writerCommands,
   z.object({ command: z.literal('migration-status') }),
+  z.strictObject({ command: z.literal('enable-owner-iam'), protocol: z.literal(1) }),
   z.strictObject({ command: z.literal('restricted-index-status'), protocol: z.literal(1) }),
   z.strictObject({ command: z.literal('online-table-status'), protocol: z.literal(1) }),
   z.strictObject({
@@ -155,6 +156,7 @@ export type OpsResult =
       followUpReasons: string[];
       writerTiming: { closedAt: Date; permittedAt: Date; journalAppliedAt: Date };
     }
+  | { command: 'enable-owner-iam'; protocol: 1; ready: true }
   | { command: 'cli'; exitCode: number; stdout: string; stderr: string };
 
 async function otherStopReasons(config: Config, sql: Sql): Promise<string[]> {
@@ -174,7 +176,7 @@ export function createOpsHandler(
 ) {
   setLogLevel(config.LOG_LEVEL);
   // Every operator task needs the owner; fail at init without it.
-  const databaseUrl = ownerDatabaseUrl(config);
+  const configuredOwnerUrl = ownerDatabaseUrl(config);
   return async (event: unknown): Promise<OpsResult> => {
     const parsed = opsEvent.safeParse(event);
     if (!parsed.success) {
@@ -184,6 +186,15 @@ export function createOpsHandler(
       );
     }
     const command = parsed.data;
+    const databaseUrl =
+      writerBuild && process.env.AWS_REGION && command.command !== 'extension-runtime-status'
+        ? await resolveHostedOwnerUrl(configuredOwnerUrl)
+        : configuredOwnerUrl;
+    if (command.command === 'enable-owner-iam') {
+      if (!writerBuild) throw new Error('Owner IAM bootstrap requires a hosted build.');
+      await enableOwnerIam(databaseUrl);
+      return { command: command.command, protocol: 1, ready: true };
+    }
     if (
       command.command === 'writer-admission-status' ||
       command.command === 'writer-admission-close' ||
@@ -413,6 +424,13 @@ export function createOpsHandler(
         // Mastra's tables for the workspace agent, once Drizzle's journal has
         // committed (agent spec §5.2). Idempotent, so a retry repeats it.
         await migrateAgentStore(databaseUrl);
+        // Prove the configured credentials against the committed database before
+        // the deploy can reopen traffic. A failure keeps the stopped path retryable.
+        if (await loginsPending(config, sql)) {
+          throw new Error(
+            'Configured database logins are not ready; keep maintenance enabled and retry.',
+          );
+        }
         return migrated;
       } finally {
         await sql.end({ timeout: 5 });

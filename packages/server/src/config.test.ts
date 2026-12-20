@@ -134,6 +134,39 @@ describe('database URLs', () => {
     });
   });
 
+  it('accepts an explicitly passwordless IAM login for the configured application role', () => {
+    const iam = 'postgres+iam://retainer_app@db.example.test:5432/retainer';
+    expect(loadConfig({ RETAINER_RUNTIME_DATABASE_URL: iam }).RETAINER_RUNTIME_DATABASE_URL).toBe(
+      iam,
+    );
+    expect(() =>
+      loadConfig({
+        RETAINER_RUNTIME_DATABASE_URL: iam.replace('retainer_app', 'retainer_control'),
+      }),
+    ).toThrow('log in as retainer_app');
+    expect(() =>
+      loadConfig({ RETAINER_RUNTIME_DATABASE_URL: iam.replace('retainer_app', 'retainer_app:pw') }),
+    ).toThrow('passwordless postgres+iam URL');
+    expect(() =>
+      loadConfig({
+        DATABASE_URL: 'postgres://owner:pw@db.example.test/retainer',
+        RETAINER_RUNTIME_DATABASE_URL: iam,
+      }),
+    ).toThrow('switch all configured database logins');
+    expect(() =>
+      loadConfig({
+        RETAINER_CONTROL_DATABASE_URL: 'postgres://retainer_control:pw@db.example.test/retainer',
+        RETAINER_RUNTIME_DATABASE_URL: iam,
+      }),
+    ).toThrow('switch all configured database logins');
+    expect(
+      loadConfig({
+        DATABASE_URL: iam.replace('retainer_app', 'retainer'),
+        RETAINER_RUNTIME_DATABASE_URL: iam,
+      }).DATABASE_URL,
+    ).toBe(iam.replace('retainer_app', 'retainer'));
+  });
+
   it('refuses a runtime URL for another role, or without a usable password', () => {
     const load = (url: string) => () => loadConfig({ RETAINER_RUNTIME_DATABASE_URL: url });
     expect(load('postgres://retainer:pw@localhost/test')).toThrow('log in as retainer_app');

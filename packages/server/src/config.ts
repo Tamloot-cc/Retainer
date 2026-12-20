@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { isRdsIamUrl, rdsIamEndpoint } from '@retainer/agent/rds-iam';
 import { RECALL_REGIONS, SIGN_IN_PROVIDERS, type SignInProvider } from '@retainer/shared';
 import { z } from 'zod';
 import { LOG_LEVELS } from './log.js';
@@ -36,6 +37,14 @@ export const SECRET_BROKER_ROLE = 'retainer_secret_broker';
 export const EXECUTOR_ROLE = 'retainer_executor';
 /** The workspace agent's store role (agent spec §3.2): DML on the `mastra` schema only. */
 export const MASTRA_ROLE = 'retainer_mastra';
+/** Each role with its own login, and the setting that holds its database URL. */
+export const ROLE_LOGIN_URLS = [
+  [RUNTIME_ROLE, 'RETAINER_RUNTIME_DATABASE_URL'],
+  [CONTROL_ROLE, 'RETAINER_CONTROL_DATABASE_URL'],
+  [SECRET_BROKER_ROLE, 'RETAINER_SECRET_BROKER_DATABASE_URL'],
+  [EXECUTOR_ROLE, 'RETAINER_EXECUTOR_DATABASE_URL'],
+  [MASTRA_ROLE, 'RETAINER_MASTRA_DATABASE_URL'],
+] as const;
 export const DEFAULT_NOTES_QUOTA = { perDay: 500, perMonth: 5000 } as const;
 
 export const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
@@ -44,7 +53,16 @@ export const emptyToUndefined = (value: unknown) => (value === '' ? undefined : 
 export const passwordOf = (url: string) => decodeURIComponent(new URL(url).password);
 const userOf = (url: string) => decodeURIComponent(new URL(url).username);
 
-/** A database URL that logs in as `role` with a password SCRAM can take as is. */
+function validIamUrl(value: string): boolean {
+  try {
+    rdsIamEndpoint(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A database URL that logs in as `role` with IAM or a SCRAM password. */
 const loginUrl = (role: string) =>
   z.preprocess(
     emptyToUndefined,
@@ -53,9 +71,17 @@ const loginUrl = (role: string) =>
       .refine((value) => URL.canParse(value) && userOf(value) === role, {
         message: `log in as ${role}`,
       })
-      .refine((value) => URL.canParse(value) && /^[\x21-\x7e]+$/.test(passwordOf(value)), {
-        message: 'include a password of printable ASCII without spaces',
-      })
+      .refine(
+        (value) => {
+          if (!URL.canParse(value)) return false;
+          if (!isRdsIamUrl(value)) return /^[\x21-\x7e]+$/.test(passwordOf(value));
+          return validIamUrl(value);
+        },
+        {
+          message:
+            'include a password of printable ASCII without spaces or a passwordless postgres+iam URL',
+        },
+      )
       .optional(),
   );
 
@@ -91,12 +117,20 @@ const configSchema = z
      * operator CLI connect with it. Without RETAINER_RUNTIME_DATABASE_URL the
      * API and workers connect with it too and switch to the runtime role.
      */
-    DATABASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+    DATABASE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .url()
+        .refine((value) => !isRdsIamUrl(value) || validIamUrl(value), {
+          message: 'use a valid passwordless postgres+iam URL',
+        })
+        .optional(),
+    ),
     /**
      * A login as the runtime role itself, for the API and workers (accounts
      * spec 4.9), so their connections can never act as the owner. The owner
-     * sets this password on boot or migration, so the database needs no
-     * separate setup. Printable ASCII only: SCRAM would otherwise normalize it.
+     * provisions the login on boot or migration. Password URLs use printable
+     * ASCII for SCRAM; hosted postgres+iam URLs use RDS IAM authentication.
      */
     RETAINER_RUNTIME_DATABASE_URL: loginUrl(RUNTIME_ROLE),
     /**
@@ -499,6 +533,19 @@ const configSchema = z
     {
       path: ['DATABASE_URL'],
       message: 'set DATABASE_URL, RETAINER_RUNTIME_DATABASE_URL or RETAINER_CONTROL_DATABASE_URL',
+    },
+  )
+  .refine(
+    (config) => {
+      const urls = ROLE_LOGIN_URLS.map(([, key]) => config[key]);
+      return (
+        !urls.some((url) => url && isRdsIamUrl(url)) ||
+        [...urls, config.DATABASE_URL].every((url) => !url || isRdsIamUrl(url))
+      );
+    },
+    {
+      path: ['DATABASE_URL'],
+      message: 'switch all configured database logins, including the owner, to IAM together',
     },
   )
   .refine((config) => !config.RETAINER_GOOGLE_CLIENT_ID === !config.RETAINER_GOOGLE_CLIENT_SECRET, {

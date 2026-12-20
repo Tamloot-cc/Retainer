@@ -103,7 +103,9 @@ const MASTRA_SERVER_FILES = [
   'packages/server/src/agent-runtime/store-migration.ts',
 ];
 const MASTRA_PACKAGES = ['agent'];
-const loadsMastra = (specifier) => /^(@mastra\/|@retainer\/agent(\/|$))/.test(specifier);
+// The isolated database-connection export has no Mastra dependency.
+const loadsMastra = (specifier) =>
+  specifier !== '@retainer/agent/rds-iam' && /^(@mastra\/|@retainer\/agent(\/|$))/.test(specifier);
 /**
  * Mastra's Enterprise-licensed features (spec §3.3): anything from an `ee/`
  * path, and the auth, FGA, RBAC, editor and agent-builder exports.

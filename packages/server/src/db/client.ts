@@ -1,3 +1,4 @@
+import { isRdsIamUrl, rdsIamConnection } from '@retainer/agent/rds-iam';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { CONTROL_ROLE, type Config, ownerDatabaseUrl, RUNTIME_ROLE } from '../config.js';
@@ -48,12 +49,15 @@ export function createSql(databaseUrl: string, options: SqlOptions = {}) {
     ...(options.readOnly ? { default_transaction_read_only: true } : {}),
     ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}),
   };
-  return postgres(databaseUrl, {
+  const poolOptions = {
     max: options.max ?? 10,
-    onnotice: false,
+    onnotice: false as const,
     ...(Object.keys(connection).length > 0 ? { connection } : {}),
     ...(options.keepConnections ? { max_lifetime: null } : {}),
-  });
+  };
+  return isRdsIamUrl(databaseUrl)
+    ? postgres({ ...poolOptions, ...rdsIamConnection(databaseUrl) })
+    : postgres(databaseUrl, poolOptions);
 }
 
 export function createDb(databaseUrl: string, options: SqlOptions = {}) {

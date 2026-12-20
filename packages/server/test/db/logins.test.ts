@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createWorkspaceFor } from '../../src/accounts/people.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { CONTROL_ROLE, loadConfig } from '../../src/config.js';
 import { createRuntimeSql, RUNTIME_ROLE } from '../../src/db/client.js';
 import {
   loginsPending,
+  resolveHostedOwnerUrl,
   scramVerifier,
+  setRdsIamLogin,
   setRoleLogin,
   setRuntimeLogin,
 } from '../../src/db/logins.js';
@@ -215,6 +217,93 @@ describe('functions on separate logins', () => {
     expect(res).toMatchObject({ statusCode: 200 });
     await sql.end();
     await setRuntimeLogin(db.owner, PASSWORD);
+  });
+
+  it('provisions the RDS IAM membership and clears the old password atomically', async () => {
+    // A local Postgres instance lacks the RDS-managed role. Emulate only its
+    // membership in the real database; hosted smoke tests prove IAM sign-in.
+    await db.owner.unsafe('create role rds_iam nologin');
+    try {
+      await Promise.all([
+        setRdsIamLogin(db.owner, RUNTIME_ROLE),
+        setRdsIamLogin(db.connectUrl(db.url), RUNTIME_ROLE),
+      ]);
+      const [membership] =
+        await db.owner`select pg_has_role(${RUNTIME_ROLE}, 'rds_iam', 'MEMBER') as held`;
+      expect(membership?.held).toBe(true);
+      const [flags] =
+        await db.owner`select rolcanlogin, rolpassword is null as password_cleared from pg_authid where rolname = ${RUNTIME_ROLE}`;
+      expect(flags).toEqual({ rolcanlogin: true, password_cleared: true });
+      await setRoleLogin(db.owner, RUNTIME_ROLE, PASSWORD);
+      const login = db.connectUrl(runtimeUrl(PASSWORD));
+      const [restored] =
+        await login`select current_user as username, pg_has_role(current_user, 'rds_iam', 'MEMBER') as iam`;
+      expect(restored).toEqual({ username: RUNTIME_ROLE, iam: false });
+    } finally {
+      await db.owner.unsafe(`revoke rds_iam from ${RUNTIME_ROLE}`);
+      await db.owner.unsafe('drop role rds_iam');
+      await setRuntimeLogin(db.owner, PASSWORD);
+    }
+  });
+
+  it('falls back to IAM only for password or login-authorization failures', async () => {
+    expect(await resolveHostedOwnerUrl(db.url)).toBe(db.url);
+    const wrong = new URL(db.url);
+    wrong.password = 'incorrect-test-password';
+    expect(await resolveHostedOwnerUrl(wrong.toString())).toBe(
+      `postgres+iam://${wrong.username}@${wrong.host}${wrong.pathname}`,
+    );
+    const runtime = new URL(runtimeUrl(PASSWORD));
+    await db.owner.unsafe(`alter role ${RUNTIME_ROLE} nologin`);
+    try {
+      expect(await resolveHostedOwnerUrl(runtime.toString())).toBe(
+        `postgres+iam://${runtime.username}@${runtime.host}${runtime.pathname}`,
+      );
+    } finally {
+      await setRuntimeLogin(db.owner, PASSWORD);
+    }
+    wrong.password = new URL(db.url).password;
+    wrong.pathname = `/missing_${randomUUID()}`;
+    await expect(resolveHostedOwnerUrl(wrong.toString())).rejects.toMatchObject({ code: '3D000' });
+  });
+
+  it('keeps the deployment blocked when the committed login cannot connect and permits a retry', async () => {
+    const missing = new URL(runtimeUrl(PASSWORD));
+    missing.pathname = `/missing_${randomUUID()}`;
+    const opts = { DATABASE_URL: db.url, LOG_LEVEL: 'error' } as const;
+    const failedOps = createOpsHandler(
+      loadConfig({ ...opts, RETAINER_RUNTIME_DATABASE_URL: missing.toString() }),
+    );
+    await expect(failedOps({ command: 'migrate' })).rejects.toThrow(
+      'Configured database logins are not ready',
+    );
+    const retry = createOpsHandler(
+      loadConfig({ ...opts, RETAINER_RUNTIME_DATABASE_URL: runtimeUrl(PASSWORD) }),
+    );
+    await expect(retry({ command: 'migrate' })).resolves.toMatchObject({
+      logins: { runtime: true },
+    });
+  });
+
+  it('reverts an owner IAM grant when the new TLS connection cannot authenticate', async () => {
+    await db.owner.unsafe('create role rds_iam nologin');
+    vi.stubEnv('AWS_REGION', 'eu-central-1');
+    try {
+      // Local PostgreSQL has no RDS IAM authentication endpoint. The attempt
+      // must fail and roll the grant back on the original owner connection.
+      const config = loadConfig({ DATABASE_URL: db.url, LOG_LEVEL: 'error' });
+      const event = { command: 'enable-owner-iam', protocol: 1 };
+      await expect(createOpsHandler(config)(event)).rejects.toThrow('requires a hosted build');
+      await expect(createOpsHandler(config, 'a'.repeat(40))(event)).rejects.toThrow(
+        'Migration owner IAM login could not be verified',
+      );
+      const [membership] = await db.owner`select exists (select 1 from pg_auth_members
+          where member = current_user::regrole and roleid::regrole::text = 'rds_iam') as granted`;
+      expect(membership?.granted).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.owner.unsafe('drop role rds_iam');
+    }
   });
 
   it('cannot run operator commands without the owner URL', () => {

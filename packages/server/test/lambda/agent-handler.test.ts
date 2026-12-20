@@ -8,33 +8,32 @@ import { httpEvent } from '../helpers/lambda.js';
  * Lambda handed that one handler, and a task's native event is told apart.
  */
 const decorate = vi.fn((handler: unknown) => handler);
-const saved = { ...process.env };
 
 beforeAll(() => {
-  Object.assign(globalThis, {
-    awslambda: {
-      streamifyResponse: decorate,
-      HttpResponseStream: {
-        from: (stream: PassThrough, metadata: unknown) => {
-          stream.write(`${JSON.stringify(metadata)}\n`);
-          return stream;
-        },
+  vi.stubGlobal('awslambda', {
+    streamifyResponse: decorate,
+    HttpResponseStream: {
+      from: (stream: PassThrough, metadata: unknown) => {
+        stream.write(`${JSON.stringify(metadata)}\n`);
+        return stream;
       },
     },
   });
-  Object.assign(process.env, {
+  for (const [key, value] of Object.entries({
+    AWS_LAMBDA_FUNCTION_NAME: 'retainer-agent-test',
     RETAINER_MASTRA_DATABASE_URL: 'postgres://retainer_mastra:x@127.0.0.1:1/retainer',
     ANTHROPIC_API_KEY: 'test-key',
     RETAINER_AGENT_RUNTIME_SECRET: 'r'.repeat(40),
     RETAINER_API_ORIGIN: 'http://127.0.0.1:1',
     // Hosted sets it; the function URL, not the app, must answer with CORS.
     RETAINER_AGENT_ALLOWED_ORIGINS: 'https://app.test',
-  });
+  }))
+    vi.stubEnv(key, value);
 });
 
 afterAll(() => {
-  delete (globalThis as { awslambda?: unknown }).awslambda;
-  process.env = saved;
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /** Invokes the entry with a function URL event; returns the response metadata line and body. */

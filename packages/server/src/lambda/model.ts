@@ -128,7 +128,7 @@ export async function createModelApp(
 }
 
 declare const awslambda: unknown;
-const inLambda = typeof awslambda !== 'undefined';
+const inLambda = typeof awslambda !== 'undefined' && !!process.env.AWS_LAMBDA_FUNCTION_NAME;
 /** Built at initialization, so a function without its key fails to start. */
 const app = inLambda ? await createModelApp(process.env) : undefined;
 /** The Lambda entry point (`dist/lambda/model.handler`), streamed through the function URL. */

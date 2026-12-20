@@ -25,7 +25,7 @@ const FINAL_WRITES_MS = 30_000;
 
 type LambdaEnv = { lambdaContext?: { getRemainingTimeInMillis?: () => number } };
 
-const inLambda = typeof awslambda !== 'undefined';
+const inLambda = typeof awslambda !== 'undefined' && !!process.env.AWS_LAMBDA_FUNCTION_NAME;
 
 function createApp() {
   if (!config) throw new Error('no agent runtime configuration');

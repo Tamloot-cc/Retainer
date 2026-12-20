@@ -120,6 +120,8 @@ test('review shortcuts keep the assertion ID through reorder, insertion and remo
   await expect(page.getByText('Value rejected', { exact: true })).toBeVisible();
   expect((await r.request(`/assertions/${nextId}`)).status).toBe('rejected');
   expect((await pending()).pendingAssertions).toHaveLength(1);
+  // Let the final review refetch finish before the fixture closes its server.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('review reveals hidden decisions after load, scroll and resize before acting', async ({
