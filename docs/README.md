@@ -89,6 +89,7 @@ feature was built and keep that voice. For current behavior, read
 
 | Spec | Status | About |
 | --- | --- | --- |
+| [Simple view](specs/simple-view.md) | Proposed | Daily work with fewer configuration controls |
 | [Views](specs/views.md) | Built | Saved tables, boards and calendars |
 | [Dashboards](specs/dashboards.md) | Built | Live dashboards the agent writes |
 | [Command palette](specs/command-palette.md) | Built | ⌘K search and commands |
