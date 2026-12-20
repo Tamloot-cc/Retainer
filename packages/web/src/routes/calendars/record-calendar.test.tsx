@@ -1,18 +1,14 @@
 import type { PresentedRecord, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { DeveloperContext, type ViewLevel } from '../developer.js';
 import { CalendarEntryDetails } from './record-calendar.js';
 
-vi.mock('@tanstack/react-router', async (original) => ({
-  ...(await original<typeof import('@tanstack/react-router')>()),
-  Link: ({ children, params }: { children: ReactNode; params: { id: string } }) => (
-    <a href={`/r/${params.id}`}>{children}</a>
-  ),
-}));
+vi.mock('@tanstack/react-router', async (original) =>
+  (await import('../extensions/test-router.js')).mockRouter(original),
+);
 
 afterEach(() => vi.restoreAllMocks());
 
