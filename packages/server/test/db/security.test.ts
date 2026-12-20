@@ -354,6 +354,8 @@ describe('SECURITY DEFINER functions', () => {
     // Validate a signed browser session's internal reference, and lock an active grant for a write.
     retainer_platform_admin_session: RUNTIME_ROLE,
     retainer_platform_admin_access: [RUNTIME_ROLE, 'retainer_control', 'retainer_secret_broker'],
+    // Each changes only its named setting within the current workspace.
+    retainer_set_workspace_simple_sidebar: RUNTIME_ROLE,
     retainer_set_workspace_time_zone: RUNTIME_ROLE,
     retainer_token_access: RUNTIME_ROLE,
     retainer_cli_access: RUNTIME_ROLE,
