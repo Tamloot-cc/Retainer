@@ -22,6 +22,10 @@ The clinic is our test case. Names like **Patients**, **Appointments** and
 from English field names, new roles or separate app. Use the same routes,
 records, saved views, actions and design system at every level.
 
+Onboarding and workspace setup stay as they are. The interface copy is
+English. Workspace labels and record values appear as stored, including
+Hebrew, so Simple never places one inside an English sentence.
+
 **Hide configuration. Keep responsibility visible.** If a person needs to
 decide, recover from a failure or understand a consequence, give them the
 information and action to do it in Simple.
@@ -44,56 +48,50 @@ information and action to do it in Simple.
 - Switching on a shared page keeps the URL, selected record, search, scroll
   position and unsaved input. Never submit, discard or retry work on switch.
   If a focused control disappears, move focus to the nearest surviving heading.
-  For an open editor that cannot survive a switch, ask the user to finish or
-  cancel editing first. Keep the previous level until then.
+  Simple hides entry points. It never closes a page, dialog or editor that is
+  already open.
 - Respect existing availability and permission checks at every level. A
   read-only member stays read-only in Agent. Workspace setup, sign-in, staff
   warnings, consent, access and approval flows stay available as today.
 
-### Defaults and migration
+### Default
 
 Use the existing shell preference scope (workspace ID, actor type, actor ID
-and staff distinction). Store the level locally per scope in this browser.
-Use `simple`, `off` (Standard), `developer` and `agent`. Keep the stored
-Standard value so existing preferences retain their meaning.
+and staff distinction). Store the level locally per scope in this browser,
+under a new key. Use `simple`, `off` (Standard), `developer` and `agent`.
 
-1. Read a valid scoped preference first. Resolve it before rendering workspace
-   navigation and again on account or workspace change.
-2. On upgrade, migrate a valid browser-wide `retainer:view-level:v1` choice
-   **once**, to the first active scope without a saved choice. Persist that
-   choice before marking migration complete. Never use the old value as a
-   permanent fallback for other people on the same computer.
-3. Otherwise start in Simple. Remember changes for the visit if browser
-   storage fails. Ignore malformed values. Store no credentials or record data.
+Read a valid scoped choice before rendering workspace navigation and again
+on account or workspace change. Otherwise start in Simple. Ignore the old
+browser-wide `retainer:view-level:v1` key and any malformed value. Remember
+changes for the visit if browser storage fails. Store no credentials or
+record data.
 
-The old key has no owner. An existing user who never explicitly chose a
-level can look identical to a new user. They will start in Simple too. Show a
-dismissible first-visit hint in Simple, “Looking for more tools? Choose
-Standard under Account → View”, with a direct **Switch to Standard** action.
-No cross-device sync in this release.
+Show a dismissible first-visit hint in Simple, “Looking for more tools?
+Choose Standard under Account → View”, with a direct **Switch to Standard**
+action. No cross-device sync in this release.
 
 ## 3. The workspace in Simple
 
-Example after Dana chooses which lists to show. Counts are illustrative.
+Example for the clinic. Counts are illustrative.
 
 ```text
 Clinic Demo ▾        Home                              Sun, Dec 20
 Search
                      Needs you · 2
-Home           2     Should we update Shiri Cohen's phone number?
+Home           2     Update phone number? · Shiri Cohen
 Chat                 From her WhatsApp message today      View message
 Calendar             Current     050-123-4567
 Dashboards           Suggested   052-987-6543
                      [Update number]  [Keep current]
 Patients
-Appointments         Are these two entries for the same patient?
-Tasks                Noa Levi and Noa Levy                [Compare]
+Appointments         Possible duplicate · Noa Levi and Noa Levy
+Tasks                                                     [Compare]
 Treatments
-All lists            Today                               Open calendar
-                     09:00   Consultation · Noa Levi
-Automations          11:00   Follow-up · Shiri Cohen
-Settings
-Dana Cohen ▾         Recent activity
+                     Today                               Open calendar
+Automations          09:00   Consultation · Noa Levi
+Settings             11:00   Follow-up · Shiri Cohen
+Dana Cohen ▾
+                     Recent activity
 ```
 
 ### Navigation and search
@@ -102,28 +100,19 @@ Dana Cohen ▾         Recent activity
   Automations, Settings and Account where available. Keep the recording
   control when enabled, including recording, processing and failure states.
   Hide the Apps group and builder shortcuts. Agent briefing stays Agent-only.
-- Show one flat list of workspace labels. Initially show the first six
-  entity lists in existing sidebar order. **All lists** opens a searchable
-  picker of every accessible entity and event list. Use the existing icons
-  and labels, without Records and Events headings. An event still uses its
-  own logging flow.
-- **Edit sidebar** in the picker lets a person show or hide any list. Show
-  chosen lists in workspace order, including chosen events. After the first
-  edit, new lists appear in All lists until selected. Hiding the last list
-  leaves All lists reachable. Store the selection by object name under the
-  same local scope as View. Drop missing names after a successful schema
-  load. Leave saved-view pins and Standard navigation alone.
+- Show every entity and event list the person can access, as one flat list
+  in the existing sidebar order. Use the existing icons and labels, without
+  Records and Events headings. An event still uses its own logging flow.
+  No per-person or per-workspace choice of lists in this release. Leave
+  saved-view pins and Standard navigation alone.
 - Apply the same visibility rules to mobile navigation, ⌘K, recents, menus,
   keyboard shortcuts and shortcut help. Keep search across all permitted
-  records and activities, including lists omitted from the sidebar. Omit
+  records and activities. Omit
   standalone memory results and builder actions from Simple suggestions.
   Keep business actions such as **Add patient** for eligible users.
-- A link to a hidden tool, including a bookmarked settings tab, opens a
-  short explanation with **Open in Standard** and **Back**. Preserve the
-  exact destination and parameters. Offer Agent for Agent-only destinations.
-  Never silently switch levels or redirect to an unrelated tab. Apply this
-  same rule when switching down on a builder page. Normal permission errors
-  still apply. Operational links and approval links open directly.
+- A direct link to a tool Simple hides, including a bookmarked settings
+  tab, opens that page as it is. The level stays Simple and nothing
+  redirects. Normal permission errors still apply.
 
 ### Settings
 
@@ -174,16 +163,18 @@ usable. Distinguish stale data from an empty list.
 
 | Existing item | Simple example | Action |
 | --- | --- | --- |
-| Proposed update | Should we update Shiri's phone number? | Show current value, suggestion and source. **Update number** or **Keep current**. |
-| Structure change | Add an insurance provider field to Patients? | Show who requested it, scope and effects. Keep the full proposal and authorized decision together. |
-| Possible duplicate | Are these the same patient? | **Compare** opens the full choice of values and explains which record survives. |
+| Proposed update | Update phone number? · Shiri Cohen | Show current value, suggestion and source. **Update number** or **Keep current**. |
+| Structure change | Add a field? · Insurance provider on Patients | Show who requested it, scope and effects. Keep the full proposal and authorized decision together. |
+| Possible duplicate | Possible duplicate · Noa Levi and Noa Levy | **Compare** opens the full choice of values and explains which record survives. |
 | Deletion request | Delete these three records? | **Review deletion** shows everything affected before the existing confirmation. |
 | Unresolved participant | Who joined this call? | **Open call** leads to the activity's participant flow. |
 | Automation question | The automation's actual question | Keep the supported answers, free text and take-back behavior where available. |
 | Account access | Allow this automation to use your account? | Show the requesting automation, account, requested access and existing choices. |
 
-Use specific verbs where the effect is known. Fall back to the field label
-and **Accept suggestion** or **Decline** when needed. Omit unknown sources.
+Write the question in English and put the field label, list label and
+record title beside it, never inside the sentence. Use specific verbs where
+the effect is known. Fall back to **Accept suggestion** or **Decline** when
+needed. Omit unknown sources.
 Keep evidence, warnings, changed values and destructive consequences visible
 before a decision. Longer decisions open the existing review flow in Simple.
 Never collapse a multi-step decision into an unqualified Yes.
@@ -296,20 +287,23 @@ backend endpoints or workspace layout editor.
 
 Follow [the design system](../../DESIGN.md) and
 [frontend guidance](../../FRONTEND.md). Use visible actions on touch,
-keyboard focus and accessible names. Keep business labels in their original
-language, support mixed Hebrew and English text, and use existing localized
-copy where available. Use deterministic wording for decisions and errors.
+keyboard focus and accessible names. Write Simple's copy in English. Show
+business labels and values as stored and lay out mixed Hebrew and English
+text correctly. Use deterministic wording for decisions and errors.
 
-| Stage | Deliverable | Default |
-| --- | --- | --- |
-| 1 | Four-level control, scoped preferences, navigation, settings, search, links and vocabulary | Simple available by choice. Preserve today's fallback. |
-| 2 | Home, reviews, lists, forms, profiles, operational automations and Chat entry points | Switch the fallback to Simple once the checks below pass. |
-| Later | Contextual Chat drafts, richer business actions and personalized tasks | Independent follow-up |
+| Stage | Deliverable |
+| --- | --- |
+| 1 | Four-level control, scoped preference, Simple as the default, navigation, settings and search |
+| 2 | Home and its decisions |
+| 3 | Lists, forms, profiles, operational automations and Chat entry points |
+| Later | Contextual Chat drafts, richer business actions and personalized tasks |
 
-During stage 1, do not persist an implicit Standard fallback as an explicit
-choice. Update [Agent view](agent-view.md) and affected user guides when
-the control ships. A separate inbox, generic task detection, new booking
-or messaging workflows and a role-specific page builder are outside scope.
+Simple is the default from stage 1. Each later stage passes its checks in
+§8 before it ships. Update [Agent view](agent-view.md) and affected user
+guides when the control ships. A separate inbox, generic task detection, new booking
+or messaging workflows, a role-specific page builder, a choice of which
+lists the sidebar shows, onboarding and a translated interface are outside
+scope.
 
 ## 8. Acceptance
 
@@ -323,22 +317,23 @@ in Simple without opening configuration or asking Chat for directions.
 1. Find the next visit today and open the right patient's details.
 2. Compare a suggested phone number with the saved one and its source,
    decide, then verify the value that actually won.
-3. Find a patient from a list absent from the sidebar, show that list in
-   the sidebar and add a patient using the required fields.
+3. Find a patient with Search, then add a new patient using the required
+   fields.
 4. Find two possible duplicates, compare them and return without merging.
 5. Explain why reminders stopped and find the correct recovery action or
    the person who can take it. Verify that answering calls is unaffected
    when only follow-up is paused.
 
-### Automated coverage before changing the default
+### Automated coverage
 
 - **Level and scope tests** cover all four levels, the shortcut cycle, badge,
-  menu and palette, old values including `off`, no stored choice, corrupt
-  or denied storage, changing accounts on a shared device and returning to
+  menu and palette, no stored choice, the ignored old key, corrupt or
+  denied storage, changing accounts on a shared device and returning to
   another workspace. Simple never enables Developer facts or Agent briefing.
 - **Navigation tests** cover an empty workspace, many lists, only events,
-  renamed labels, a removed object, hidden recents, keyboard and touch,
-  direct links, browser Back and switching levels with an unsaved draft.
+  renamed labels, Hebrew labels, a removed object, keyboard and touch, a
+  direct link to a hidden tool, browser Back and switching levels with an
+  editor open.
 - **Home tests** exercise each source, paging, partial failure, an empty
   day, stale calendar sync, midnight, a decision made in another session,
   a newer value winning and the last item disappearing without navigation.
