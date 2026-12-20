@@ -22,13 +22,16 @@ async function sidebarSettings(tx: Tx, workspaceId: string, selection?: SimpleSi
   const contactId = bindings?.contact.object;
   const objects = [...schema.objectsByName.values()]
     .filter((object) => object.state.class !== 'calendar')
-    .map((object) => ({
-      id: object.id,
-      name: object.name,
-      label: object.state.labelPlural,
-      required: object.id === contactId,
-      visible: object.id === contactId || !saved || saved.objectIds.includes(object.id),
-    }));
+    .map((object) => {
+      const required = object.id === contactId;
+      return {
+        id: object.id,
+        name: object.name,
+        label: object.state.labelPlural,
+        required,
+        visible: required || !saved || saved.objectIds.includes(object.id),
+      };
+    });
   if (selection?.objectIds.some((id) => !objects.some((object) => object.id === id)))
     throw new AppError(
       422,

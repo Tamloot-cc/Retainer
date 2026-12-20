@@ -15,7 +15,7 @@ import {
   type WorkspaceKey,
   workspaceHref,
 } from '../api/account.js';
-import { useWorkspace } from '../api/client.js';
+import { canMutate, useWorkspace } from '../api/client.js';
 import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
@@ -83,9 +83,7 @@ export function SettingsPage() {
           <Notice>
             Your operator manages workspace members and API keys from the command line.
           </Notice>
-          {session.scopes.includes('admin') && session.actor.type === 'user' ? (
-            <SimpleSidebarSetting />
-          ) : null}
+          {canMutate(session, 'admin') ? <SimpleSidebarSetting /> : null}
           {session.scopes.includes('admin') && (openedAdvanced || search.tab === 'recording') ? (
             <RecordingSettingsPanel canEdit />
           ) : null}

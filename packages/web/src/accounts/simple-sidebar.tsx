@@ -26,6 +26,10 @@ const toolLabels: Record<SimpleSidebarTool, string> = {
   record: 'Record',
 };
 
+function toggled<T>(items: T[], item: T, checked: boolean) {
+  return checked ? [...items, item] : items.filter((other) => other !== item);
+}
+
 export function SimpleSidebarSetting() {
   const { session, schema } = useWorkspace();
   const client = useQueryClient();
@@ -51,20 +55,6 @@ export function SimpleSidebarSetting() {
     tools: current?.tools ?? [],
     objectIds: current?.objects.filter((object) => object.visible).map((object) => object.id) ?? [],
   };
-  function toggleTool(tool: SimpleSidebarTool, checked: boolean) {
-    setDraft({
-      ...selection,
-      tools: checked ? [...selection.tools, tool] : selection.tools.filter((id) => id !== tool),
-    });
-  }
-  function toggleObject(id: string, checked: boolean) {
-    setDraft({
-      ...selection,
-      objectIds: checked
-        ? [...selection.objectIds, id]
-        : selection.objectIds.filter((item) => item !== id),
-    });
-  }
   return (
     <SettingsSection
       title="Simple view sidebar"
@@ -99,7 +89,12 @@ export function SimpleSidebarSetting() {
                   variant="card"
                   label={toolLabels[tool]}
                   checked={selection.tools.includes(tool)}
-                  onChange={(event) => toggleTool(tool, event.currentTarget.checked)}
+                  onChange={(event) =>
+                    setDraft({
+                      ...selection,
+                      tools: toggled(selection.tools, tool, event.currentTarget.checked),
+                    })
+                  }
                 />
               ))}
               {current.objects.map((object) => (
@@ -110,7 +105,16 @@ export function SimpleSidebarSetting() {
                   description={object.required ? 'Workspace contact list' : undefined}
                   disabled={object.required}
                   checked={object.required || selection.objectIds.includes(object.id)}
-                  onChange={(event) => toggleObject(object.id, event.currentTarget.checked)}
+                  onChange={(event) =>
+                    setDraft({
+                      ...selection,
+                      objectIds: toggled(
+                        selection.objectIds,
+                        object.id,
+                        event.currentTarget.checked,
+                      ),
+                    })
+                  }
                 />
               ))}
             </fieldset>
