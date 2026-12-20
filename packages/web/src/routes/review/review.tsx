@@ -16,7 +16,7 @@ import {
   Shapes,
   UserRoundX,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
@@ -79,15 +79,67 @@ import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.
 import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { DeletionRequestCard } from './deletion-request.js';
+import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
 import { TodayPreview } from './today-preview.js';
-
-const PREVIEW_LIMIT = 5;
 
 const reasonText = {
   outranked: 'A person or integration already set this field',
   low_confidence: 'The agent is not sure enough to apply this automatically',
   unique_conflict: 'Another record already has this value',
 };
+type SchemaChangeGroups = ReturnType<typeof useSchemaChangeGroups>;
+
+function SchemaChangeTitle({
+  change,
+  groups,
+  done,
+  simple,
+}: {
+  change: SchemaChange;
+  groups: SchemaChangeGroups;
+  done: boolean;
+  simple: boolean;
+}) {
+  if (done) return 'Already in place';
+  if (!simple) {
+    if (isInitialWorkspaceSetup(change)) return 'Initial workspace setup';
+    return groups.length ? summarizeSchemaChange(groups) : 'Change workspace destinations';
+  }
+  const object = groups.length === 1 ? groups[0] : undefined;
+  const field = object?.fields.length === 1 ? object.fields[0] : undefined;
+  return (
+    <>
+      {structureQuestion(object?.kind, field?.kind)}
+      {[field, object].map(
+        (target) =>
+          target && (
+            <Fragment key={target === field ? 'field' : 'object'}>
+              {' '}
+              · <bdi>{target.label}</bdi>
+            </Fragment>
+          ),
+      )}
+    </>
+  );
+}
+
+function structureQuestion(object?: string, field?: string) {
+  if (field === 'added') return 'Add a field?';
+  if (field === 'removed') return 'Delete a field?';
+  if (field) return 'Change a field?';
+  if (object === 'added') return 'Add a list?';
+  if (object === 'removed') return 'Delete a list?';
+  return 'Change workspace structure?';
+}
+
+/** How a suggested value reads: a question in Simple, with a specific verb where the effect is known. */
+function updateCopy(simple: boolean, type?: string) {
+  if (!simple) return { accept: 'Accept', reject: 'Reject' };
+  return type === 'phones'
+    ? { question: 'Update phone number?', accept: 'Update number', reject: 'Keep current' }
+    : { question: 'Update this value?', accept: 'Accept suggestion', reject: 'Keep current' };
+}
+
 function SchemaChangeCard({
   change,
   onDecision,
@@ -104,50 +156,11 @@ function SchemaChangeCard({
   const count = change.operations.length + (change.workspaceBindingsDiff ? 1 : 0);
   // Approval re-plans against today's schema; another change may already have done this one.
   const done = count === 0;
-  const only = groups.length === 1 ? groups[0] : undefined;
-  const field = only?.fields.length === 1 ? only.fields[0] : undefined;
-  const structureQuestion = field
-    ? field.kind === 'added'
-      ? 'Add a field?'
-      : field.kind === 'removed'
-        ? 'Delete a field?'
-        : 'Change a field?'
-    : only?.kind === 'added'
-      ? 'Add a list?'
-      : only?.kind === 'removed'
-        ? 'Delete a list?'
-        : 'Change workspace structure?';
   return (
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={Shapes} />}
-        title={
-          simple && !done ? (
-            <>
-              {structureQuestion}
-              {field && (
-                <>
-                  {' '}
-                  · <bdi>{field.label}</bdi>
-                </>
-              )}
-              {only && (
-                <>
-                  {' '}
-                  · <bdi>{only.label}</bdi>
-                </>
-              )}
-            </>
-          ) : done ? (
-            'Already in place'
-          ) : isInitialWorkspaceSetup(change) ? (
-            'Initial workspace setup'
-          ) : groups.length ? (
-            summarizeSchemaChange(groups)
-          ) : (
-            'Change workspace destinations'
-          )
-        }
+        title={<SchemaChangeTitle change={change} groups={groups} done={done} simple={simple} />}
         meta={
           <>
             <ActorBadge actor={change.requestedBy} />
@@ -248,63 +261,71 @@ export function SimpleHomePage() {
 }
 
 /**
- * Each source has its own cursor chain. The first request is shared with the
- * Home badge; refetching an expanded source follows fresh cursors from there.
+ * One review source in Simple Home, with its own cursor chain. The first page
+ * is the read behind Home's badge; refetching an expanded source follows fresh
+ * cursors from there.
  */
-function useReviewPreviewSource(wid: string, category: ReviewCollection, enabled: boolean) {
+function usePreviewPages<Page>({
+  queryKey,
+  enabled,
+  first,
+  next,
+  nextCursor,
+}: {
+  queryKey: readonly unknown[];
+  enabled: boolean;
+  first: (staleTime: number) => Promise<Page>;
+  next: (cursor: string, signal: AbortSignal) => Promise<Page>;
+  nextCursor: (page: Page) => string | null | undefined;
+}) {
   const client = useQueryClient();
   return useInfiniteQuery({
-    queryKey: [wid, 'review', 'simple-preview', category],
+    queryKey,
     enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: (context) =>
       readWithStaleData(context, () =>
         context.pageParam
-          ? api.review({
-              limit: PREVIEW_LIMIT,
-              [`${category}Cursor`]: context.pageParam,
-              signal: context.signal,
-            })
-          : client.fetchQuery({
-              queryKey: [wid, 'review', 'all', undefined],
-              queryFn: (first) =>
-                readWithStaleData(first, () =>
-                  api.review({ limit: PREVIEW_LIMIT, signal: first.signal }),
-                ),
-              staleTime: 0,
-            }),
+          ? next(context.pageParam, context.signal)
+          : // Opening Home reuses what the badge just loaded. A refetch is always fresh.
+            first(client.getQueryData(queryKey) ? 0 : 10_000),
       ),
-    getNextPageParam: (page) => page.nextCursors[category] ?? undefined,
-    refetchOnWindowFocus: 'always',
+    getNextPageParam: (page) => nextCursor(page) ?? undefined,
   });
 }
 
-function useSchemaPreview(wid: string, enabled: boolean) {
+function useReviewPages(wid: string, category: ReviewCollection, enabled: boolean) {
   const client = useQueryClient();
-  return useInfiniteQuery({
-    queryKey: [wid, 'schemaChanges', 'simple-preview'],
+  return usePreviewPages({
+    queryKey: [wid, 'review', 'simple-preview', category],
     enabled,
-    initialPageParam: undefined as string | undefined,
-    queryFn: (context) =>
-      readWithStaleData(context, () =>
-        context.pageParam
-          ? api.schemaChanges({
-              status: 'proposed',
-              cursor: context.pageParam,
-              limit: PREVIEW_LIMIT,
-              signal: context.signal,
-            })
-          : client.fetchQuery({
-              queryKey: [wid, 'schemaChanges', 'proposed', undefined, PREVIEW_LIMIT],
-              queryFn: ({ signal }) =>
-                api.schemaChanges({ status: 'proposed', limit: PREVIEW_LIMIT, signal }),
-              staleTime: 0,
-            }),
-      ),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchOnWindowFocus: 'always',
+    first: (staleTime) => client.fetchQuery({ ...reviewPreviewQuery(wid), staleTime }),
+    next: (cursor, signal) =>
+      api.review({ limit: PREVIEW_LIMIT, [`${category}Cursor`]: cursor, signal }),
+    nextCursor: (page) => page.nextCursors[category],
   });
 }
+
+function useSchemaPages(wid: string, enabled: boolean) {
+  const client = useQueryClient();
+  return usePreviewPages({
+    queryKey: [wid, 'schemaChanges', 'simple-preview'],
+    enabled,
+    first: (staleTime) =>
+      client.fetchQuery({
+        ...schemaChangesQuery(wid, 'proposed', undefined, PREVIEW_LIMIT),
+        staleTime,
+      }),
+    next: (cursor, signal) =>
+      api.schemaChanges({ status: 'proposed', cursor, limit: PREVIEW_LIMIT, signal }),
+    nextCursor: (page) => page.nextCursor,
+  });
+}
+
+/** Pages can overlap when items arrive between reads; the latest copy wins. */
+const uniqueBy = <T,>(rows: T[], key: (row: T) => string) => [
+  ...new Map(rows.map((row) => [key(row), row])).values(),
+];
 
 export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const simpleLevel = useSimple();
@@ -322,7 +343,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       lastFocused.current =
         event.target instanceof HTMLElement &&
         scroll.current?.contains(event.target) &&
-        event.target.closest('[data-review-card], [data-review-question]')
+        event.target.closest('[data-review-card]')
           ? event.target
           : null;
     }
@@ -355,7 +376,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.review({
-          limit: filter === 'all' ? PREVIEW_LIMIT : 50,
+          limit: preview ? PREVIEW_LIMIT : 50,
           ...(cursor && filter !== 'schema' ? { [`${filter}Cursor`]: cursor } : {}),
           signal: context.signal,
         }),
@@ -364,37 +385,36 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const changes = useSchemaChanges(
     'proposed',
     filter === 'schema' ? cursor : undefined,
-    preview ? PREVIEW_LIMIT : 50,
+    filter === 'schema' ? 50 : PREVIEW_LIMIT,
   );
   const sources = {
-    pendingAssertions: useReviewPreviewSource(wid, 'pendingAssertions', preview),
-    mergeSuggestions: useReviewPreviewSource(wid, 'mergeSuggestions', preview),
-    deletionRequests: useReviewPreviewSource(wid, 'deletionRequests', preview),
-    unresolvedParticipants: useReviewPreviewSource(wid, 'unresolvedParticipants', preview),
-    jobQuestions: useReviewPreviewSource(wid, 'jobQuestions', preview && jobsAvailable),
+    pendingAssertions: useReviewPages(wid, 'pendingAssertions', preview),
+    schema: useSchemaPages(wid, preview),
+    mergeSuggestions: useReviewPages(wid, 'mergeSuggestions', preview),
+    deletionRequests: useReviewPages(wid, 'deletionRequests', preview),
+    unresolvedParticipants: useReviewPages(wid, 'unresolvedParticipants', preview),
+    jobQuestions: useReviewPages(wid, 'jobQuestions', preview && jobsAvailable),
   };
-  const schemaPages = useSchemaPreview(wid, preview);
   function collection<K extends ReviewCollection>(category: K): NonNullable<ReviewQueue[K]> {
     type Row = NonNullable<ReviewQueue[K]>[number];
-    const pages = preview ? sources[category].data?.pages : undefined;
-    const rows: Row[] = pages
-      ? pages.flatMap((page) => (page[category] ?? []) as Row[])
-      : ((review.data?.[category] ?? []) as Row[]);
-    const identity = (row: Row) => ('id' in row ? row.id : `${row.eventId}:${row.position}`);
-    return [...new Map(rows.map((row) => [identity(row), row])).values()] as NonNullable<
-      ReviewQueue[K]
-    >;
+    // Disabled sources can still hold pages cached by an earlier visit to Simple Home.
+    const pages = (preview && sources[category].data?.pages) || (review.data ? [review.data] : []);
+    const rows = pages.flatMap((page) => (page[category] ?? []) as Row[]);
+    return uniqueBy(rows, (row) =>
+      'id' in row ? row.id : `${row.eventId}:${row.position}`,
+    ) as NonNullable<ReviewQueue[K]>;
   }
-  const schemaRows =
-    preview && schemaPages.data
-      ? [
-          ...new Map(
-            schemaPages.data.pages
-              .flatMap((page) => page.changes)
-              .map((change) => [change.id, change]),
-          ).values(),
-        ]
-      : (changes.data?.changes ?? []);
+  const schemaRows = uniqueBy(
+    ((preview && sources.schema.data?.pages) || (changes.data ? [changes.data] : [])).flatMap(
+      (page) => page.changes,
+    ),
+    (change) => change.id,
+  );
+  const groupCards = (category: ReviewCategory) => [
+    ...(scroll.current?.querySelectorAll<HTMLElement>(
+      `[data-review-group="${category}"] [data-review-card]`,
+    ) ?? []),
+  ];
   const pagingFocus = useRef<{
     category: ReviewCategory;
     previous: number;
@@ -403,15 +423,11 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   useLayoutEffect(() => {
     const target = pagingFocus.current;
     if (!target) return;
-    const source = target.category === 'schema' ? schemaPages : sources[target.category];
-    if (source.isFetchingNextPage) return;
+    if (sources[target.category].isFetchingNextPage) return;
     pagingFocus.current = null;
     if (document.activeElement !== target.opener && document.activeElement !== document.body)
       return;
-    const group = scroll.current?.querySelector(`[data-review-group="${target.category}"]`);
-    const card = group?.querySelectorAll<HTMLElement>('[data-review-card], [data-review-question]')[
-      target.previous
-    ];
+    const card = groupCards(target.category)[target.previous];
     if (card) {
       card.tabIndex = -1;
       card.focus({ preventScroll: true });
@@ -455,8 +471,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     if (simple) revealAssertion(search.assertion);
   });
   const selectedOnPage = selected.filter((id) => pending.some((item) => item.id === id));
-  const assertionShortcuts =
-    !simple && !preview && showAssertions && canWrite && pending.length > 0;
+  const assertionShortcuts = !simple && showAssertions && canWrite && pending.length > 0;
   usePageShortcuts(
     assertionShortcuts
       ? {
@@ -624,7 +639,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
 
   function more(category: ReviewCategory) {
     if (preview) {
-      const source = category === 'schema' ? schemaPages : sources[category];
+      const source = sources[category];
       const base = category === 'schema' ? changes : review;
       return (
         <>
@@ -644,12 +659,12 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
               ...source,
               fetchNextPage: () => {
                 const opener = document.activeElement;
-                const previous =
-                  scroll.current
-                    ?.querySelector(`[data-review-group="${category}"]`)
-                    ?.querySelectorAll('[data-review-card], [data-review-question]').length ?? 0;
                 if (opener instanceof HTMLElement)
-                  pagingFocus.current = { category, previous, opener };
+                  pagingFocus.current = {
+                    category,
+                    previous: groupCards(category).length,
+                    opener,
+                  };
                 return source.fetchNextPage();
               },
             }}
@@ -676,11 +691,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         total === 0 &&
         (!accessRequests.isEnabled || accessRequests.isSuccess) &&
         (!preview ||
-          (schemaPages.isSuccess &&
-            Object.entries(sources).every(
-              ([category, source]) =>
-                (category === 'jobQuestions' && !jobsAvailable) || source.isSuccess,
-            )))
+          Object.values(sources).every((source) => source.isSuccess || !source.isEnabled))
       : !cursor &&
         !pending.some((item) => item.id === search.assertion) &&
         (filter === 'schema' ? changes.isSuccess : review.isSuccess) &&
@@ -881,6 +892,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                 const field = object?.fields.find((f) => f.name === a.field);
                 const Display = field ? fields[field.type].Display : null;
                 const conflict = a.conflictingRecord;
+                const copy = updateCopy(simple, field?.type);
                 return (
                   <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
                     <ReviewCard active={simple ? a.id === search.assertion : index === focused}>
@@ -904,11 +916,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                         }
                         title={
                           <>
-                            {simple && (
-                              <span>
-                                Update {field?.type === 'phones' ? 'phone number' : 'this value'}? ·{' '}
-                              </span>
-                            )}
+                            {simple && <span>{copy.question} · </span>}
                             <RecordLink
                               id={a.recordId}
                               wrap
@@ -998,7 +1006,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                             shortcut={keysActive ? 'R' : null}
                             onClick={() => void decide([a.id], 'reject')}
                           >
-                            {simple ? 'Keep current' : 'Reject'}
+                            {copy.reject}
                           </Button>
                           <Button
                             variant="primary"
@@ -1008,11 +1016,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                             shortcut={keysActive ? 'A' : null}
                             onClick={() => void decide([a.id], 'accept')}
                           >
-                            {simple
-                              ? field?.type === 'phones'
-                                ? 'Update number'
-                                : 'Accept suggestion'
-                              : 'Accept'}
+                            {copy.accept}
                           </Button>
                         </ReviewCardFooter>
                       ) : null}

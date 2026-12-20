@@ -129,10 +129,10 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
   // the page remains open.
   await expect(page.getByRole('link', { name: /Consultation · Shiri Cohen/ })).toBeVisible();
   await page.clock.setFixedTime(new Date(+today + 86400000));
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await expect(page.getByRole('link', { name: /Consultation · Shiri Cohen/ })).toHaveCount(0);
   await page.clock.setFixedTime(today);
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await expect(page.getByRole('link', { name: /Consultation · Shiri Cohen/ })).toBeVisible();
 
   const phone = await browser.newContext({

@@ -17,6 +17,16 @@ export async function signIn(page: Page, url: string, key: string) {
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
 }
 
+/** Choose a level of the View control in the account menu. */
+export async function selectViewLevel(
+  page: Page,
+  level: 'Simple' | 'Standard' | 'Developer' | 'Agent',
+) {
+  await page.getByRole('button', { name: /^Account: / }).click();
+  await page.getByRole('menuitemradio', { name: level, exact: true }).click();
+  await page.keyboard.press('Escape');
+}
+
 /** Sign out from the account menu at the foot of the sidebar. */
 export async function signOut(page: Page) {
   await page.getByRole('button', { name: /^Account: / }).click();

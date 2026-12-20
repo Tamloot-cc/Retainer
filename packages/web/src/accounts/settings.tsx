@@ -75,7 +75,6 @@ export function SettingsPage() {
   // open when switching levels, including unsaved recording instructions.
   const [openedAdvanced, setOpenedAdvanced] = useState(!simple);
   if (!simple && !openedAdvanced) setOpenedAdvanced(true);
-  const advanced = !simple || openedAdvanced;
   if (!state)
     return (
       <SettingsFrame tabs={tabs} current="workspace">
@@ -83,7 +82,7 @@ export function SettingsPage() {
           <Notice>
             Your operator manages workspace members and API keys from the command line.
           </Notice>
-          {session.scopes.includes('admin') && (advanced || search.tab === 'recording') ? (
+          {session.scopes.includes('admin') && (openedAdvanced || search.tab === 'recording') ? (
             <RecordingSettingsPanel canEdit />
           ) : null}
         </Stack>
@@ -93,8 +92,8 @@ export function SettingsPage() {
     return (
       <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
-          {(advanced || search.tab === 'memory') && <MemoryTab />}
-          {(advanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
+          {(openedAdvanced || search.tab === 'memory') && <MemoryTab />}
+          {(openedAdvanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
           {session.jobsAvailable ? (
             <SettingsSection title="Time zone">
               <TimeZoneSetting />
@@ -130,7 +129,10 @@ export function SettingsPage() {
           ) : null}
           {admin ? (
             <>
-              <WorkspaceKeys state={state} simple={simple} />
+              {/* Hidden, not removed: a key dialog stays open across a level switch. */}
+              <div hidden={simple}>
+                <WorkspaceKeys state={state} />
+              </div>
               <SettingsSection
                 title="Connected apps"
                 description="An app can only do what its permissions and the connected person’s role allow."
@@ -501,7 +503,7 @@ function Invitations({
 // Connections
 // ---------------------------------------------------------------------------
 
-function WorkspaceKeys({ state, simple }: { state: AccountState; simple: boolean }) {
+function WorkspaceKeys({ state }: { state: AccountState }) {
   const client = useQueryClient();
   const key = ['account', 'keys', state.workspace.id];
   const keys = useQuery({ queryKey: key, queryFn: () => accountApi.keys(state.workspace.id) });
@@ -510,65 +512,61 @@ function WorkspaceKeys({ state, simple }: { state: AccountState; simple: boolean
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
   return (
-    <>
-      <div hidden={simple}>
-        <SettingsSection
-          title="API keys"
-          actions={
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              Create key
-            </Button>
-          }
+    <SettingsSection
+      title="API keys"
+      actions={
+        <Button variant="primary" onClick={() => setCreating(true)}>
+          Create key
+        </Button>
+      }
+    >
+      {!keys.data ? (
+        failedToLoad(keys) ? (
+          <QueryError
+            error={keys.error}
+            title="Couldn’t load API keys"
+            retry={() => void keys.refetch()}
+            retrying={keys.isFetching}
+          />
+        ) : (
+          <Notice>Loading keys…</Notice>
+        )
+      ) : active.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No API keys yet</p>
+      ) : (
+        <Table
+          label="Active API keys"
+          headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}
         >
-          {!keys.data ? (
-            failedToLoad(keys) ? (
-              <QueryError
-                error={keys.error}
-                title="Couldn’t load API keys"
-                retry={() => void keys.refetch()}
-                retrying={keys.isFetching}
-              />
-            ) : (
-              <Notice>Loading keys…</Notice>
-            )
-          ) : active.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No API keys yet</p>
-          ) : (
-            <Table
-              label="Active API keys"
-              headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}
-            >
-              {active.map((k) => (
-                <Tr key={k.id}>
-                  <Td first>
-                    <span className="block">{k.name}</span>
-                    <span className="block font-mono text-xs font-normal text-muted-foreground">
-                      {k.prefix}…
-                    </span>
-                    {k.worksFor ? (
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        Works for {k.worksFor.name}
-                      </span>
-                    ) : null}
-                  </Td>
-                  <Td>{keyAccessWords(k.scopes)}</Td>
-                  <Td>
-                    {date(k.createdAt)}
-                    {k.createdBy ? (
-                      <span className="text-muted-foreground"> by {k.createdBy.name}</span>
-                    ) : null}
-                  </Td>
-                  <Td>
-                    <Button size="small" variant="ghost" onClick={() => setRevoking(k)}>
-                      Revoke
-                    </Button>
-                  </Td>
-                </Tr>
-              ))}
-            </Table>
-          )}
-        </SettingsSection>
-      </div>
+          {active.map((k) => (
+            <Tr key={k.id}>
+              <Td first>
+                <span className="block">{k.name}</span>
+                <span className="block font-mono text-xs font-normal text-muted-foreground">
+                  {k.prefix}…
+                </span>
+                {k.worksFor ? (
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    Works for {k.worksFor.name}
+                  </span>
+                ) : null}
+              </Td>
+              <Td>{keyAccessWords(k.scopes)}</Td>
+              <Td>
+                {date(k.createdAt)}
+                {k.createdBy ? (
+                  <span className="text-muted-foreground"> by {k.createdBy.name}</span>
+                ) : null}
+              </Td>
+              <Td>
+                <Button size="small" variant="ghost" onClick={() => setRevoking(k)}>
+                  Revoke
+                </Button>
+              </Td>
+            </Tr>
+          ))}
+        </Table>
+      )}
       <CreateKey
         open={creating}
         onOpenChange={(open) => {
@@ -596,7 +594,7 @@ function WorkspaceKeys({ state, simple }: { state: AccountState; simple: boolean
           Revoke
         </Button>
       </Dialog>
-    </>
+    </SettingsSection>
   );
 }
 

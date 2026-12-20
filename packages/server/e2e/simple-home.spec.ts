@@ -1,7 +1,29 @@
 import { expect, test } from './fixtures.js';
-import { signIn, signOut } from './helpers.js';
+import { refreshVisiblePage, signIn, signOut } from './helpers.js';
 
 test.use({ initialView: null, workspaceTemplate: 'clinic' });
+
+/** A patient whose saved phone an agent suggests replacing. */
+async function suggestPhone(
+  r: {
+    request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
+    keys: { user: string; agent: string };
+  },
+  name: string,
+) {
+  const patient = await r.request(
+    '/objects/patient/records',
+    { values: { name, phones: '+12025550101' } },
+    r.keys.user,
+  );
+  await r.request(
+    `/records/${patient.id}`,
+    { values: { phones: '+12025550102' } },
+    r.keys.agent,
+    'PATCH',
+  );
+  return patient;
+}
 
 test('a fresh scope ignores the old key and remembers each of the four levels independently', async ({
   page,
@@ -56,21 +78,7 @@ test('Simple Home combines decisions and calendar, keeps paging and remains afte
   retainer: r,
 }) => {
   for (let i = 0; i < 6; i++) {
-    const record = (
-      await r.request(
-        '/objects/patient/records',
-        {
-          values: { name: `Shiri Cohen ${i}`, phones: '+12025550101' },
-        },
-        r.keys.user,
-      )
-    ).record;
-    await r.request(
-      `/records/${record.id}`,
-      { values: { phones: '+12025550102' } },
-      r.keys.agent,
-      'PATCH',
-    );
+    await suggestPhone(r, `Shiri Cohen ${i}`);
   }
   await signIn(page, r.url, r.keys.user);
   await expect(page).toHaveURL(/\/app\/$/);
@@ -157,7 +165,7 @@ test('expanded structure proposals follow current cursors after a new arrival', 
   await page.getByRole('button', { name: 'Show more' }).click();
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(7);
   await propose(7);
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await refreshVisiblePage(page);
   await expect(page.getByRole('heading', { name: 'Needs you · 8' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(8);
   for (let i = 0; i < 8; i++)
@@ -195,17 +203,7 @@ test('a read-only reviewer can see all record and structure decisions with recov
   page,
   retainer: r,
 }) => {
-  const patient = await r.request(
-    '/objects/patient/records',
-    { values: { name: 'Dana Cohen', phones: '+12025550101' } },
-    r.keys.user,
-  );
-  await r.request(
-    `/records/${patient.id}`,
-    { values: { phones: '+12025550102' } },
-    r.keys.agent,
-    'PATCH',
-  );
+  const patient = await suggestPhone(r, 'Dana Cohen');
   await r.request('/schema/changes', {
     operations: [
       {
@@ -264,18 +262,7 @@ test('an off-preview suggestion opens at its own card and reports which value wo
 }) => {
   let target = '';
   for (let i = 0; i < 7; i++) {
-    const record = await r.request(
-      '/objects/patient/records',
-      { values: { name: `Patient ${i}`, phones: '+12025550101' } },
-      r.keys.user,
-    );
-    await r.request(
-      `/records/${record.id}`,
-      { values: { phones: '+12025550102' } },
-      r.keys.agent,
-      'PATCH',
-    );
-    target = record.id;
+    target = (await suggestPhone(r, `Patient ${i}`)).id;
   }
   const queue = await r.request('/review', undefined, r.keys.user);
   const suggestion = queue.pendingAssertions.find(

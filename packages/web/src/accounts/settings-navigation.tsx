@@ -50,9 +50,11 @@ export function useSettingsNavigation() {
       tabs.push({
         value: 'connections',
         label: 'Connections',
-        hint: admin
-          ? `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`
-          : 'Chat privately with your workspace agent on WhatsApp',
+        hint: !admin
+          ? 'Chat privately with your workspace agent on WhatsApp'
+          : simple
+            ? 'WhatsApp and connected apps'
+            : `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`,
       });
     if (admin)
       tabs.push({
@@ -76,13 +78,7 @@ export function useSettingsNavigation() {
     });
   }
   const visibleTabs = simple
-    ? tabs
-        .filter((tab) => !['memory', 'recording', 'schema', 'extensions'].includes(tab.value))
-        .map((tab) =>
-          tab.value === 'connections' && admin
-            ? { ...tab, hint: 'WhatsApp and connected apps' }
-            : tab,
-        )
+    ? tabs.filter((tab) => !['memory', 'recording', 'schema', 'extensions'].includes(tab.value))
     : tabs;
   return { state, admin, whatsappStatus, tabs: visibleTabs, allowedTabs: tabs };
 }

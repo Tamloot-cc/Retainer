@@ -70,19 +70,14 @@ export function DeletionRequestCard({
     request.data;
   const pending = status === 'pending' && records.length > 0;
   const busy = decide.isPending || request.isFetching;
+  const title = records.length
+    ? `Delete ${plural(records.length, 'record', 'records')}`
+    : 'Delete records';
   return (
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={Trash2} />}
-        title={
-          preview
-            ? records.length
-              ? `Delete ${plural(records.length, 'record', 'records')}?`
-              : 'Delete records?'
-            : records.length
-              ? `Delete ${plural(records.length, 'record', 'records')}`
-              : 'Delete records'
-        }
+        title={preview ? `${title}?` : title}
         meta={
           <>
             <ActorBadge actor={requestedBy} />

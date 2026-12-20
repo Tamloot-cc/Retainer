@@ -49,10 +49,9 @@ export function TodayPreview() {
     };
   }, [date, now]);
   const member = session.actor.type === 'user' ? session.actor.id : undefined;
-  const calendar = useQuery({
-    ...calendarQuery(session.workspace.id, [date], zone, member ? [member] : []),
-    refetchOnWindowFocus: 'always',
-  });
+  const calendar = useQuery(
+    calendarQuery(session.workspace.id, [date], zone, member ? [member] : []),
+  );
   const calendars = calendar.data?.calendars ?? [];
   const connected = calendars.some(
     (item) => item.owner === member && item.connected && !item.needsReconnect,

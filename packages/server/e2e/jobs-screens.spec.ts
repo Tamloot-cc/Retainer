@@ -14,6 +14,7 @@ import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { selectViewLevel } from './helpers.js';
 import { independentOfStructuredText } from './structured-text.js';
 
 // The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
@@ -837,9 +838,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await capture(page, '4-home-answered');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Call again' })).toBeVisible();
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Simple');
   await page.goto(`${app}/`);
   await expect(page.getByRole('heading', { name: /Needs you ·/ })).toBeVisible();
   await page.getByRole('button', { name: 'Call again' }).click();
@@ -847,9 +846,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Call again' })).toBeVisible();
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Standard', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Standard');
   await page.goto(`${app}/jobs/${jobs.Dana}`);
   await ask.getByRole('button', { name: 'Answer in your own words' }).click();
   await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeFocused();

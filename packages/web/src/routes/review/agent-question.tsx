@@ -93,7 +93,7 @@ export function AgentQuestionCard({
   }
   return (
     <section
-      data-review-question
+      data-review-card
       aria-labelledby={`${id}-question`}
       className={`flex min-w-0 flex-col rounded-xl border p-4 text-sm ${inline ? 'gap-2 border-warning/40 bg-muted sm:p-5' : 'gap-2 border-border'}`}
     >
