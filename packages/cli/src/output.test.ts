@@ -253,6 +253,64 @@ it('passes Jobs filters and stages review without using an execution route', asy
   }
 });
 
+it.each([
+  {
+    status: 404,
+    error: { code: 'not_found', message: 'no route for GET /v1/automations/capabilities' },
+  },
+  {
+    status: 403,
+    error: { code: 'forbidden', message: 'The Retainer CLI cannot call this route.' },
+  },
+])(
+  'reports unsupported automation authoring before submitting a request (status $status)',
+  async ({ status, error }) => {
+    const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+    const calls: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+      calls.push(request.url);
+      response.setHeader('content-type', 'application/json');
+      if (request.url === '/account') {
+        response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+        return;
+      }
+      response.writeHead(status).end(JSON.stringify({ error }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('missing test address');
+      const origin = `http://127.0.0.1:${address.port}`;
+      await saveFixtureLogin(origin, workspace.slug);
+      const input = join(config, 'automation.json');
+      await writeFile(
+        input,
+        JSON.stringify({
+          intent: 'cancel',
+          requestId: '11111111-1111-4111-8111-111111111111',
+          expectedRevision: '22222222-2222-4222-8222-222222222222',
+          idempotencyKey: 'cancel-fixture',
+        }),
+      );
+      await expect(
+        command('automation', 'prepare', '--server', origin, '--file', input),
+      ).resolves.toMatchObject({
+        code: 1,
+        data: {
+          error: 'unsupported_feature',
+          feature: 'automation authoring',
+          message: expect.stringContaining('Upgrade the server'),
+        },
+      });
+      expect(calls).toEqual(['/account', '/v1/automations/capabilities']);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  },
+);
+
 it('paginates review items without requiring Jobs routes', async () => {
   const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
   const pairs: (string | null)[][] = [];

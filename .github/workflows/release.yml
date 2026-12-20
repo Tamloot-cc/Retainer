@@ -1,15 +1,13 @@
 name: Release
 
-# Pushing a tag like v0.1.0 publishes every workspace package not marked
-# private to npm, pushes the Docker image to GitHub Container Registry, and
-# creates a GitHub release. npm trusts this workflow file (trusted publishing),
-# so no npm token is stored. Run it by hand for a dry run that builds and packs
-# everything but publishes nothing. See docs/releasing.md.
+# npm-v* publishes the five public packages to npm; v* independently
+# publishes the Docker image and creates a GitHub release. npm trusts this
+# workflow file for OIDC. A manual run builds and checks both without publishing.
+# See docs/releasing.md.
 
 on:
   push:
-    tags: ["v*"]
-  # A manual run is always a dry run: only a tag push publishes.
+    tags: ["v*", "npm-v*"]
   workflow_dispatch:
 
 concurrency:
@@ -25,7 +23,8 @@ jobs:
     name: Versions and changelog
     runs-on: blacksmith-4vcpu-ubuntu-2604
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      kind: ${{ steps.version.outputs.kind }}
+      server_version: ${{ steps.version.outputs.server_version }}
     steps:
       - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v7
@@ -34,7 +33,7 @@ jobs:
       - name: Check versions match the tag
         id: version
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
             node scripts/check-release.mjs "$GITHUB_REF_NAME"
           else
             node scripts/check-release.mjs
@@ -45,37 +44,81 @@ jobs:
     needs: check
     uses: ./.github/workflows/ci.yml
 
-  npm:
-    name: Publish to npm
+  npm-pack:
+    name: Pack npm tarballs
     needs: [check, ci]
-    # npm trusted publishing only supports GitHub-hosted runners.
-    runs-on: ubuntu-latest
+    if: needs.check.outputs.kind == 'npm' || needs.check.outputs.kind == 'both'
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
-      id-token: write # npm trusted publishing and provenance
+    outputs:
+      artifact-id: ${{ steps.tarballs.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Builds everything, so whichever packages are not private get published built.
       - run: pnpm build
-      # pnpm packs, npm publishes: npm signs in with this job's OIDC token.
-      # Versions already on npm are skipped.
-      - name: Publish
-        run: |
-          if [ "$DRY_RUN" = true ]; then
-            node scripts/publish-npm.mjs --dry-run
-          else
-            node scripts/publish-npm.mjs
-          fi
+      - run: node scripts/publish-npm.mjs --pack "$RUNNER_TEMP/npm-tarballs"
+      - id: tarballs
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-tarballs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/npm-tarballs/
+          if-no-files-found: error
+
+  npm-smoke:
+    name: Test packed npm packages
+    needs: npm-pack
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    permissions:
+      contents: read
+    steps:
+      - uses: useblacksmith/checkout@v1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.npm-pack.outputs.artifact-id }}
+          path: ${{ runner.temp }}/npm-tarballs
+          merge-multiple: true
+      - run: node scripts/publish-npm.mjs --smoke "$RUNNER_TEMP/npm-tarballs"
+
+  npm:
+    name: Publish to npm
+    needs: [npm-pack, npm-smoke]
+    if: github.event_name == 'push'
+    # npm trusted publishing only supports GitHub-hosted runners.
+    # The immutable artifact comes from npm-pack, independent of any code
+    # executed by the clean consumer install in npm-smoke.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.npm-pack.outputs.artifact-id }}
+          path: ${{ runner.temp }}/npm-tarballs
+          merge-multiple: true
+      - run: node scripts/publish-npm.mjs --publish "$RUNNER_TEMP/npm-tarballs"
 
   docker:
     name: Publish the Docker image
     needs: [check, ci]
+    if: needs.check.outputs.kind == 'server' || needs.check.outputs.kind == 'both'
     runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
@@ -98,9 +141,9 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=semver,pattern={{version}},value=v${{ needs.check.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.check.outputs.version }}
-            type=raw,value=latest,enable=${{ !contains(needs.check.outputs.version, '-') }}
+            type=semver,pattern={{version}},value=v${{ needs.check.outputs.server_version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.check.outputs.server_version }}
+            type=raw,value=latest,enable=${{ !contains(needs.check.outputs.server_version, '-') }}
           labels: |
             org.opencontainers.image.title=Retainer
             org.opencontainers.image.description=Open-source memory for AI agents that work with CRM data
@@ -116,8 +159,8 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: [check, npm, docker]
-    if: github.event_name == 'push'
+    needs: [check, docker]
+    if: github.event_name == 'push' && needs.check.outputs.kind == 'server'
     runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: write
@@ -126,7 +169,7 @@ jobs:
       - name: Create the release from the changelog
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check.outputs.version }}
+          VERSION: ${{ needs.check.outputs.server_version }}
         run: |
           awk -v v="## $VERSION" '$0 == v {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           prerelease=""

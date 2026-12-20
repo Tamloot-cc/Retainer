@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { RetainerClient } from '@retainer/sdk';
+import { RetainerClient, RetainerUnsupportedFeatureError } from '@retainer/sdk';
 import type { AutomationPage } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
@@ -16,6 +16,7 @@ import {
 } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
+import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
@@ -712,6 +713,28 @@ it('shows usable automation and observed activity independently of history', asy
   expect(
     (await asEditor.listAutomations({ filter: 'all', q: 'Appointment reminder' })).items[0]?.state,
   ).toBe('ready');
+});
+
+it('reports unavailable automation authoring on a real key-mode server', async () => {
+  const app = startTestApp(db);
+  const { keys } = await app.setupWorkspace(
+    { name: 'Key mode compatibility' },
+    { admin: { actor: { type: 'user', id: 'admin' }, scopes: ['admin'] } },
+  );
+  const client = new RetainerClient({
+    baseUrl: ORIGIN,
+    apiKey: keys.admin,
+    fetch: app.inProcessFetch,
+  });
+  expect((await client.automationCapabilities()).authoring.available).toBe(false);
+  await expect(
+    client.prepareAutomation({
+      intent: 'cancel',
+      requestId: randomUUID(),
+      expectedRevision: randomUUID(),
+      idempotencyKey: randomUUID(),
+    }),
+  ).rejects.toBeInstanceOf(RetainerUnsupportedFeatureError);
 });
 
 it('removes a cancelled shared draft from attention for its author and the admin', async () => {

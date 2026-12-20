@@ -10,6 +10,7 @@ import {
   type PrepareBuildInput,
   RetainerAccountClient,
   RetainerApiError,
+  RetainerUnsupportedFeatureError,
 } from '@retainer/sdk';
 import {
   type AutomationStatus,
@@ -1158,6 +1159,10 @@ async function main(argv: string[]) {
     const message = error instanceof Error ? error.message : 'The command failed.';
     if (error instanceof KeyMode) {
       print({ error: 'key_mode', message, next: 'retainer-ops --help' }, json);
+      return 1;
+    }
+    if (error instanceof RetainerUnsupportedFeatureError) {
+      print({ error: error.code, message, feature: error.feature }, json);
       return 1;
     }
     if (
