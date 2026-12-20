@@ -36,7 +36,10 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
   });
   const list = `${accounts.url}/app/w/simple-workshop/o/company`;
   await page.goto(list);
-  await expect(page.getByRole('heading', { name: 'Companies' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Companies', level: 1, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No companies yet', exact: true })).toBeVisible();
   await selectViewLevel(page, 'Simple');
   await expect(page.getByRole('searchbox', { name: 'Search this view' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
