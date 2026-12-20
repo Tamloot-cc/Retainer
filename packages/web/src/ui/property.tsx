@@ -122,7 +122,11 @@ export function Property({
   );
 }
 
-/** Opening a workspace View control is not a decision to leave or save an editor. */
+/**
+ * Whether `target` is in a control that changes the workspace View or leads to
+ * it (navigation, search, the command palette). Using one is not a decision to
+ * leave or save an editor. Mark such controls with `data-view-level-control`.
+ */
 export function isViewControl(target: EventTarget | null) {
   return (
     target instanceof Element &&
