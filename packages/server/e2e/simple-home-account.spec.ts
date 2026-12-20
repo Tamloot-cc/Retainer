@@ -114,7 +114,13 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
     await page.screenshot({ path: join(screenshots, 'home-desktop.png') });
   }
   await page.getByRole('link', { name: /Consultation · Shiri Cohen/ }).click();
-  await expect(page.getByRole('link', { name: 'Shiri Cohen', exact: true })).toBeVisible();
+  const patientLink = page
+    .getByRole('list', { name: 'About' })
+    .getByRole('link', { name: 'Shiri Cohen', exact: true });
+  await expect(patientLink).toHaveAttribute('href', `/app/w/${clinic.slug}/r/${patient.id}`);
+  await patientLink.click();
+  await expect(page.getByRole('heading', { name: 'Shiri Cohen', exact: true })).toBeVisible();
+  await page.goBack();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await sql`update calendars set synced_at=now()-interval '1 day' where id=${calendar}`;
