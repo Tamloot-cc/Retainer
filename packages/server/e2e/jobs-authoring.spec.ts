@@ -1254,8 +1254,21 @@ test('requests an owner’s access and publishes changed start rules once', asyn
       await homeAccess.screenshot({ path: join(reviewShots, 'home-access-request-mobile.png') });
       if (original) await consent.setViewportSize(original);
     }
+    await consent.getByRole('button', { name: /^Account: / }).click();
+    await consent.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
+    await consent.keyboard.press('Escape');
+    await consent.goto(`${accounts.url}/app/w/browser-jobs/`);
+    await expect(consent.getByRole('heading', { name: /Needs you ·/ })).toBeVisible();
+    await expect(
+      homeAccess.getByRole('heading', {
+        name: /Allow this automation to use your account.*Check handoffs every day/,
+      }),
+    ).toBeVisible();
     await homeAccess.getByRole('link', { name: 'Review access' }).click();
     await expect(consent).toHaveURL(decisionPath);
+    await consent.getByRole('button', { name: /^Account: / }).click();
+    await consent.getByRole('menuitemradio', { name: 'Standard', exact: true }).click();
+    await consent.keyboard.press('Escape');
     await consent.goto(`${accounts.url}/app/w/browser-jobs/automations`);
     const approvalQueue = consent
       .getByRole('list', { name: 'Needs attention' })

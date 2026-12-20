@@ -415,8 +415,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 - The sidebar starts with the workspace switcher and **Search** (⌘K).
   The main links are **Home**, **Chat**, **Calendar**, **Dashboards** and
   **Automations**. Chat and Dashboards appear when the workspace agent is
-  available. Home carries the count of items waiting for review and opens the
-  inbox when there are any, otherwise the activity feed.
+  available. Home carries the count of items waiting for review. In Simple it opens Needs you, Today and Recent activity. In Standard and above it opens the inbox when there are items, otherwise the activity feed.
 - **Record** follows Automations for members who can write, once an admin
   turns Recording on ([recording spec](docs/specs/recording.md) §12). It
   opens a panel beside the sidebar, not a screen: record the microphone or
@@ -438,11 +437,11 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   failed.
 - **Records** (entity types) and **Events** (event types) are separate groups,
   always open. Sections are set apart by space, not lines. Installed apps with
-  sidebar links appear under **Apps**.
+  sidebar links appear under **Apps**. Simple shows the entity and event lists in one flat list and hides Apps.
 - **Agent briefing** (in Agent view) and **Settings** sit at the end. The
   account menu holds **Your account** in accounts mode, the **View** and
   **Theme** stepped controls, keyboard shortcuts, Documentation and Sign out.
-  Cycle View with Command + period and Theme with Command + apostrophe. Use
+  The four View levels are Simple (default), Standard, Developer and Agent. The selection is saved in this browser for the current workspace and actor. Cycle View with Command + period and Theme with Command + apostrophe. Use
   Control in place of Command outside macOS.
 - The sidebar collapses to an icon rail with its toggle or ⌘\, remembered
   in `localStorage`. Records and Events open in anchored panels

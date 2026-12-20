@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { Trash2 } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActorBadge } from '../../provenance/index.js';
@@ -32,9 +32,11 @@ const closedLabel = { pending: 'Already deleted', approved: 'Approved', declined
 export function DeletionRequestCard({
   id,
   onDecided,
+  preview = false,
 }: {
   id: string;
   onDecided?: (message: string) => void;
+  preview?: boolean;
 }) {
   const { session, schema } = useWorkspace(),
     client = useQueryClient();
@@ -73,9 +75,13 @@ export function DeletionRequestCard({
       <ReviewCardHeader
         leading={<ReviewIcon icon={Trash2} />}
         title={
-          records.length
-            ? `Delete ${plural(records.length, 'record', 'records')}`
-            : 'Delete records'
+          preview
+            ? records.length
+              ? `Delete ${plural(records.length, 'record', 'records')}?`
+              : 'Delete records?'
+            : records.length
+              ? `Delete ${plural(records.length, 'record', 'records')}`
+              : 'Delete records'
         }
         meta={
           <>
@@ -136,7 +142,18 @@ export function DeletionRequestCard({
           </ReviewText>
         ) : null}
       </ReviewCardBody>
-      {pending && canMutate(session) && session.actor.type === 'user' ? (
+      {pending && preview ? (
+        <ReviewCardFooter>
+          <Button asChild>
+            <Link
+              to="/deletion-requests/$workspaceId/$requestId"
+              params={{ workspaceId: session.workspace.id, requestId: id }}
+            >
+              Review deletion
+            </Link>
+          </Button>
+        </ReviewCardFooter>
+      ) : pending && canMutate(session) && session.actor.type === 'user' ? (
         <ReviewCardFooter>
           <Button disabled={busy} onClick={() => decide.mutate(undefined)}>
             Decline

@@ -10,8 +10,9 @@ import {
   readViewLevel,
   useAgentView,
   useDeveloper,
-  VIEW_LEVEL_KEY,
+  useSimple,
   type ViewLevel,
+  viewLevelKey,
   writePath,
   writeViewLevel,
 } from './developer.js';
@@ -27,33 +28,37 @@ afterEach(() => vi.restoreAllMocks());
 function Probe() {
   return (
     <p>
-      {String(useDeveloper())} {String(useAgentView())}
+      {String(useDeveloper())} {String(useAgentView())} {String(useSimple())}
     </p>
   );
 }
 
 describe('the View control', () => {
-  it('remembers its level per browser, and is Standard when storage is refused', () => {
+  it('defaults to Simple and remembers choices within each shell scope', () => {
     const store = new Map<string, string>();
     const storage = () => ({
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
     });
-    expect(readViewLevel(storage)).toBe('off');
-    for (const level of ['developer', 'agent', 'off'] as const) {
-      expect(writeViewLevel(storage, level)).toBe(true);
-      expect(store.get(VIEW_LEVEL_KEY)).toBe(level);
-      expect(readViewLevel(storage)).toBe(level);
+    const scope = 'workspace:one:member';
+    const other = 'workspace:one:other';
+    store.set('retainer:view-level:v1', 'agent');
+    expect(readViewLevel(storage, scope)).toBe('simple');
+    for (const level of ['simple', 'developer', 'agent', 'off'] as const) {
+      expect(writeViewLevel(storage, scope, level)).toBe(true);
+      expect(store.get(viewLevelKey(scope))).toBe(level);
+      expect(readViewLevel(storage, scope)).toBe(level);
+      expect(readViewLevel(storage, other)).toBe('simple');
     }
-    // The old switch's key is no longer read, and an unknown value is Standard.
-    store.set('retainer:developer-view:v1', '1');
-    store.set(VIEW_LEVEL_KEY, 'everything');
-    expect(readViewLevel(storage)).toBe('off');
+    expect(writeViewLevel(storage, other, 'agent')).toBe(true);
+    expect(readViewLevel(storage, scope)).toBe('off');
+    store.set(viewLevelKey(scope), 'everything');
+    expect(readViewLevel(storage, scope)).toBe('simple');
     const refused = () => {
       throw new Error('SecurityError');
     };
-    expect(readViewLevel(refused)).toBe('off');
-    expect(writeViewLevel(refused, 'agent')).toBe(false);
+    expect(readViewLevel(refused, scope)).toBe('simple');
+    expect(writeViewLevel(refused, scope, 'agent')).toBe(false);
   });
 
   it('nests the levels: Developer is on at Agent too', () => {
@@ -67,9 +72,10 @@ describe('the View control', () => {
       unmount();
       return text;
     };
-    expect(at('off')).toBe('false false');
-    expect(at('developer')).toBe('true false');
-    expect(at('agent')).toBe('true true');
+    expect(at('simple')).toBe('false false true');
+    expect(at('off')).toBe('false false false');
+    expect(at('developer')).toBe('true false false');
+    expect(at('agent')).toBe('true true false');
   });
 
   it('names how each class is written', () => {

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn } from './helpers.js';
+import { selectInitialView } from './view-fixture.js';
 
 const mainLink = (page: Page, name: string) =>
   page
@@ -673,6 +674,7 @@ test.describe('chat drafts and first-run actions', () => {
 
     const phone = await browser.newContext({ hasTouch: true, isMobile: true });
     try {
+      await selectInitialView(phone, 'off');
       const mobile = await phone.newPage();
       await signIn(mobile, r.url, r.keys.reader);
       await mobile.goto(`${r.url}/app/dashboards`);
@@ -688,6 +690,7 @@ test.describe('chat drafts and first-run actions', () => {
       }
       const writer = await browser.newContext({ hasTouch: true, isMobile: true });
       try {
+        await selectInitialView(writer, 'off');
         const author = await writer.newPage();
         await signIn(author, r.url, r.keys.user);
         const thread = await r.request('/agent/chats', { client: 'web' }, r.keys.user);

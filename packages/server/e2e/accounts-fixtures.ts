@@ -28,6 +28,7 @@ import {
   startFakeMicrosoft,
 } from '../test/helpers/microsoft.js';
 import { fetchClientMetadata } from '../test/helpers/oauth.js';
+import { type InitialView, selectInitialView } from './view-fixture.js';
 
 /**
  * Accounts mode in the browser (accounts spec 8: Browser layer): the API,
@@ -43,6 +44,7 @@ export type Profile = { sub?: string; email: string; name: string };
 
 export const test = base.extend<
   {
+    initialView: InitialView;
     /** False runs the server with Google alone, as before Microsoft sign-in. */
     withMicrosoft: boolean;
     standaloneOAuth: boolean;
@@ -70,6 +72,11 @@ export const test = base.extend<
   },
   { fakeAnthropic: FakeAnthropic }
 >({
+  initialView: ['off', { option: true }],
+  context: async ({ context, initialView }, use) => {
+    await selectInitialView(context, initialView);
+    await use(context);
+  },
   // Mastra reuses the provider across tests in one worker.
   fakeAnthropic: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from the pattern.
@@ -92,6 +99,7 @@ export const test = base.extend<
   accounts: async (
     {
       browserName: _browserName,
+      initialView,
       withMicrosoft,
       standaloneOAuth,
       hostedOnboarding,
@@ -309,6 +317,7 @@ export const test = base.extend<
     };
 
     async function signIn(context: BrowserContext, profile: Profile) {
+      await selectInitialView(context, initialView);
       const response = await context.request.post(`${url}/account/auth/sign-in/social`, {
         headers: { origin: url },
         data: {

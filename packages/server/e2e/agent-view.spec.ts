@@ -115,9 +115,12 @@ test('the View control: slider in the account menu, header badge, shortcut and c
   await page.keyboard.press('Escape');
   await expect(badge).toHaveText('Developer view');
 
-  // The shortcut steps on to Agent, then round to Standard.
+  // The shortcut steps on to Agent, then round to Simple.
   await page.keyboard.press('ControlOrMeta+.');
   await expect(badge).toHaveText('Agent view');
+  await page.keyboard.press('ControlOrMeta+.');
+  await expect(badge).toHaveCount(0);
+  await expect(page.getByText(/Simple view/)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+.');
   await expect(badge).toHaveCount(0);
 

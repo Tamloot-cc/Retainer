@@ -24,11 +24,17 @@ import { objectByName } from '../state.js';
  * from the first page, so opening the history reuses them; the proposed
  * first page is the review inbox's query too.
  */
-export function useSchemaChanges(status?: SchemaChangeStatus, cursor?: string) {
+export function useSchemaChanges(status?: SchemaChangeStatus, cursor?: string, limit = 50) {
   const { session } = useWorkspace();
   return useQuery({
-    queryKey: [session.workspace.id, 'schemaChanges', status ?? 'all', cursor],
-    queryFn: ({ signal }) => api.schemaChanges({ status, cursor, limit: 50, signal }),
+    queryKey: [
+      session.workspace.id,
+      'schemaChanges',
+      status ?? 'all',
+      cursor,
+      ...(limit === 50 ? [] : [limit]),
+    ],
+    queryFn: ({ signal }) => api.schemaChanges({ status, cursor, limit, signal }),
   });
 }
 

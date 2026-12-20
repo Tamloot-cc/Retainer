@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
+import { useSimple } from '../routes/developer.js';
 import { Page, Tabs } from '../ui/index.js';
 import { useAccount } from './context.js';
 
@@ -14,6 +15,7 @@ const configurationTabs = [
 
 export function useSettingsNavigation() {
   const state = useAccount();
+  const simple = useSimple();
   const admin = state?.workspace.role === 'admin';
   const managesOrganization =
     !!state?.organization.role && isOrganizationManager(state.organization.role);
@@ -73,7 +75,16 @@ export function useSettingsNavigation() {
       hint: 'Everyone in the organization, invitations and workspaces',
     });
   }
-  return { state, admin, whatsappStatus, tabs };
+  const visibleTabs = simple
+    ? tabs
+        .filter((tab) => !['memory', 'recording', 'schema', 'extensions'].includes(tab.value))
+        .map((tab) =>
+          tab.value === 'connections' && admin
+            ? { ...tab, hint: 'WhatsApp and connected apps' }
+            : tab,
+        )
+    : tabs;
+  return { state, admin, whatsappStatus, tabs: visibleTabs, allowedTabs: tabs };
 }
 
 export function SettingsFrame({

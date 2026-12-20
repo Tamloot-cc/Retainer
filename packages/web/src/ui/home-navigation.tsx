@@ -15,7 +15,7 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export const HomeReviewContext = createContext({ count: 0, loading: false });
+export const HomeReviewContext = createContext({ count: 0, loading: false, visit: 0 });
 
 export function HomeNavigation({ current }: { current: 'activity' | 'review' }) {
   const { count } = useContext(HomeReviewContext);

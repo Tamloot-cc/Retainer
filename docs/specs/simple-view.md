@@ -37,7 +37,7 @@ information and action to do it in Simple.
 | **Simple** | Daily work, business labels, individual actions and decisions |
 | **Standard** | All existing workspace tools, configuration, filters and history |
 | **Developer** | Standard plus API names, identifiers, write paths and technical details |
-| **Agent** | Developer plus instructions, descriptions and Agent briefing |
+| **Agent** | Developer plus instructions, descriptions and the Agent briefing link |
 
 - Keep the stepped control, radio semantics and keyboard behavior. Show the
   active level under the account name when different from Standard. Fit all
@@ -62,9 +62,11 @@ under a new key. Use `simple`, `off` (Standard), `developer` and `agent`.
 
 Read a valid scoped choice before rendering workspace navigation and again
 on account or workspace change. Otherwise start in Simple. Ignore the old
-browser-wide `retainer:view-level:v1` key and any malformed value. Remember
-changes for the visit if browser storage fails. Store no credentials or
-record data.
+browser-wide `retainer:view-level:v1` key and any malformed value. This is
+an intentional one-time reset on upgrade, including for people who chose
+Developer or Agent. Do not migrate the old choice. Once a person selects a
+level in this scope, keep it across visits. If storage fails, remember the
+choice for the visit. Store no credentials or record data.
 
 Show a dismissible first-visit hint in Simple, “Looking for more tools?
 Choose Standard under Account → View”, with a direct **Switch to Standard**
@@ -99,7 +101,10 @@ Dana Cohen ▾
 - Keep workspace switching, Search, Home, Chat, Calendar, Dashboards,
   Automations, Settings and Account where available. Keep the recording
   control when enabled, including recording, processing and failure states.
-  Hide the Apps group and builder shortcuts. Agent briefing stays Agent-only.
+  Hide the Apps group and builder shortcuts. Only Agent shows the
+  **Agent briefing** navigation entry. The [briefing page](agent-view.md)
+  at `/briefing` still opens by direct link at every level without changing
+  the selected level.
 - Show every entity and event list the person can access, as one flat list
   in the existing sidebar order. Use the existing icons and labels, without
   Records and Events headings. An event still uses its own logging flow.
@@ -107,8 +112,8 @@ Dana Cohen ▾
   saved-view pins and Standard navigation alone.
 - Apply the same visibility rules to mobile navigation, ⌘K, recents, menus,
   keyboard shortcuts and shortcut help. Keep search across all permitted
-  records and activities. Omit
-  standalone memory results and builder actions from Simple suggestions.
+  records and activities. Omit standalone memory results and builder
+  actions from Simple suggestions.
   Keep business actions such as **Add patient** for eligible users.
 - A direct link to a tool Simple hides, including a bookmarked settings
   tab, opens that page as it is. The level stays Simple and nothing
@@ -195,12 +200,30 @@ record together. Move focus to the next item or the section heading.
 **Lists.** Keep existing [saved views](views.md), including boards and
 calendars, and their configured columns, filters, groups and ordering.
 Respect explicit URLs, pinned and last-used views. Show a readable summary
-of the filters in force, including ones that arrive in a link. **All
-patients** (using the workspace label) clears the current selection and
-temporary filters without editing the saved view. A person narrows a list
-by choosing a saved view or searching. No quick filter buttons: a missing
-view is made in Standard or through Chat. Opening Simple must never
-silently broaden a filtered result or overwrite a shared view.
+of active filters, including those supplied in a link. **All patients**
+(using the workspace label) leaves the saved view and clears temporary
+filters and search. Keep quick filters out of Simple. A missing view can
+be made in Standard or through Chat.
+
+**Search within a list.** In Simple, show the saved search alongside the
+active filters and give the person a separate, initially empty search box.
+Require **both** searches to match. In a view saved with `implant`, typing
+`Shiri` finds only records matching both terms. Clearing the box restores
+the original view, including its saved search and any active filters.
+
+- Apply the same constraint to rows, counts, groups, board lanes, calendars
+  and subsequent pages. Reset pagination when the search changes. Filter
+  on the server across all matches, including records beyond the first page.
+- Reuse the existing query and aggregate reads. For the current list reads
+  that already resolve filters in the browser, pass the saved and temporary
+  terms separated by a space as `search`. Object search requires every word
+  to match. Two 200-character terms plus a space fit the 500-character
+  query limit. Keep the effective URL filter and sort intact.
+- Keep the temporary query local to this list. Never write it to the saved
+  view or mark the view as edited. Switching levels preserves the current
+  results and any unsaved edits. If Standard already has an unsaved search
+  override, use that as the starting constraint. Keep Standard's existing
+  search editing behavior.
 
 **Forms.** Use the same field editors and validation. Show required inputs,
 summary fields, populated fields and anything with an error. Collapse other
@@ -292,19 +315,43 @@ keyboard focus and accessible names. Write Simple's copy in English. Show
 business labels and values as stored and lay out mixed Hebrew and English
 text correctly. Use deterministic wording for decisions and errors.
 
-| Stage | Deliverable |
-| --- | --- |
-| 1 | Four-level control, scoped preference, Simple as the default, navigation, settings and search |
-| 2 | Home and its decisions |
-| 3 | Lists, forms, profiles, operational automations and Chat entry points |
-| Later | Contextual Chat drafts, richer business actions and personalized tasks |
+### Implementation plan
 
-Simple is the default from stage 1. Each later stage passes its checks in
-§8 before it ships. Update [Agent view](agent-view.md) and affected user
-guides when the control ships. A separate inbox, generic task detection, new booking
-or messaging workflows, a role-specific page builder, a choice of which
-lists the sidebar shows, onboarding and a translated interface are outside
-scope.
+Ship two PRs in order. The first changes the default and the page people
+land on together. The second simplifies the work they open from there.
+Each PR includes its tests and updates the affected user guides.
+
+#### PR 1 — View control, navigation and Home (§§2–4)
+
+1. Extend the level control, predicates, preference handling and shortcut
+   cycle. Make Simple the default with the one-time reset. Update
+   [Agent view](agent-view.md) to document the four levels and persistence.
+2. Apply Simple visibility to the shell, settings, command palette, recents
+   and shortcuts. Keep direct links and open editors working.
+3. Change both Home entry points together. Reuse review handlers, counts
+   and calendar reads for Needs you, Today and Recent activity.
+4. Run the level, scope, navigation and Home checks in §8. Set existing
+   tests that require advanced controls to the relevant level explicitly.
+   Verify a fresh session lands on Simple Home on desktop and phone.
+
+Other work pages keep their existing Standard presentation in Simple until
+PR 2. The shared level checks must already exclude Developer and Agent facts.
+
+#### PR 2 — Lists, profiles and daily operations (§§5–6)
+
+1. Implement search within saved views across layouts, simplify list
+   controls and forms, then apply the profile rules to pages and panels.
+2. Simplify automation status, results and controls. Keep recovery,
+   approvals and supported Chat starters reachable. Apply the dashboard
+   and Chat visibility rules.
+3. Run the data, access and search checks in §8 and the full Playwright
+   walkthrough in both workspaces. Recheck the higher levels and level
+   changes with unsaved work.
+
+Contextual Chat drafts, richer business actions and personalized tasks can
+follow separately. A separate inbox, generic task detection, new booking
+or messaging workflows, a role-specific page builder, sidebar list selection,
+onboarding changes and a translated interface are outside scope.
 
 ## 8. Acceptance
 
@@ -330,7 +377,9 @@ in Simple without opening configuration or asking Chat for directions.
 - **Level and scope tests** cover all four levels, the shortcut cycle, badge,
   menu and palette, no stored choice, the ignored old key, corrupt or
   denied storage, changing accounts on a shared device and returning to
-  another workspace. Simple never enables Developer facts or Agent briefing.
+  another workspace. Simple never enables Developer facts. Only Agent
+  shows the briefing link. Open `/briefing` directly at all four levels
+  and verify the selected level stays unchanged.
 - **Navigation tests** cover an empty workspace, many lists, only events,
   renamed labels, Hebrew labels, a removed object, keyboard and touch, a
   direct link to a hidden tool, browser Back and switching levels with an
@@ -338,6 +387,11 @@ in Simple without opening configuration or asking Chat for directions.
 - **Home tests** exercise each source, paging, partial failure, an empty
   day, stale calendar sync, midnight, a decision made in another session,
   a newer value winning and the last item disappearing without navigation.
+- **Search tests** seed records matching only the saved term, only the
+  typed term, both and neither. Verify the intersection, counts and paging
+  on tables, grouped tables, boards and calendars. Clear the input, switch
+  levels and reopen the view. Check the saved definition is unchanged and
+  that URL filters and unsaved Standard edits survive level switches.
 - **Data and access tests** exercise a saved filtered board and table,
   hidden optional values, validation, a read-only member, an admin, key
   and staff sessions, disabled Chat, a blocked automation and a change

@@ -16,6 +16,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { useWorkspace } from '../api/client.js';
+import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
@@ -66,9 +67,15 @@ const legacyTabs = new Map([
 ]);
 
 export function SettingsPage() {
-  const { state, admin, whatsappStatus, tabs } = useSettingsNavigation();
+  const { state, admin, whatsappStatus, tabs, allowedTabs } = useSettingsNavigation();
+  const simple = useSimple();
   const { session } = useWorkspace();
   const { search } = useView();
+  // Key and staff settings share one page. Retain panels that were already
+  // open when switching levels, including unsaved recording instructions.
+  const [openedAdvanced, setOpenedAdvanced] = useState(!simple);
+  if (!simple && !openedAdvanced) setOpenedAdvanced(true);
+  const advanced = !simple || openedAdvanced;
   if (!state)
     return (
       <SettingsFrame tabs={tabs} current="workspace">
@@ -76,7 +83,9 @@ export function SettingsPage() {
           <Notice>
             Your operator manages workspace members and API keys from the command line.
           </Notice>
-          {session.scopes.includes('admin') ? <RecordingSettingsPanel canEdit /> : null}
+          {session.scopes.includes('admin') && (advanced || search.tab === 'recording') ? (
+            <RecordingSettingsPanel canEdit />
+          ) : null}
         </Stack>
       </SettingsFrame>
     );
@@ -84,8 +93,8 @@ export function SettingsPage() {
     return (
       <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
-          <MemoryTab />
-          <RecordingSettingsPanel canEdit />
+          {(advanced || search.tab === 'memory') && <MemoryTab />}
+          {(advanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
           {session.jobsAvailable ? (
             <SettingsSection title="Time zone">
               <TimeZoneSetting />
@@ -97,7 +106,7 @@ export function SettingsPage() {
   const requestedTab = search.tab && (legacyTabs.get(search.tab) ?? search.tab);
   const tab =
     requestedTab !== 'schema' && requestedTab !== 'extensions'
-      ? (tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace')
+      ? (allowedTabs.find((t) => t.value === requestedTab)?.value ?? 'workspace')
       : 'workspace';
   return (
     <SettingsFrame tabs={tabs} current={tab}>
@@ -121,7 +130,7 @@ export function SettingsPage() {
           ) : null}
           {admin ? (
             <>
-              <WorkspaceKeys state={state} />
+              <WorkspaceKeys state={state} simple={simple} />
               <SettingsSection
                 title="Connected apps"
                 description="An app can only do what its permissions and the connected person’s role allow."
@@ -492,7 +501,7 @@ function Invitations({
 // Connections
 // ---------------------------------------------------------------------------
 
-function WorkspaceKeys({ state }: { state: AccountState }) {
+function WorkspaceKeys({ state, simple }: { state: AccountState; simple: boolean }) {
   const client = useQueryClient();
   const key = ['account', 'keys', state.workspace.id];
   const keys = useQuery({ queryKey: key, queryFn: () => accountApi.keys(state.workspace.id) });
@@ -501,61 +510,65 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
   return (
-    <SettingsSection
-      title="API keys"
-      actions={
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          Create key
-        </Button>
-      }
-    >
-      {!keys.data ? (
-        failedToLoad(keys) ? (
-          <QueryError
-            error={keys.error}
-            title="Couldn’t load API keys"
-            retry={() => void keys.refetch()}
-            retrying={keys.isFetching}
-          />
-        ) : (
-          <Notice>Loading keys…</Notice>
-        )
-      ) : active.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No API keys yet</p>
-      ) : (
-        <Table
-          label="Active API keys"
-          headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}
+    <>
+      <div hidden={simple}>
+        <SettingsSection
+          title="API keys"
+          actions={
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              Create key
+            </Button>
+          }
         >
-          {active.map((k) => (
-            <Tr key={k.id}>
-              <Td first>
-                <span className="block">{k.name}</span>
-                <span className="block font-mono text-xs font-normal text-muted-foreground">
-                  {k.prefix}…
-                </span>
-                {k.worksFor ? (
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    Works for {k.worksFor.name}
-                  </span>
-                ) : null}
-              </Td>
-              <Td>{keyAccessWords(k.scopes)}</Td>
-              <Td>
-                {date(k.createdAt)}
-                {k.createdBy ? (
-                  <span className="text-muted-foreground"> by {k.createdBy.name}</span>
-                ) : null}
-              </Td>
-              <Td>
-                <Button size="small" variant="ghost" onClick={() => setRevoking(k)}>
-                  Revoke
-                </Button>
-              </Td>
-            </Tr>
-          ))}
-        </Table>
-      )}
+          {!keys.data ? (
+            failedToLoad(keys) ? (
+              <QueryError
+                error={keys.error}
+                title="Couldn’t load API keys"
+                retry={() => void keys.refetch()}
+                retrying={keys.isFetching}
+              />
+            ) : (
+              <Notice>Loading keys…</Notice>
+            )
+          ) : active.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No API keys yet</p>
+          ) : (
+            <Table
+              label="Active API keys"
+              headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}
+            >
+              {active.map((k) => (
+                <Tr key={k.id}>
+                  <Td first>
+                    <span className="block">{k.name}</span>
+                    <span className="block font-mono text-xs font-normal text-muted-foreground">
+                      {k.prefix}…
+                    </span>
+                    {k.worksFor ? (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        Works for {k.worksFor.name}
+                      </span>
+                    ) : null}
+                  </Td>
+                  <Td>{keyAccessWords(k.scopes)}</Td>
+                  <Td>
+                    {date(k.createdAt)}
+                    {k.createdBy ? (
+                      <span className="text-muted-foreground"> by {k.createdBy.name}</span>
+                    ) : null}
+                  </Td>
+                  <Td>
+                    <Button size="small" variant="ghost" onClick={() => setRevoking(k)}>
+                      Revoke
+                    </Button>
+                  </Td>
+                </Tr>
+              ))}
+            </Table>
+          )}
+        </SettingsSection>
+      </div>
       <CreateKey
         open={creating}
         onOpenChange={(open) => {
@@ -583,22 +596,25 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
           Revoke
         </Button>
       </Dialog>
-    </SettingsSection>
+    </>
   );
 }
 
 function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
+  const simple = useSimple();
   const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
   return (
     <Stack>
       <ConnectedApps workspaceId={workspaceId} />
-      <Stack gap="small">
-        <h3 className="text-sm font-medium">Workspace MCP URL</h3>
-        <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-muted/50 p-2 sm:w-fit sm:max-w-full">
-          <Code>{pinnedAddress}</Code>
-          <CopyButton value={pinnedAddress} label="Copy address" />
-        </div>
-      </Stack>
+      {!simple && (
+        <Stack gap="small">
+          <h3 className="text-sm font-medium">Workspace MCP URL</h3>
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-muted/50 p-2 sm:w-fit sm:max-w-full">
+            <Code>{pinnedAddress}</Code>
+            <CopyButton value={pinnedAddress} label="Copy address" />
+          </div>
+        </Stack>
+      )}
     </Stack>
   );
 }

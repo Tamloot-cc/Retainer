@@ -105,7 +105,13 @@ export function ReviewGroup({
   children: ReactNode;
 }) {
   const label = REVIEW_WITH_JOBS.find((item) => item.value === category)?.label;
-  return <ReviewCategoryContext.Provider value={label}>{children}</ReviewCategoryContext.Provider>;
+  return (
+    <ReviewCategoryContext.Provider value={label}>
+      <div className="contents" data-review-group={category}>
+        {children}
+      </div>
+    </ReviewCategoryContext.Provider>
+  );
 }
 
 export function ReviewIntroduction({

@@ -21,7 +21,7 @@ import { composing, DISMISS_SHORTCUT } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
-import { DeveloperContext, VIEW_LABELS } from './view-level.js';
+import { DeveloperContext, isDeveloper, VIEW_LABELS } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
 const buttonVariants = cva(
@@ -390,7 +390,7 @@ const CRUMB =
  */
 function ViewBadge() {
   const view = useContext(DeveloperContext);
-  if (view.level === 'off') return null;
+  if (!isDeveloper(view.level)) return null;
   const label = `${VIEW_LABELS[view.level]} view`;
   return (
     <span className="ml-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection pl-2.5 pr-0.5 text-xs font-medium text-selection-foreground">
