@@ -15,6 +15,7 @@ import type {
   SchemaIssue,
   SchemaOwner,
   SchemaStatus,
+  SimpleSidebarSelection,
   WorkspaceBindingsDiff,
   WorkspaceBindingsInput,
   WorkspaceRole,
@@ -97,6 +98,7 @@ export type WorkspaceSettings = {
   confidenceThreshold?: number;
   /** An IANA time zone; job schedules are read in it. UTC when unset. */
   timeZone?: string;
+  simpleSidebar?: SimpleSidebarSelection;
 };
 
 // ---------------------------------------------------------------------------

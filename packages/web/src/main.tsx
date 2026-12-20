@@ -47,6 +47,7 @@ import {
   useAccount,
 } from './accounts/context.js';
 import { capital, withoutSignInError } from './accounts/format.js';
+import { simpleSidebarQuery } from './accounts/simple-sidebar.js';
 import {
   type Account,
   account as accountApi,
@@ -225,6 +226,10 @@ function Layout() {
     refetchInterval: (query) => (query.state.data?.workspace.initialized === false ? 3000 : false),
   });
   const settingUp = schema.data?.workspace.initialized === false;
+  const simpleSidebar = useQuery({
+    ...simpleSidebarQuery(session.workspace.id, schema.data?.workspace.schemaVersion ?? 0),
+    enabled: viewLevel === 'simple' && !!schema.data && !settingUp,
+  });
   // Record (recording spec §12): for members who can write, once Recording is on.
   const recorder = useRecorderButton(session);
   const inbox = useQuery({
@@ -400,6 +405,17 @@ function Layout() {
                     },
                   ],
             )}
+            simpleSidebar={
+              simpleSidebar.data
+                ? {
+                    tools: simpleSidebar.data.tools,
+                    objects: simpleSidebar.data.objects
+                      .filter((object) => object.visible)
+                      .map((object) => object.name),
+                    contact: schema.data.workspaceBindings?.current?.contact.object.name,
+                  }
+                : undefined
+            }
             viewLevel={viewLevel}
             onViewLevelChange={developerView.set}
             onSignOut={signOut}

@@ -54,6 +54,7 @@ import {
 } from './format.js';
 import { MemoryTab } from './memory.js';
 import { SettingsFrame, useSettingsNavigation } from './settings-navigation.js';
+import { SimpleSidebarSetting } from './simple-sidebar.js';
 import { TimeZoneSetting } from './time-zone.js';
 import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
@@ -82,6 +83,9 @@ export function SettingsPage() {
           <Notice>
             Your operator manages workspace members and API keys from the command line.
           </Notice>
+          {session.scopes.includes('admin') && session.actor.type === 'user' ? (
+            <SimpleSidebarSetting />
+          ) : null}
           {session.scopes.includes('admin') && (openedAdvanced || search.tab === 'recording') ? (
             <RecordingSettingsPanel canEdit />
           ) : null}
@@ -780,6 +784,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           <TimeZoneSetting />
         </SettingsSection>
       ) : null}
+      <SimpleSidebarSetting />
       {canDelete ? <DeleteWorkspace state={state} /> : null}
     </>
   );

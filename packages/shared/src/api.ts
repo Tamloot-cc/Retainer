@@ -116,6 +116,20 @@ export const WORKSPACE_BINDING_REQUIREMENTS = {
   },
 } as const;
 
+export const SIMPLE_SIDEBAR_TOOLS = [
+  'chat',
+  'calendar',
+  'dashboards',
+  'automations',
+  'record',
+] as const;
+export type SimpleSidebarTool = (typeof SIMPLE_SIDEBAR_TOOLS)[number];
+export type SimpleSidebarSelection = { tools: SimpleSidebarTool[]; objectIds: string[] };
+export type SimpleSidebarSettings = {
+  tools: SimpleSidebarTool[];
+  objects: { id: string; name: string; label: string; visible: boolean; required: boolean }[];
+};
+
 export type WorkspaceBindingsDiff = {
   from: WorkspaceBindingsInput | null;
   to: WorkspaceBindingsInput;

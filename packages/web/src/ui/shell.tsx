@@ -1,5 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
+import type { SimpleSidebarTool } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import {
@@ -128,6 +129,7 @@ type ShellProps = {
   };
   /** Entities are listed under Records, events under Events. */
   objects: ShellObject[];
+  simpleSidebar?: { tools: SimpleSidebarTool[]; objects: string[]; contact?: string };
   inboxCount?: number;
   homeActive?: boolean;
   onHomeNavigate?: () => void;
@@ -429,6 +431,7 @@ function Sidebar({
   user,
   accounts,
   objects,
+  simpleSidebar,
   inboxCount,
   homeActive,
   onHomeNavigate,
@@ -456,6 +459,8 @@ function Sidebar({
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const simple = isSimple(viewLevel);
+  const showTool = (tool: SimpleSidebarTool) =>
+    !simple || !simpleSidebar || simpleSidebar.tools.includes(tool);
   const recordSections = [
     {
       label: 'Records',
@@ -612,7 +617,7 @@ function Sidebar({
             </span>
           ) : null}
         </NavLink>
-        {agentAvailable ? (
+        {agentAvailable && showTool('chat') ? (
           <NavLink
             to="/chat"
             icon={chatAnimation}
@@ -621,14 +626,16 @@ function Sidebar({
             onNavigate={onNavigate}
           />
         ) : null}
-        <NavLink
-          to="/calendar"
-          icon={calendarAnimation}
-          label="Calendar"
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
-        {agentAvailable ? (
+        {showTool('calendar') ? (
+          <NavLink
+            to="/calendar"
+            icon={calendarAnimation}
+            label="Calendar"
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {agentAvailable && showTool('dashboards') ? (
           <NavLink
             to="/dashboards"
             icon={dashboardAnimation}
@@ -637,18 +644,28 @@ function Sidebar({
             onNavigate={onNavigate}
           />
         ) : null}
-        <NavLink
-          to="/automations"
-          icon={workflowAnimation}
-          label={automationCopy(simple).title}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
-        {recorder ? <RecordButton recorder={recorder} collapsed={collapsed} /> : null}
+        {showTool('automations') ? (
+          <NavLink
+            to="/automations"
+            icon={workflowAnimation}
+            label={automationCopy(simple).title}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {recorder && (showTool('record') || recorder.mark || recorder.open) ? (
+          <RecordButton recorder={recorder} collapsed={collapsed} />
+        ) : null}
         {simple ? (
           <div className="mt-3 flex flex-col gap-0.5">
             {recordSections
               .flatMap(({ entries }) => entries)
+              .filter(
+                (object) =>
+                  !simpleSidebar ||
+                  object.name === simpleSidebar.contact ||
+                  simpleSidebar.objects.includes(object.name),
+              )
               .map((object) => (
                 <ObjectLink
                   key={object.name}

@@ -1681,6 +1681,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/feed/:id/revert`                        | Retract the field writes of one Home card |
 | `GET /v1/agent-briefing`                          | What agents are told: instructions, tools and guides (6.2) |
 | `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by job schedules (`admin`)                                                             |
+| `GET` / `PUT /v1/workspace/simple-sidebar`        | Read shared Simple navigation (`read`); change as a user with `admin` |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |

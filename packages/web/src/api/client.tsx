@@ -1,5 +1,11 @@
 import { RetainerClient } from '@retainer/sdk';
-import type { SchemaDescription, Scope, Session } from '@retainer/shared';
+import type {
+  SchemaDescription,
+  Scope,
+  Session,
+  SimpleSidebarSelection,
+  SimpleSidebarSettings,
+} from '@retainer/shared';
 import { createContext, useContext } from 'react';
 import { updatingFetch } from './maintenance.js';
 
@@ -69,6 +75,14 @@ export type AgentWhatsAppStatus =
     };
 
 class WebClient extends RetainerClient {
+  simpleSidebar(signal?: AbortSignal) {
+    return this.get<SimpleSidebarSettings>('/v1/workspace/simple-sidebar', {}, signal);
+  }
+
+  setSimpleSidebar(selection: SimpleSidebarSelection) {
+    return this.send<SimpleSidebarSettings>('PUT', '/v1/workspace/simple-sidebar', selection);
+  }
+
   featureActivity(event: unknown) {
     return this.request<void>('/v1/feature-activity', {
       method: 'POST',
