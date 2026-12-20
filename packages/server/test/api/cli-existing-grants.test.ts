@@ -43,6 +43,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
 
     // Current setup code needs these columns to create the legacy fixture.
     // Remove them again before applying the real migration history.
+    await db.owner`alter table users add column ui_language text`;
     await db.owner`alter table workspaces add column workspace_bindings jsonb`;
     await db.owner`grant update (workspace_bindings) on workspaces to retainer_app`;
     await db.owner`alter table schema_changes
@@ -168,6 +169,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     const before =
       await db.owner`select id, reference_id, client_id from oauth_consents order by id`;
 
+    await db.owner`alter table users drop column ui_language`;
     await db.owner`alter table workspaces drop column workspace_bindings`;
     await db.owner`alter table schema_changes
       drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
@@ -175,6 +177,9 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
     await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();
+    expect(await db.owner`select ui_language from users where id = ${person.userId}`).toEqual([
+      { ui_language: null },
+    ]);
     expect(
       await db.owner`select id, reference_id, client_id from oauth_consents order by id`,
     ).toEqual(before);
