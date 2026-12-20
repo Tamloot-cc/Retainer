@@ -98,22 +98,26 @@ Dana Cohen ▾
 
 ### Navigation and search
 
-- Keep workspace switching, Search, Home, Chat, Calendar, Dashboards,
-  Automations, Settings and Account where available. Keep the recording
-  control when enabled, including recording, processing and failure states.
-  Hide the Apps group and builder shortcuts. Only Agent shows the
+- Always show workspace switching, Search, Home, the workspace's bound
+  contact list (using its current business label), Settings and Account.
+  Use the existing [contact binding](minimal-workspace-schema.md) to identify
+  that list. Hide the Apps group and builder shortcuts. Only Agent shows the
   **Agent briefing** navigation entry. The [briefing page](agent-view.md)
-  at `/briefing` still opens by direct link at every level without changing
-  the selected level.
-- Show every entity and event list the person can access, as one flat list
-  in the existing sidebar order. Use the existing icons and labels, without
-  Records and Events headings. An event still uses its own logging flow.
-  No per-person or per-workspace choice of lists in this release. Leave
-  saved-view pins and Standard navigation alone.
-- Apply the same visibility rules to mobile navigation, ⌘K, recents, menus,
-  keyboard shortcuts and shortcut help. Keep search across all permitted
-  records and activities. Omit standalone memory results and builder
-  actions from Simple suggestions.
+  at `/briefing` still opens by direct link at every level.
+- Under **Settings → Workspace → Simple view sidebar**, a workspace admin
+  chooses whether Chat, Calendar, Dashboards, Automations, Record and each
+  other entity and event list appear. The contact list is checked and disabled.
+  Save one shared workspace selection, using stable object IDs, for all members
+  and devices. Initially show all available entries. After a selection is saved,
+  new objects appear in settings until the admin selects them. Skip deleted
+  and unavailable entries. Use the existing order, icons and labels, with one
+  flat object list. Preserve the recording control while a recording is active, processing or
+  failed, and while its panel is open.
+- Apply the sidebar selection to desktop and mobile navigation. Keep search,
+  recents and shortcuts available for otherwise permitted destinations, including
+  lists omitted from the sidebar. Keep search across all permitted records and
+  activities. Omit standalone memory results and builder actions from Simple
+  suggestions.
   Keep business actions such as **Add patient** for eligible users.
 - A direct link to a tool Simple hides, including a bookmarked settings
   tab, opens that page as it is. The level stays Simple and nothing
@@ -306,8 +310,9 @@ Resolve preferences in `main.tsx` using the existing shell scope. Update
 both `ui/shell.tsx` and the Home landing logic, since each currently
 selects Review when the count is positive. Share the review data, existing
 decision handlers and Calendar date helpers. Reuse the existing components
-for settings, forms and saved views. No new model calls, storage tables,
-backend endpoints or workspace layout editor.
+for settings, forms and saved views. Use the existing workspace settings JSON for the shared Simple sidebar selection.
+Provide a read endpoint and an admin-only write endpoint. No new model calls
+or storage tables.
 
 Follow [the design system](../../DESIGN.md) and
 [frontend guidance](../../FRONTEND.md). Use visible actions on touch,
@@ -348,9 +353,12 @@ PR 2. The shared level checks must already exclude Developer and Agent facts.
    walkthrough in both workspaces. Recheck the higher levels and level
    changes with unsaved work.
 
+The sidebar selection ships as a follow-up with the API, shared preferences,
+admin checklist and coverage below.
+
 Contextual Chat drafts, richer business actions and personalized tasks can
 follow separately. A separate inbox, generic task detection, new booking
-or messaging workflows, a role-specific page builder, sidebar list selection,
+or messaging workflows, a role-specific page builder,
 onboarding changes and a translated interface are outside scope.
 
 ## 8. Acceptance
@@ -371,6 +379,15 @@ in Simple without opening configuration or asking Chat for directions.
 5. Explain why reminders stopped and find the correct recovery action or
    the person who can take it. Verify that answering calls is unaffected
    when only follow-up is paused.
+
+### Sidebar selection
+
+- A workspace admin can save a selection shared across browser sessions. A
+  member cannot change it. The bound contact list, Search, Home, Settings and
+  Account stay visible even when every optional item is disabled.
+- Renaming an object preserves the selection. A newly created list is available
+  for selection. Mobile and desktop use the same settings. Search and direct
+  links open accessible destinations omitted from the sidebar.
 
 ### Automated coverage
 

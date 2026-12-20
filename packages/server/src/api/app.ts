@@ -92,6 +92,7 @@ import { customerRuntimeRoutes, voiceAgentRoutes } from './routes/voice-agents.j
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
+import { workspaceSimpleSidebarRoutes } from './routes/workspace-simple-sidebar.js';
 import { workspaceTimeZoneRoutes } from './routes/workspace-time-zone.js';
 
 /** Recording's limits and transcription, from configuration (recording spec §13). */
@@ -483,6 +484,7 @@ export function createApp(deps: AppDeps) {
   webReadRoutes(v1, deps.sql, jobsAvailable);
   automationRoutes(v1, deps.sql, { ...automationAvailability, chat: agentAvailable }, automations);
   workspaceTimeZoneRoutes(v1, deps.sql);
+  workspaceSimpleSidebarRoutes(v1, deps.sql);
   if (jobs) {
     jobRoutes(v1, jobs);
     reviewAnswerRoutes(v1, jobs);

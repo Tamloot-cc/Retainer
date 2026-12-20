@@ -1,3 +1,4 @@
+import type { SimpleSidebarTool } from '@retainer/shared';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +37,7 @@ function shell(
     apps?: ShellApp[];
     recorder?: ShellRecorder;
     viewLevel?: ViewLevel;
+    simpleSidebar?: { tools: SimpleSidebarTool[]; objects: string[]; contact: string };
     onViewLevelChange?: (level: ViewLevel) => void;
   } = {},
 ) {
@@ -61,6 +63,7 @@ function shell(
         { name: 'person', label: 'People', class: 'entity' },
         { name: 'note', label: 'Notes', class: 'event' },
       ]}
+      simpleSidebar={options.simpleSidebar}
       viewLevel={options.viewLevel ?? 'off'}
       onViewLevelChange={options.onViewLevelChange ?? vi.fn()}
       onSignOut={vi.fn()}
@@ -93,6 +96,29 @@ describe('the View control', () => {
 });
 
 describe('the sidebar', () => {
+  it('shows the ordinary Simple links while the sidebar selection is unavailable', () => {
+    shell(false, { agent: true, viewLevel: 'simple' });
+    expect(screen.getByRole('link', { name: 'Calendar' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Companies' })).toBeTruthy();
+  });
+
+  it('keeps required links when the admin hides every optional item', () => {
+    const simpleSidebar = { tools: [], objects: [], contact: 'person' };
+    shell(false, { agent: true, viewLevel: 'simple', simpleSidebar });
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    expect(nav.getByRole('button', { name: 'Search' })).toBeTruthy();
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Home',
+      'People',
+      'Settings',
+    ]);
+    expect(screen.getByRole('button', { name: 'Account: Dana Levi' })).toBeTruthy();
+    cleanup();
+    shell(false, { agent: true, viewLevel: 'off', simpleSidebar });
+    expect(screen.getByRole('link', { name: 'Companies' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Calendar' })).toBeTruthy();
+  });
+
   it('keeps Automations in English in Simple while localizing other levels', () => {
     const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('he-IL');
     try {
