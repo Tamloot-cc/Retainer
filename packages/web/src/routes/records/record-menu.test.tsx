@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
-import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
+import { DeveloperContext } from '../../ui/view-level.js';
 import { ReportContext } from '../state.js';
 import { RecordRunButtons, useActionHost, useRecordMenu } from './actions.js';
 
@@ -72,10 +72,10 @@ function List({ initial = [] as string[], selectable = true }) {
 
 function mount(
   ui: React.ReactNode,
-  { write = true, jobsAvailable = false, report = vi.fn(), level = 'off' as ViewLevel } = {},
+  { write = true, jobsAvailable = false, report = vi.fn() } = {},
 ) {
   render(
-    <DeveloperContext.Provider value={{ level: level, set: () => {} }}>
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >

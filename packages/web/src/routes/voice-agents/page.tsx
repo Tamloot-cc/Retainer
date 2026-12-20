@@ -30,7 +30,6 @@ import { automationCopy } from '../automations/copy.js';
 import { decisionLink } from '../automations/decision-link.js';
 import {
   AutomationEffectDialog,
-  automationEffect,
   changeLabel,
   useAutomationChanges,
 } from '../automations/manage.js';
@@ -158,7 +157,6 @@ export function VoiceAgentPage() {
     ? []
     : changes.controls.filter(
         (option) =>
-          (!simple || !['delete', 'archive'].includes(option.action)) &&
           !isAnswering(option) &&
           option.component.kind !== 'follow_up' &&
           option.component.kind !== 'rule',
@@ -249,13 +247,10 @@ export function VoiceAgentPage() {
           {changes.confirmation}
           {confirmDirect && (
             <AutomationEffectDialog
-              label={paused ? 'Resume answering' : 'Pause answering'}
-              description={automationEffect(!paused, 'voice_agent')}
+              pause={!paused}
+              component="voice_agent"
               onClose={() => setConfirmDirect(false)}
-              onConfirm={() => {
-                setConfirmDirect(false);
-                pause.mutate(!paused);
-              }}
+              onConfirm={() => pause.mutate(!paused)}
             />
           )}
           {paused && !archived ? (

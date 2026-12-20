@@ -128,9 +128,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const canAcknowledge = job.canManageSchedule && missed && !job.missedStartAcknowledgedAt;
   const canReuse = !simple && job.canMakeReusable && session.agentAvailable;
   const canStop = job.canControl && live;
-  const removals = simple
-    ? []
-    : changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
+  const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
   const title = job.focus ? (job.focus.label ?? 'Untitled record') : job.name;
   const { automationPlanId, voiceId, focus } = job;
   const stopLabel = notStarted ? timing.cancel : 'Stop this job';
@@ -254,7 +252,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                   disabled={changes.pending}
                   onSelect={() => changes.run(option)}
                 >
-                  {changeLabel(option, simple)}
+                  {changeLabel(option)}
                 </MenuAction>
               ))}
             </Menu>
@@ -372,7 +370,6 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       ) : null}
       <JobStory job={job} queryKey={queryKey} refresh={refresh} now={now} />
       {!simple && !automationPlanId ? <OneOffHow job={job} /> : null}
-      {changes.confirmation}
       {changes.history}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
         {!simple && <p className="text-muted-foreground">{usageText(job, now)}</p>}
@@ -769,9 +766,13 @@ function RunStep({
   const ending = endingText(run);
   const bullets = [...didText(actions, tools, timeZone), ...(ending ? [ending] : [])];
   const wait = next && run.ending && run.ending.kind !== 'finish' ? run.ending.next : null;
-  const operationalActions = actions.filter(
-    (action) => action.status !== 'done' || action.whatsapp || action.call,
-  );
+  const steps = (
+    simple
+      ? actions.filter((action) => action.status !== 'done' || action.whatsapp || action.call)
+      : actions
+  ).map((action) => (
+    <ToolStep key={action.id} jobId={jobId} action={action} tools={tools} refresh={refresh} />
+  ));
   return (
     <Step
       when={whenText(run.claimedAt, now)}
@@ -792,20 +793,8 @@ function RunStep({
           ))}
         </ul>
       ) : null}
-      {simple && operationalActions.length ? (
-        <ul className="space-y-2">
-          {operationalActions.map((action) => (
-            <ToolStep
-              key={action.id}
-              jobId={jobId}
-              action={action}
-              tools={tools}
-              refresh={refresh}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {!simple && (actions.length || wait) ? (
+      {simple && steps.length ? <ul className="space-y-2">{steps}</ul> : null}
+      {!simple && (steps.length || wait) ? (
         <div className="pt-1">
           <Fold
             summary="What the agent did"
@@ -814,17 +803,9 @@ function RunStep({
               ({ status, retryRequestHash }) => status === 'unknown' && !!retryRequestHash,
             )}
           >
-            {actions.length ? (
+            {steps.length ? (
               <ul aria-label={`What run ${run.number} did`} className="flex flex-col gap-2 pt-2">
-                {actions.map((action) => (
-                  <ToolStep
-                    key={action.id}
-                    jobId={jobId}
-                    action={action}
-                    tools={tools}
-                    refresh={refresh}
-                  />
-                ))}
+                {steps}
               </ul>
             ) : null}
             {wait ? (

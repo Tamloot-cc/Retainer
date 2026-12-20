@@ -123,9 +123,9 @@ export function PlanOverview({
     plan,
     live,
     focus,
-    onDryRun: canPreview ? () => setDryRun(true) : undefined,
-    onPastVersions: previous ? () => toVersion(previous.id) : undefined,
-    allowedControls: staff ? undefined : (detail.data?.controls ?? []),
+    onDryRun: !simple && canPreview ? () => setDryRun(true) : undefined,
+    onPastVersions: !simple && previous ? () => toVersion(previous.id) : undefined,
+    allowedControls: simple && accounts && !staff ? (detail.data?.controls ?? []) : undefined,
   });
   const canAskAgent =
     shared && plan.canEdit && plan.status !== 'archived' && session.agentAvailable;

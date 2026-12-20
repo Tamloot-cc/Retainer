@@ -1,7 +1,5 @@
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from './fixtures.js';
-import { selectViewLevel as level, signIn } from './helpers.js';
+import { captureSimple, selectViewLevel as level, signIn } from './helpers.js';
 
 test.use({ workspaceTemplate: 'sales' });
 
@@ -58,15 +56,6 @@ test('Simple search intersects saved and temporary terms across every layout and
     await expect(page.getByRole('searchbox', { name: 'Search this view' })).toHaveValue('');
   };
   const query = page.getByRole('searchbox', { name: 'Search this view' });
-  const capture = async (name: string) => {
-    const directory = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
-    if (!directory) return;
-    await mkdir(directory, { recursive: true });
-    await page.screenshot({
-      path: join(directory, `simple-${name}-desktop.png`),
-      animations: 'disabled',
-    });
-  };
   const row = (name: string) => page.getByRole('link', { name, exact: true });
 
   await open(0, null);
@@ -90,7 +79,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(page.getByText('1–3 of 3', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Columns and row height' })).toHaveCount(0);
-  await capture('saved-search');
+  await captureSimple(page, 'simple-saved-search', 'desktop');
 
   await level(page, 'Standard');
   await expect(page.getByRole('searchbox', { name: 'Additional search' })).toHaveValue('Shiri');
@@ -135,7 +124,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   );
   await expect(page.getByRole('button', { name: 'Implant only', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Shiri only', exact: true })).toHaveCount(0);
-  await capture('saved-board');
+  await captureSimple(page, 'simple-saved-board', 'desktop');
 
   // Subsequent group and board pages keep both terms, including when the URL narrows the view.
   await open(1, 'lead');
@@ -169,7 +158,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(page.getByRole('button', { name: /Implant Shiri March/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Implant Shiri second/ })).toBeVisible();
   await expect(page.getByText(/1 without/)).toBeVisible();
-  await capture('saved-calendar');
+  await captureSimple(page, 'simple-saved-calendar', 'desktop');
   await expect(page.getByRole('button', { name: /Implant only|Shiri only/ })).toHaveCount(0);
   await query.fill('');
   await expect(page.getByRole('button', { name: /Implant only/ })).toBeVisible();

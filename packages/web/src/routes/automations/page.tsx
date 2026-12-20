@@ -179,22 +179,22 @@ export function AutomationsPage() {
           {query.isPending && <Loading>{copy.loading}</Loading>}
           {(items.length > 0 || setups.length > 0) && (
             <div className="@container/automation-list">
-              <div
-                aria-hidden
-                className={
-                  simple ? 'hidden' : `hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`
-                }
-              >
-                <div>{copy.columns.automation}</div>
-                {usageKeys.map((key) => (
-                  <div key={key} className="text-center">
-                    {copy.usage[key]}
-                  </div>
-                ))}
-                <div>{copy.columns.progress}</div>
-                <div>{copy.columns.lastRan}</div>
-                <div>{copy.columns.next}</div>
-              </div>
+              {!simple && (
+                <div
+                  aria-hidden
+                  className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
+                >
+                  <div>{copy.columns.automation}</div>
+                  {usageKeys.map((key) => (
+                    <div key={key} className="text-center">
+                      {copy.usage[key]}
+                    </div>
+                  ))}
+                  <div>{copy.columns.progress}</div>
+                  <div>{copy.columns.lastRan}</div>
+                  <div>{copy.columns.next}</div>
+                </div>
+              )}
               <ul
                 aria-label={copy.title}
                 className="divide-y divide-border rounded-xl border border-border"

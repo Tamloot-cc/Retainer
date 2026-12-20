@@ -53,8 +53,8 @@ function valueLabel(value: unknown, options: Map<string, string>, relative: bool
 export function describeFilter(
   filter: Record<string, unknown>,
   object: ObjectView,
-  relatedLabels?: Record<string, string>,
-  missingLabel = 'Unavailable record',
+  /** Names the records a relation condition points at; without it, they read as IDs do. */
+  recordName?: (id: string) => string,
 ): string {
   return (
     Object.entries(filter)
@@ -62,22 +62,22 @@ export function describeFilter(
         if ((field === 'and' || field === 'or') && Array.isArray(condition)) {
           const children = condition
             .filter(isPlainObject)
-            .map((part) => describeFilter(part, object, relatedLabels, missingLabel));
+            .map((part) => describeFilter(part, object, recordName));
           return children.length > 1
             ? `(${children.join(` ${field} `)})`
             : (children[0] ?? (field === 'and' ? 'All records' : 'No records'));
         }
         if (field === 'not' && isPlainObject(condition))
-          return `Not (${describeFilter(condition, object, relatedLabels, missingLabel)})`;
+          return `Not (${describeFilter(condition, object, recordName)})`;
         const label = fieldLabel(object, field);
         const definition = object.fields.find((item) => item.name === field);
         const options = new Map(
           definition?.settings.options?.map((option) => [option.value, option.label]),
         );
         function describeValue(value: unknown, relative: boolean): string {
-          if (relatedLabels && definition?.type === 'relation') {
+          if (recordName && definition?.type === 'relation') {
             if (Array.isArray(value)) return joinOr(value.map((id) => describeValue(id, relative)));
-            if (typeof value === 'string') return relatedLabels[value] ?? missingLabel;
+            if (typeof value === 'string') return recordName(value);
           }
           return valueLabel(value, options, relative);
         }
@@ -173,6 +173,9 @@ export function SimpleFilterSummary({
       };
     },
   });
+  const incomplete = !!(labels.error || labels.data?.incomplete);
+  const recordName = (id: string) =>
+    labels.data?.names[id] ?? (incomplete ? "Couldn't load record name" : 'Unavailable record');
   return (
     <section
       aria-label="Active filters"
@@ -187,17 +190,10 @@ export function SimpleFilterSummary({
         <bdi className="rounded border border-border px-2 py-1">
           {reads.length && labels.isPending
             ? 'Loading filter labels…'
-            : describeFilter(
-                filter,
-                object,
-                labels.data?.names ?? {},
-                labels.error || labels.data?.incomplete
-                  ? "Couldn't load record name"
-                  : 'Unavailable record',
-              )}
+            : describeFilter(filter, object, recordName)}
         </bdi>
       )}
-      {(labels.error || labels.data?.incomplete) && (
+      {incomplete && (
         <Button variant="ghost" size="small" touch onClick={() => void labels.refetch()}>
           Retry filter labels
         </Button>

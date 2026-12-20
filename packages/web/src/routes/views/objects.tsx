@@ -823,11 +823,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   usePageShortcuts({ label: object.labelPlural, entries });
 
   function openListSearch() {
-    if (simple) {
-      listSearch.current?.focus();
-      return;
-    }
-    if (!searchExpanded) flushSync(() => setListFilter({ key: listKey, text: '', open: true }));
+    if (!simple && !searchExpanded)
+      flushSync(() => setListFilter({ key: listKey, text: '', open: true }));
     listSearch.current?.focus();
   }
   usePageKeys((event) => {
@@ -1429,7 +1426,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                     touch
                     variant="primary"
                     onClick={() => {
-                      if (simple || temporaryText) setTemporarySearch('');
+                      if (temporaryText) setTemporarySearch('');
                       else if (configuredSearch) amend({ search: '' });
                       else setListFilter({ key: listKey, text: '', open: true });
                       void setSearch({ cursor: undefined }, { replace: true });

@@ -14,7 +14,7 @@ import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
-import { AutomationEffectDialog, automationEffect } from '../automations/manage.js';
+import { AutomationEffectDialog } from '../automations/manage.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { useSimple } from '../developer.js';
 import { JobDialog } from './dialog.js';
@@ -40,6 +40,7 @@ export function usePlanControls({
   focus: FocusWords;
   onDryRun?: () => void;
   onPastVersions?: () => void;
+  /** The changes this person may request; every change the plan permits when absent. */
   allowedControls?: AutomationControlOption[];
 }) {
   const simple = useSimple();
@@ -86,9 +87,7 @@ export function usePlanControls({
     plan.status !== 'archived' &&
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
   const allowed = (action: AutomationControlOption['action']) =>
-    !simple ||
-    !accounts ||
-    allowedControls === undefined ||
+    !allowedControls ||
     allowedControls.some((option) => option.component.kind === 'plan' && option.action === action);
   const canStop = plan.actions.stop.ok && !!plan.activeVersionId && live > 0 && allowed('stop');
   const canRestore =
@@ -147,8 +146,8 @@ export function usePlanControls({
     if (accounts) review.mutate(pause ? 'pause' : 'resume');
     else setActive.mutate({ versionId: version.id, pause });
   };
-  const hasMenu =
-    (!simple && (!!onDryRun || !!onPastVersions || canArchive)) || canStop || !!paused || canRevoke;
+  const showArchive = !simple && canArchive;
+  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || showArchive || canRevoke;
 
   const controls = (
     <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -192,11 +191,9 @@ export function usePlanControls({
             </Button>
           }
         >
-          {!simple && onDryRun ? <MenuAction onSelect={onDryRun}>Dry run</MenuAction> : null}
-          {!simple && onPastVersions ? (
-            <MenuAction onSelect={onPastVersions}>Past versions</MenuAction>
-          ) : null}
-          {!simple && (onDryRun || onPastVersions) && (canStop || paused || canArchive) ? (
+          {onDryRun ? <MenuAction onSelect={onDryRun}>Dry run</MenuAction> : null}
+          {onPastVersions ? <MenuAction onSelect={onPastVersions}>Past versions</MenuAction> : null}
+          {(onDryRun || onPastVersions) && (canStop || paused || showArchive) ? (
             <MenuSeparator />
           ) : null}
           {canStop ? (
@@ -214,7 +211,7 @@ export function usePlanControls({
               Revoke account consent
             </MenuAction>
           ) : null}
-          {!simple && canArchive ? (
+          {showArchive ? (
             <MenuAction
               destructive
               onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
@@ -230,21 +227,10 @@ export function usePlanControls({
     <>
       {togglePause !== undefined && (
         <AutomationEffectDialog
-          label={
-            togglePause
-              ? followUp
-                ? 'Pause follow-up'
-                : 'Pause'
-              : followUp
-                ? 'Resume follow-up'
-                : 'Resume'
-          }
-          description={automationEffect(togglePause, followUp ? 'follow_up' : 'plan')}
+          pause={togglePause}
+          component={followUp ? 'follow_up' : 'plan'}
           onClose={() => setTogglePause(undefined)}
-          onConfirm={() => {
-            toggle(togglePause);
-            setTogglePause(undefined);
-          }}
+          onConfirm={() => toggle(togglePause)}
         />
       )}
       {confirmation ? (

@@ -127,7 +127,7 @@ export function isViewControl(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
   if (
     target.closest(
-      '[data-view-level-control], [data-command-palette], button[aria-label^="Account: "], [role="menu"][aria-label="Account"], button[aria-label="Open navigation"], button[aria-label="Close navigation"], button[aria-label="Leave Developer view"], button[aria-label="Leave Agent view"]',
+      '[data-command-palette], button[aria-label^="Account: "], [role="menu"][aria-label="Account"], button[aria-label="Open navigation"], button[aria-label="Close navigation"], button[aria-label="Leave Developer view"], button[aria-label="Leave Agent view"]',
     )
   )
     return true;

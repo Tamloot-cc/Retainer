@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures.js';
 
@@ -25,6 +27,17 @@ export async function selectViewLevel(
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitemradio', { name: level, exact: true }).click();
   await page.keyboard.press('Escape');
+}
+
+/** Save a screenshot of a Simple screen when `RETAINER_SIMPLE_OPERATIONS_SHOTS` names a folder. */
+export async function captureSimple(page: Page, name: string, size: 'phone' | 'desktop') {
+  const directory = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({
+    path: join(directory, `${name}-${size}.png`),
+    animations: 'disabled',
+  });
 }
 
 /** Sign out from the account menu at the foot of the sidebar. */

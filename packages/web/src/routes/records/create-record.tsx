@@ -76,7 +76,7 @@ export function CreateRecordDialog({
     !!errors[field.name] ||
     openProperty === field.name ||
     !field.isNullable;
-  const hiddenOptional = simple && !moreDetails;
+  const collapsed = (field: (typeof list)[number]) => simple && !moreDetails && !important(field);
   const hasMore = [...properties, ...(description ? [description] : [])].some(
     (field) => !important(field),
   );
@@ -202,7 +202,7 @@ export function CreateRecordDialog({
                 />
               ) : null}
               {description ? (
-                <div hidden={hiddenOptional && !important(description)}>
+                <div hidden={collapsed(description)}>
                   <DraftField
                     {...inputProps(description)}
                     writing="description"
@@ -240,9 +240,7 @@ export function CreateRecordDialog({
                 {properties.map((field) => (
                   <div
                     key={field.name}
-                    hidden={
-                      simple && (!hasPropertyPicker(field) || (hiddenOptional && !important(field)))
-                    }
+                    hidden={(simple && !hasPropertyPicker(field)) || collapsed(field)}
                   >
                     <CreateProperty
                       {...inputProps(field)}
@@ -263,9 +261,7 @@ export function CreateRecordDialog({
               {properties
                 .filter((field) => !hasPropertyPicker(field))
                 .map((field) => {
-                  const expanded = simple
-                    ? !hiddenOptional || important(field)
-                    : openProperty === field.name;
+                  const expanded = simple ? !collapsed(field) : openProperty === field.name;
                   return (
                     <div
                       key={field.name}

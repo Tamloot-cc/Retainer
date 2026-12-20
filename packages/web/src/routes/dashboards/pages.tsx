@@ -152,6 +152,7 @@ function DashboardDetail({
   const base = dashboardKey(session.workspace.id);
   const detail = [...base, 'detail', dashboard.id];
   const editable = hasScope(session, 'write');
+  const canManage = editable && !simple;
   const owned = sameActor(session.actor, dashboard.createdBy);
   const [dialog, setDialog] = useState<'rename' | 'delete'>();
   const [draft, setDraft] = useState('');
@@ -217,7 +218,7 @@ function DashboardDetail({
               {dashboard.issues.length ? 'Fix with agent' : 'Edit with agent'}
             </Button>
           )}
-          {(!simple && editable) || (dashboard.chatId && (!simple || session.agentAvailable)) ? (
+          {canManage || (dashboard.chatId && (!simple || session.agentAvailable)) ? (
             <Menu
               label="Dashboard actions"
               align="end"
@@ -245,8 +246,8 @@ function DashboardDetail({
                   </Link>
                 </MenuLink>
               ) : null}
-              {dashboard.chatId && editable && !simple ? <MenuSeparator /> : null}
-              {editable && !simple ? (
+              {dashboard.chatId && canManage ? <MenuSeparator /> : null}
+              {canManage ? (
                 <>
                   {owned ? (
                     <MenuAction

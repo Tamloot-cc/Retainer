@@ -1,20 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { expect, test } from './fixtures.js';
-import { submitKey } from './helpers.js';
-
-const screenshots = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
-async function capture(page: Page, name: string, width: string) {
-  if (!screenshots) return;
-  await mkdir(screenshots, { recursive: true });
-  await page.screenshot({
-    path: join(screenshots, `${name}-${width}.png`),
-    animations: 'disabled',
-  });
-}
+import { captureSimple, submitKey } from './helpers.js';
 
 test.use({ workspaceTemplate: 'clinic', initialView: null, timezoneId: 'UTC' });
 
@@ -152,7 +140,7 @@ for (const width of [1440, 390]) {
       await activate(palette.getByRole('option').filter({ hasText: 'Shiri Cohen' }).first());
       await expect(page.getByRole('heading', { name: 'Shiri Cohen', exact: true })).toBeVisible();
       if (width === 390) await activate(page.getByRole('button', { name: 'Details', exact: true }));
-      await capture(page, 'simple-patient', screen);
+      await captureSimple(page, 'simple-patient', screen);
       await page.goto(`${r.url}/app/o/patient`);
       await expect(page.getByRole('searchbox', { name: 'Search this view' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Shiri Cohen', exact: true })).toBeVisible();
@@ -162,13 +150,13 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('link', { name: 'Yael Mizrahi', exact: true })).toHaveCount(0);
       await listSearch.clear();
       await expect(page.getByRole('link', { name: 'Yael Mizrahi', exact: true })).toBeVisible();
-      await capture(page, 'simple-patients', screen);
+      await captureSimple(page, 'simple-patients', screen);
       await activate(page.getByRole('button', { name: 'New patient', exact: true }));
       const form = page.getByRole('dialog', { name: 'New patient' });
       await expect(form.getByRole('button', { name: 'More details' })).toBeVisible();
       await form.getByLabel('First name', { exact: true }).fill('Dana');
       await form.getByLabel('Last name', { exact: true }).fill('Bar');
-      await capture(page, 'simple-new-patient', screen);
+      await captureSimple(page, 'simple-new-patient', screen);
       await activate(form.getByRole('button', { name: 'Create patient', exact: true }));
       await expect(page.getByRole('heading', { name: 'Dana Bar', exact: true })).toBeVisible();
       const pageOfPatients = await r.request('/objects/patient/query', { search: 'Dana Bar' });

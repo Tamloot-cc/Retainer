@@ -6,6 +6,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { selectViewLevel } from './helpers.js';
 
 test.use({ platformAdmin: true, withMicrosoft: false });
 
@@ -36,14 +37,10 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
   const list = `${accounts.url}/app/w/simple-workshop/o/company`;
   await page.goto(list);
   await expect(page.getByRole('heading', { name: 'Companies' })).toBeVisible();
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Simple');
   await expect(page.getByRole('searchbox', { name: 'Search this view' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Agent', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Agent');
   await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
 
   const staff = { name: 'Riley Staff', email: 'staff@workshop.test' };
@@ -61,9 +58,7 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
   ).toBe(0);
   await page.goto(`${accounts.url}/app/staff/w/simple-workshop/o/company`);
   await expect(page.getByText('Managing Harbor Workshop / Workshop')).toBeVisible();
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Simple');
   await page.getByRole('button', { name: 'New company', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'New company' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'More details' })).toBeVisible();

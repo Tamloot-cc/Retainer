@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import type {
@@ -18,19 +17,10 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { captureSimple, selectViewLevel } from './helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ withMicrosoft: false, jobsAuthoring: true, phoneFixture: true });
-
-async function simpleShot(page: Page, name: string, phone: boolean) {
-  const directory = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
-  if (!directory) return;
-  await mkdir(directory, { recursive: true });
-  await page.screenshot({
-    path: join(directory, `${name}-${phone ? 'phone' : 'desktop'}.png`),
-    animations: 'disabled',
-  });
-}
 
 const profile = { name: 'Maya Chen', email: 'maya@example.test', sub: 'cedar-clinic-owner' };
 const version = {
@@ -261,6 +251,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const group = (name: string) =>
     needs.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
   async function operateSimple(screen: Page, phone = false) {
+    const size = phone ? 'phone' : 'desktop';
     const activate = (locator: Locator) => (phone ? locator.tap() : locator.click());
     await screen.goto(`${app}/automations`);
     if (phone) await activate(screen.getByRole('button', { name: 'Open navigation' }));
@@ -288,7 +279,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       .getByRole('listitem')
       .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
     await expect(simpleInsurance.getByText('Paused after five failed runs')).toBeVisible();
-    await simpleShot(screen, 'simple-automations', phone);
+    await captureSimple(screen, 'simple-automations', size);
     await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
     await expect(screen.getByText('Five runs failed, so it paused itself')).toBeVisible();
     await expect(
@@ -298,7 +289,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     ).toBeVisible();
     await expect(screen.getByRole('button', { name: 'Fix with agent' })).toBeVisible();
     await expect(screen.getByRole('button', { name: 'How it works' })).toHaveCount(0);
-    await simpleShot(screen, 'simple-automation-failure', phone);
+    await captureSimple(screen, 'simple-automation-failure', size);
     await screen.goto(`${app}/voice-agents/${voice}`);
     const simpleFollowUp = screen.getByRole('region', { name: 'After each call' });
     await expect(
@@ -316,7 +307,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     ).toBeNull();
     await expect(screen.getByText('Answering', { exact: true })).toBeVisible();
     await expect(simpleFollowUp.getByRole('button', { name: 'Resume follow-up' })).toBeVisible();
-    await simpleShot(screen, 'simple-paused-follow-up', phone);
+    await captureSimple(screen, 'simple-paused-follow-up', size);
     await activate(screen.getByRole('button', { name: 'Undo', exact: true }));
     await expect
       .poll(async () => (await db`select status from job_plans where id=${followUp.id}`)[0]?.status)
@@ -335,9 +326,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   } finally {
     await mobile.close();
   }
-  await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Standard', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Standard');
   await page.goto(`${app}/automations`);
   await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
@@ -498,9 +487,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     const ownerQueue = await editor.newPage();
     const queueUrl = `${app}/automations`;
     await ownerQueue.goto(queueUrl);
-    await ownerQueue.getByRole('button', { name: /^Account: / }).click();
-    await ownerQueue.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
-    await ownerQueue.keyboard.press('Escape');
+    await selectViewLevel(ownerQueue, 'Simple');
     const reception = ownerQueue
       .getByRole('list', { name: 'Needs attention' })
       .getByRole('listitem')

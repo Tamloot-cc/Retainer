@@ -57,7 +57,9 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     /** Off for a key or staff session, which change automations directly. */
     enabled: !!accounts && !staff && canMutate(session),
     details: query.data,
-    controls: query.data?.controls ?? [],
+    controls: (query.data?.controls ?? []).filter(
+      ({ action }) => !simple || (action !== 'archive' && action !== 'delete'),
+    ),
     run: (option: AutomationControlOption) => {
       if (simple && (option.action === 'pause' || option.action === 'resume')) {
         setConfirmation(option);
@@ -69,13 +71,10 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     failure: error ? <Notice error>{error.message}</Notice> : null,
     confirmation: confirmation && (
       <AutomationEffectDialog
-        label={changeLabel(confirmation, true)}
-        description={automationEffect(confirmation.action === 'pause', confirmation.component.kind)}
+        pause={confirmation.action === 'pause'}
+        component={confirmation.component.kind}
         onClose={() => setConfirmation(undefined)}
-        onConfirm={() => {
-          setConfirmation(undefined);
-          prepare.mutate(confirmation);
-        }}
+        onConfirm={() => prepare.mutate(confirmation)}
       />
     ),
     feedback: (
@@ -91,7 +90,16 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
 }
 
 /** A change's button label, with "answering" and "follow-up" named where a page has both. */
-export function changeLabel({ action, component }: AutomationControlOption, simple = false) {
+export function changeLabel(
+  {
+    action,
+    component,
+  }: {
+    action: AutomationControlOption['action'];
+    component: Pick<AutomationControlOption['component'], 'kind'>;
+  },
+  simple = false,
+) {
   const copy = automationCopy(simple);
   if (simple && component.kind === 'follow_up') {
     if (action === 'pause') return copy.pauseFollowUp;
@@ -114,7 +122,6 @@ export function AutomationManagement({
   const changes = useAutomationChanges(target);
   const direct = changes.controls.filter(
     ({ action, component }) =>
-      (!simple || action !== 'delete') &&
       (!actions || actions.includes(action)) &&
       component.kind !== 'follow_up' &&
       component.kind !== 'rule',
@@ -198,7 +205,7 @@ function ChangeHistory({
 }
 
 /** Explain the independent effect of toggling a component before requesting the change. */
-export function automationEffect(pause: boolean, component: string) {
+function automationEffect(pause: boolean, component: AutomationControlOption['component']['kind']) {
   if (component === 'voice_agent')
     return pause
       ? 'The agent will stop answering new calls and messages. Follow-up for calls already taken continues.'
@@ -212,22 +219,27 @@ export function automationEffect(pause: boolean, component: string) {
     : 'This automation resumes. You may be asked to review its access or held work.';
 }
 
+/** Asks before pausing or resuming a component in Simple, where the effect is said first. */
 export function AutomationEffectDialog({
-  label,
-  description,
+  pause,
+  component,
   onClose,
   onConfirm,
 }: {
-  label: string;
-  description: string;
+  pause: boolean;
+  component: AutomationControlOption['component']['kind'];
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const label = changeLabel(
+    { action: pause ? 'pause' : 'resume', component: { kind: component } },
+    true,
+  );
   return (
     <Dialog
       open
       title={`${label}?`}
-      description={description}
+      description={automationEffect(pause, component)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -236,7 +248,14 @@ export function AutomationEffectDialog({
         <Button touch autoFocus onClick={onClose}>
           Cancel
         </Button>
-        <Button touch variant="primary" onClick={onConfirm}>
+        <Button
+          touch
+          variant="primary"
+          onClick={() => {
+            onClose();
+            onConfirm();
+          }}
+        >
           {label}
         </Button>
       </div>

@@ -18,7 +18,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
-import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
+import { DeveloperContext } from '../../ui/view-level.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
 import { JobBulkReviewPage } from './bulk-review.js';
@@ -41,9 +41,9 @@ const admin = {
   jobsAvailable: true,
 } as Session;
 
-function show(children: ReactNode, session: Session = admin, level: ViewLevel = 'off') {
+function show(children: ReactNode, session: Session = admin) {
   return render(
-    <DeveloperContext.Provider value={{ level: level, set: () => {} }}>
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >

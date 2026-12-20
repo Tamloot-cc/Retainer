@@ -1,7 +1,5 @@
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from './fixtures.js';
-import { selectViewLevel, signIn } from './helpers.js';
+import { captureSimple, selectViewLevel, signIn } from './helpers.js';
 
 test.use({ agentFixture: true, workspaceTemplate: 'sales' });
 
@@ -30,14 +28,14 @@ test('Simple keeps saved dashboard data and Chat starters while direct configura
   await expect(page.getByRole('button', { name: 'Dashboard actions' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit with agent' })).toBeVisible();
   const shots = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
+  const widths = [
+    ['desktop', 1440],
+    ['phone', 390],
+  ] as const;
   if (shots) {
-    await mkdir(shots, { recursive: true });
-    for (const width of [1440, 390]) {
+    for (const [size, width] of widths) {
       await page.setViewportSize({ width, height: 900 });
-      await page.screenshot({
-        path: join(shots, `simple-dashboard-${width === 390 ? 'phone' : 'desktop'}.png`),
-        animations: 'disabled',
-      });
+      await captureSimple(page, 'simple-dashboard', size);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   }
@@ -56,12 +54,9 @@ test('Simple keeps saved dashboard data and Chat starters while direct configura
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   expect(r.anthropic?.requests).toHaveLength(0);
   if (shots) {
-    for (const width of [1440, 390]) {
+    for (const [size, width] of widths) {
       await page.setViewportSize({ width, height: 900 });
-      await page.screenshot({
-        path: join(shots, `simple-chat-draft-${width === 390 ? 'phone' : 'desktop'}.png`),
-        animations: 'disabled',
-      });
+      await captureSimple(page, 'simple-chat-draft', size);
     }
   }
 });
