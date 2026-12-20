@@ -15,7 +15,8 @@ import {
   Section,
   Stack,
 } from '../../ui/index.js';
-import { QueryError } from '../state.js';
+import { useSimple } from '../developer.js';
+import { QueryError, recordTitle, useRecordLabel } from '../state.js';
 import { MeetingRow } from './meeting-row.js';
 
 export function calendarDate(entry: CalendarEntryReference) {
@@ -105,6 +106,16 @@ const statuses = {
   needs_action: 'No response',
 };
 
+function AboutRecordLink({ id }: { id: string }) {
+  const simple = useSimple();
+  const record = useRecordLabel(id, simple);
+  return (
+    <RecordLink id={id}>
+      <bdi>{simple && record.data ? recordTitle(record.data) : 'View record'}</bdi>
+    </RecordLink>
+  );
+}
+
 export function CalendarEntryDetails({
   entry,
   showSummary,
@@ -189,10 +200,10 @@ export function CalendarEntryDetails({
         {about.length ? (
           <>
             <h3 className="text-sm font-medium">About</h3>
-            <ul>
+            <ul aria-label="About">
               {about.map((id) => (
                 <li key={id}>
-                  <RecordLink id={id}>View record</RecordLink>
+                  <AboutRecordLink id={id} />
                 </li>
               ))}
             </ul>
