@@ -1,31 +1,37 @@
 import { describe, expect, it } from 'vitest';
+import { createUiI18n } from '../locales/i18n.js';
 import { providerNames, signInError, withoutSignInError } from './format.js';
 
 describe('signInError', () => {
+  const i18n = createUiI18n();
   it('says nothing without an error', () => {
-    expect(signInError(null)).toBe('');
+    expect(signInError(null, i18n)).toBe('');
   });
 
   it('tells someone who lost a simultaneous first sign-in to sign in again', () => {
     for (const code of ['unable_to_create_user', 'unable_to_link_account']) {
-      expect(signInError(code)).toMatch(/just set up in another tab or window. Sign in again/);
-      expect(signInError(code)).not.toMatch(/verified/);
+      expect(signInError(code, i18n)).toMatch(
+        /just set up in another tab or window. Sign in again/,
+      );
+      expect(signInError(code, i18n)).not.toMatch(/verified/);
     }
   });
 
   it('names an address the provider has not verified, whatever the code’s case', () => {
     for (const code of ['email_not_verified', 'EMAIL_NOT_VERIFIED', 'email_not_found']) {
-      expect(signInError(code)).toMatch(/no verified email address/);
-      expect(signInError(code)).toMatch(/IT admin can verify your email domain with Microsoft/);
+      expect(signInError(code, i18n)).toMatch(/no verified email address/);
+      expect(signInError(code, i18n)).toMatch(
+        /IT admin can verify your email domain with Microsoft/,
+      );
     }
   });
 
   it('sends someone whose address is already in use back the way they came', () => {
-    expect(signInError('account_not_linked')).toMatch(/Sign in the way you did before/);
+    expect(signInError('account_not_linked', i18n)).toMatch(/Sign in the way you did before/);
   });
 
   it('falls back to a plain retry', () => {
-    expect(signInError('state_not_found')).toBe('Signing in did not work. Try again.');
+    expect(signInError('state_not_found', i18n)).toBe('Signing in did not work. Try again.');
   });
 });
 

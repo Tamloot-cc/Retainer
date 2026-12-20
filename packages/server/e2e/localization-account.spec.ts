@@ -96,7 +96,7 @@ test('language is personal, follows the account across workspaces and devices, a
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
     await page.goto(`${a.url}/app/account`);
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'המשך עם Google', exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
 
     // The same built assets, without preview, ignore saved preferences.

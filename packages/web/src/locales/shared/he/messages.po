@@ -35,6 +35,10 @@ msgstr "שמירה"
 msgid "Sign in to continue."
 msgstr "יש להתחבר כדי להמשיך."
 
+#: src/ui/sign-in-frame.tsx
+msgid "Sign in with your personal API key."
+msgstr "יש להתחבר עם מפתח ה־API האישי שלך."
+
 #: src/api/read-errors.ts
 msgid "The request could not be completed."
 msgstr "לא ניתן להשלים את הבקשה."
@@ -50,3 +54,7 @@ msgstr "ניסיון נוסף"
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."
 msgstr "אין לך גישה למידע הזה."
+
+#: src/ui/sign-in-frame.tsx
+msgid "Your agents remember.<0/>You stay in control."
+msgstr "הסוכנים שלך זוכרים.<0/>השליטה נשארת בידיך."

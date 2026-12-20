@@ -6,9 +6,17 @@ import { groupFor, productionFiles, webRoot } from './catalog-groups.mjs';
 
 // Add covered files as each group finishes its migration.
 const coveredByGroup = {
-  shell: ['src/accounts/language.tsx'],
+  shell: [
+    'src/accounts/language.tsx',
+    'src/accounts/screens.tsx',
+    'src/accounts/workspace-template.tsx',
+    'src/accounts/onboarding.tsx',
+    'src/auth/sign-in.tsx',
+    'src/main.tsx',
+    'src/routes/route-loading.tsx',
+  ],
   conversations: ['src/routes/recordings/list.tsx', 'src/routes/recordings/panel.tsx'],
-  shared: ['src/ui/key-language.tsx'],
+  shared: ['src/ui/key-language.tsx', 'src/ui/sign-in-frame.tsx'],
 };
 const visibleProps = new Set([
   'title',

@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { hostedClientId } from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
@@ -8,14 +11,18 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { api } from '../api/client.js';
+import { useUiLanguage } from '../locales/context.js';
 import {
   isInitialWorkspaceSetup,
   WorkspaceBindingChanges,
 } from '../routes/schema/change-details.js';
 import { describeOperation } from '../routes/schema/schema-model.js';
+import { LocalizedQueryError } from '../routes/state.js';
 import { Button, copyText, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
+import { commonMessages } from '../ui/messages.js';
 import { type AccountState, managed } from './context.js';
-import { AccountFrame, InvitationRow } from './screens.js';
+import { type EntryFailure, entryFailure, entryMessages } from './entry-errors.js';
+import { AccountFrame, InvitationDescription, InvitationRow, welcomeTitle } from './screens.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
 function canCreateWorkspace(account: Account) {
@@ -32,6 +39,8 @@ export function NeedWorkspace({
   oauthQuery?: string;
   onWorkspace: (workspace: Workspace) => void;
 }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const canCreate = canCreateWorkspace(account);
   const invited = account.invitations.length > 0;
   const [skipInvitation, setSkipInvitation] = useState(false);
@@ -52,37 +61,56 @@ export function NeedWorkspace({
     <Stack>
       {invited ? (
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">You've been invited</h2>
+          <h2 className="text-sm font-medium">
+            <Trans>You've been invited</Trans>
+          </h2>
           {account.invitations.map((invitation) => (
             <InvitationRow
               key={invitation.id}
               id={invitation.id}
               returnTo={window.location.pathname + window.location.search}
             >
-              {invitation.invitedBy ? `${invitation.invitedBy} invited you to ` : 'Join '}
-              <strong>{invitation.organization}</strong>
+              <InvitationDescription invitation={invitation} />
             </InvitationRow>
           ))}
           {canCreate && !skipInvitation ? (
             <div>
-              <Button onClick={() => setSkipInvitation(true)}>Create my own workspace</Button>
+              <Button touch={preview} onClick={() => setSkipInvitation(true)}>
+                <Trans>Create my own workspace</Trans>
+              </Button>
             </div>
           ) : null}
         </section>
       ) : null}
       {!canCreate ? (
-        <Notice>Ask an owner or admin of your organization to add you to a workspace.</Notice>
+        <Notice>
+          <Trans>Ask an owner or admin of your organization to add you to a workspace.</Trans>
+        </Notice>
       ) : !invited || skipInvitation ? (
         <form onSubmit={create}>
           <Stack>
             <WorkspaceTemplateField />
-            {provision.error ? <Notice error>{provision.error.message}</Notice> : null}
+            {provision.error ? (
+              <Notice error>
+                {entryFailure(i18n, preview, {
+                  error: provision.error,
+                  message: entryMessages.createWorkspace,
+                })}
+              </Notice>
+            ) : null}
             {provision.data && !provision.data.workspace ? (
-              <Notice>An invitation is waiting for you. Reload this page to see it.</Notice>
+              <Notice>
+                <Trans>An invitation is waiting for you. Reload this page to see it.</Trans>
+              </Notice>
             ) : null}
             <div>
-              <Button disabled={provision.isPending} type="submit" variant="primary">
-                {provision.isPending ? 'Creating workspace…' : 'Create workspace'}
+              <Button
+                touch={preview}
+                disabled={provision.isPending}
+                type="submit"
+                variant="primary"
+              >
+                {provision.isPending ? t`Creating workspace…` : t`Create workspace`}
               </Button>
             </div>
           </Stack>
@@ -93,10 +121,12 @@ export function NeedWorkspace({
 }
 
 export function HostedFirstRun({ account }: { account: Account }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   return (
     <AccountFrame
-      title={`Welcome, ${account.user.name.split(' ')[0] || 'there'}`}
-      description="Retainer gives your agents a place to remember your work."
+      title={welcomeTitle(account, i18n, preview)}
+      description={t`Retainer gives your agents a place to remember your work.`}
       account={account}
     >
       <NeedWorkspace account={account} onWorkspace={openCreatedWorkspace} />
@@ -146,6 +176,8 @@ function StaffTemplateSetup({
   workspaceId: string;
   onApplied: () => void;
 }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const templates = useQuery({
     queryKey: [workspaceId, 'templates'],
     queryFn: ({ signal }) => api.templates(signal),
@@ -171,24 +203,45 @@ function StaffTemplateSetup({
       >
         <Stack>
           <Label>
-            Template
+            <Trans>Template</Trans>
             <select className="h-9 rounded-md border bg-background px-2" name="template" required>
-              <option value="">Choose a template</option>
+              <option value="">
+                <Trans>Choose a template</Trans>
+              </option>
               {templates.data?.templates.map((template) => (
-                <option key={template.name} value={template.name}>
+                <option key={template.name} value={template.name} dir="auto">
                   {template.label}
                 </option>
               ))}
             </select>
           </Label>
           <div>
-            <Button type="submit" variant="primary" disabled={!templates.data || apply.isPending}>
-              Propose template
+            <Button
+              touch={preview}
+              type="submit"
+              variant="primary"
+              disabled={!templates.data || apply.isPending}
+            >
+              <Trans>Propose template</Trans>
             </Button>
           </div>
         </Stack>
       </form>
-      {error ? <Notice error>{error.message}</Notice> : null}
+      {preview && templates.error ? (
+        <LocalizedQueryError
+          error={templates.error}
+          title={t`Could not load workspace templates`}
+          retry={() => void templates.refetch()}
+          retrying={templates.isFetching}
+        />
+      ) : error ? (
+        <Notice error>
+          {entryFailure(i18n, preview, {
+            error,
+            message: entryMessages.proposeTemplate,
+          })}
+        </Notice>
+      ) : null}
     </Stack>
   );
 }
@@ -200,12 +253,14 @@ export function WorkspaceSetup({
   state: AccountState;
   onApplied: () => void;
 }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const { workspace, account } = state;
   const { name } = workspace;
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
+  const [status, setStatus] = useState<MessageDescriptor | null>(null);
+  const [error, setError] = useState<(EntryFailure & { diagnostic?: string }) | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const prompt = workspaceSetupPrompt(window.location.origin, workspace);
   const proposals = useQuery({
@@ -216,25 +271,33 @@ export function WorkspaceSetup({
     retry: false,
   });
   async function copy() {
-    setStatus('');
+    setStatus(null);
     if (await copyText(prompt)) {
-      setStatus('Copied. Paste the prompt into your agent.');
+      setStatus(msg`Copied. Paste the prompt into your agent.`);
     } else {
       setShowPrompt(true);
-      setStatus('Select and copy the prompt below.');
+      setStatus(msg`Select and copy the prompt below.`);
     }
   }
 
   async function rename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const newName = String(data.get('name') ?? '');
+    if (preview && !newName.trim()) {
+      setError({ error: new Error(''), message: entryMessages.workspaceNameRequired });
+      return;
+    }
     setBusy(true);
-    setError('');
+    setError(null);
     try {
-      const data = new FormData(event.currentTarget);
-      await accountApi.renameWorkspace(workspace.id, String(data.get('name') ?? ''));
+      await accountApi.renameWorkspace(workspace.id, newName);
       window.location.reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError({
+        error: e as Error,
+        message: entryMessages.renameWorkspace,
+      });
     } finally {
       setBusy(false);
     }
@@ -242,15 +305,22 @@ export function WorkspaceSetup({
 
   async function decide(id: string, decision: 'approve' | 'reject') {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const result = await api.decideSchemaChange(id, decision);
       if (result.status === 'failed')
-        setError(result.change?.error ?? 'The schema could not be applied.');
+        setError({
+          error: new Error(result.change?.error ?? 'The schema could not be applied.'),
+          ...(result.change?.error ? { diagnostic: result.change.error } : {}),
+          message: msg`The schema could not be applied. Review the proposal with your agent.`,
+        });
       await proposals.refetch();
       onApplied();
     } catch (e) {
-      setError((e as Error).message);
+      setError({
+        error: e as Error,
+        message: entryMessages.decideSchema,
+      });
     } finally {
       setBusy(false);
     }
@@ -261,8 +331,8 @@ export function WorkspaceSetup({
       title={name}
       description={
         state.staff
-          ? 'Apply a template or review a proposed schema.'
-          : 'Set up your workspace with your agent.'
+          ? t`Apply a template or review a proposed schema.`
+          : t`Set up your workspace with your agent.`
       }
       account={account}
       {...(state.staff ? {} : { currentWorkspace: workspace.id })}
@@ -271,29 +341,31 @@ export function WorkspaceSetup({
         <form onSubmit={(event) => void rename(event)}>
           <Stack>
             <Label htmlFor="setup-workspace-name">
-              Workspace name
+              <Trans>Workspace name</Trans>
               <Input
                 id="setup-workspace-name"
                 name="name"
                 defaultValue={name}
+                dir="auto"
+                touch={preview}
                 maxLength={200}
                 required
               />
             </Label>
             <div className="flex gap-2">
-              <Button type="submit" variant="primary" disabled={busy}>
-                Save name
+              <Button touch={preview} type="submit" variant="primary" disabled={busy}>
+                <Trans>Save name</Trans>
               </Button>
-              <Button disabled={busy} onClick={() => setRenaming(false)}>
-                Cancel
+              <Button touch={preview} disabled={busy} onClick={() => setRenaming(false)}>
+                {i18n._(commonMessages.cancel)}
               </Button>
             </div>
           </Stack>
         </form>
       ) : workspace.role === 'admin' && !state.staff ? (
         <div>
-          <Button size="small" onClick={() => setRenaming(true)}>
-            Rename workspace
+          <Button touch={preview} size="small" onClick={() => setRenaming(true)}>
+            <Trans>Rename workspace</Trans>
           </Button>
         </div>
       ) : null}
@@ -308,24 +380,29 @@ export function WorkspaceSetup({
       ) : (
         <section className="rounded-lg border border-border bg-card p-5">
           <Stack>
-            <h2 className="font-semibold">Connect Codex or Claude Code</h2>
+            <h2 className="font-semibold">
+              <Trans>Connect Codex or Claude Code</Trans>
+            </h2>
             <p className="text-sm">
-              Copy the prompt and paste it into your agent. It will help you connect and design a
-              workspace around the records you already use. After you agree on a design, a workspace
-              admin reviews and approves the setup here.
+              <Trans>
+                Copy the prompt and paste it into your agent. It will help you connect and design a
+                workspace around the records you already use. After you agree on a design, a
+                workspace admin reviews and approves the setup here.
+              </Trans>
             </p>
             <div>
-              <Button variant="primary" onClick={() => void copy()}>
-                Copy setup prompt
+              <Button touch={preview} variant="primary" onClick={() => void copy()}>
+                <Trans>Copy setup prompt</Trans>
               </Button>
             </div>
             <div className="contents" aria-live="polite">
-              {status ? <Muted>{status}</Muted> : null}
+              {status ? <Muted>{i18n._(status)}</Muted> : null}
             </div>
             {showPrompt ? (
               <textarea
                 className="w-full rounded-md border p-2"
-                aria-label="Setup prompt"
+                aria-label={t`Setup prompt`}
+                dir="ltr"
                 readOnly
                 value={prompt}
                 rows={8}
@@ -334,30 +411,45 @@ export function WorkspaceSetup({
           </Stack>
         </section>
       )}
+      {preview && proposals.error ? (
+        <LocalizedQueryError
+          error={proposals.error}
+          title={t`Could not load schema proposals`}
+          retry={() => void proposals.refetch()}
+          retrying={proposals.isFetching}
+        />
+      ) : null}
       {proposals.data?.changes.map((change) => (
         <section key={change.id} className="rounded-lg border border-border bg-card p-5">
           <Stack>
             <h2 className="font-semibold">
               {isInitialWorkspaceSetup(change)
-                ? 'Initial workspace setup needs approval'
-                : 'Schema change needs approval'}
+                ? t`Initial workspace setup needs approval`
+                : t`Schema change needs approval`}
             </h2>
-            {change.reason ? <Muted>{change.reason}</Muted> : null}
+            {change.reason ? (
+              <Muted>
+                <bdi dir="auto">{change.reason}</bdi>
+              </Muted>
+            ) : null}
             {change.workspaceBindingsDiff && (
               <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />
             )}
-            <ul className="list-disc pl-5 text-sm">
+            <ul className="list-disc ps-5 text-sm">
               {change.request.map((op, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: immutable operation order
                 <li key={index}>
                   {describeOperation(op, [])}
                   {op.op === 'create_object' && op.object.fields?.length ? (
-                    <ul className="ml-4 list-disc text-muted-foreground">
+                    <ul className="ms-4 list-disc text-muted-foreground">
                       {op.object.fields.map((field) => (
                         <li key={field.name}>
-                          {field.label || field.name} ({field.type.replaceAll('_', ' ')}
-                          {field.isNullable === false ? ', required' : ''}
-                          {field.isUnique ? ', unique' : ''})
+                          <Trans>
+                            <bdi dir="auto">{field.label || field.name}</bdi> (
+                            <bdi dir="ltr">{field.type.replaceAll('_', ' ')}</bdi>
+                            {field.isNullable === false ? t`, required` : ''}
+                            {field.isUnique ? t`, unique` : ''})
+                          </Trans>
                         </li>
                       ))}
                     </ul>
@@ -367,21 +459,42 @@ export function WorkspaceSetup({
             </ul>
             <div className="flex gap-2">
               <Button
+                touch={preview}
                 variant="primary"
                 disabled={busy}
                 onClick={() => void decide(change.id, 'approve')}
               >
-                Approve
+                <Trans>Approve</Trans>
               </Button>
-              <Button disabled={busy} onClick={() => void decide(change.id, 'reject')}>
-                Reject
+              <Button
+                touch={preview}
+                disabled={busy}
+                onClick={() => void decide(change.id, 'reject')}
+              >
+                <Trans>Reject</Trans>
               </Button>
             </div>
           </Stack>
         </section>
       ))}
-      {error ? <Notice error>{error}</Notice> : null}
-      <Muted>Your records will appear here once your first schema is applied.</Muted>
+      {error ? (
+        <Notice error>
+          {entryFailure(i18n, preview, error)}
+          {preview && error.diagnostic ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer">
+                <Trans>Details</Trans>
+              </summary>
+              <p dir="auto" className="mt-1 wrap-anywhere">
+                {error.diagnostic}
+              </p>
+            </details>
+          ) : null}
+        </Notice>
+      ) : null}
+      <Muted>
+        <Trans>Your records will appear here once your first schema is applied.</Trans>
+      </Muted>
     </AccountFrame>
   );
 }

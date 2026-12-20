@@ -1,10 +1,11 @@
+import { useLingui } from '@lingui/react/macro';
 import {
   type ErrorComponentProps,
   lazyRouteComponent as routerLazyRouteComponent,
 } from '@tanstack/react-router';
 import { Component, type ReactNode, useEffect } from 'react';
 import { Page } from '../ui/index.js';
-import { QueryError } from './state.js';
+import { LocalizedQueryError } from './state.js';
 
 const moduleImportFailure =
   /^(Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module)/;
@@ -51,6 +52,7 @@ function reload() {
 }
 
 export function RouteError({ error, reset }: Pick<ErrorComponentProps, 'error' | 'reset'>) {
+  const { t } = useLingui();
   const retryKey = error instanceof RouteModuleError ? error.retryKey : undefined;
   useEffect(() => {
     if (!retryKey || !navigator.onLine) return;
@@ -65,9 +67,9 @@ export function RouteError({ error, reset }: Pick<ErrorComponentProps, 'error' |
   }, [retryKey]);
 
   return (
-    <Page title="Something went wrong">
-      <QueryError
-        title="Couldn’t open this page"
+    <Page title={t`Something went wrong`}>
+      <LocalizedQueryError
+        title={t`Couldn’t open this page`}
         error={error instanceof Error ? error : new Error(String(error))}
         retry={retryKey ? reload : reset}
       />

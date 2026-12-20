@@ -1,7 +1,8 @@
 import type { Session } from '@retainer/shared';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '../../api/account.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { CANNOT_FINISH, ConnectCallback, SIGN_IN_FIRST } from './callback.js';
 import { navigation, parseConnectState } from './connect-return.js';
 

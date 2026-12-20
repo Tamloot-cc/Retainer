@@ -1,3 +1,5 @@
+import type { I18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import {
   KEY_ACCESS,
   type KeyAccess,
@@ -74,7 +76,12 @@ export const APP_SCOPE_WORDS: Partial<Record<Scope, string>> = {
 };
 
 /** "Google", "Microsoft" or "Google or Microsoft", for sentences on the sign-in page. */
-export function providerNames(providers: readonly SignInProvider[]): string {
+export function providerNames(providers: readonly SignInProvider[], i18n?: I18n): string {
+  if (i18n && providers.length !== 1) {
+    const first = SIGN_IN_PROVIDER_NAMES[providers[0] ?? 'google'];
+    const second = SIGN_IN_PROVIDER_NAMES[providers[1] ?? 'microsoft'];
+    return i18n._(msg`${first} or ${second}`);
+  }
   return providers.length
     ? providers.map((p) => SIGN_IN_PROVIDER_NAMES[p]).join(' or ')
     : 'Google or Microsoft';
@@ -94,26 +101,24 @@ export function providerNames(providers: readonly SignInProvider[]): string {
  *   met (another tab, a double click). The other one finished, so signing in
  *   again works.
  */
-export function signInError(code: string | null): string {
+export function signInError(code: string | null, i18n: I18n): string {
   if (!code) return '';
+  const message = signInErrorMessage(code);
+  return i18n._(message);
+}
+
+function signInErrorMessage(code: string) {
   switch (code.toLowerCase()) {
     case 'email_not_verified':
     case 'email_not_found':
-      return (
-        'That account has no verified email address, so it cannot be used to sign in. ' +
-        'With a work or school Microsoft account, your IT admin can verify your email ' +
-        'domain with Microsoft; until then, sign in another way.'
-      );
+      return msg`That account has no verified email address, so it cannot be used to sign in. With a work or school Microsoft account, your IT admin can verify your email domain with Microsoft; until then, sign in another way.`;
     case 'account_not_linked':
-      return (
-        'Someone already signs in to Retainer with this email address another way, and this ' +
-        'account cannot be added to theirs. Sign in the way you did before.'
-      );
+      return msg`Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before.`;
     case 'unable_to_create_user':
     case 'unable_to_link_account':
-      return 'Your account was just set up in another tab or window. Sign in again.';
+      return msg`Your account was just set up in another tab or window. Sign in again.`;
     default:
-      return 'Signing in did not work. Try again.';
+      return msg`Signing in did not work. Try again.`;
   }
 }
 
@@ -129,3 +134,13 @@ export function withoutSignInError(search: string): string {
   const rest = query.toString();
   return rest ? `?${rest}` : '';
 }
+
+/** Whole role descriptions, with the same underlying role values. */
+const workspaceRoleMessages = {
+  viewer: msg`Viewer: can see everything in this workspace`,
+  editor: msg`Editor: can also add and change records, comment and review`,
+  admin: msg`Admin: can also change the workspace's structure and manage people and agents`,
+};
+
+export const localizedWorkspaceRole = (i18n: I18n, role: WorkspaceRole) =>
+  i18n._(workspaceRoleMessages[role]);
