@@ -309,6 +309,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
                         {...events}
                         ref={drawerClose}
                         aria-label="Close navigation"
+                        data-view-level-control=""
                         className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
                         {icon}
@@ -571,6 +572,7 @@ function Sidebar({
                 {...events}
                 type="button"
                 onClick={(event) => onSearch(event.currentTarget)}
+                data-view-level-control=""
                 className={cn(navItem(collapsed), 'mb-2')}
               >
                 {icon}
@@ -708,6 +710,7 @@ function Sidebar({
       >
         <Menu
           label="Account"
+          viewLevelControl
           onKeyDown={(event) => {
             const key = event.nativeEvent;
             if (!key.repeat && key.key === HELP_SHORTCUT && isPageKey(key)) {

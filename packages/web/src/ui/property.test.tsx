@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Property, PropertyEditor } from './property.js';
+import { isViewControl, Property, PropertyEditor } from './property.js';
 import { Sheet } from './sheet.js';
 
 function Editor({ onSave = vi.fn(), onCancel = vi.fn(), onAdd = vi.fn() }) {
@@ -68,18 +68,23 @@ describe('PropertyEditor', () => {
     const onCancel = vi.fn();
     render(
       <>
-        <button type="button" aria-label="Account: Dana">
+        <button type="button" data-view-level-control="" aria-label="Account: Dana">
           Account
         </button>
         <nav aria-label="Main navigation">
-          <button type="button">
+          <button type="button" data-view-level-control="">
             <span>Search</span>
           </button>
         </nav>
-        <button type="button" aria-label="Leave Developer view">
+        <button type="button" data-view-level-control="" aria-label="Leave Developer view">
           Standard
         </button>
-        <button type="button">Switch to Standard</button>
+        <button type="button" data-view-level-control="">
+          Switch to Standard
+        </button>
+        <div data-command-palette="">
+          <button type="button">Choose level in palette</button>
+        </div>
         <button type="button">Elsewhere</button>
         <Editor onCancel={onCancel} />
       </>,
@@ -90,10 +95,36 @@ describe('PropertyEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     await userEvent.click(screen.getByRole('button', { name: 'Leave Developer view' }));
     await userEvent.click(screen.getByRole('button', { name: 'Switch to Standard' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Choose level in palette' }));
     expect(onCancel).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Job title' })).toHaveProperty('value', 'Draft');
     await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+  it('recognizes the explicit marker and palette ancestors, independently of their labels', () => {
+    render(
+      <>
+        <div data-view-level-control="">
+          <button type="button">Choose a level</button>
+        </div>
+        <div data-command-palette="">
+          <button type="button">Search option</button>
+        </div>
+        <button type="button" aria-label="Account: Dana">
+          Unmarked Account
+        </button>
+        <button type="button">Switch to Standard</button>
+        <nav aria-label="Main navigation">
+          <button type="button">
+            <span>Search</span>
+          </button>
+        </nav>
+      </>,
+    );
+    expect(isViewControl(screen.getByRole('button', { name: 'Choose a level' }))).toBe(true);
+    expect(isViewControl(screen.getByRole('button', { name: 'Search option' }))).toBe(true);
+    for (const name of ['Account: Dana', 'Switch to Standard', 'Search'])
+      expect(isViewControl(screen.getByRole('button', { name }))).toBe(false);
   });
   it('saves on Enter, cancels on Escape, and plain buttons do not submit', async () => {
     const onSave = vi.fn(),

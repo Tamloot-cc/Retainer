@@ -420,7 +420,12 @@ function Layout() {
             {viewLevel === 'simple' && !preferences.hintDismissed && !settingUp ? (
               <Notice onDismiss={dismissHint}>
                 Looking for more tools? Choose Standard under Account → View.{' '}
-                <Button size="small" variant="outline" onClick={() => developerView.set('off')}>
+                <Button
+                  size="small"
+                  variant="outline"
+                  data-view-level-control=""
+                  onClick={() => developerView.set('off')}
+                >
                   Switch to Standard
                 </Button>
               </Notice>

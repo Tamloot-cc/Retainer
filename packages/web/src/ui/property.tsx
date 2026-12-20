@@ -122,20 +122,15 @@ export function Property({
   );
 }
 
-/** Opening a workspace View control is not a decision to leave or save an editor. */
+/**
+ * Whether `target` is in a control that changes the workspace View or leads to
+ * it (navigation, search, the command palette). Using one is not a decision to
+ * leave or save an editor. Mark such controls with `data-view-level-control`.
+ */
 export function isViewControl(target: EventTarget | null) {
-  if (!(target instanceof Element)) return false;
-  if (
-    target.closest(
-      '[data-command-palette], button[aria-label^="Account: "], [role="menu"][aria-label="Account"], button[aria-label="Open navigation"], button[aria-label="Close navigation"], button[aria-label="Leave Developer view"], button[aria-label="Leave Agent view"]',
-    )
-  )
-    return true;
-  const button = target.closest('button');
-  if (button?.textContent?.trim() === 'Switch to Standard') return true;
-  if (!button?.closest('nav[aria-label="Main navigation"]')) return false;
-  return [...button.children].some(
-    (child) => child.tagName === 'SPAN' && child.textContent === 'Search',
+  return (
+    target instanceof Element &&
+    !!target.closest('[data-view-level-control], [data-command-palette]')
   );
 }
 

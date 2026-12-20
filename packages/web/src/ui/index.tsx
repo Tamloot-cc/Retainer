@@ -399,6 +399,7 @@ function ViewBadge() {
         <button
           type="button"
           aria-label={`Leave ${label}`}
+          data-view-level-control=""
           onClick={() => view.set('off')}
           className="flex size-5 items-center justify-center rounded-full hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
         >
@@ -477,6 +478,7 @@ export function Page({
               variant="ghost"
               size="icon"
               aria-label="Open navigation"
+              data-view-level-control=""
               className="-ml-1 size-11 shrink-0 md:hidden"
             >
               <Menu size={16} />
