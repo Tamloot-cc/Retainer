@@ -1,8 +1,9 @@
 # Agents: the agent at the centre of an automation
 
-**Status** · Proposed, 2026-12-20. A concept note from a design discussion
-with the product owner. Nothing here is built, and the open questions in §7
-are not answered. It would change [Jobs](jobs.md),
+**Status** · Work in progress, 2026-12-20. A concept note from a design
+discussion with the product owner. Nothing here is built or scheduled: the
+owner is in no hurry and wants a use case that needs it first (§8). The open
+questions in §9 are not answered. It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
 
@@ -124,7 +125,47 @@ Two earlier decisions are reversed:
 The cost: the cheap, exact code paths stop being the default, so runs lean
 more on the model. Script tools are the way to keep a step exact.
 
-## 7. Open questions
+## 7. Voice
+
+Any agent can be given voice as a channel, like email or WhatsApp. Turning
+it on adds a number, a greeting and voice settings to the agent.
+
+- **A call is live.** A run is a short wake-up, and a call happens in real
+  time. So a call runs in a live mode with a narrower set of tools: look up
+  the record, check free times, book, hand over to a person, end the call.
+  It is close to an agent inside the agent.
+- **The call reports back.** When it ends, what was said and agreed goes to
+  the assignment, and the main agent stays in charge of the journey.
+- **An agent can be voice only.** A receptionist is the same kind of agent
+  with only the voice channel on. Each caller can still get an assignment,
+  so a repeat caller finds last time's history.
+
+None of this is defined yet. The live mode and its tools need their own
+design (§9, question 3).
+
+## 8. How close this is to today, and when to build it
+
+It is close. Today's model already does much of this:
+
+- A plan can be "nothing but an agent call" ([jobs.md](jobs.md) §9.1).
+- The agent already decides its own next look. Its answer carries the
+  ending and the time and reason for the timer (jobs.md §7 and §9.1). "Ping
+  her again in four days" is not a gap.
+- The fenced agent already sends, books and writes itself.
+
+What today's model does not do well:
+
+- **Two plans, one person.** When Dana writes, the jobs of both plans wake
+  (jobs.md §12 lists it as a case that bends).
+- **One worker, several kinds of work.** Follow-up, reminders and reception
+  are separate plans joined loosely, each with its own approval.
+- **Several channels in one role.** A voice is a separate definition beside
+  the plan, not something the same agent does.
+
+So this is a reframe more than a rebuild. Build it when a real use case
+hits one of those three. Until then the spec stays a proposal.
+
+## 9. Open questions
 
 1. **Two agents, one person.** If two agents each hold an assignment for
    Dana, she may be contacted twice. Should one agent own a person's whole
@@ -133,8 +174,9 @@ more on the model. Script tools are the way to keep a step exact.
    connected over MCP ([Agent view](agent-view.md)) and a voice agent.
    Proposed: the chat one becomes "Assistant". Is the middle level an
    "assignment" or still a "job"?
-3. **Voice.** Is a voice a channel of an agent, and does that reverse the
-   2026-12-13 decision in full?
+3. **Voice.** How does the live mode work (§7): what tools it has, how the
+   call reports back to the assignment, and how a voice-only agent is set
+   up? Does this reverse the 2026-12-13 decision in full?
 4. **The builder.** How does a chat turn into a playbook, tools,
    permissions and triggers? What does the person approve, and when?
 5. **Script tools.** How is a tool that runs code defined, checked and
@@ -148,3 +190,5 @@ more on the model. Script tools are the way to keep a step exact.
 9. **Existing automations.** Retainer has no users, so today's plans,
    jobs and voices are rebuilt, not migrated. In what order, starting from
    the Clinic Demo follow-up?
+10. **The first use case.** Which real case shows that today's model bends
+    (§8) and is worth building this for?
