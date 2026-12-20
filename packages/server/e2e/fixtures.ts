@@ -24,7 +24,6 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { Extensions } from '../src/extensions/service.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
-import { VERSION } from '../src/version.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
 import { RecordingMaintenance } from '../src/worker/recordings.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
@@ -525,7 +524,7 @@ export const test = base.extend<
       ? tamlootManifest({
           packageDigest: 'a'.repeat(64),
           handlerDigest: 'b'.repeat(64),
-          serverRange: `=${VERSION}`,
+          runtimeContract: 1,
         })
       : undefined;
     const catalog = tamloot

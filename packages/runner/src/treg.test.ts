@@ -37,7 +37,7 @@ it('registers two closed, read-only workspace tools and snapshots exactly the su
   const manifest = tregManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '=1.0.0',
+    runtimeContract: 1,
   });
   expect(manifest.settings).toEqual({});
   expect(manifest.scopes).toEqual(['read']);

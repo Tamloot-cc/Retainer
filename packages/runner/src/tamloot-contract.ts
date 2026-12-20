@@ -238,7 +238,7 @@ export function tamlootManifest(build: {
   version?: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const empty = { type: 'object', additionalProperties: false };
   const { key, verifier, code, tokens } = TAMLOOT_SECRETS;
@@ -276,7 +276,7 @@ export function tamlootManifest(build: {
     description:
       'Share each connected member’s completed Tamloot meetings and tasks with this workspace.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

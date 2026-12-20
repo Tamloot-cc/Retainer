@@ -98,7 +98,7 @@ export function granolaManifest(build: {
   packageDigest: string;
   handlerDigest: string;
   verifierDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const empty = { type: 'object', additionalProperties: false };
   const fn = (
@@ -136,7 +136,7 @@ export function granolaManifest(build: {
     description:
       'Import shared summaries and transcripts, as text and as files, from an explicitly shared Granola API credential. Private notes and photos are excluded.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

@@ -716,7 +716,7 @@ describe('enrichment manifest', () => {
   const manifest = enrichmentManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.2.0',
+    runtimeContract: 1,
   });
   it('declares the company outputs, the domain lookup and a narrow mapped-write trigger', () => {
     expect(manifest.requestedActor).toBe('agent');

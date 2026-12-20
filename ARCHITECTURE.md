@@ -1313,8 +1313,10 @@ true`; disabling it pauses existing work as well as new activation.
 Unavailable execution never advances a cursor or consumes an attempt. Retention, cleanup
 deadlines and file cleanup are never filtered and still run. Workers drain peers after an
 unexpected item failure before reporting the failure. First-party
-compatibility is an explicit reviewed version set, with bridge releases required before
-server transitions; deployment preflight continues to refuse unsupported installed pins.
+manifests declare a supported runtime contract independently of the server version.
+Legacy releases retain their range or exact list and may run through a reviewed digest
+contract mapping or exact exception. Deployment preflight refuses unsupported installed
+pins, including cleanup references (docs/specs/independent-releases.md).
 
 Execution uses one operator-selected driver: `RETAINER_EXTENSION_DRIVER=launcher`
 (the default) keeps Compose's fresh runner containers and egress proxy; `lambda`

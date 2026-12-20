@@ -1432,21 +1432,20 @@ Operator status proves it checked every applied migration timestamp and hash
 against the packaged journal. Unknown newer migrations or changed historical SQL
 produce `incompatible_migrations`; migration refuses before DDL or definition
 upgrades. Deploy requires the explicit `historyChecked` capability and a packaged
-maintenance responder, so an older artifact lacking the check cannot bypass it. Candidate release inventory includes only manifests that support the packaged
-server version: inside the release's `serverRange`, or, for releases built
-before ranges, in its exact `serverVersions` list (kept as an exact set so those
-digests stay valid; a manifest gives exactly one). Retaining incompatible bytes
-cannot make a referenced installation safe to dispatch. A range is a bounded
-semver subset (release versions, `>=`, `>`, `<=`, `<`, `=`, alternatives with
-`||`, an upper bound in every alternative), like Twenty's `engines.twenty`.
-First-party builds use the checked-in reviewed range in
-`scripts/extension-release.mjs`, not an automatic wildcard or the current
-package version alone; a server version outside it refuses artifact generation.
-A server patch inside the range needs no new release. For a move to a new server
-line, first review/test a bridge extension release whose range covers both,
-publish/install it while the old server is running, and verify all referenced
-installations (including disabled and live cleanup) support the new server before
-rolling it out. Rebuild releases for the new server line and deploy their new manifests and executables together.
+maintenance responder, so an older artifact lacking the check cannot bypass it. Candidate release inventory uses the [extension runtime contract](independent-releases.md).
+New manifests declare the exact contract number, independently of server release
+versions. Retained manifests keep their bounded `serverRange` or exact
+`serverVersions` declaration and immutable digest. Exactly one declaration is
+required. The host's packaged `extensionRuntimeContracts` lists supported
+contracts; reviewed legacy digests in `extensionRetainedContracts` can run outside
+their original server versions if that contract is supported. Exact-version
+exceptions in `extensionServerCompatibility` remain valid for legacy artifacts.
+Neither exception makes a legacy artifact selectable outside its original range
+or overrides an unsupported declared contract. Dispatch and the deployment
+reader use the same admission rules. Verify every installed digest, including
+disabled installations, transitions and live cleanup, against the candidate
+and its immutable executables before activation. Preserve workspace approval and
+holds when upgrading the server.
 Packaged catalog and executable files may also pin expected SHA-256 hashes;
 missing or mismatched release configuration fails before runtime initialization.
 

@@ -9,7 +9,6 @@ import { loadConfig } from '../../src/config.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { extensionServices } from '../../src/extension-control/configuration.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { VERSION } from '../../src/version.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
@@ -154,7 +153,7 @@ describe('operator runtime configuration and dedicated key-mode control', () => 
     const manifest = enrichmentManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: `=${VERSION}`,
+      runtimeContract: 1,
     });
     const entries = [{ manifest, actorCeiling: 'agent' as const, runtimeEnabled: true }];
     const release = new ExtensionCatalog(entries).list()[0];
@@ -334,7 +333,7 @@ describe('operator runtime configuration and dedicated key-mode control', () => 
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
       verifierDigest: 'b'.repeat(64),
-      serverRange: `=${VERSION}`,
+      runtimeContract: 1,
     });
     const releases = [
       { manifest: hosted, actorCeiling: 'integration' as const, runtimeEnabled: true },

@@ -44,7 +44,6 @@ import {
   assignCustomerNumber,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
-import { VERSION } from '../../src/version.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { deliverMail } from '../../src/worker/mail.js';
 import {
@@ -1768,7 +1767,7 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   const manifest = googleCalendarManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
     version: '1.0.0',
   });
   const extensions = new ExtensionCatalog([
@@ -4127,7 +4126,7 @@ it('reuses another member’s consent for wording and code, and serializes compe
   const manifest = googleCalendarManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
     version: '1.0.0',
   });
   const extensions = new ExtensionCatalog([

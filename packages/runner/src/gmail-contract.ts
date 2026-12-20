@@ -24,7 +24,7 @@ export function gmailManifest(build: {
   version?: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const fn = (
     universalId: string,
@@ -102,7 +102,7 @@ export function gmailManifest(build: {
       'Capture Gmail correspondence with People in Retainer, and draft or send email from your own Gmail when you allow it.',
     version: build.version ?? '1.0.0',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

@@ -44,7 +44,7 @@ describe('Tamloot OAuth contract (connect spec 5.1)', () => {
   const manifest = tamlootManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.2.0',
+    runtimeContract: 1,
   });
   it('declares the OAuth settings, blocks and a disconnect hook', () => {
     expect(manifest.settings.apiKey).toMatchObject({ required: false, secret: true });

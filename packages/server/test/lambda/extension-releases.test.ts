@@ -40,7 +40,15 @@ it('reports only release hashes/counts and refuses to drop disabled or cleanup-c
     protocol: 1,
     compatible: false,
     activeLeases: 0,
-    references: [{ releaseDigest: digest, installations: 1 }],
+    references: [
+      {
+        releaseDigest: digest,
+        installations: 1,
+        registrationId: manifest.universalId,
+        version: manifest.version,
+        counts: { active: 1, disabled: 0, transition: 0, setupFailed: 0, cleanup: 0 },
+      },
+    ],
     missingReleaseDigests: [digest],
   });
   expect(JSON.stringify(required)).not.toContain(workspace.id);
@@ -54,9 +62,15 @@ it('reports only release hashes/counts and refuses to drop disabled or cleanup-c
       })
     ).status,
   ).toBe(200);
-  expect(await status()).toMatchObject({ compatible: false });
+  expect(await status()).toMatchObject({
+    compatible: false,
+    references: [{ counts: { disabled: 1 } }],
+  });
   await db.owner`update extension_installations set state='uninstalled',cleanup_deadline=clock_timestamp()+interval '1 hour' where id=${installed.body.id}`;
-  expect(await status()).toMatchObject({ compatible: false });
+  expect(await status()).toMatchObject({
+    compatible: false,
+    references: [{ counts: { cleanup: 1, disabled: 0 } }],
+  });
   await db.owner`update extension_installations set cleanup_deadline=clock_timestamp()-interval '1 second' where id=${installed.body.id}`;
   expect(await status()).toMatchObject({ compatible: true, references: [] });
   await expect(

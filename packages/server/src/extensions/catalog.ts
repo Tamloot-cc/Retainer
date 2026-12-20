@@ -4,13 +4,17 @@ import {
   defineExtension,
   type ExtensionManifest,
   runsHostedCode,
-  supportsServer,
 } from '@retainer/extension';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import { extensionAdmission } from '../extension-runtime/compatibility.js';
 import { stableJson } from '../stable-json.js';
-import { EXTENSION_SERVER_COMPATIBILITY, VERSION } from '../version.js';
+import {
+  EXTENSION_COMPATIBILITY,
+  EXTENSION_SERVER_COMPATIBILITY,
+  type ExtensionCompatibility,
+} from '../version.js';
 
 /** The removed Last Contact extension. Its installations were uninstalled by migration. */
 export const LAST_CONTACT_REGISTRATION_ID = 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606';
@@ -31,16 +35,18 @@ export class ExtensionCatalog {
   private readonly digests = new Map<string, ReviewedRelease & { digest: string }>();
   /** Releases that predate required descriptions: they run only where installed. */
   private readonly undescribed = new Set<string>();
-  private readonly compatible: ReadonlySet<string>;
+  private readonly compatibility: ExtensionCompatibility;
   constructor(
     releases: readonly ReviewedRelease[] = [],
     reviewedVersions: Readonly<Record<string, readonly string[]>> = EXTENSION_SERVER_COMPATIBILITY,
+    host: ExtensionCompatibility = EXTENSION_COMPATIBILITY,
   ) {
-    this.compatible = new Set(
-      Object.entries(reviewedVersions)
-        .filter(([, versions]) => versions.includes(VERSION))
-        .map(([digest]) => digest),
-    );
+    this.compatibility = {
+      ...structuredClone(host),
+      extensionServerCompatibility: Object.fromEntries(
+        Object.entries(reviewedVersions).map(([digest, versions]) => [digest, [...versions]]),
+      ),
+    };
     const actors = new Map<string, string>();
     const connections = new Map<string, string>();
     const locators = new Map<string, string>();
@@ -52,7 +58,8 @@ export class ExtensionCatalog {
     const newest = new Map<string, string>();
     for (const { manifest } of loaded) {
       // A release this server can't run is never offered, so it isn't the newest.
-      if (!supportsServer(manifest, VERSION)) continue;
+      if (extensionAdmission(manifest, hash(manifest), this.compatibility) !== 'selectable')
+        continue;
       const prior = newest.get(manifest.universalId);
       if (!prior || compareVersions(manifest.version, prior) > 0)
         newest.set(manifest.universalId, manifest.version);
@@ -125,16 +132,20 @@ export class ExtensionCatalog {
     });
   }
   private canRun(release: ReviewedRelease & { digest: string }) {
-    return this.compatible.has(release.digest) || supportsServer(release.manifest, VERSION);
+    return (
+      extensionAdmission(release.manifest, release.digest, this.compatibility) !== 'unsupported'
+    );
   }
   list() {
     return [...this.releases.values()]
-      .filter((r) => supportsServer(r.manifest, VERSION))
+      .filter((r) => extensionAdmission(r.manifest, r.digest, this.compatibility) === 'selectable')
       .map((r) => structuredClone(r));
   }
   isRetainedOnly(digest: string) {
     const release = this.digests.get(digest);
-    return !!release && this.compatible.has(digest) && !supportsServer(release.manifest, VERSION);
+    return (
+      !!release && extensionAdmission(release.manifest, digest, this.compatibility) === 'retained'
+    );
   }
   /** Includes verified retained releases for activation and runtime checks. */
   runnable() {

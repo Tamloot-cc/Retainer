@@ -60,7 +60,6 @@ import { createRecord, patchRecord, withWrite } from '../../src/records/service.
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
-import { VERSION } from '../../src/version.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -573,7 +572,7 @@ function gmailJobCatalog() {
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
@@ -930,7 +929,7 @@ async function parityToolJob(
       ? googleCalendarManifest({
           packageDigest: 'a'.repeat(64),
           handlerDigest: 'b'.repeat(64),
-          serverRange: `=${VERSION}`,
+          runtimeContract: 1,
           version: '1.0.0',
         })
       : extensionFixture({
@@ -1782,7 +1781,7 @@ it('approves and runs a checked treg job against a local provider', async () => 
   const manifest = tregManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
   });
   const catalog = new ExtensionCatalog([{ manifest, actorCeiling: 'agent', runtimeEnabled: true }]);
   const release = catalog.get(manifest.universalId, manifest.version);

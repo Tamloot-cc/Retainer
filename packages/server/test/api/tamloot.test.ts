@@ -8,7 +8,6 @@ import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/que
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { installReviewed } from '../helpers/extensions.js';
@@ -32,7 +31,7 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
   const manifest = tamlootManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: `=${VERSION}`,
+      runtimeContract: 1,
     }),
     catalog = new ExtensionCatalog([
       { manifest, actorCeiling: 'integration', runtimeEnabled: true },

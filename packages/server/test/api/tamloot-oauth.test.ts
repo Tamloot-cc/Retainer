@@ -10,7 +10,6 @@ import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { parseOAuthClients } from '../../src/extensions/oauth-clients.js';
 import { runCli } from '../../src/operator/commands.js';
-import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { installReviewed } from '../helpers/extensions.js';
@@ -40,7 +39,7 @@ async function setup() {
   const manifest = tamlootManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: `=${VERSION}`,
+      runtimeContract: 1,
     }),
     catalog = new ExtensionCatalog([
       { manifest, actorCeiling: 'integration', runtimeEnabled: true },

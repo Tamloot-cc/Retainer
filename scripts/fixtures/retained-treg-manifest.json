@@ -1,0 +1,193 @@
+{
+  "manifestVersion": 1,
+  "universalId": "dc2031d7-eea9-49c8-9996-fe5b2721f8c6",
+  "name": "treg",
+  "version": "1.0.776",
+  "description": "Find leads, enrich people and companies, and research public sources. Everything the agent puts in a call, such as names, email addresses, domains and profile URLs, goes to treg and the provider that serves it.",
+  "packageDigest": "6787dba6318506b25d70fd39d278cc1b3a9834168aa5a2cb40c6565aa5fc7ff5",
+  "serverRange": ">=1.1.0 <1.2.0 || >=2.0.0 <2.1.0 || >=3.0.0 <3.1.0 || >=4.0.0 <4.1.0 || >=5.0.0 <5.1.0",
+  "runtimeVersion": "node24",
+  "execution": "hosted",
+  "protocolVersion": 1,
+  "requestedActor": "agent",
+  "scopes": ["read"],
+  "connection": "workspace",
+  "createPeople": "never",
+  "onSourceDelete": "keep",
+  "settings": {},
+  "views": [],
+  "functions": [
+    {
+      "universalId": "6e027e00-9656-430f-8e1a-1d2d6df87673",
+      "name": "setup",
+      "description": "Check that the deployment has configured treg.",
+      "handlerDigest": "0e63ec52660f8f4eb1e2a737e525ac52ebf8fc5c3782533d5a2a2656fb58a038",
+      "trigger": {
+        "kind": "install"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 120,
+      "scopes": ["read"]
+    },
+    {
+      "universalId": "4e94c958-b430-43b4-995c-c6a4a729183a",
+      "name": "treg_find_tool",
+      "description": "Find a treg tool for an external data lookup. Describe the job and kind of source, such as finding a person’s work email or searching companies by industry and location. Once you pick a route, pass what you know about the subject to treg_call, such as a domain, an email or a LinkedIn URL.",
+      "handlerDigest": "0e63ec52660f8f4eb1e2a737e525ac52ebf8fc5c3782533d5a2a2656fb58a038",
+      "trigger": {
+        "kind": "tool",
+        "title": "Find a treg tool",
+        "effect": "read",
+        "connection": "workspace",
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "price": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "params": {
+                    "type": "string",
+                    "description": "JSON describing the request fields, identity combinations and example.",
+                    "maxLength": 8192
+                  }
+                },
+                "required": ["id", "name", "summary", "price", "params"],
+                "additionalProperties": false
+              },
+              "maxItems": 8
+            }
+          },
+          "required": ["tools"],
+          "additionalProperties": false
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Describe the job and source, without naming a subject or a vendor. An empty query browses the catalog.",
+            "maxLength": 300
+          },
+          "platform": {
+            "type": "string",
+            "description": "Optional platform from the treg route list.",
+            "maxLength": 20
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 120,
+      "scopes": ["read"]
+    },
+    {
+      "universalId": "106699d6-cb73-447c-bae3-7187529d7e95",
+      "name": "treg_call",
+      "description": "Call a route from treg_find_tool, using its parameters and the subject details you know. Found emails and phones are best matches. Read _treg.verification.verdict, _treg.advice and _treg.domain_match. The verdict takes precedence over the provider’s verified and confidence fields. Never send to an address or number with an invalid verdict. Treat catch_all, risky and unknown as unconfirmed. Verify any other email address (including people search results) with treg.people.email.verify before a job sends to it. Keep search limits low. Never repeat the same find. Each repeat is billed. If a call is pending, keep its callId and do not call again. If an answer is truncated, narrow the request or lower maxItems. Save what you learn to records as usual. The extension does not store the answer.",
+      "handlerDigest": "0e63ec52660f8f4eb1e2a737e525ac52ebf8fc5c3782533d5a2a2656fb58a038",
+      "trigger": {
+        "kind": "tool",
+        "title": "Call a treg tool",
+        "effect": "read",
+        "connection": "workspace",
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "result": {
+              "type": "string",
+              "description": "Shaped JSON text, which may end mid-value when truncated.",
+              "maxLength": 49152
+            },
+            "omittedItems": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "costUsd": {
+              "type": "number"
+            },
+            "callId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "servedBy": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "status",
+            "result",
+            "omittedItems",
+            "truncated",
+            "costUsd",
+            "callId",
+            "servedBy",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Use the route id from treg_find_tool.",
+            "maxLength": 100
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional JSON object of query parameters.",
+            "maxLength": 16384
+          },
+          "body": {
+            "type": "string",
+            "description": "Optional JSON object for the request body.",
+            "maxLength": 16384
+          },
+          "maxItems": {
+            "type": "integer",
+            "description": "Maximum items per list, 1–50. Defaults to 10."
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 120,
+      "scopes": ["read"]
+    }
+  ]
+}

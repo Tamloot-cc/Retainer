@@ -269,19 +269,24 @@ server version live, so no newer worker is expected to run it. Work paused by
 install job then fails setup (`setup_failed`, or `disabled` for an upgrade), which the
 admin can retry.
 
-First-party compatibility is reviewed in `scripts/extension-release.mjs` as a bounded
-server semver range (`REVIEWED_SERVER_RANGE`), like Twenty's
-`engines.twenty`. Artifact generation refuses a package version outside it, and the
-manifest contract refuses a range without an upper bound in every alternative, so a
-release never claims servers nobody reviewed. A server patch inside the range needs
-no new extension release: installed releases keep their digests and stay available.
-Before moving to a new server line, verify compatibility for each referenced
-release, including disabled installations and outstanding cleanup. You can
-publish a release tested on both server lines and upgrade the installations
-before deploying the server. Rebuild and deploy compatible bundles before retiring their old executable targets.
-Prerelease server builds match no release range or list.
-An incompatible adapter requires a migration or removal plan. Hosted preflight
-refuses a server rollout with unsupported pins.
+First-party manifests declare the supported extension runtime contract from
+`scripts/extension-release.mjs`. Artifact generation refuses a contract that is
+absent from the packaged server's `extensionRuntimeContracts`. A compatible
+server release keeps the installed manifest digest, executable and workspace
+approval, independently of server version. Legacy manifests retain their
+bounded range or exact version list. A reviewed digest in
+`extensionRetainedContracts` can run beyond its original range while the host
+supports the mapped contract, as can a matching exact server exception in
+`extensionServerCompatibility`. These retained-only releases can dispatch and
+run cleanup but cannot be selected for a new install or upgrade. A digest
+exception never overrides a declared contract.
+
+Verify the candidate and executable inventory against every reference,
+including disabled installations, transitions and outstanding cleanup. A
+contract break requires a tested migration or adapter and a support retirement
+plan. Hosted preflight refuses a rollout with unsupported pins. See
+[Independent releases](specs/independent-releases.md) for the admission table
+and retirement policy.
 
 Migration `0095_record_change_schema_operation` (schema-level changes) adds
 two CHECK constraints to `record_changes` and validates them over existing

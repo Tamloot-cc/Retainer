@@ -473,7 +473,7 @@ export function enrichmentManifest(build: {
   version?: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const changeInput = {
     type: 'object',
@@ -494,7 +494,7 @@ export function enrichmentManifest(build: {
     description:
       'Fill in empty company and people details from Exa. Companies are looked up by website and name; people by their LinkedIn profile, or by name and the rest of their record. A model picks the right search result and suggests where each detail goes. Each workspace chooses the fields; values a person or agent set are never replaced.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     execution: 'hosted',
     protocolVersion: 1,
