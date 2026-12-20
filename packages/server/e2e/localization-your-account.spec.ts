@@ -1,4 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
+import { runCli } from '../src/operator/commands.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -518,5 +519,49 @@ test('read failures, permissions and a lost rename result recover with the real 
   const response = await page.request.get(`${a.url}/account`);
   expect(await response.json()).toMatchObject({
     organizations: [{ workspaces: [{ id: workspace.id, role: 'editor' }] }],
+  });
+});
+
+test.describe('staff account', () => {
+  test.use({ platformAdmin: true, hostedOnboarding: true, withMicrosoft: false });
+  test('localizes the staff link without granting workspace memberships', async ({
+    page,
+    context,
+    accounts: a,
+  }, info) => {
+    await enableHebrewPreview(context);
+    await a.signIn(context, person);
+    const [user] = await a.owner<
+      { id: string }[]
+    >`select id from users where email=${person.email}`;
+    if (!user) throw new Error('Missing staff user');
+    expect(
+      await runCli(['platform-admin', 'grant', '--user-id', user.id, '--json'], {
+        sql: a.owner,
+        out: () => {},
+        err: (line) => {
+          throw new Error(line);
+        },
+      }),
+    ).toBe(0);
+    await page.goto(`${a.url}/app/account`);
+    await chooseAccountLanguage(page, 'en');
+    await expect(
+      page.getByRole('link', { name: 'Manage workspaces', exact: true }),
+    ).toHaveAttribute('href', '/app/staff/workspaces');
+    await expect(page.getByText("You're not in any workspace yet.")).toBeVisible();
+    await chooseAccountLanguage(page, 'he');
+    await expect(
+      page.getByRole('link', { name: 'ניהול סביבות עבודה', exact: true }),
+    ).toHaveAttribute('href', '/app/staff/workspaces');
+    await expect(page.getByText('אין לך עדיין גישה לשום סביבת עבודה.')).toBeVisible();
+    await expect(page.getByText('אין אפליקציות מחוברות')).toBeVisible();
+    await evidence(page, info, 'staff-account-he');
+    expect(
+      await a.owner`select user_id from organization_members where user_id=${user.id}`,
+    ).toHaveLength(0);
+    expect(
+      await a.owner`select user_id from workspace_members where user_id=${user.id}`,
+    ).toHaveLength(0);
   });
 });

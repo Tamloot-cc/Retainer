@@ -78,7 +78,7 @@ settings retain their table, with logical sticky edges.
 | Owner | Remaining product copy or API gap |
 | --- | --- |
 | Shell | Organization/workspace settings outside the shared Connected Apps component, member and invitation management, keys, WhatsApp, memory, time zone, simple sidebar, platform directory, OAuth consent, CLI approval, command palette, developer controls, root route-state strings and Briefing. OAuth consent still consumes the legacy English scope map and can reuse `localizedAppScope` during its migration. |
-| Shell / account API | `POST /account/passkeys/change-options` and `/account/passkeys/:id/remove` can return `forbidden` for an expired or mismatched proof, no enrolled passkey, or verification failure. The stable status supports checking current access and starting again after a reload. A distinct code for a proof expiry or verification failure would allow tailored instructions. No recovery depends on English parsing. Better Auth and browser-native device prompts are owned by their platforms. |
+| Shell / account API | `POST /account/passkeys/change-options` and `/account/passkeys/:id/remove` can return `forbidden` for an expired or mismatched proof, no enrolled passkey, or verification failure. The stable status supports checking current access and starting again after a reload. Stable reasons such as `passkey_proof_expired`, `passkey_proof_mismatch` and `passkey_verification_failed` would allow tailored instructions. No recovery depends on English parsing. Better Auth and browser-native device prompts are owned by their platforms. |
 | Shared | Unmigrated callers of Dialog and Notice still have English Close and Dismiss, account/navigation menus, mobile drawer, breadcrumbs and maintenance. The shared owner must migrate these defaults at release. |
 | Records, views, workflows, conversations | Remaining groups and dependencies from the foundation and shell-entry handoffs. Legacy Automations retains its own language behavior while the preview gate is off. |
 
@@ -88,9 +88,7 @@ are expected to stay in their own language.
 
 ## Verification
 
-The local account worktree ran the four new real-Postgres browser scenarios
-and the broader 51-test regression set covering account, CLI, OAuth, recording,
-workspace permission, shell entry, onboarding and legacy Automations routes.
-The final PR records the results for the exact revision under review, along
-with extraction determinism, catalog checks, coverage lint, web unit tests,
-repo typecheck, lint and the production build.
+- Two consecutive extractions after rebase and simplification left every PO file unchanged. Catalog sync, missing, strict compilation, duplicate-ID and additive AST coverage checks passed (15 tooling tests).
+- Web unit tests passed (831 tests in 104 files), as did repo typecheck, lint and the production build.
+- All 52 targeted browser tests passed using isolated PostgreSQL on port 55473. Five cases cover Your account, including the staff link, and the remaining cases cover account, CLI, OAuth, recording, workspace permission, shell entry, onboarding and legacy Automations regressions.
+- Local Claude review found a canceled-device recovery issue, focus gaps, ambiguous CLI window names and missing connection API assertions. All were addressed. Claude `/simplify` then consolidated error rendering, focus and short-date formatting; the checks above ran after those changes.
