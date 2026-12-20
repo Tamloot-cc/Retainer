@@ -93,6 +93,19 @@ describe('the View control', () => {
 });
 
 describe('the sidebar', () => {
+  it('keeps Automations in English in Simple while localizing other levels', () => {
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('he-IL');
+    try {
+      shell(false, { viewLevel: 'simple' });
+      expect(screen.getByRole('link', { name: 'Automations' })).toBeTruthy();
+      cleanup();
+      shell(false, { viewLevel: 'developer' });
+      expect(screen.getByRole('link', { name: 'אוטומציות' })).toBeTruthy();
+    } finally {
+      language.mockRestore();
+    }
+  });
+
   it('keeps the Record button label visible while showing the recording state', () => {
     shell(false, {
       recorder: { mark: 'busy', open: false, onOpenChange: vi.fn(), panel: null },

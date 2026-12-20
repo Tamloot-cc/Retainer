@@ -640,7 +640,7 @@ function Sidebar({
         <NavLink
           to="/automations"
           icon={workflowAnimation}
-          label={automationCopy().title}
+          label={automationCopy(simple).title}
           collapsed={collapsed}
           onNavigate={onNavigate}
         />
