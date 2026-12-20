@@ -347,7 +347,7 @@ export function WorkspaceSetup({
                 name="name"
                 defaultValue={name}
                 dir="auto"
-                className={preview ? 'pointer-coarse:min-h-11' : undefined}
+                touch={preview}
                 maxLength={200}
                 required
               />

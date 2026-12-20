@@ -100,11 +100,14 @@ export function Button({
   );
 }
 /** A text-like field. Checkboxes, radios and switches are `Checkbox`, `Radio` and `Switch`. */
-export function Input(props: ComponentProps<'input'>) {
+export function Input({ touch = false, ...props }: ComponentProps<'input'> & { touch?: boolean }) {
   return (
     <input
       {...props}
-      className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring disabled:opacity-50"
+      className={cn(
+        'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring disabled:opacity-50',
+        touch && 'pointer-coarse:min-h-11',
+      )}
     />
   );
 }

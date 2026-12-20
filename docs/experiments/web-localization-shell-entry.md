@@ -20,8 +20,8 @@ The preview flag stays off by default.
 
 The English and Hebrew catalogs are in `src/locales/shell`. The two sign-in
 frame defaults live in the shared catalog with the shared component in
-`ui/sign-in-frame.tsx`. The small shared BadgedButton change exposes its
-existing Button touch sizing. Both shared changes are included here because
+`ui/sign-in-frame.tsx`. The small shared BadgedButton and Input changes expose opt-in touch sizing
+for the entry controls. Both shared changes are included here because
 sign-in needs them; subsequent shared work can build on these files.
 
 ## Reproduce with synthetic data
@@ -98,6 +98,6 @@ quota details, and provider error codes. No new API contract is required.
   `accounts.spec.ts`, `microsoft.spec.ts`, `hosted-onboarding.spec.ts`,
   `sessions.spec.ts`, `route-loading.spec.ts`, `maintenance.spec.ts`,
   `platform-admin.spec.ts` and `automations-list.spec.ts`.
-  The combined run passed 44 tests. This includes the unmodified legacy
+  The combined run passed 48 tests. This includes the unmodified legacy
   Automations simple and advanced screens and the signed-in public call
   browser-language check. The PR records the final head's check results.

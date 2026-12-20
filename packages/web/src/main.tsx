@@ -49,7 +49,7 @@ import {
   useAccount,
 } from './accounts/context.js';
 import { type EntryFailure, entryFailure, entryMessages } from './accounts/entry-errors.js';
-import { capital, withoutSignInError } from './accounts/format.js';
+import { withoutSignInError } from './accounts/format.js';
 import { simpleSidebarQuery } from './accounts/simple-sidebar.js';
 import {
   type Account,
@@ -390,9 +390,7 @@ function Layout() {
               name: session.actor.name || session.actor.id,
               detail: accountState?.staff
                 ? t`Platform admin`
-                : preview
-                  ? i18n._(actorRoleMessages[accountState?.workspace.role ?? session.actor.type])
-                  : capital(accountState?.workspace.role ?? session.actor.type),
+                : i18n._(actorRoleMessages[accountState?.workspace.role ?? session.actor.type]),
             }}
             {...(accountState
               ? {

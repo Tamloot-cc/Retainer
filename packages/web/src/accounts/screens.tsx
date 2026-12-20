@@ -172,6 +172,10 @@ export function AccountFrame({
   const { i18n } = useLingui();
   const { preview } = useUiLanguage();
   const [signOutError, setSignOutError] = useState<EntryFailure | null>(null);
+  const signOut = () =>
+    void signOutOfAccount(signOutTo).catch((error: Error) =>
+      setSignOutError({ error, message: entryMessages.signOut }),
+    );
   return (
     <main className="min-h-dvh bg-muted/30">
       <header className="flex h-12 items-center gap-2 border-b border-border bg-background px-4">
@@ -208,11 +212,7 @@ export function AccountFrame({
               <button
                 type="button"
                 className="text-start pointer-coarse:min-h-11"
-                onClick={() =>
-                  void signOutOfAccount(signOutTo).catch((e: Error) =>
-                    setSignOutError({ error: e, message: entryMessages.signOut }),
-                  )
-                }
+                onClick={signOut}
               >
                 <Trans>Sign out</Trans>
               </button>
@@ -229,11 +229,7 @@ export function AccountFrame({
             <button
               type="button"
               className="shrink-0 hover:text-foreground pointer-coarse:min-h-11"
-              onClick={() =>
-                void signOutOfAccount(signOutTo).catch((e: Error) =>
-                  setSignOutError({ error: e, message: entryMessages.signOut }),
-                )
-              }
+              onClick={signOut}
             >
               <Trans>Sign out</Trans>
             </button>
@@ -325,7 +321,7 @@ export function FirstRun({ account }: { account: Account }) {
                 autoFocus={!account.invitations.length}
                 placeholder={t`Acme sales`}
                 dir="auto"
-                className={preview ? 'pointer-coarse:min-h-11' : undefined}
+                touch={preview}
                 disabled={busy}
               />
             </Label>
@@ -406,6 +402,7 @@ export function InvitationRow({
 export function InvitePage({ token, account }: { token: string; account: Account }) {
   const { t, i18n } = useLingui();
   const { preview: languagePreview } = useUiLanguage();
+  const displayValue = (text: string) => (languagePreview ? isolate(text) : text);
   const [preview, setPreview] = useState<InvitationPreview | null>(null),
     [error, setError] = useState<EntryFailure | null>(null);
   useEffect(() => {
@@ -433,10 +430,10 @@ export function InvitePage({ token, account }: { token: string; account: Account
     );
   return (
     <AccountFrame
-      title={t`Join ${languagePreview ? isolate(preview.organization.name) : preview.organization.name}`}
+      title={t`Join ${displayValue(preview.organization.name)}`}
       description={
         preview.invitedBy
-          ? t`${languagePreview ? isolate(preview.invitedBy) : preview.invitedBy} invited ${languagePreview ? isolate(preview.email) : preview.email}.`
+          ? t`${displayValue(preview.invitedBy)} invited ${displayValue(preview.email)}.`
           : undefined
       }
       account={account}

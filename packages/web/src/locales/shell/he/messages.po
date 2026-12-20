@@ -15,8 +15,8 @@ msgstr ", חובה"
 msgid ", unique"
 msgstr ", ייחודי"
 
-#. placeholder {0}: languagePreview ? isolate(preview.invitedBy) : preview.invitedBy
-#. placeholder {1}: languagePreview ? isolate(preview.email) : preview.email
+#. placeholder {0}: displayValue(preview.invitedBy)
+#. placeholder {1}: displayValue(preview.email)
 #: src/accounts/screens.tsx
 msgid "{0} invited {1}."
 msgstr "ההזמנה לכתובת {1} נשלחה על ידי {0}."
@@ -283,7 +283,7 @@ msgstr "סביבת העבודה אינה קיימת או שאין לך הרשא�
 msgid "Jobs are unavailable"
 msgstr "המשימות אינן זמינות"
 
-#. placeholder {0}: languagePreview ? isolate(preview.organization.name) : preview.organization.name
+#. placeholder {0}: displayValue(preview.organization.name)
 #: src/accounts/screens.tsx
 msgid "Join {0}"
 msgstr "הצטרפות ל־{0}"

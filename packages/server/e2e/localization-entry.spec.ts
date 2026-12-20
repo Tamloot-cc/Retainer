@@ -154,6 +154,7 @@ for (const width of [1440, 320]) {
               { exact: true },
             ),
           ).toBeVisible();
+          await evidence(page, info, `expired-invitation-${locale}-${width}`, width);
           if (hebrew) {
             await page.goto(link);
             const request = page.waitForRequest(
@@ -207,7 +208,7 @@ test('preview off ignores a Hebrew browser and keeps the legacy sign-in', async 
 test('the root boot failure has localized recovery and the same page can be reloaded', async ({
   browser,
   accounts: a,
-}) => {
+}, info) => {
   for (const locale of ['en', 'he'] as const) {
     const context = await browser.newContext({ locale: locale === 'he' ? 'he-IL' : 'en-US' });
     try {
@@ -230,6 +231,7 @@ test('the root boot failure has localized recovery and the same page can be relo
             { exact: true },
           ),
       ).toBeVisible();
+      await evidence(page, info, `boot-error-${locale}-1440`, 1440);
       await page.unroute(`${a.url}/account`);
       await page.reload();
       await expect(

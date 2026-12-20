@@ -28,6 +28,7 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
       setBusy(false);
     }
   }
+  const unknownKey = error instanceof RetainerApiError && error.status === 401;
   return (
     <SignInFrame>
       <form method="post" onSubmit={(e) => void submit(e)}>
@@ -36,10 +37,8 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
             <Trans>Personal API key</Trans>
             <Input
               dir="ltr"
-              className={preview ? 'pointer-coarse:min-h-11' : undefined}
-              aria-invalid={
-                error instanceof RetainerApiError && error.status === 401 ? true : undefined
-              }
+              touch={preview}
+              aria-invalid={unknownKey ? true : undefined}
               aria-describedby={error ? 'key-error' : undefined}
               id="key"
               name="key"
@@ -55,7 +54,7 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
               <Notice error>
                 {!preview
                   ? error.message
-                  : error instanceof RetainerApiError && error.status === 401
+                  : unknownKey
                     ? t`This API key is unknown or revoked. Enter a valid personal API key.`
                     : t`Could not sign in. Check your connection and enter your key again.`}
               </Notice>

@@ -15,8 +15,8 @@ msgstr ", required"
 msgid ", unique"
 msgstr ", unique"
 
-#. placeholder {0}: languagePreview ? isolate(preview.invitedBy) : preview.invitedBy
-#. placeholder {1}: languagePreview ? isolate(preview.email) : preview.email
+#. placeholder {0}: displayValue(preview.invitedBy)
+#. placeholder {1}: displayValue(preview.email)
 #: src/accounts/screens.tsx
 msgid "{0} invited {1}."
 msgstr "{0} invited {1}."
@@ -283,7 +283,7 @@ msgstr "It doesn't exist, or you don't have a role in it. Ask one of its admins 
 msgid "Jobs are unavailable"
 msgstr "Jobs are unavailable"
 
-#. placeholder {0}: languagePreview ? isolate(preview.organization.name) : preview.organization.name
+#. placeholder {0}: displayValue(preview.organization.name)
 #: src/accounts/screens.tsx
 msgid "Join {0}"
 msgstr "Join {0}"
