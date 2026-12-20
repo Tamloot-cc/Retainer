@@ -4,17 +4,17 @@ import { useEffect, useRef, useState } from 'react';
 import { account as accountApi, type Connection } from '../api/account.js';
 import { readWithStaleData } from '../api/read-errors.js';
 import { useUiLanguage } from '../locales/context.js';
-import { isolate, useUiFormat } from '../locales/format.js';
+import { isolate } from '../locales/format.js';
 import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
 import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import {
   type AccountFailure,
-  AccountFailureDetails,
-  accountFailureMessage,
+  AccountFailureNotice,
   accountFailures,
+  focusOpener,
 } from './account-errors.js';
-import { localizedAppScope, shortDate } from './format.js';
+import { localizedAppScope, useShortDate } from './format.js';
 
 function ConnectionName({ connection: c }: { connection: Connection }) {
   const { preview } = useUiLanguage();
@@ -71,7 +71,7 @@ export function ConnectedApps({
 }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const format = useUiFormat();
+  const shortDate = useShortDate();
   const client = useQueryClient();
   const opener = useRef<HTMLButtonElement>(null);
   const region = useRef<HTMLDivElement>(null);
@@ -98,14 +98,17 @@ export function ConnectedApps({
     onSettled: () => setEnding(null),
   });
   const blocked = disconnect.isPending || (preview && (error !== null || list.isError));
+  const loadFailure = (error: Error) => (
+    <LocalizedQueryError
+      error={error}
+      title={t`Couldn’t load connected accounts`}
+      retry={() => void list.refetch()}
+      retrying={list.isFetching}
+    />
+  );
   if (!list.data)
     return failedToLoad(list) ? (
-      <LocalizedQueryError
-        error={list.error}
-        title={t`Couldn’t load connected accounts`}
-        retry={() => void list.refetch()}
-        retrying={list.isFetching}
-      />
+      loadFailure(list.error)
     ) : (
       <Notice>
         <Trans>Loading connected apps…</Trans>
@@ -113,16 +116,13 @@ export function ConnectedApps({
     );
   const workspaceName = (c: Connection) =>
     c.workspace ? <bdi dir="auto">{c.workspace.name}</bdi> : t`All workspaces you can open`;
-  const connectedDate = (c: Connection) =>
-    preview
-      ? format.date(new Date(c.connectedAt), { year: 'numeric', month: 'short', day: 'numeric' })
-      : shortDate(c.connectedAt);
-  const appName = (c: Connection) =>
-    preview && c.cliMachineName !== undefined
+  const connectedDate = (c: Connection) => shortDate(c.connectedAt);
+  const appName = (c: Connection) => {
+    if (!preview) return c.app.name;
+    return c.cliMachineName !== undefined
       ? t`Retainer CLI on ${isolate(c.cliMachineName)}`
-      : preview
-        ? isolate(c.app.name)
-        : c.app.name;
+      : isolate(c.app.name);
+  };
   const disconnectLabel = (c: Connection) => {
     const name = appName(c);
     if (!c.workspace) return t`Disconnect ${name}`;
@@ -148,9 +148,10 @@ export function ConnectedApps({
   return (
     <div ref={region} tabIndex={-1} className="outline-none">
       {error ? (
-        <Notice error onDismiss={preview ? undefined : () => setError(null)}>
-          <p>{accountFailureMessage(i18n, preview, error)}</p>
-          <AccountFailureDetails failure={error} />
+        <AccountFailureNotice
+          failure={error}
+          onDismiss={preview ? undefined : () => setError(null)}
+        >
           {preview ? (
             <Button
               touch
@@ -165,16 +166,9 @@ export function ConnectedApps({
               <Trans>Reload list</Trans>
             </Button>
           ) : null}
-        </Notice>
+        </AccountFailureNotice>
       ) : null}
-      {preview && list.isError ? (
-        <LocalizedQueryError
-          error={list.error}
-          title={t`Couldn’t load connected accounts`}
-          retry={() => void list.refetch()}
-          retrying={list.isFetching}
-        />
-      ) : null}
+      {preview && list.isError ? loadFailure(list.error) : null}
       {list.data.length === 0 ? (
         workspaceId ? (
           <p className="text-sm text-muted-foreground">
@@ -256,10 +250,7 @@ export function ConnectedApps({
         onCloseAutoFocus={(event) => {
           if (preview) {
             event.preventDefault();
-            (opener.current?.isConnected && !opener.current.disabled
-              ? opener.current
-              : region.current
-            )?.focus();
+            focusOpener(opener.current, region.current);
           }
         }}
         title={t`Disconnect ${ending ? appName(ending) : ''}?`}

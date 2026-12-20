@@ -14,18 +14,26 @@ import {
   WORKSPACE_ROLES,
   type WorkspaceRole,
 } from '@retainer/shared';
+import { useUiLanguage } from '../locales/context.js';
+import { useUiFormat } from '../locales/format.js';
 
 /** Plain words for roles, keys and dates on the accounts screens (accounts spec 5.1). */
 
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+const SHORT_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
+
 export const shortDate = (value: string | Date) =>
-  new Date(value).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  new Date(value).toLocaleDateString(undefined, SHORT_DATE);
+
+/** `shortDate`, in the interface language's words when the preview is on. */
+export function useShortDate() {
+  const { preview } = useUiLanguage();
+  const format = useUiFormat();
+  return (value: string | Date) =>
+    preview ? format.date(new Date(value), SHORT_DATE) : shortDate(value);
+}
 
 const description = (role: WorkspaceRole | OrganizationRole, kind: 'workspace' | 'organization') =>
   kind === 'workspace'

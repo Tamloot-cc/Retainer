@@ -31,9 +31,10 @@ import { SAVE_SHORTCUT, submitOnShortcut } from '../ui/keyboard.js';
 import { commonMessages } from '../ui/messages.js';
 import {
   type AccountFailure,
-  AccountFailureDetails,
-  accountFailureMessage,
+  AccountFailureNotice,
   accountFailures,
+  focusOpener,
+  focusWasOn,
   passkeyFailure,
 } from './account-errors.js';
 import { ConnectedApps } from './connections.js';
@@ -43,7 +44,7 @@ import {
   localizedWorkspaceRole,
   providerNames,
   roleWords,
-  shortDate,
+  useShortDate,
 } from './format.js';
 import { AccountLanguage } from './language.js';
 import { AccountFrame } from './screens.js';
@@ -171,12 +172,9 @@ function ReloadAccountFailure({
   failure: AccountFailure;
   reloadRef?: Ref<HTMLButtonElement>;
 }) {
-  const { i18n } = useLingui();
   const { preview } = useUiLanguage();
   return (
-    <Notice error>
-      <p>{accountFailureMessage(i18n, preview, failure)}</p>
-      <AccountFailureDetails failure={failure} />
+    <AccountFailureNotice failure={failure}>
       {preview && !failure.retryable ? (
         <Button
           ref={reloadRef}
@@ -188,7 +186,7 @@ function ReloadAccountFailure({
           <Trans>Reload page</Trans>
         </Button>
       ) : null}
-    </Notice>
+    </AccountFailureNotice>
   );
 }
 
@@ -228,8 +226,7 @@ function Elevations({
     setError(null);
     try {
       await accountApi.endCliElevation(id);
-      endFocus.current =
-        preview && (document.activeElement === trigger || document.activeElement === document.body);
+      endFocus.current = preview && focusWasOn(trigger);
       setElevations((rows) => rows.filter((row) => row.id !== id));
     } catch (failure) {
       setError({ error: failure, message: accountFailures.end });
@@ -287,7 +284,7 @@ function Elevations({
 function Passkeys({ providers }: { providers: Account['providers'] }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const format = useUiFormat();
+  const shortDate = useShortDate();
   const opener = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
@@ -400,8 +397,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       const assertion = await startAuthentication({ optionsJSON: proof.options });
       writeStarted = true;
       await accountApi.removePasskey(passkey.id, { id: proof.id, assertion });
-      removeFocus.current =
-        preview && (document.activeElement === trigger || document.activeElement === document.body);
+      removeFocus.current = preview && focusWasOn(trigger);
       await load();
     } catch (failure) {
       setError(passkeyFailure(failure, 'remove', writeStarted));
@@ -468,13 +464,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
           <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
             {passkeys.map((passkey) => {
               const name = passkey.name || t`Passkey`;
-              const date = preview
-                ? format.date(new Date(passkey.createdAt), {
-                    year: 'numeric',
-                    month: 'short',
-                    day: 'numeric',
-                  })
-                : shortDate(passkey.createdAt);
+              const date = shortDate(passkey.createdAt);
               const label = isolate(name);
               return (
                 <li
@@ -520,15 +510,13 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
           </ul>
         )}
         {loadError ? (
-          <Notice error>
-            <p>{accountFailureMessage(i18n, preview, loadError)}</p>
-            <AccountFailureDetails failure={loadError} />
+          <AccountFailureNotice failure={loadError}>
             {preview ? (
               <Button touch size="small" disabled={loading} onClick={() => void load()}>
                 {i18n._(commonMessages.tryAgain)}
               </Button>
             ) : null}
-          </Notice>
+          </AccountFailureNotice>
         ) : null}
         {error && !renaming ? <ReloadAccountFailure failure={error} reloadRef={reload} /> : null}
         {stale ? (
@@ -564,10 +552,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
         onCloseAutoFocus={(event) => {
           if (preview) {
             event.preventDefault();
-            (opener.current?.isConnected && !opener.current.disabled
-              ? opener.current
-              : (reload.current ?? addButton.current)
-            )?.focus();
+            focusOpener(opener.current, reload.current ?? addButton.current);
           }
         }}
         title={t`Rename passkey`}
@@ -689,7 +674,7 @@ function SignOutEverywhere() {
         onCloseAutoFocus={(event) => {
           if (preview) {
             event.preventDefault();
-            (trigger.current?.disabled ? reload.current : trigger.current)?.focus();
+            focusOpener(trigger.current, reload.current);
           }
         }}
         title={t`Sign out everywhere?`}

@@ -1,7 +1,9 @@
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
-import { Trans } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+import type { ReactNode } from 'react';
 import { useUiLanguage } from '../locales/context.js';
+import { Notice } from '../ui/index.js';
 
 export const accountFailures = {
   loadPasskeys: msg`Your passkeys could not be loaded.`,
@@ -125,4 +127,35 @@ export function AccountFailureDetails({ failure }: { failure: AccountFailure }) 
       <code dir="ltr">{detail}</code>
     </details>
   );
+}
+
+/** An account failure with its details; the caller passes any recovery action. */
+export function AccountFailureNotice({
+  failure,
+  onDismiss,
+  children,
+}: {
+  failure: AccountFailure;
+  onDismiss?: () => void;
+  children?: ReactNode;
+}) {
+  const { i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  return (
+    <Notice error onDismiss={onDismiss}>
+      <p>{accountFailureMessage(i18n, preview, failure)}</p>
+      <AccountFailureDetails failure={failure} />
+      {children}
+    </Notice>
+  );
+}
+
+/** After a dialog closes, focus its opener while it can still take focus, else the fallback. */
+export function focusOpener(opener: HTMLButtonElement | null, fallback: HTMLElement | null) {
+  (opener?.isConnected && !opener.disabled ? opener : fallback)?.focus();
+}
+
+/** Whether focus was still on a removed row's trigger, so the page should move it. */
+export function focusWasOn(trigger: HTMLElement) {
+  return document.activeElement === trigger || document.activeElement === document.body;
 }
