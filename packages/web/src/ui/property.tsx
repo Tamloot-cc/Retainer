@@ -10,7 +10,7 @@ import {
   useRef,
 } from 'react';
 import { cn, focusFirst, isPlainClick, PANEL } from './core.js';
-import { composing, matchesModifier, submitOnShortcut } from './keyboard.js';
+import { composing, matchesModifier, submitOnShortcut, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { PanelBody } from './popover.js';
 import { DescriptionTooltip, InfoHint } from './tooltip.js';
@@ -55,6 +55,7 @@ export function Property({
   actions,
   onEdit,
   editor,
+  hidden = false,
   children,
 }: {
   label: string;
@@ -66,6 +67,7 @@ export function Property({
   actions?: ReactNode;
   onEdit?: () => void;
   editor?: ReactNode;
+  hidden?: boolean;
   children?: ReactNode;
 }) {
   function click(e: ReactMouseEvent) {
@@ -74,7 +76,8 @@ export function Property({
   return (
     <div
       className={cn(
-        'group/property grid items-start gap-x-3 rounded-md px-2 py-1',
+        'group/property items-start gap-x-3 rounded-md px-2 py-1',
+        hidden ? 'hidden' : 'grid',
         editor
           ? 'grid-cols-1 gap-y-1.5 py-2'
           : 'grid-cols-1 @sm/properties:grid-cols-[minmax(5rem,7rem)_minmax(0,1fr)] @lg/properties:grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] @[46rem]/record:pointer-fine:grid-cols-[30%_minmax(0,1fr)] @[46rem]/record:pointer-fine:gap-x-1',
@@ -119,6 +122,23 @@ export function Property({
   );
 }
 
+/** Opening a workspace View control is not a decision to leave or save an editor. */
+export function isViewControl(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  if (
+    target.closest(
+      '[data-view-level-control], [data-command-palette], button[aria-label^="Account: "], [role="menu"][aria-label="Account"], button[aria-label="Open navigation"], button[aria-label="Close navigation"], button[aria-label="Leave Developer view"], button[aria-label="Leave Agent view"]',
+    )
+  )
+    return true;
+  const button = target.closest('button');
+  if (button?.textContent?.trim() === 'Switch to Standard') return true;
+  if (!button?.closest('nav[aria-label="Main navigation"]')) return false;
+  return [...button.children].some(
+    (child) => child.tagName === 'SPAN' && child.textContent === 'Search',
+  );
+}
+
 export type EditorHandlers = { outside: () => void; cancel: () => void };
 /**
  * Given by a layer an editor opens in (a grid cell's popover): the editor
@@ -159,6 +179,7 @@ export function PropertyEditor({
   children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const onViewShortcut = useEditorViewShortcut();
   const outside = onOutside ?? onCancel;
   const host = useContext(EditorHostContext);
   // Keep the host's handlers current; drop them when the editor goes.
@@ -193,12 +214,20 @@ export function PropertyEditor({
         if (composing(event) || busy || event.repeat) event.preventDefault();
         else onCancel();
       }}
-      onPointerDownOutside={host ? undefined : outside}
+      onPointerDownOutside={
+        host
+          ? undefined
+          : (event) => {
+              if (isViewControl(event.detail.originalEvent.target)) event.preventDefault();
+              else outside();
+            }
+      }
     >
       <form
         data-shortcut-layer=""
         ref={form}
         aria-busy={busy || undefined}
+        onKeyDownCapture={onViewShortcut}
         onKeyDown={onKeyDown}
         onSubmit={(e) => {
           e.preventDefault();

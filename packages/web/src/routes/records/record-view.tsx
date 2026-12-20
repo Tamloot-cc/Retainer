@@ -41,7 +41,7 @@ import { DISMISS_SHORTCUT, SAVE_OR_SUBMIT_SHORTCUT, SUBMIT_SHORTCUT } from '../.
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
-import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
+import { DeveloperFacts, useAgentDescription, useApiName, useSimple } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
@@ -121,7 +121,8 @@ export function RecordSheet({
   onClose: () => void;
   readOnly?: boolean;
 }) {
-  const { schema } = useWorkspace();
+  const simple = useSimple();
+  const { schema, session } = useWorkspace();
   const record = useRecord(id);
   // The tab belongs to one record; opening another row starts it fresh.
   const [memory, setMemory] = useState<{ id: string } & MemoryState>({ id });
@@ -138,7 +139,7 @@ export function RecordSheet({
     <Sheet
       onClose={onClose}
       getReturnFocus={(opener) => recordSheetReturnFocus(id, opener)}
-      eyebrow={classLabel(object)}
+      eyebrow={simple ? object?.labelSingular : classLabel(object)}
       title={r ? recordTitle(r) : 'Record'}
       avatar={
         r ? (
@@ -155,15 +156,21 @@ export function RecordSheet({
         r && summary.length ? (
           <RecordSummary record={r} items={summary} />
         ) : r?.upcoming?.[0] ? (
-          `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+          <>
+            Next: <bdi>{r.upcoming[0].title}</bdi>, <bdi>{calendarDate(r.upcoming[0])}</bdi>
+          </>
         ) : r ? (
           `Updated ${new Date(r.updatedAt).toLocaleString()}`
         ) : undefined
       }
       description={
-        readOnly || r?.calendar?.managed
-          ? 'Calendar entry details'
-          : 'Record details. Click a value to edit it.'
+        simple
+          ? readOnly || r?.calendar?.managed || !canMutate(session)
+            ? 'Record details'
+            : 'Select a value to edit it.'
+          : readOnly || r?.calendar?.managed
+            ? 'Calendar entry details'
+            : 'Record details. Click a value to edit it.'
       }
       actions={
         <>
@@ -225,6 +232,8 @@ export function RecordView({
     apiName = useApiName(),
     agentDescription = useAgentDescription();
   useRememberCommand('record', r.id);
+  const simple = useSimple();
+  const [allDetails, setAllDetails] = useState(false);
   const [history, setHistory] = useState<FieldView | null>(null);
   const rid = r.id;
   const object = objectByName(schema, r.object),
@@ -249,6 +258,11 @@ export function RecordView({
   );
   const incoming = polymorphicLinksTo(schema.objects, r.object);
   const entity = !r.event && !r.calendar;
+  const collapseDetails = simple && entity && !allDetails;
+  const emptyField = (field: FieldView) =>
+    field.name !== object?.labelField &&
+    fields[field.type].isEmpty(r.fields[field.name]) &&
+    !r.provenance?.[field.name]?.pendingAssertionIds?.length;
   const timeline = useRef<HTMLDivElement>(null);
   return (
     <>
@@ -290,7 +304,7 @@ export function RecordView({
             ) : null}
             {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
             {!calendarSummary ? (
-              <Section title="Fields">
+              <Section title={simple && entity ? 'Details' : 'Fields'}>
                 <PropertyList>
                   {own.map((f) => (
                     <FieldProperty
@@ -300,13 +314,25 @@ export function RecordView({
                       apiName={apiName(f.name)}
                       editable={canWrite && isWritable(f)}
                       onHistory={() => setHistory(f)}
+                      hidden={collapseDetails && emptyField(f)}
                     />
                   ))}
                 </PropertyList>
+                {simple && entity && own.some(emptyField) && (
+                  <Button
+                    touch
+                    variant="ghost"
+                    className="self-start"
+                    aria-expanded={allDetails}
+                    onClick={() => setAllDetails(!allDetails)}
+                  >
+                    {allDetails ? 'Hide empty details' : 'Show all details'}
+                  </Button>
+                )}
               </Section>
             ) : null}
             {inverse.length || incoming.length ? (
-              <Section title="Relations">
+              <Section title={simple && entity ? 'Linked records' : 'Relations'}>
                 <PropertyList>
                   {inverse.map((f) => {
                     const Display = fields[f.type].Display;
@@ -433,16 +459,20 @@ export function FieldProperty({
   apiName,
   editable,
   onHistory,
+  hidden = false,
 }: {
   record: PresentedRecord;
   field: FieldView;
   apiName?: string;
   editable: boolean;
   onHistory: () => void;
+  hidden?: boolean;
 }) {
   const { session } = useWorkspace();
+  const simple = useSimple();
   const descriptionLine = useAgentDescription()(field.description);
   const [editing, setEditing] = useState(false);
+  const [keepShown, setKeepShown] = useState(false);
   const [markdownOverride, setMarkdownOverride] = useState<boolean>();
   const value = record.fields[field.name];
   const canRenderMarkdown = field.type === 'text' && typeof value === 'string' && value !== '';
@@ -453,11 +483,15 @@ export function FieldProperty({
   function done(outside = false) {
     // Commit the close first, so the Edit button exists to take focus back;
     // after a click elsewhere, focus stays where the click put it.
-    flushSync(() => setEditing(false));
+    flushSync(() => {
+      setKeepShown(!outside);
+      setEditing(false);
+    });
     if (!outside) editButton.current?.focus();
   }
   return (
     <Property
+      hidden={hidden && !editing && !keepShown}
       label={field.label}
       description={field.description}
       apiName={apiName}
@@ -491,19 +525,22 @@ export function FieldProperty({
               tooltipSide="right"
               tooltipSideOffset={32}
               onClick={() => setEditing(true)}
+              onBlur={() => setKeepShown(false)}
             >
               <Pencil size={13} />
             </Button>
           ) : null}
-          <Button
-            variant="ghost"
-            size="iconSmall"
-            aria-label={`History of ${field.label}`}
-            title="History"
-            onClick={onHistory}
-          >
-            <History size={13} />
-          </Button>
+          {!simple && (
+            <Button
+              variant="ghost"
+              size="iconSmall"
+              aria-label={`History of ${field.label}`}
+              title="History"
+              onClick={onHistory}
+            >
+              <History size={13} />
+            </Button>
+          )}
         </>
       }
     >

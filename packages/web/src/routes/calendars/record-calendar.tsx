@@ -16,6 +16,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { useSimple } from '../developer.js';
+import { CandidateRecord } from '../records/record-actions.js';
 import { QueryError, recordTitle, useRecordLabel } from '../state.js';
 import { MeetingRow } from './meeting-row.js';
 
@@ -123,6 +124,7 @@ export function CalendarEntryDetails({
   entry: PresentedRecord;
   showSummary: boolean;
 }) {
+  const simple = useSimple();
   if (!entry.calendar) return null;
   const { participants, about } = entry.calendar;
   const sourceLink = primaryCopyValue('links', entry.fields.sourceLink);
@@ -185,7 +187,11 @@ export function CalendarEntryDetails({
             {[...participants.matched, ...participants.unmatched].map((person) => (
               <li key={person.id} className="flex flex-wrap items-center gap-2">
                 {'recordId' in person ? (
-                  <RecordLink id={person.recordId}>{person.handle ?? 'Participant'}</RecordLink>
+                  simple ? (
+                    <CandidateRecord id={person.recordId} />
+                  ) : (
+                    <RecordLink id={person.recordId}>{person.handle ?? 'Participant'}</RecordLink>
+                  )
                 ) : (
                   <span>{person.handle}</span>
                 )}

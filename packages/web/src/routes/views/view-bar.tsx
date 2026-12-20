@@ -31,7 +31,7 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { cn } from '../../ui/core.js';
@@ -64,6 +64,7 @@ import {
   Textarea,
 } from '../../ui/index.js';
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
+import { DeveloperContext, useSimple } from '../developer.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
 import type { MobilePanel } from './view-tools.js';
@@ -178,6 +179,8 @@ export function ViewSwitcher({
   onEditAgent?: () => void;
   onDelete: () => void;
 }) {
+  const simple = useSimple();
+  const { set: setLevel } = useContext(DeveloperContext);
   const strip = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -196,7 +199,7 @@ export function ViewSwitcher({
   const focusSelected = useRef(false);
   function choose(id: string) {
     if (id === selected) return;
-    focusSelected.current = true;
+    focusSelected.current = !simple;
     onSelect(id);
   }
   const available: {
@@ -252,7 +255,7 @@ export function ViewSwitcher({
     if (node.firstElementChild) observer.observe(node.firstElementChild);
     if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [selected, views, compact, phone, order]);
+  }, [selected, views, compact, phone, order, simple]);
   const choices = (
     <MenuChoices value={selected} onChange={choose}>
       {tabs.map((tab) => (
@@ -272,6 +275,47 @@ export function ViewSwitcher({
       ))}
     </MenuChoices>
   );
+  if (simple) {
+    const currentTab = tabs.find((tab) => tab.id === selected);
+    const name = currentTab?.name ?? allLabel(object);
+    return (
+      <div className="flex min-w-0 flex-1 items-center px-2 py-1">
+        <Menu
+          label="Saved views"
+          trigger={
+            <Button
+              variant="outline"
+              size="small"
+              touch
+              aria-label={`View: ${name}`}
+              className="min-w-0 max-w-full gap-2"
+            >
+              <bdi className="truncate">{name}</bdi>
+              <ChevronDown size={14} className="shrink-0" aria-hidden />
+            </Button>
+          }
+        >
+          {choices}
+          {writable && <MenuSeparator />}
+          {onEditAgent && (
+            <MenuAction onSelect={onEditAgent}>
+              <MessageSquarePlus size={14} /> Edit with the agent
+            </MenuAction>
+          )}
+          {writable &&
+            (newWithAgent ? (
+              <MenuLink>
+                <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
+                  <MessageSquarePlus size={14} /> Ask Chat to create a view
+                </Link>
+              </MenuLink>
+            ) : (
+              <MenuAction onSelect={() => setLevel('off')}>Create a view in Standard</MenuAction>
+            ))}
+        </Menu>
+      </div>
+    );
+  }
   return (
     <div className="relative flex min-w-0 flex-1 items-center self-end">
       <div
@@ -522,6 +566,8 @@ export function MissingLayoutField({
   writable: boolean;
   onChoose: (field: string) => void;
 }) {
+  const simple = useSimple();
+  const { set: setLevel } = useContext(DeveloperContext);
   const layout = LAYOUT_FIELDS[kind];
   return (
     <Inset>
@@ -529,7 +575,17 @@ export function MissingLayoutField({
         {view[layout.setting] === null ? layout.removed : ''}
         {layout.prompt}
       </Notice>
-      {writable ? <FieldChoice object={object} kind={kind} value="" onChange={onChoose} /> : null}
+      {writable ? (
+        simple ? (
+          <Button touch onClick={() => setLevel('off')}>
+            Fix view in Standard
+          </Button>
+        ) : (
+          <FieldChoice object={object} kind={kind} value="" onChange={onChoose} />
+        )
+      ) : simple ? (
+        <Notice>Ask a workspace editor to update this view.</Notice>
+      ) : null}
     </Inset>
   );
 }

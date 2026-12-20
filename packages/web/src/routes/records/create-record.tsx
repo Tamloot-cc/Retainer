@@ -20,7 +20,7 @@ import {
   Row,
 } from '../../ui/index.js';
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
-import { useAgentDescription, useApiName } from '../developer.js';
+import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import { CreateProperty, hasPropertyPicker } from './create-property.js';
 import {
   creatableFields,
@@ -49,6 +49,8 @@ export function CreateRecordDialog({
     client = useQueryClient(),
     apiName = useApiName(),
     agentDescription = useAgentDescription();
+  const simple = useSimple();
+  const [moreDetails, setMoreDetails] = useState(false);
   const list = useMemo(() => creatableFields(object), [object]);
   const [draft, setDraft] = useState(() => initialDraft(list)),
     [openProperty, setOpenProperty] = useState<string | null>(null),
@@ -68,14 +70,25 @@ export function CreateRecordDialog({
   const remaining = list.filter((field) => field !== label && field !== description);
   const required = remaining.filter((field) => !field.isNullable);
   const properties = remaining.filter((field) => field.isNullable);
+  const important = (field: (typeof list)[number]) =>
+    object.summaryFields?.includes(field.name) ||
+    !fields[field.type].isEmpty(draft[field.name]) ||
+    !!errors[field.name] ||
+    openProperty === field.name ||
+    !field.isNullable;
+  const hiddenOptional = simple && !moreDetails;
+  const hasMore = [...properties, ...(description ? [description] : [])].some(
+    (field) => !important(field),
+  );
   const firstInvalidField = useRef<HTMLDivElement>(null);
   const focusError = useRef(false);
   const dismissed = useRef(false);
   const firstInvalidName = list.find((field) => errors[field.name])?.name;
   const openEditor = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (openProperty) focusFirst(openEditor.current);
-  }, [openProperty]);
+    if (openProperty && !simple && !openEditor.current?.contains(document.activeElement))
+      focusFirst(openEditor.current);
+  }, [openProperty, simple]);
   useEffect(() => {
     if (focusError.current && Object.keys(errors).length > 0) focusFirst(firstInvalidField.current);
     focusError.current = false;
@@ -165,7 +178,7 @@ export function CreateRecordDialog({
       icon={<ObjectIcon name={object.nameSingular} objectClass={object.class} size={18} />}
       closeDisabled={busy}
       onEscapeKeyDown={(event) => {
-        if (!openProperty) return;
+        if (simple || !openProperty) return;
         event.preventDefault();
         setOpenProperty(null);
         const id = `${formId}-${openProperty}`;
@@ -189,11 +202,13 @@ export function CreateRecordDialog({
                 />
               ) : null}
               {description ? (
-                <DraftField
-                  {...inputProps(description)}
-                  writing="description"
-                  ref={description.name === firstInvalidName ? firstInvalidField : undefined}
-                />
+                <div hidden={hiddenOptional && !important(description)}>
+                  <DraftField
+                    {...inputProps(description)}
+                    writing="description"
+                    ref={description.name === firstInvalidName ? firstInvalidField : undefined}
+                  />
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -208,37 +223,61 @@ export function CreateRecordDialog({
               ))}
             </div>
           ) : null}
-          {properties.length > 0 ? (
+          {properties.length > 0 || (simple && hasMore) ? (
             <div className="pb-4 sm:pb-5">
+              {simple && hasMore && (
+                <Button
+                  className="mb-3"
+                  variant="ghost"
+                  touch
+                  aria-expanded={moreDetails}
+                  onClick={() => setMoreDetails(!moreDetails)}
+                >
+                  {moreDetails ? 'Fewer details' : 'More details'}
+                </Button>
+              )}
               <div className="flex flex-wrap gap-2">
                 {properties.map((field) => (
-                  <CreateProperty
+                  <div
                     key={field.name}
-                    {...inputProps(field)}
-                    editorId={`${formId}-${field.name}`}
-                    expanded={openProperty === field.name}
-                    onToggle={() =>
-                      setOpenProperty((open) => (open === field.name ? null : field.name))
+                    hidden={
+                      simple && (!hasPropertyPicker(field) || (hiddenOptional && !important(field)))
                     }
-                    ref={
-                      hasPropertyPicker(field) && field.name === firstInvalidName
-                        ? firstInvalidField
-                        : undefined
-                    }
-                  />
+                  >
+                    <CreateProperty
+                      {...inputProps(field)}
+                      editorId={`${formId}-${field.name}`}
+                      expanded={openProperty === field.name}
+                      onToggle={() =>
+                        setOpenProperty((open) => (open === field.name ? null : field.name))
+                      }
+                      ref={
+                        hasPropertyPicker(field) && field.name === firstInvalidName
+                          ? firstInvalidField
+                          : undefined
+                      }
+                    />
+                  </div>
                 ))}
               </div>
               {properties
                 .filter((field) => !hasPropertyPicker(field))
                 .map((field) => {
-                  const expanded = openProperty === field.name;
+                  const expanded = simple
+                    ? !hiddenOptional || important(field)
+                    : openProperty === field.name;
                   return (
                     <div
                       key={field.name}
                       id={`${formId}-${field.name}`}
                       hidden={!expanded}
-                      ref={expanded ? openEditor : undefined}
-                      className="mt-3 rounded-xl border border-border bg-muted/25 p-3"
+                      ref={openProperty === field.name ? openEditor : undefined}
+                      onFocusCapture={() => {
+                        if (simple) setOpenProperty(field.name);
+                      }}
+                      className={
+                        simple ? 'mt-3' : 'mt-3 rounded-xl border border-border bg-muted/25 p-3'
+                      }
                     >
                       <DraftField
                         {...inputProps(field)}

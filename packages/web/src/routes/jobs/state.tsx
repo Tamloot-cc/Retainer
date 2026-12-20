@@ -12,6 +12,7 @@ import {
 import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
+import { useSimple } from '../developer.js';
 import { stateReasonText } from './plain.js';
 
 const states = {
@@ -47,7 +48,7 @@ export function JobStateBadge({
   startStatus,
   missedStartAcknowledgedAt,
 }: Pick<JobView, 'state' | 'startStatus' | 'missedStartAcknowledgedAt'>) {
-  const copy = automationCopy();
+  const copy = automationCopy(useSimple());
   if (startStatus === 'missed_start')
     return (
       <Badge tone={missedStartAcknowledgedAt ? 'neutral' : 'pending'}>
@@ -61,11 +62,12 @@ export function JobStateBadge({
 
 /** A plan's status, with a self-pause called out. */
 export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'pausedReason'> }) {
+  const simple = useSimple();
   // Why it paused is said beside it, where it can be acted on.
   if (plan.status === 'paused') return <Badge tone="pending">Paused</Badge>;
   if (plan.status === 'draft') return <Badge>Draft</Badge>;
-  if (plan.status === 'archived') return <Badge>Archived</Badge>;
-  return <Badge tone="success">Active</Badge>;
+  if (plan.status === 'archived') return <Badge>{simple ? 'Off' : 'Archived'}</Badge>;
+  return <Badge tone="success">{simple ? 'On' : 'Active'}</Badge>;
 }
 
 const liveOrder = ['stuck', 'needs_you', 'running', 'waiting'] as const;

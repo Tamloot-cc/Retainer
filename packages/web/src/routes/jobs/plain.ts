@@ -213,11 +213,12 @@ export function startText(
   objects: JobObjects,
   mode = 'start',
   keyMode?: 'occurrence' | 'record',
+  simple = false,
 ): { title: string; text: string } {
   if (source.kind === 'inbound_call')
     return {
-      title: automationCopy().afterCallTitle,
-      text: automationCopy().afterAnsweredCall,
+      title: automationCopy(simple).afterCallTitle,
+      text: automationCopy(simple).afterAnsweredCall,
     };
   if (source.kind === 'schedule') {
     const title = scheduleTitle(source.cron);

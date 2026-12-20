@@ -286,3 +286,8 @@ export function orderedTabs<T extends { id: string }>(tabs: T[], order: unknown)
   }
   return [...result, ...remaining.values()];
 }
+
+/** Object search requires every word to match. Keep the temporary constraint out of the view definition. */
+export function combineListSearch(saved: string, temporary: string): string | undefined {
+  return [saved.trim(), temporary.trim()].filter(Boolean).join(' ') || undefined;
+}

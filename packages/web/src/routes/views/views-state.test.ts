@@ -5,6 +5,7 @@ import {
   applyChange,
   boardGroups,
   changesToSave,
+  combineListSearch,
   dayOf,
   effectiveSearch,
   filterParam,
@@ -253,4 +254,14 @@ it('reconciles personal tab order with added, hidden and removed views', () => {
     tabs[2],
   ]);
   expect(orderedTabs(tabs, {})).toEqual(tabs);
+});
+
+describe('Simple list search', () => {
+  it('adds a separate term and restores the original constraint when cleared', () => {
+    expect(combineListSearch('implant', ' Shiri ')).toBe('implant Shiri');
+    expect(combineListSearch(' implant ', '')).toBe('implant');
+    expect(combineListSearch('', ' Shiri ')).toBe('Shiri');
+    expect(combineListSearch('', ' ')).toBeUndefined();
+    expect(combineListSearch('a'.repeat(200), 'b'.repeat(200))?.length).toBe(401);
+  });
 });

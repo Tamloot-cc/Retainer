@@ -5,9 +5,10 @@ import { Button } from '../../ui/index.js';
 
 import { automationCopy } from '../automations/copy.js';
 import type { AutomationsSearch } from '../automations/search.js';
+import { useSimple } from '../developer.js';
 
 export function NewAutomation({ origin }: { origin: AutomationsSearch }) {
-  const copy = automationCopy();
+  const copy = automationCopy(useSimple());
   return (
     <Button variant="primary" asChild touch>
       <Link

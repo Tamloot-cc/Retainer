@@ -64,6 +64,37 @@ describe('PropertyEditor', () => {
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe(3);
   });
+  it('keeps the draft when a workspace View control is opened', async () => {
+    const onCancel = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Account: Dana">
+          Account
+        </button>
+        <nav aria-label="Main navigation">
+          <button type="button">
+            <span>Search</span>
+          </button>
+        </nav>
+        <button type="button" aria-label="Leave Developer view">
+          Standard
+        </button>
+        <button type="button">Switch to Standard</button>
+        <button type="button">Elsewhere</button>
+        <Editor onCancel={onCancel} />
+      </>,
+    );
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Job title' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Job title' }), 'Draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Account: Dana' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave Developer view' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to Standard' }));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Job title' })).toHaveProperty('value', 'Draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
   it('saves on Enter, cancels on Escape, and plain buttons do not submit', async () => {
     const onSave = vi.fn(),
       onCancel = vi.fn(),

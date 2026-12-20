@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, EntryTime, Notice } from '../../ui/index.js';
+import { Button, Dialog, EntryTime, Notice } from '../../ui/index.js';
+import { useSimple } from '../developer.js';
 import { changeLabels } from './change.js';
 import { automationCopy, automationLanguage } from './copy.js';
 import { AutomationSetup } from './setup.js';
@@ -14,12 +15,14 @@ import { AutomationSetup } from './setup.js';
  * open their decision.
  */
 export function useAutomationChanges(target: AutomationRef, resourceRevision?: string | null) {
+  const simple = useSimple();
   const { session, accounts, staff } = useWorkspace();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [applied, setApplied] = useState<{ requestId: string; option: AutomationControlOption }>();
   const request = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   const [cursor, setCursor] = useState<string>();
+  const [confirmation, setConfirmation] = useState<AutomationControlOption>();
   const query = useQuery({
     queryKey: [session.workspace.id, 'automations', 'manage', target, cursor, resourceRevision],
     queryFn: ({ signal }) => api.getAutomation(target, { signal, historyCursor: cursor }),
@@ -55,27 +58,48 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     enabled: !!accounts && !staff && canMutate(session),
     details: query.data,
     controls: query.data?.controls ?? [],
-    run: prepare.mutate,
+    run: (option: AutomationControlOption) => {
+      if (simple && (option.action === 'pause' || option.action === 'resume')) {
+        setConfirmation(option);
+      } else prepare.mutate(option);
+    },
     pending: prepare.isPending,
     /** The change just applied here, if any. */
     applied: applied?.option,
     failure: error ? <Notice error>{error.message}</Notice> : null,
+    confirmation: confirmation && (
+      <AutomationEffectDialog
+        label={changeLabel(confirmation, true)}
+        description={automationEffect(confirmation.action === 'pause', confirmation.component.kind)}
+        onClose={() => setConfirmation(undefined)}
+        onConfirm={() => {
+          setConfirmation(undefined);
+          prepare.mutate(confirmation);
+        }}
+      />
+    ),
     feedback: (
       <>
         {applied ? <AutomationSetup key={applied.requestId} requestId={applied.requestId} /> : null}
         {error ? <Notice error>{error.message}</Notice> : null}
       </>
     ),
-    history: <ChangeHistory history={query.data?.history} cursor={cursor} onCursor={setCursor} />,
+    history: simple ? null : (
+      <ChangeHistory history={query.data?.history} cursor={cursor} onCursor={setCursor} />
+    ),
   };
 }
 
 /** A change's button label, with "answering" and "follow-up" named where a page has both. */
-export function changeLabel({ action, component }: AutomationControlOption) {
-  const copy = automationCopy();
+export function changeLabel({ action, component }: AutomationControlOption, simple = false) {
+  const copy = automationCopy(simple);
+  if (simple && component.kind === 'follow_up') {
+    if (action === 'pause') return copy.pauseFollowUp;
+    if (action === 'resume') return copy.resumeFollowUp;
+  }
   if (component.kind === 'voice_agent' && action === 'pause') return copy.pauseAnswering;
   if (component.kind === 'voice_agent' && action === 'resume') return copy.resumeAnswering;
-  return changeLabels[action][automationLanguage() === 'he' ? 1 : 0];
+  return changeLabels[action][automationLanguage(simple) === 'he' ? 1 : 0];
 }
 
 /** The changes as buttons, for a page whose header has no menu for them. */
@@ -86,9 +110,11 @@ export function AutomationManagement({
   target: AutomationRef;
   actions?: AutomationControlOption['action'][];
 }) {
+  const simple = useSimple();
   const changes = useAutomationChanges(target);
   const direct = changes.controls.filter(
     ({ action, component }) =>
+      (!simple || action !== 'delete') &&
       (!actions || actions.includes(action)) &&
       component.kind !== 'follow_up' &&
       component.kind !== 'rule',
@@ -96,10 +122,11 @@ export function AutomationManagement({
   return (
     <section className="flex flex-col gap-3 empty:hidden">
       {changes.feedback}
+      {changes.confirmation}
       {direct.length > 0 && (
         <fieldset className="flex flex-wrap gap-2">
           <legend className="sr-only">
-            {automationLanguage() === 'he' ? 'פעולות אוטומציה' : 'Automation actions'}
+            {automationLanguage(simple) === 'he' ? 'פעולות אוטומציה' : 'Automation actions'}
           </legend>
           {direct.map((option) => (
             <Button
@@ -109,7 +136,7 @@ export function AutomationManagement({
               disabled={changes.pending}
               onClick={() => changes.run(option)}
             >
-              {changeLabel(option)}
+              {changeLabel(option, simple)}
             </Button>
           ))}
         </fieldset>
@@ -167,5 +194,52 @@ function ChangeHistory({
         </Button>
       )}
     </details>
+  );
+}
+
+/** Explain the independent effect of toggling a component before requesting the change. */
+export function automationEffect(pause: boolean, component: string) {
+  if (component === 'voice_agent')
+    return pause
+      ? 'The agent will stop answering new calls and messages. Follow-up for calls already taken continues.'
+      : 'The agent will answer new calls and messages again. After-call automations keep their current state.';
+  if (component === 'follow_up')
+    return pause
+      ? 'This follow-up pauses. The phone agent continues answering calls.'
+      : 'This follow-up resumes. The phone agent’s answering state stays the same.';
+  return pause
+    ? 'This automation pauses. Work it has already done stays recorded.'
+    : 'This automation resumes. You may be asked to review its access or held work.';
+}
+
+export function AutomationEffectDialog({
+  label,
+  description,
+  onClose,
+  onConfirm,
+}: {
+  label: string;
+  description: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      title={`${label}?`}
+      description={description}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <div className="flex justify-end gap-2">
+        <Button touch autoFocus onClick={onClose}>
+          Cancel
+        </Button>
+        <Button touch variant="primary" onClick={onConfirm}>
+          {label}
+        </Button>
+      </div>
+    </Dialog>
   );
 }

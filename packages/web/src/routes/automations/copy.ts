@@ -369,13 +369,14 @@ const hebrew: typeof english = {
   yesterday: 'אתמול',
 };
 
-export function automationLanguage() {
+export function automationLanguage(simple = false) {
+  if (simple) return 'en';
   return document.documentElement.lang.toLowerCase().startsWith('he') ||
     navigator.language.toLowerCase().startsWith('he')
     ? 'he'
     : 'en';
 }
 
-export function automationCopy() {
-  return automationLanguage() === 'he' ? hebrew : english;
+export function automationCopy(simple = false) {
+  return automationLanguage(simple) === 'he' ? hebrew : english;
 }

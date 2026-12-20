@@ -20,6 +20,7 @@ import { automationCopy } from '../automations/copy.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
+import { useSimple } from '../developer.js';
 import { byCursor, QueryError } from '../state.js';
 import { buttonLinkClass, linkClass, Strip } from './decision.js';
 import { Fact, VersionGroups } from './how.js';
@@ -67,7 +68,8 @@ export function PlanOverview({
   /** A failed refresh, said over the last plan read so it isn't taken as current. */
   readError?: ReactNode;
 }) {
-  const { session, accounts } = useWorkspace();
+  const simple = useSimple();
+  const { session, accounts, staff } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
   const { objects, tools } = useJobWords();
@@ -123,6 +125,7 @@ export function PlanOverview({
     focus,
     onDryRun: canPreview ? () => setDryRun(true) : undefined,
     onPastVersions: previous ? () => toVersion(previous.id) : undefined,
+    allowedControls: staff ? undefined : (detail.data?.controls ?? []),
   });
   const canAskAgent =
     shared && plan.canEdit && plan.status !== 'archived' && session.agentAvailable;
@@ -195,7 +198,20 @@ export function PlanOverview({
           )}
           {undo.error && <Notice error>{undo.error.message}</Notice>}
           {!recent && active.note && <p className="text-sm text-muted-foreground">{active.note}</p>}
+          {simple && active.description && (
+            <p dir="auto" className="wrap-anywhere">
+              {active.description}
+            </p>
+          )}
           {readError}
+          {simple && detail.error && !notAllowed(detail.error) && (
+            <QueryError
+              error={detail.error}
+              title="Couldn’t load available actions"
+              retry={() => void detail.refetch()}
+              retrying={detail.isFetching}
+            />
+          )}
           {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
           {feedback}
           {plan.operatorPauses?.map((pause) => (
@@ -204,7 +220,9 @@ export function PlanOverview({
             </Notice>
           ))}
           {plan.status === 'paused' && plan.heldInboundCalls ? (
-            <Notice announce={false}>{automationCopy().heldCalls(plan.heldInboundCalls)}</Notice>
+            <Notice announce={false}>
+              {automationCopy(simple).heldCalls(plan.heldInboundCalls)}
+            </Notice>
           ) : null}
           {plan.status === 'paused' && plan.pausedReason === 'failures' ? (
             <Strip
@@ -287,10 +305,10 @@ export function PlanOverview({
                 items={[
                   {
                     value: 'people',
-                    label: focus.title,
+                    label: simple ? 'Activity' : focus.title,
                     ...(stats.data ? { count: live } : {}),
                   },
-                  { value: 'how', label: 'How it works' },
+                  ...(!simple || tab === 'how' ? [{ value: 'how', label: 'How it works' }] : []),
                 ]}
               />
               {tab === 'people' ? (
@@ -559,6 +577,7 @@ function PlanHow({
   previous: JobPlanVersion | undefined;
   now: Date;
 }) {
+  const simple = useSimple();
   const { session } = useWorkspace();
   const { disable, reviewId } = useDisableTrigger(plan.id);
   const grant = version.grantCeiling;
@@ -599,6 +618,7 @@ function PlanHow({
                     objects,
                     trigger.mode,
                     trigger.keyMode,
+                    simple,
                   );
                   return (
                     <li key={trigger.id} className="flex flex-col gap-0.5">
@@ -620,7 +640,7 @@ function PlanHow({
                             className={`shrink-0 self-start whitespace-nowrap max-sm:min-h-11 ${linkClass}`}
                           >
                             {trigger.source.kind === 'inbound_call'
-                              ? automationCopy().disableFollowUp
+                              ? automationCopy(simple).disableFollowUp
                               : 'Turn off'}
                           </button>
                         ) : null}

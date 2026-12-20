@@ -21,6 +21,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
 import { changeLabel, useAutomationChanges } from '../automations/manage.js';
+import { useSimple } from '../developer.js';
 import { WhatsAppDelivery } from '../events/whatsapp-delivery.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
@@ -86,6 +87,7 @@ export function JobPage() {
 }
 
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
+  const simple = useSimple();
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -115,7 +117,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
 
   const now = new Date();
   const live = isLive(job);
-  const timing = jobTimingCopy();
+  const timing = jobTimingCopy(simple);
   const missed = job.startStatus === 'missed_start';
   const notStarted = !!job.startAt && job.runsStarted === 0;
   const canReschedule =
@@ -124,9 +126,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
     (missed || job.stateReason === 'person_stopped') &&
     session.agentAvailable;
   const canAcknowledge = job.canManageSchedule && missed && !job.missedStartAcknowledgedAt;
-  const canReuse = job.canMakeReusable && session.agentAvailable;
+  const canReuse = !simple && job.canMakeReusable && session.agentAvailable;
   const canStop = job.canControl && live;
-  const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
+  const removals = simple
+    ? []
+    : changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
   const title = job.focus ? (job.focus.label ?? 'Untitled record') : job.name;
   const { automationPlanId, voiceId, focus } = job;
   const stopLabel = notStarted ? timing.cancel : 'Stop this job';
@@ -200,7 +204,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                   Open {focus.label ?? 'record'}
                 </MenuAction>
               ) : null}
-              {automationPlanId ? (
+              {!simple && automationPlanId ? (
                 <MenuAction
                   onSelect={() =>
                     void navigate({
@@ -250,7 +254,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                   disabled={changes.pending}
                   onSelect={() => changes.run(option)}
                 >
-                  {changeLabel(option)}
+                  {changeLabel(option, simple)}
                 </MenuAction>
               ))}
             </Menu>
@@ -367,10 +371,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
         </p>
       ) : null}
       <JobStory job={job} queryKey={queryKey} refresh={refresh} now={now} />
-      {!automationPlanId ? <OneOffHow job={job} /> : null}
+      {!simple && !automationPlanId ? <OneOffHow job={job} /> : null}
+      {changes.confirmation}
       {changes.history}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
-        <p className="text-muted-foreground">{usageText(job, now)}</p>
+        {!simple && <p className="text-muted-foreground">{usageText(job, now)}</p>}
         {focus ? (
           <Link className={linkClass} to="/r/$id" params={{ id: focus.id }}>
             {focus.label ? (
@@ -647,6 +652,7 @@ function JobStory({
   refresh: () => Promise<void>;
   now: Date;
 }) {
+  const timing = jobTimingCopy(useSimple());
   const { tools, timeZone } = useJobWords();
   const runs = useInfiniteQuery({
     queryKey: [...queryKey, 'runs'],
@@ -717,7 +723,7 @@ function JobStory({
       </ol>
       {runs.data && !runRows.length && !(job.startAt && isLive(job)) ? (
         <p className="text-sm text-muted-foreground">
-          {job.startAt ? jobTimingCopy().neverRan : 'No runs yet. The first run starts soon.'}
+          {job.startAt ? timing.neverRan : 'No runs yet. The first run starts soon.'}
         </p>
       ) : null}
       {runs.hasNextPage || actions.hasNextPage ? (
@@ -759,16 +765,20 @@ function RunStep({
   refresh: () => Promise<void>;
   now: Date;
 }) {
+  const simple = useSimple();
   const ending = endingText(run);
   const bullets = [...didText(actions, tools, timeZone), ...(ending ? [ending] : [])];
   const wait = next && run.ending && run.ending.kind !== 'finish' ? run.ending.next : null;
+  const operationalActions = actions.filter(
+    (action) => action.status !== 'done' || action.whatsapp || action.call,
+  );
   return (
     <Step
       when={whenText(run.claimedAt, now)}
       title={wokeText(run.woke, { sweep }) || `Run ${run.number}`}
       tone={run.state === 'failed' ? 'failed' : 'done'}
     >
-      {run.logLine ? (
+      {run.logLine && (!simple || run.state === 'failed') ? (
         <p dir="auto" className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
           {run.logLine}
         </p>
@@ -782,7 +792,20 @@ function RunStep({
           ))}
         </ul>
       ) : null}
-      {actions.length || wait ? (
+      {simple && operationalActions.length ? (
+        <ul className="space-y-2">
+          {operationalActions.map((action) => (
+            <ToolStep
+              key={action.id}
+              jobId={jobId}
+              action={action}
+              tools={tools}
+              refresh={refresh}
+            />
+          ))}
+        </ul>
+      ) : null}
+      {!simple && (actions.length || wait) ? (
         <div className="pt-1">
           <Fold
             summary="What the agent did"

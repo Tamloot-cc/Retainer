@@ -6,6 +6,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
 import { AutomationSetup } from '../automations/setup.js';
+import { useSimple } from '../developer.js';
 import { linkClass } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords } from './model.js';
 import { blockedText, countOf, type JobObjects, startText } from './plain.js';
@@ -147,6 +148,7 @@ const skippedCallText: Record<string, string> = {
 
 /** A plan's triggers in words, with how many records each matches now. */
 export function JobTriggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
+  const simple = useSimple();
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const { disable, reviewId } = useDisableTrigger(planId);
@@ -158,7 +160,13 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
       {reviewId && <AutomationSetup requestId={reviewId} />}
       <ul className="divide-y divide-border">
         {triggers.map((trigger) => {
-          const { title, text } = startText(trigger.source, objects, trigger.mode, trigger.keyMode);
+          const { title, text } = startText(
+            trigger.source,
+            objects,
+            trigger.mode,
+            trigger.keyMode,
+            simple,
+          );
           return (
             <li key={trigger.id} className="space-y-1 py-2 text-sm">
               <div className="flex flex-wrap items-start gap-2">
@@ -183,7 +191,7 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
                     onClick={() => disable.mutate(trigger.id)}
                   >
                     {trigger.source.kind === 'inbound_call'
-                      ? automationCopy().disableFollowUp
+                      ? automationCopy(simple).disableFollowUp
                       : 'Turn off'}
                   </Button>
                 ) : null}

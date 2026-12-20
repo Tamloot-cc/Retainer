@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import type {
@@ -20,6 +21,16 @@ import { expect, test } from './accounts-fixtures.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ withMicrosoft: false, jobsAuthoring: true, phoneFixture: true });
+
+async function simpleShot(page: Page, name: string, phone: boolean) {
+  const directory = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({
+    path: join(directory, `${name}-${phone ? 'phone' : 'desktop'}.png`),
+    animations: 'disabled',
+  });
+}
 
 const profile = { name: 'Maya Chen', email: 'maya@example.test', sub: 'cedar-clinic-owner' };
 const version = {
@@ -249,6 +260,84 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   const status = page.getByRole('button', { name: /^Status / });
   const group = (name: string) =>
     needs.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+  async function operateSimple(screen: Page, phone = false) {
+    const activate = (locator: Locator) => (phone ? locator.tap() : locator.click());
+    await screen.goto(`${app}/automations`);
+    if (phone) await activate(screen.getByRole('button', { name: 'Open navigation' }));
+    await activate(screen.getByRole('button', { name: /^Account: / }));
+    await activate(screen.getByRole('menuitemradio', { name: 'Simple', exact: true }));
+    await screen.keyboard.press('Escape');
+    if (phone) {
+      const close = screen.getByRole('button', { name: 'Close navigation' });
+      if (await close.isVisible()) await activate(close);
+    }
+    await expect(screen.getByRole('link', { name: 'New automation', exact: true })).toBeVisible();
+    const simpleReminder = screen
+      .getByRole('list', { name: 'Automations' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Appointment reminder' });
+    await expect(simpleReminder).toContainText(
+      'Send a reminder when a teammate starts it from an appointment.',
+    );
+    await expect(simpleReminder).toContainText('On');
+    await expect(simpleReminder).toContainText('No activity yet');
+    await expect(simpleReminder.getByRole('link', { name: 'View activity' })).toBeVisible();
+    await expect(simpleReminder.getByText('Phone', { exact: true })).toHaveCount(0);
+    const simpleInsurance = screen
+      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('listitem')
+      .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
+    await expect(simpleInsurance.getByText('Paused after five failed runs')).toBeVisible();
+    await simpleShot(screen, 'simple-automations', phone);
+    await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
+    await expect(screen.getByText('Five runs failed, so it paused itself')).toBeVisible();
+    await expect(
+      screen
+        .getByRole('navigation', { name: 'Breadcrumb' })
+        .getByRole('link', { name: 'Automations' }),
+    ).toBeVisible();
+    await expect(screen.getByRole('button', { name: 'Fix with agent' })).toBeVisible();
+    await expect(screen.getByRole('button', { name: 'How it works' })).toHaveCount(0);
+    await simpleShot(screen, 'simple-automation-failure', phone);
+    await screen.goto(`${app}/voice-agents/${voice}`);
+    const simpleFollowUp = screen.getByRole('region', { name: 'After each call' });
+    await expect(
+      simpleFollowUp.getByRole('link', { name: 'Patient follow-up · מעקב' }),
+    ).toBeVisible();
+    await activate(simpleFollowUp.getByRole('button', { name: 'Pause follow-up' }));
+    const effect = screen.getByRole('dialog', { name: 'Pause follow-up?' });
+    await expect(effect).toContainText('continues answering calls');
+    await activate(effect.getByRole('button', { name: 'Pause follow-up', exact: true }));
+    await expect
+      .poll(async () => (await db`select status from job_plans where id=${followUp.id}`)[0]?.status)
+      .toBe('paused');
+    expect(
+      (await db`select pause_reason from voice_agents where id=${voice}`)[0]?.pause_reason,
+    ).toBeNull();
+    await expect(screen.getByText('Answering', { exact: true })).toBeVisible();
+    await expect(simpleFollowUp.getByRole('button', { name: 'Resume follow-up' })).toBeVisible();
+    await simpleShot(screen, 'simple-paused-follow-up', phone);
+    await activate(screen.getByRole('button', { name: 'Undo', exact: true }));
+    await expect
+      .poll(async () => (await db`select status from job_plans where id=${followUp.id}`)[0]?.status)
+      .toBe('active');
+  }
+  await operateSimple(page);
+  const mobile = await browser.newContext({
+    locale: 'he-IL',
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await accounts.signIn(mobile, profile);
+    await operateSimple(await mobile.newPage(), true);
+  } finally {
+    await mobile.close();
+  }
+  await page.getByRole('button', { name: /^Account: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Standard', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.goto(`${app}/automations`);
   await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
@@ -409,12 +498,19 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     const ownerQueue = await editor.newPage();
     const queueUrl = `${app}/automations`;
     await ownerQueue.goto(queueUrl);
+    await ownerQueue.getByRole('button', { name: /^Account: / }).click();
+    await ownerQueue.getByRole('menuitemradio', { name: 'Simple', exact: true }).click();
+    await ownerQueue.keyboard.press('Escape');
     const reception = ownerQueue
       .getByRole('list', { name: 'Needs attention' })
       .getByRole('listitem')
       .filter({ has: ownerQueue.getByRole('heading', { name: 'Reception · קבלה' }) });
     await expect(reception).toHaveCount(1);
     await expect(reception.getByText('Voice changes to approve')).toBeVisible();
+    expect(
+      (await db`select active_version_id from voice_agents where id=${voice}`)[0]
+        ?.active_version_id,
+    ).toBe(voiceVersion);
     await expect(reception.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
       'href',
       new RegExp(`proposal=${proposal}$`),

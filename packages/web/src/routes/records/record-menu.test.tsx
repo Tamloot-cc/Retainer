@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
 import { ReportContext } from '../state.js';
 import { RecordRunButtons, useActionHost, useRecordMenu } from './actions.js';
 
@@ -71,26 +72,28 @@ function List({ initial = [] as string[], selectable = true }) {
 
 function mount(
   ui: React.ReactNode,
-  { write = true, jobsAvailable = false, report = vi.fn() } = {},
+  { write = true, jobsAvailable = false, report = vi.fn(), level = 'off' as ViewLevel } = {},
 ) {
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <WorkspaceContext.Provider
-        value={{
-          session: {
-            actor: { type: 'user', id: 'u' },
-            scopes: write ? ['read', 'write'] : ['read'],
-            workspace: { id: 'w' },
-            jobsAvailable,
-          } as unknown as Session,
-          schema: { objects: [person] } as unknown as SchemaDescription,
-        }}
+    <DeveloperContext.Provider value={{ level: level, set: () => {} }}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <ReportContext.Provider value={report}>{ui}</ReportContext.Provider>
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+        <WorkspaceContext.Provider
+          value={{
+            session: {
+              actor: { type: 'user', id: 'u' },
+              scopes: write ? ['read', 'write'] : ['read'],
+              workspace: { id: 'w' },
+              jobsAvailable,
+            } as unknown as Session,
+            schema: { objects: [person] } as unknown as SchemaDescription,
+          }}
+        >
+          <ReportContext.Provider value={report}>{ui}</ReportContext.Provider>
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
   return report;
 }

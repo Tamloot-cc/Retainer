@@ -28,9 +28,15 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
 import { automationCopy } from '../automations/copy.js';
 import { decisionLink } from '../automations/decision-link.js';
-import { changeLabel, useAutomationChanges } from '../automations/manage.js';
+import {
+  AutomationEffectDialog,
+  automationEffect,
+  changeLabel,
+  useAutomationChanges,
+} from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
+import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, StatusLine, Strip } from '../jobs/decision.js';
 import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
@@ -46,8 +52,14 @@ import {
 import { conversationText, recentText } from './words.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
-  if (agent.pause_reason === 'archived') return <Badge>Archived</Badge>;
-  if (agent.pause_reason) return <Badge tone="pending">Not answering</Badge>;
+  const simple = useSimple();
+  if (agent.pause_reason === 'archived') return <Badge>{simple ? 'Off' : 'Archived'}</Badge>;
+  if (agent.pause_reason)
+    return (
+      <Badge tone="pending">
+        {simple ? (agent.pause_reason === 'admin' ? 'Paused' : 'Blocked') : 'Not answering'}
+      </Badge>
+    );
   return agent.active_version_id ? <Badge tone="success">Answering</Badge> : <Badge>Draft</Badge>;
 }
 
@@ -65,10 +77,11 @@ type Proposal = VoiceAgentDetail['proposals'][number];
 export function VoiceAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { proposal: selected, tab } = useSearch({ from: '/voice-agents/$id' });
+  const simple = useSimple();
   const { session, accounts } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const copy = automationCopy();
+  const copy = automationCopy(simple);
   const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
@@ -86,6 +99,7 @@ export function VoiceAgentPage() {
   });
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
   const [chatId, setChatId] = useState(initialChat);
+  const [confirmDirect, setConfirmDirect] = useState(false);
   const edit = useMutation({
     mutationFn: () => api.voiceAutomationChat(id),
     onSuccess: (chat) => setChatId(chat.id),
@@ -135,12 +149,16 @@ export function VoiceAgentPage() {
   const toggleDisabled = pause.isPending || changes.pending || (!direct && !toggle);
   const toggleAnswering = () => {
     if (toggle) changes.run(toggle);
-    else if (direct) pause.mutate(!paused);
+    else if (direct) {
+      if (simple) setConfirmDirect(true);
+      else pause.mutate(!paused);
+    }
   };
   const menu = failure
     ? []
     : changes.controls.filter(
         (option) =>
+          (!simple || !['delete', 'archive'].includes(option.action)) &&
           !isAnswering(option) &&
           option.component.kind !== 'follow_up' &&
           option.component.kind !== 'rule',
@@ -213,7 +231,7 @@ export function VoiceAgentPage() {
                         disabled={changes.pending}
                         onSelect={() => changes.run(option)}
                       >
-                        {changeLabel(option)}
+                        {changeLabel(option, simple)}
                       </MenuAction>
                     ))}
                   </Menu>
@@ -228,6 +246,18 @@ export function VoiceAgentPage() {
           }
         >
           {failure}
+          {changes.confirmation}
+          {confirmDirect && (
+            <AutomationEffectDialog
+              label={paused ? 'Resume answering' : 'Pause answering'}
+              description={automationEffect(!paused, 'voice_agent')}
+              onClose={() => setConfirmDirect(false)}
+              onConfirm={() => {
+                setConfirmDirect(false);
+                pause.mutate(!paused);
+              }}
+            />
+          )}
           {paused && !archived ? (
             <Strip
               title="Not answering"
@@ -266,7 +296,7 @@ export function VoiceAgentPage() {
                     label: messages ? 'Conversations' : 'Calls',
                     count: calls.total,
                   },
-                  { value: 'how', label: 'How it works' },
+                  ...(!simple || tab === 'how' ? [{ value: 'how', label: 'How it works' }] : []),
                 ]}
               />
               {tab === 'how' ? (
@@ -280,7 +310,10 @@ export function VoiceAgentPage() {
                   refresh={refresh}
                 />
               ) : (
-                <Conversations id={id} />
+                <>
+                  <Conversations id={id} />
+                  {simple && <AfterCalls id={id} changes={changes} />}
+                </>
               )}
             </div>
           ) : null}
@@ -642,6 +675,7 @@ function Conversations({ id }: { id: string }) {
 
 /** One call or message thread: who, a sentence, when, and what the agent did in it. */
 function ConversationRow({ conversation }: { conversation: CustomerConversationItem }) {
+  const simple = useSimple();
   const [open, setOpen] = useState(false);
   const trace = useId();
   const { uncertain = 0, failed = 0 } = conversation.messages ?? {};
@@ -679,15 +713,17 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
                 Open conversation
               </Link>
             ) : null}
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={trace}
-              className={linkClass}
-              onClick={() => setOpen(!open)}
-            >
-              What the agent did
-            </button>
+            {(!simple || open || uncertain > 0 || review > 0 || unknown > 0 || failed > 0) && (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={trace}
+                className={linkClass}
+                onClick={() => setOpen(!open)}
+              >
+                What the agent did
+              </button>
+            )}
           </span>
         </div>
       </div>
@@ -708,6 +744,7 @@ function AfterCalls({
   id: string;
   changes: ReturnType<typeof useAutomationChanges>;
 }) {
+  const simple = useSimple();
   const { session } = useWorkspace();
   const query = useInfiniteQuery({
     queryKey: [session.workspace.id, 'automations', 'voice', id, session.actor, session.scopes],
@@ -731,14 +768,17 @@ function AfterCalls({
     ).values(),
   ];
   const uses = items.filter(({ followUps }) => !followUps?.length);
-  const copy = automationCopy();
+  const copy = automationCopy(simple);
   if (!session.jobsAvailable) return null;
   const controlsOf = (planId: string) => {
     const triggers = changes.details?.voice?.followUps
       .filter((binding) => binding.planId === planId)
       .map(({ triggerId }) => triggerId);
     return changes.controls.filter(
-      ({ component }) => component.kind === 'follow_up' && triggers?.includes(component.triggerId),
+      ({ component, action }) =>
+        (!simple || ['pause', 'resume'].includes(action)) &&
+        component.kind === 'follow_up' &&
+        triggers?.includes(component.triggerId),
     );
   };
   return (
@@ -801,7 +841,9 @@ function AfterCalls({
                       disabled={changes.pending}
                       onClick={() => changes.run(option)}
                     >
-                      {option.action === 'remove_follow_up' ? copy.remove : changeLabel(option)}
+                      {option.action === 'remove_follow_up'
+                        ? copy.remove
+                        : changeLabel(option, simple)}
                     </button>
                   ))}
                 </div>

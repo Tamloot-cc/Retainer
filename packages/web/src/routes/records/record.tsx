@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
+import { useSimple } from '../developer.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
@@ -14,6 +15,7 @@ import { RecordView, useRecord } from './record-view.js';
 
 export function RecordPage() {
   const { id } = useParams({ strict: false }) as { id: string };
+  const simple = useSimple();
   const { schema } = useWorkspace();
   const nav = useMemoryNav();
   const navigate = useNavigate();
@@ -67,7 +69,7 @@ export function RecordPage() {
   return (
     <Page
       layout={split ? 'record' : 'default'}
-      eyebrow={classLabel(object) ?? r.object}
+      eyebrow={simple ? (object?.labelPlural ?? r.object) : (classLabel(object) ?? r.object)}
       eyebrowLink={
         r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
       }

@@ -51,6 +51,32 @@ describe('EditableCell', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it('preserves an open cell editor while choosing a workspace View', async () => {
+    const onOutside = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Account: Dana">
+          View
+        </button>
+        <button type="button" aria-label="Leave Agent view">
+          Back
+        </button>
+        <button type="button">Switch to Standard</button>
+        <Cell onOutside={onOutside} />
+      </>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Stage of Acme' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Stage' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Stage' }), 'Draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Account: Dana' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave Agent view' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to Standard' }));
+    expect(onOutside).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Stage' })).toHaveProperty('value', 'Draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Another cell' }));
+    expect(onOutside).toHaveBeenCalledOnce();
+  });
+
   it('lets the editor decide what a click outside means', async () => {
     const onOutside = vi.fn();
     render(<Cell onOutside={onOutside} />);

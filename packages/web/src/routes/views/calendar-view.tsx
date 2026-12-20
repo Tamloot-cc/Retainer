@@ -23,6 +23,7 @@ import {
   Notice,
 } from '../../ui/index.js';
 import { recordCategory } from '../../ui/record-colors.js';
+import { useSimple } from '../developer.js';
 import { isEventColumn, withEventValues } from '../events/event-list.js';
 import { useRecordMoves } from '../records/record-move.js';
 import { isWritable } from '../records/write-model.js';
@@ -79,6 +80,7 @@ export function CalendarView({
   onChangeView: (change: { dateField: string }) => void;
 }) {
   const { session } = useWorkspace();
+  const simple = useSimple();
   const name = object.nameSingular;
   const field = object.fields.find((f) => f.name === view.dateField);
   const moves = useRecordMoves<{ record: PresentedRecord }>();
@@ -97,10 +99,14 @@ export function CalendarView({
       }
     : undefined;
   const query = useQuery({
-    queryKey: [session.workspace.id, 'records', name, 'calendar', input],
+    queryKey: [session.workspace.id, 'records', name, 'calendar', input, filter],
     queryFn: ({ signal }) => loadMonth(name, input as QueryInput, signal),
     enabled: !!input,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[4] as QueryInput | undefined)?.search === search &&
+      JSON.stringify(previousQuery?.queryKey[5]) === JSON.stringify(filter)
+        ? previous
+        : undefined,
   });
   const undated = useQuery({
     queryKey: [session.workspace.id, 'aggregate', name, 'undated', filter, search, field?.name],
@@ -184,6 +190,11 @@ export function CalendarView({
           </span>
         ) : null}
       </CalendarHeader>
+      {query.isPending && (
+        <Inset>
+          <Notice>Loading calendar…</Notice>
+        </Inset>
+      )}
       {moves.notice || query.error || query.data?.truncated ? (
         <Inset>
           {moves.notice ? (
@@ -201,8 +212,8 @@ export function CalendarView({
           ) : null}
           {query.data?.truncated ? (
             <Notice>
-              Showing the first {MAX_RECORDS.toLocaleString()} records of this month. Add a filter
-              to see the rest.
+              Showing the first {MAX_RECORDS.toLocaleString()} records of this month.{' '}
+              {simple ? 'Search or choose a narrower view.' : 'Add a filter to see the rest.'}
             </Notice>
           ) : null}
         </Inset>
