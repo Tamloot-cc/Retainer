@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import {
   isIanaTimeZone,
@@ -46,6 +48,7 @@ import {
   rememberWorkspace,
   useAccount,
 } from './accounts/context.js';
+import { type EntryFailure, entryFailure, entryMessages } from './accounts/entry-errors.js';
 import { capital, withoutSignInError } from './accounts/format.js';
 import { simpleSidebarQuery } from './accounts/simple-sidebar.js';
 import {
@@ -71,6 +74,7 @@ import { UpdatingBanner } from './api/maintenance.js';
 import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { useUiLanguage } from './locales/context.js';
+import { isolate } from './locales/format.js';
 import { keyLanguage } from './locales/preference.js';
 import { UiLanguageProvider } from './locales/provider.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
@@ -96,7 +100,7 @@ import {
   RouteError,
 } from './routes/route-loading.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
-import { QueryError, ReportContext, sortObjects } from './routes/state.js';
+import { LocalizedQueryError, ReportContext, sortObjects } from './routes/state.js';
 import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
@@ -153,7 +157,25 @@ function rememberHintDismissed(scope: string) {
   }
 }
 
+const actorRoleMessages = {
+  admin: msg`Admin`,
+  editor: msg`Editor`,
+  viewer: msg`Viewer`,
+  user: msg`User`,
+  agent: msg`Agent`,
+  system: msg`System`,
+  integration: msg`Integration`,
+};
+
+const keyActorMessages = {
+  agent: msg`This key represents an agent. Sign in with a personal user key to make changes.`,
+  integration: msg`This key represents an integration. Sign in with a personal user key to make changes.`,
+  system: msg`This key represents the system. Sign in with a personal user key to make changes.`,
+};
+
 function Layout() {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const { session, signOut } = useAuth();
   const routeId = String(
     useRouterState({ select: (state) => state.matches.at(-1)?.routeId ?? '' }),
@@ -319,17 +341,19 @@ function Layout() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [developerView, appShown]);
-  if (!schema.data && !schema.error) return <Splash label="Loading workspace…" />;
+  if (!schema.data && !schema.error) return <Splash label={t`Loading workspace…`} />;
   if (!schema.data)
     return (
-      <Page title="Retainer">
-        <QueryError
+      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
+        <LocalizedQueryError
           error={schema.error}
-          title="Couldn’t load the workspace schema"
+          title={t`Couldn’t load the workspace schema`}
           retry={() => void schema.refetch()}
           retrying={schema.isFetching}
         />
-        <Button onClick={signOut}>Sign out</Button>
+        <Button onClick={signOut}>
+          <Trans>Sign out</Trans>
+        </Button>
       </Page>
     );
   const staffBanner = accountState?.staff ? (
@@ -340,7 +364,7 @@ function Layout() {
   ) : null;
   if (accountState && settingUp) {
     return (
-      <Suspense fallback={<Splash label="Loading workspace setup…" />}>
+      <Suspense fallback={<Splash label={t`Loading workspace setup…`} />}>
         {staffBanner}
         <LazyWorkspaceSetup state={accountState} onApplied={() => void schema.refetch()} />
       </Suspense>
@@ -365,8 +389,10 @@ function Layout() {
             user={{
               name: session.actor.name || session.actor.id,
               detail: accountState?.staff
-                ? 'Platform admin'
-                : capital(accountState?.workspace.role ?? session.actor.type),
+                ? t`Platform admin`
+                : preview
+                  ? i18n._(actorRoleMessages[accountState?.workspace.role ?? session.actor.type])
+                  : capital(accountState?.workspace.role ?? session.actor.type),
             }}
             {...(accountState
               ? {
@@ -434,20 +460,26 @@ function Layout() {
             {staffBanner}
             {session.actor.type !== 'user' ? (
               <Notice>
-                This key represents a {session.actor.type}. Sign in with a personal user key to make
-                changes.
+                {preview ? (
+                  i18n._(keyActorMessages[session.actor.type])
+                ) : (
+                  <Trans>
+                    This key represents a {session.actor.type}. Sign in with a personal user key to
+                    make changes.
+                  </Trans>
+                )}
               </Notice>
             ) : null}
             {viewLevel === 'simple' && !preferences.hintDismissed && !settingUp ? (
               <Notice onDismiss={dismissHint}>
-                Looking for more tools? Choose Standard under Account → View.{' '}
+                <Trans>Looking for more tools? Choose Standard under Account → View.</Trans>{' '}
                 <Button
                   size="small"
                   variant="outline"
                   data-view-level-control=""
                   onClick={() => developerView.set('off')}
                 >
-                  Switch to Standard
+                  <Trans>Switch to Standard</Trans>
                 </Button>
               </Notice>
             ) : null}
@@ -521,6 +553,7 @@ const SimpleHome = lazyRouteComponent(() => import('./routes/review/review.js'),
 const Activity = lazyRouteComponent(() => import('./routes/events/activity.js'), 'ActivityPage');
 
 function HomePage() {
+  const { t } = useLingui();
   const search = useSearch({ strict: false }) as ViewSearch;
   const { count, loading, visit } = useContext(HomeReviewContext);
   const simpleLevel = useSimple();
@@ -540,7 +573,7 @@ function HomePage() {
     setStored(landing);
   }
   if (landing.simple) return <SimpleHome />;
-  if (loading && !explicitActivity) return <Splash label="Loading Home…" />;
+  if (loading && !explicitActivity) return <Splash label={t`Loading Home…`} />;
   return <HomeLanding openReviewByDefault={!explicitActivity && count > 0} />;
 }
 
@@ -558,11 +591,16 @@ const rootRoute = createRootRoute({
     return accountPage ? <Outlet /> : <Layout />;
   },
   validateSearch,
-  notFoundComponent: () => (
-    <Page title="Page not found">
-      <Link to="/">Go home</Link>
-    </Page>
-  ),
+  notFoundComponent: function NotFoundPage() {
+    const { t } = useLingui();
+    return (
+      <Page title={t`Page not found`}>
+        <Link to="/">
+          <Trans>Go home</Trans>
+        </Link>
+      </Page>
+    );
+  },
   errorComponent: RouteError,
 });
 
@@ -573,12 +611,15 @@ const jobsRoute = createRoute({
     if (/\/jobs\/?$/.test(location.pathname)) throw notFound();
   },
   component: function JobsLayout() {
+    const { t } = useLingui();
     const { session } = useAuth();
     return session.jobsAvailable ? (
       <Outlet />
     ) : (
-      <Page title="Jobs are unavailable">
-        <Link to="/">Go home</Link>
+      <Page title={t`Jobs are unavailable`}>
+        <Link to="/">
+          <Trans>Go home</Trans>
+        </Link>
       </Page>
     );
   },
@@ -588,15 +629,18 @@ const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat',
   component: function ChatLayout() {
+    const { t } = useLingui();
     const { session } = useAuth();
     return session.agentAvailable ? (
       <Outlet />
     ) : (
-      <Page title="Chat is unavailable">
+      <Page title={t`Chat is unavailable`}>
         <p className="text-sm text-muted-foreground">
-          This server doesn’t run the workspace agent.
+          <Trans>This server doesn’t run the workspace agent.</Trans>
         </p>
-        <Link to="/">Go home</Link>
+        <Link to="/">
+          <Trans>Go home</Trans>
+        </Link>
       </Page>
     );
   },
@@ -606,12 +650,15 @@ const dashboardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/dashboards',
   component: function DashboardsLayout() {
+    const { t } = useLingui();
     const { session } = useAuth();
     return session.agentAvailable ? (
       <Outlet />
     ) : (
-      <Page title="Dashboards are unavailable">
-        <Link to="/">Go home</Link>
+      <Page title={t`Dashboards are unavailable`}>
+        <Link to="/">
+          <Trans>Go home</Trans>
+        </Link>
       </Page>
     );
   },
@@ -930,10 +977,11 @@ declare module '@tanstack/react-router' {
 }
 /** Key mode: today's app, signed in with a personal API key. */
 function KeyApp() {
-  const { apply } = useUiLanguage();
+  const { t, i18n } = useLingui();
+  const { apply, preview } = useUiLanguage();
   const [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState('');
+    [error, setError] = useState<EntryFailure | null>(null);
   const [client, setClient] = useState(newQueryClient);
   useEffect(() => {
     const controller = new AbortController();
@@ -946,7 +994,8 @@ function KeyApp() {
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted && e.status !== 401) setError(e.message);
+        if (!controller.signal.aborted && e.status !== 401)
+          setError({ error: e, message: entryMessages.session });
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -967,7 +1016,7 @@ function KeyApp() {
     return () => window.removeEventListener('retainer:unauthorized', expired);
   }, [client, apply]);
   function activate(next: Session) {
-    setError('');
+    setError(null);
     void client.cancelQueries();
     clearDrafts(client);
     client.clear();
@@ -989,18 +1038,18 @@ function KeyApp() {
         setSession(null);
         window.history.replaceState(null, '', '/app/sign-in');
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError({ error: e, message: entryMessages.signOut }));
   };
-  if (loading) return <Splash label="Checking session…" />;
+  if (loading) return <Splash label={t`Checking session…`} />;
   if (window.location.pathname === CONNECT_CALLBACK)
     return (
-      <Suspense fallback={<Splash label="Connecting…" />}>
+      <Suspense fallback={<Splash label={t`Connecting…`} />}>
         <LazyConnectCallback {...(session ? { session } : {})} />
       </Suspense>
     );
   return (
     <>
-      {error ? <Notice error>{error}</Notice> : null}
+      {error ? <Notice error>{entryFailure(i18n, preview, error)}</Notice> : null}
       {session ? (
         <QueryClientProvider client={client}>
           <AuthContext.Provider value={{ session, signOut }}>
@@ -1029,9 +1078,11 @@ const newQueryClient = () =>
  * same app as key mode. A role removed mid-visit shows at the next request.
  */
 function AccountWorkspaceApp({ state }: { state: AccountState }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const [session, setSession] = useState<Session | null>(null),
     [lost, setLost] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<EntryFailure | null>(null);
   const [client] = useState(newQueryClient);
   useEffect(() => {
     const controller = new AbortController();
@@ -1044,11 +1095,11 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
       .then((s) => {
         if (!controller.signal.aborted) setSession(s);
       })
-      .catch((e: { status?: number; message: string }) => {
+      .catch((e: Error & { status?: number }) => {
         if (controller.signal.aborted) return;
         void client.cancelQueries({ queryKey: schema.queryKey, exact: true });
         if (e.status === 404) setLost(true);
-        else if (e.status !== 401) setError(e.message);
+        else if (e.status !== 401) setError({ error: e, message: entryMessages.openWorkspace });
       });
     // A session that ended starts the app again, at the sign-in screen.
     const expired = () => window.location.reload();
@@ -1069,21 +1120,29 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
   }, [client, state.workspace.id, state.staff]);
   if (lost && state.staff) return <StaffAccessUnavailable />;
   if (lost) return <LazyNoAccess account={state.account} />;
-  if (!session && !error) return <Splash label={`Opening ${state.workspace.name}…`} />;
+  if (!session && !error)
+    return (
+      <Splash
+        label={t`Opening ${preview ? isolate(state.workspace.name) : state.workspace.name}…`}
+      />
+    );
   if (!session)
     return (
-      <Page title="Retainer">
-        <Notice error>{error}</Notice>
+      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
+        <Notice error>{error ? entryFailure(i18n, preview, error) : null}</Notice>
       </Page>
     );
   return (
     <QueryClientProvider client={client}>
       <AccountContext.Provider value={state}>
-        {error ? <Notice error>{error}</Notice> : null}
+        {error ? <Notice error>{entryFailure(i18n, preview, error)}</Notice> : null}
         <AuthContext.Provider
           value={{
             session,
-            signOut: () => void signOutOfAccount().catch((e: Error) => setError(e.message)),
+            signOut: () =>
+              void signOutOfAccount().catch((e: Error) =>
+                setError({ error: e, message: entryMessages.signOut }),
+              ),
           }}
         >
           <RouterProvider router={router} />
@@ -1138,26 +1197,30 @@ function StaffWorkspaceBanner({
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-muted px-4 py-2 text-sm">
       <strong className="min-w-0 wrap-anywhere">
-        Managing {organization} / {workspace}
+        <Trans>
+          Managing <bdi dir="auto">{organization}</bdi> / <bdi dir="auto">{workspace}</bdi>
+        </Trans>
       </strong>
       <a className="underline" href={staffDirectoryHref}>
-        Back to workspaces
+        <Trans>Back to workspaces</Trans>
       </a>
     </div>
   );
 }
 
 function StaffAccessUnavailable() {
+  const { t } = useLingui();
   return (
-    <Page title="Staff workspace access is unavailable">
+    <Page title={t`Staff workspace access is unavailable`}>
       <a className="underline" href={staffDirectoryHref}>
-        Back to workspaces
+        <Trans>Back to workspaces</Trans>
       </a>
     </Page>
   );
 }
 
 function ResolveStaffReview({ id, path }: { id: string; path: string }) {
+  const { t } = useLingui();
   const result = useQuery({
     queryKey: ['staff-review', id],
     queryFn: () => accountApi.staffWorkspace(id),
@@ -1170,10 +1233,11 @@ function ResolveStaffReview({ id, path }: { id: string; path: string }) {
       );
   }, [result.data, path]);
   if (result.error) return <StaffAccessUnavailable />;
-  return <Splash label="Opening workspace…" />;
+  return <Splash label={t`Opening workspace…`} />;
 }
 
 function StaffWorkspaceApp({ account, slug }: { account: Account; slug: string }) {
+  const { t } = useLingui();
   const result = useQuery({
     queryKey: ['staff-entry', slug],
     queryFn: () => accountApi.enterStaffWorkspace(slug),
@@ -1183,7 +1247,7 @@ function StaffWorkspaceApp({ account, slug }: { account: Account; slug: string }
     refetchOnReconnect: false,
   });
   if (result.error) return <StaffAccessUnavailable />;
-  if (!result.data) return <Splash label="Opening workspace…" />;
+  if (!result.data) return <Splash label={t`Opening workspace…`} />;
   const { workspace, grantId } = result.data;
   openWorkspace(workspace.id, grantId);
   return (
@@ -1268,7 +1332,8 @@ type Boot =
  * 401 to a person who is signed out, and the person otherwise.
  */
 function App() {
-  const { apply } = useUiLanguage();
+  const { t } = useLingui();
+  const { apply, preview } = useUiLanguage();
   const [boot, setBoot] = useState<Boot>({ mode: 'loading' });
   // For the account screens outside a workspace; a workspace brings its own.
   const [accountClient] = useState(newQueryClient);
@@ -1291,7 +1356,7 @@ function App() {
         ),
     );
   }, [apply]);
-  const loading = <Splash label="Checking session…" />;
+  const loading = <Splash label={t`Checking session…`} />;
   if (boot.mode === 'loading') return loading;
   if (boot.mode === 'key')
     return window.location.pathname.startsWith('/app/staff/') ? (
@@ -1301,8 +1366,12 @@ function App() {
     );
   if (boot.mode === 'error')
     return (
-      <Page title="Retainer">
-        <Notice error>Retainer could not be reached: {boot.message}</Notice>
+      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
+        <Notice error>
+          {preview
+            ? t`Retainer could not be reached. Reload the page to try again.`
+            : t`Retainer could not be reached: ${boot.message}`}
+        </Notice>
       </Page>
     );
   return (
@@ -1336,6 +1405,11 @@ const PublicCall = lazy(() =>
   import('./routes/voice-agents/public-call.js').then((m) => ({ default: m.PublicCall })),
 );
 
+function PublicLoading() {
+  const { t } = useLingui();
+  return <Splash label={t`Loading…`} />;
+}
+
 const container = document.getElementById('root');
 if (container)
   createRoot(container).render(
@@ -1344,7 +1418,7 @@ if (container)
         <UpdatingBanner />
         <AppErrorBoundary>
           {publicCall ? (
-            <Suspense fallback={<Splash label="Loading…" />}>
+            <Suspense fallback={<PublicLoading />}>
               <PublicCall slug={publicCall} />
             </Suspense>
           ) : (

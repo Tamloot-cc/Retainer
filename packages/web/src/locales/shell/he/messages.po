@@ -7,18 +7,614 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
 
+#: src/accounts/onboarding.tsx
+msgid ", required"
+msgstr ", חובה"
+
+#: src/accounts/onboarding.tsx
+msgid ", unique"
+msgstr ", ייחודי"
+
+#. placeholder {0}: languagePreview ? isolate(preview.invitedBy) : preview.invitedBy
+#. placeholder {1}: languagePreview ? isolate(preview.email) : preview.email
+#: src/accounts/screens.tsx
+msgid "{0} invited {1}."
+msgstr "ההזמנה לכתובת {1} נשלחה על ידי {0}."
+
+#: src/accounts/format.ts
+msgid "{first} or {second}"
+msgstr "{first} או {second}"
+
+#: src/accounts/screens.tsx
+msgid "{name} sign-in could not start. Try again."
+msgstr "לא ניתן להתחיל את הכניסה דרך {name}. כדאי לנסות שוב."
+
+#. placeholder {0}: workspace.name
+#. placeholder {1}: organization.name
+#: src/accounts/screens.tsx
+msgid "<0>{0}</0> · <1>{1}</1>"
+msgstr "<0>{0}</0> · <1>{1}</1>"
+
+#. placeholder {0}: field.label || field.name
+#. placeholder {1}: field.type.replaceAll('_', ' ')
+#. placeholder {2}: field.isNullable === false ? t`, required` : ''
+#. placeholder {3}: field.isUnique ? t`, unique` : ''
+#: src/accounts/onboarding.tsx
+msgid "<0>{0}</0> (<1>{1}</1>{2}{3})"
+msgstr "<0>{0}</0> (<1>{1}</1>{2}{3})"
+
+#. placeholder {0}: invitation.invitedBy
+#. placeholder {1}: invitation.organization
+#: src/accounts/screens.tsx
+msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
+msgstr "נשלחה אליך הזמנה ל־<1><2>{1}</2></1> מאת <0>{0}</0>"
+
+#. placeholder {0}: w.name
+#. placeholder {1}: localizedWorkspaceRole(i18n, w.role)
+#: src/accounts/screens.tsx
+msgid "<0><1>{0}</1></0> — {1}"
+msgstr "<0><1>{0}</1></0> — {1}"
+
+#: src/accounts/screens.tsx
+msgid "A workspace holds the records your agents and your team keep."
+msgstr "סביבת עבודה מרכזת את הרשומות של הצוות והסוכנים שלך."
+
+#: src/accounts/screens.tsx
+msgid "Accept"
+msgstr "קבלת ההזמנה"
+
+#. placeholder {0}: preview.organization.name
+#: src/accounts/screens.tsx
+msgid "Accept to join <0>{0}</0> and open its workspaces."
+msgstr "קבלת ההזמנה תאפשר להצטרף ל־<0>{0}</0> ולפתוח את סביבות העבודה."
+
+#: src/accounts/screens.tsx
+msgid "Acme sales"
+msgstr "מכירות Acme"
+
+#: src/main.tsx
+msgid "Admin"
+msgstr "מנהל מערכת"
+
+#: src/accounts/format.ts
+msgid "Admin: can also change the workspace's structure and manage people and agents"
+msgstr "מנהל מערכת: ניתן גם לשנות את מבנה סביבת העבודה ולנהל אנשים וסוכנים"
+
+#: src/main.tsx
+msgid "Agent"
+msgstr "סוכן"
+
+#: src/accounts/onboarding.tsx
+msgid "An invitation is waiting for you. Reload this page to see it."
+msgstr "ממתינה לך הזמנה. יש לרענן את הדף כדי לראות אותה."
+
+#: src/accounts/onboarding.tsx
+msgid "Apply a template or review a proposed schema."
+msgstr "אפשר להחיל תבנית או לבדוק הצעה למבנה הנתונים."
+
+#: src/accounts/onboarding.tsx
+msgid "Approve"
+msgstr "אישור"
+
+#: src/accounts/onboarding.tsx
+msgid "Ask an owner or admin of your organization to add you to a workspace."
+msgstr "אפשר לפנות לבעלי הארגון או למנהלי המערכת בבקשה לצרף אותך לסביבת עבודה."
+
+#: src/accounts/entry-errors.ts
+msgid "Ask an owner or admin of your organization to create workspaces."
+msgstr "כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון."
+
+#: src/main.tsx
+msgid "Back to workspaces"
+msgstr "חזרה לסביבות העבודה"
+
+#: src/main.tsx
+msgid "Chat is unavailable"
+msgstr "הצ׳אט אינו זמין"
+
+#: src/main.tsx
+msgid "Checking session…"
+msgstr "מתבצעת בדיקת חיבור…"
+
+#: src/accounts/onboarding.tsx
+msgid "Choose a template"
+msgstr "בחירת תבנית"
+
+#: src/accounts/onboarding.tsx
+msgid "Connect Codex or Claude Code"
+msgstr "חיבור Codex או Claude Code"
+
+#: src/main.tsx
+msgid "Connecting…"
+msgstr "מתבצע חיבור…"
+
+#. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
+#: src/accounts/screens.tsx
+msgid "Continue with {0}"
+msgstr "המשך עם {0}"
+
+#: src/accounts/onboarding.tsx
+msgid "Copied. Paste the prompt into your agent."
+msgstr "ההנחיה הועתקה. אפשר להדביק אותה אצל הסוכן."
+
+#: src/accounts/onboarding.tsx
+msgid "Copy setup prompt"
+msgstr "העתקת הנחיית הגדרה"
+
+#: src/accounts/onboarding.tsx
+msgid "Copy the prompt and paste it into your agent. It will help you connect and design a workspace around the records you already use. After you agree on a design, a workspace admin reviews and approves the setup here."
+msgstr "יש להעתיק את ההנחיה ולהדביק אותה אצל הסוכן. הוא יסייע בחיבור ובהתאמת סביבת העבודה לרשומות שכבר בשימוש. לאחר גיבוש המבנה, מנהל סביבת העבודה יבדוק ויאשר אותו כאן."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not check your session. Reload the page to try again."
+msgstr "לא ניתן לבדוק את החיבור. יש לרענן את הדף ולנסות שוב."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm that the invitation was accepted. Reload the page to check your access."
+msgstr "לא ניתן לוודא שההזמנה התקבלה. יש לרענן את הדף כדי לבדוק את ההרשאות."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm that the workspace was created. Reload the page to check before creating another."
+msgstr "לא ניתן לוודא שסביבת העבודה נוצרה. יש לרענן את הדף ולבדוק זאת לפני יצירת סביבה נוספת."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the decision. Reload the page to check the proposal status."
+msgstr "לא ניתן לוודא שההחלטה נשמרה. יש לרענן את הדף כדי לבדוק את מצב ההצעה."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the new name. Reload the page to check it."
+msgstr "לא ניתן לוודא שהשם החדש נשמר. יש לרענן את הדף ולבדוק זאת."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the template proposal. Reload the page to check it."
+msgstr "לא ניתן לוודא שהצעת התבנית נשמרה. יש לרענן את הדף ולבדוק זאת."
+
+#: src/accounts/onboarding.tsx
+msgid "Could not load schema proposals"
+msgstr "לא ניתן לטעון את ההצעות לשינוי מבנה הנתונים"
+
+#: src/accounts/entry-errors.ts
+msgid "Could not load the invitation. Check the link or ask for a new invitation."
+msgstr "לא ניתן לטעון את ההזמנה. כדאי לבדוק את הקישור או לבקש הזמנה חדשה."
+
+#: src/accounts/screens.tsx
+msgid "Could not load the ways to sign in. Reload the page to try again."
+msgstr "לא ניתן לטעון את אפשרויות הכניסה. יש לרענן את הדף ולנסות שוב."
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/workspace-template.tsx
+msgid "Could not load workspace templates"
+msgstr "לא ניתן לטעון את תבניות סביבות העבודה"
+
+#: src/accounts/entry-errors.ts
+msgid "Could not open the workspace. Reload the page to try again."
+msgstr "לא ניתן לפתוח את סביבת העבודה. יש לרענן את הדף ולנסות שוב."
+
+#: src/auth/sign-in.tsx
+msgid "Could not sign in. Check your connection and enter your key again."
+msgstr "לא ניתן להתחבר. כדאי לבדוק את החיבור ולהזין את המפתח מחדש."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not sign out. Check whether you are still signed in before trying again."
+msgstr "לא ניתן לוודא שההתנתקות הצליחה. כדאי לבדוק אם החשבון עדיין מחובר לפני ניסיון נוסף."
+
+#: src/main.tsx
+msgid "Couldn’t load the workspace schema"
+msgstr "לא ניתן לטעון את מבנה סביבת העבודה"
+
+#: src/routes/route-loading.tsx
+msgid "Couldn’t open this page"
+msgstr "לא ניתן לפתוח את הדף"
+
 #: src/accounts/language.tsx
 msgid "Couldn’t save your language. Try again."
 msgstr "לא ניתן לשמור את שפת הממשק. כדאי לנסות שוב."
+
+#: src/accounts/screens.tsx
+msgid "Create a workspace"
+msgstr "יצירת סביבת עבודה"
+
+#: src/accounts/onboarding.tsx
+msgid "Create my own workspace"
+msgstr "יצירת סביבת עבודה משלי"
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/screens.tsx
+msgid "Create workspace"
+msgstr "יצירת סביבת עבודה"
+
+#: src/accounts/onboarding.tsx
+msgid "Creating workspace…"
+msgstr "סביבת העבודה נוצרת…"
+
+#: src/accounts/screens.tsx
+msgid "Creating…"
+msgstr "מתבצעת יצירה…"
+
+#: src/main.tsx
+msgid "Dashboards are unavailable"
+msgstr "לוחות המחוונים אינם זמינים"
+
+#: src/accounts/onboarding.tsx
+msgid "Details"
+msgstr "פרטים"
+
+#: src/main.tsx
+msgid "Editor"
+msgstr "עורך"
+
+#: src/accounts/format.ts
+msgid "Editor: can also add and change records, comment and review"
+msgstr "עורך: ניתן גם להוסיף ולשנות רשומות, להגיב ולבדוק"
+
+#: src/accounts/workspace-template.tsx
+msgid "Empty workspace"
+msgstr "סביבת עבודה ריקה"
+
+#: src/accounts/entry-errors.ts
+msgid "Enter a workspace name."
+msgstr "יש להזין שם לסביבת העבודה."
+
+#: src/main.tsx
+msgid "Go home"
+msgstr "חזרה לדף הבית"
+
+#: src/accounts/screens.tsx
+msgid "Go to your workspaces"
+msgstr "מעבר לסביבות העבודה שלך"
+
+#: src/accounts/onboarding.tsx
+msgid "Initial workspace setup needs approval"
+msgstr "נדרש אישור להגדרה הראשונית של סביבת העבודה"
+
+#: src/main.tsx
+msgid "Integration"
+msgstr "אינטגרציה"
+
+#: src/accounts/screens.tsx
+msgid "Invitation"
+msgstr "הזמנה"
+
+#: src/accounts/screens.tsx
+msgid "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
+msgstr "סביבת העבודה אינה קיימת או שאין לך הרשאה אליה. אפשר לבקש ממנהלי סביבת העבודה לצרף אותך."
+
+#: src/main.tsx
+msgid "Jobs are unavailable"
+msgstr "המשימות אינן זמינות"
+
+#. placeholder {0}: languagePreview ? isolate(preview.organization.name) : preview.organization.name
+#: src/accounts/screens.tsx
+msgid "Join {0}"
+msgstr "הצטרפות ל־{0}"
+
+#. placeholder {0}: invitation.organization
+#: src/accounts/screens.tsx
+msgid "Join <0><1>{0}</1></0>"
+msgstr "הצטרפות ל־<0><1>{0}</1></0>"
 
 #: src/accounts/language.tsx
 msgid "Language"
 msgstr "שפה"
 
+#: src/accounts/screens.tsx
+msgid "Last used"
+msgstr "שימוש אחרון"
+
+#: src/main.tsx
+msgid "Loading Home…"
+msgstr "דף הבית נטען…"
+
+#: src/accounts/screens.tsx
+msgid "Loading the invitation…"
+msgstr "ההזמנה נטענת…"
+
+#: src/main.tsx
+msgid "Loading workspace setup…"
+msgstr "הגדרת סביבת העבודה נטענת…"
+
+#: src/main.tsx
+msgid "Loading workspace…"
+msgstr "סביבת העבודה נטענת…"
+
+#: src/main.tsx
+msgid "Loading…"
+msgstr "בטעינה…"
+
+#: src/main.tsx
+msgid "Looking for more tools? Choose Standard under Account → View."
+msgstr "כלים נוספים זמינים בבחירת Standard בתפריט Account ← View."
+
+#: src/main.tsx
+msgid "Managing <0>{organization}</0> / <1>{workspace}</1>"
+msgstr "ניהול <0>{organization}</0> / <1>{workspace}</1>"
+
+#: src/accounts/screens.tsx
+msgid "Name your workspace"
+msgstr "שם סביבת העבודה שלך"
+
+#. placeholder {0}: providerNames(providers, i18n)
+#: src/accounts/screens.tsx
+msgid "New here? Continue with {0} to create your account. A passkey works once you have added one."
+msgstr "חשבון חדש? אפשר להמשיך דרך {0} כדי ליצור חשבון. ניתן להשתמש במפתח גישה לאחר הוספתו."
+
+#: src/accounts/entry-errors.ts
+msgid "Only a workspace admin can rename it."
+msgstr "רק מנהל סביבת העבודה יכול לשנות את שמה."
+
+#. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
+#. placeholder {0}: preview ? isolate(state.workspace.name) : state.workspace.name
+#: src/accounts/screens.tsx
+#: src/main.tsx
+msgid "Opening {0}…"
+msgstr "{0} בפתיחה…"
+
+#: src/main.tsx
+msgid "Opening workspace…"
+msgstr "סביבת העבודה נפתחת…"
+
+#: src/accounts/screens.tsx
+msgid "Or name your own workspace"
+msgstr "או לבחור שם לסביבת עבודה משלך"
+
+#: src/main.tsx
+msgid "Page not found"
+msgstr "הדף לא נמצא"
+
+#: src/auth/sign-in.tsx
+msgid "Personal API key"
+msgstr "מפתח API אישי"
+
+#: src/main.tsx
+msgid "Platform admin"
+msgstr "מנהל מערכת בפלטפורמה"
+
+#: src/accounts/onboarding.tsx
+msgid "Propose template"
+msgstr "הצעת תבנית"
+
+#: src/accounts/onboarding.tsx
+msgid "Reject"
+msgstr "דחייה"
+
+#: src/accounts/onboarding.tsx
+msgid "Rename workspace"
+msgstr "שינוי שם סביבת העבודה"
+
+#. placeholder {0}: boot.message
+#: src/main.tsx
+msgid "Retainer could not be reached: {0}"
+msgstr "לא ניתן להתחבר ל־Retainer: {0}"
+
+#: src/main.tsx
+msgid "Retainer could not be reached. Reload the page to try again."
+msgstr "לא ניתן להתחבר ל־Retainer. יש לרענן את הדף ולנסות שוב."
+
+#: src/accounts/onboarding.tsx
+msgid "Retainer gives your agents a place to remember your work."
+msgstr "Retainer מאפשרת לסוכנים שלך לשמור את המידע על העבודה שלך."
+
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "מתבצע ניסיון נוסף…"
 
+#: src/accounts/onboarding.tsx
+msgid "Save name"
+msgstr "שמירת השם"
+
 #: src/accounts/language.tsx
 msgid "Saving language…"
 msgstr "שפת הממשק נשמרת…"
+
+#: src/accounts/onboarding.tsx
+msgid "Schema change needs approval"
+msgstr "נדרש אישור לשינוי מבנה הנתונים"
+
+#: src/accounts/onboarding.tsx
+msgid "Select and copy the prompt below."
+msgstr "יש לסמן ולהעתיק את ההנחיה שלהלן."
+
+#: src/accounts/onboarding.tsx
+msgid "Set up your workspace with your agent."
+msgstr "אפשר להגדיר את סביבת העבודה בעזרת הסוכן שלך."
+
+#: src/accounts/onboarding.tsx
+msgid "Setup prompt"
+msgstr "הנחיית הגדרה"
+
+#: src/auth/sign-in.tsx
+msgid "Sign in"
+msgstr "כניסה"
+
+#: src/accounts/entry-errors.ts
+msgid "Sign in to continue."
+msgstr "יש להתחבר כדי להמשיך."
+
+#: src/accounts/screens.tsx
+msgid "Sign in to see what your agents remember."
+msgstr "יש להתחבר כדי לראות מה הסוכנים שלך זוכרים."
+
+#: src/accounts/screens.tsx
+#: src/main.tsx
+msgid "Sign out"
+msgstr "התנתקות"
+
+#: src/accounts/format.ts
+msgid "Signing in did not work. Try again."
+msgstr "הכניסה לא הצליחה. כדאי לנסות שוב."
+
+#: src/auth/sign-in.tsx
+msgid "Signing in…"
+msgstr "מתבצעת כניסה…"
+
+#: src/accounts/format.ts
+msgid "Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before."
+msgstr "יש כבר חשבון Retainer עם כתובת הדוא״ל הזו שהכניסה אליו מתבצעת בדרך אחרת, ולא ניתן לקשר את החשבון הזה אליו. יש להתחבר בדרך הקודמת."
+
+#: src/routes/route-loading.tsx
+msgid "Something went wrong"
+msgstr "משהו השתבש"
+
+#: src/main.tsx
+msgid "Staff workspace access is unavailable"
+msgstr "גישת הצוות לסביבת העבודה אינה זמינה"
+
+#: src/main.tsx
+msgid "Switch to Standard"
+msgstr "מעבר ל־Standard"
+
+#: src/main.tsx
+msgid "System"
+msgstr "מערכת"
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/workspace-template.tsx
+msgid "Template"
+msgstr "תבנית"
+
+#: src/accounts/format.ts
+msgid "That account has no verified email address, so it cannot be used to sign in. With a work or school Microsoft account, your IT admin can verify your email domain with Microsoft; until then, sign in another way."
+msgstr "אין לחשבון הזה כתובת דוא״ל מאומתת ולכן לא ניתן להתחבר באמצעותו. בחשבון Microsoft של מקום עבודה או לימודים, מנהל מערכות המידע יכול לאמת את דומיין הדוא״ל מול Microsoft. בינתיים יש להתחבר בדרך אחרת."
+
+#. placeholder {0}: providerNames(providers ?? [], i18n)
+#: src/accounts/screens.tsx
+msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
+msgstr "מפתח הגישה לא פעל. אפשר להתחבר דרך {0} או לנסות מפתח גישה אחר שנשמר לאתר הזה."
+
+#: src/accounts/entry-errors.ts
+msgid "The name was not saved. Enter a valid workspace name."
+msgstr "השם לא נשמר. יש להזין שם תקף לסביבת העבודה."
+
+#: src/accounts/onboarding.tsx
+msgid "The schema could not be applied. Review the proposal with your agent."
+msgstr "לא ניתן להחיל את מבנה הנתונים. כדאי לבדוק את ההצעה עם הסוכן שלך."
+
+#: src/accounts/entry-errors.ts
+msgid "The template was not proposed. Choose an available template."
+msgstr "התבנית לא הוצעה. יש לבחור תבנית זמינה."
+
+#: src/accounts/entry-errors.ts
+msgid "The workspace was not created. Check the name and selected template, then try again."
+msgstr "סביבת העבודה לא נוצרה. כדאי לבדוק את השם והתבנית שנבחרה ולנסות שוב."
+
+#: src/auth/sign-in.tsx
+msgid "This API key is unknown or revoked. Enter a valid personal API key."
+msgstr "מפתח ה־API אינו מוכר או שבוטל. יש להזין מפתח API אישי תקף."
+
+#: src/accounts/entry-errors.ts
+msgid "This invitation has expired or was withdrawn. Ask for a new invitation."
+msgstr "תוקף ההזמנה פג או שהיא בוטלה. יש לבקש הזמנה חדשה."
+
+#. placeholder {0}: preview.email
+#. placeholder {1}: account.user.email
+#. placeholder {2}: providerNames(account.providers, i18n)
+#: src/accounts/screens.tsx
+msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
+msgstr "ההזמנה מיועדת לכתובת <0>{0}</0>, והחשבון המחובר הוא <1>{1}</1>. יש להתנתק ולהתחבר באמצעות חשבון {2} של הכתובת שהוזמנה כדי לקבל את ההזמנה."
+
+#. placeholder {0}: session.actor.type
+#: src/main.tsx
+msgid "This key represents a {0}. Sign in with a personal user key to make changes."
+msgstr "המפתח הזה מייצג גורם מסוג {0}. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
+
+#: src/main.tsx
+msgid "This key represents an agent. Sign in with a personal user key to make changes."
+msgstr "המפתח הזה שייך לסוכן. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
+
+#: src/main.tsx
+msgid "This key represents an integration. Sign in with a personal user key to make changes."
+msgstr "המפתח הזה שייך לאינטגרציה. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
+
+#: src/main.tsx
+msgid "This key represents the system. Sign in with a personal user key to make changes."
+msgstr "המפתח הזה שייך למערכת. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
+
+#: src/accounts/entry-errors.ts
+msgid "This organization has reached its member limit. Ask an organization admin for help."
+msgstr "הארגון הגיע למגבלת החברים. אפשר לפנות למנהל הארגון."
+
+#: src/accounts/entry-errors.ts
+msgid "This organization has reached its workspace limit. Ask an organization admin for help."
+msgstr "הארגון הגיע למגבלת סביבות העבודה. אפשר לפנות למנהל הארגון."
+
+#: src/main.tsx
+msgid "This server doesn’t run the workspace agent."
+msgstr "שרת זה אינו מפעיל את הסוכן של סביבת העבודה."
+
+#: src/accounts/screens.tsx
+msgid "Use a passkey"
+msgstr "כניסה עם מפתח גישה"
+
+#: src/accounts/entry-errors.ts
+msgid "Use the account for the invited email address to accept this invitation."
+msgstr "יש להתחבר באמצעות החשבון של כתובת הדוא״ל שהוזמנה כדי לקבל את ההזמנה."
+
+#: src/main.tsx
+msgid "User"
+msgstr "משתמש"
+
+#: src/main.tsx
+msgid "Viewer"
+msgstr "צופה"
+
+#: src/accounts/format.ts
+msgid "Viewer: can see everything in this workspace"
+msgstr "צופה: ניתן לראות את כל המידע בסביבת העבודה"
+
+#: src/accounts/screens.tsx
+msgid "Waiting for your passkey…"
+msgstr "בהמתנה למפתח הגישה…"
+
+#: src/accounts/screens.tsx
+msgid "Welcome, {name}"
+msgstr "איזה כיף שהגעת, {name}"
+
+#: src/accounts/screens.tsx
+msgid "Welcome, there"
+msgstr "ברוך בואך ל־Retainer"
+
+#: src/accounts/onboarding.tsx
+msgid "Workspace name"
+msgstr "שם סביבת העבודה"
+
+#: src/accounts/screens.tsx
+msgid "You can rename it later, and add records, people and agents once it exists."
+msgstr "אפשר לשנות את השם בהמשך, ולהוסיף רשומות, אנשים וסוכנים לאחר יצירת סביבת העבודה."
+
+#: src/accounts/screens.tsx
+msgid "You can't open this workspace"
+msgstr "אין אפשרות לפתוח את סביבת העבודה הזו"
+
+#: src/accounts/entry-errors.ts
+msgid "You don’t have access to this information."
+msgstr "אין לך גישה למידע הזה."
+
+#: src/accounts/entry-errors.ts
+msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
+msgstr "אין לך עוד הרשאה לנהל את מבנה הנתונים של סביבת העבודה. אפשר לפנות למנהל סביבת העבודה."
+
+#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), ) : account.organizations.map((o) => o.name).join(', ')
+#: src/accounts/screens.tsx
+msgid "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
+msgstr "עדיין אין לך גישה לסביבת עבודה. אפשר לפנות לבעלי הארגון או למנהלי המערכת של {0} כדי להצטרף."
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/screens.tsx
+msgid "You've been invited"
+msgstr "יש לך הזמנה"
+
+#: src/accounts/screens.tsx
+msgid "Your account"
+msgstr "החשבון שלך"
+
+#: src/accounts/format.ts
+msgid "Your account was just set up in another tab or window. Sign in again."
+msgstr "החשבון שלך נוצר כרגע בכרטיסייה או בחלון אחרים. יש להתחבר שוב."
+
+#: src/auth/sign-in.tsx
+msgid "Your operator can issue a personal user key. It is never saved in browser storage."
+msgstr "מפעילי המערכת יכולים להנפיק עבורך מפתח אישי. המפתח אינו נשמר באחסון הדפדפן."
+
+#: src/accounts/onboarding.tsx
+msgid "Your records will appear here once your first schema is applied."
+msgstr "הרשומות שלך יופיעו כאן לאחר החלת מבנה הנתונים הראשון."

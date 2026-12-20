@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { type Account, account as api, type CliBrowserApproval } from '../api/account.js';
+import { renderLocalized as render } from '../test-render.js';
 import { CliApprovalPage } from './cli-approval.js';
 
 const account: Account = {

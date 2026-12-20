@@ -7,18 +7,614 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/accounts/onboarding.tsx
+msgid ", required"
+msgstr ", required"
+
+#: src/accounts/onboarding.tsx
+msgid ", unique"
+msgstr ", unique"
+
+#. placeholder {0}: languagePreview ? isolate(preview.invitedBy) : preview.invitedBy
+#. placeholder {1}: languagePreview ? isolate(preview.email) : preview.email
+#: src/accounts/screens.tsx
+msgid "{0} invited {1}."
+msgstr "{0} invited {1}."
+
+#: src/accounts/format.ts
+msgid "{first} or {second}"
+msgstr "{first} or {second}"
+
+#: src/accounts/screens.tsx
+msgid "{name} sign-in could not start. Try again."
+msgstr "{name} sign-in could not start. Try again."
+
+#. placeholder {0}: workspace.name
+#. placeholder {1}: organization.name
+#: src/accounts/screens.tsx
+msgid "<0>{0}</0> · <1>{1}</1>"
+msgstr "<0>{0}</0> · <1>{1}</1>"
+
+#. placeholder {0}: field.label || field.name
+#. placeholder {1}: field.type.replaceAll('_', ' ')
+#. placeholder {2}: field.isNullable === false ? t`, required` : ''
+#. placeholder {3}: field.isUnique ? t`, unique` : ''
+#: src/accounts/onboarding.tsx
+msgid "<0>{0}</0> (<1>{1}</1>{2}{3})"
+msgstr "<0>{0}</0> (<1>{1}</1>{2}{3})"
+
+#. placeholder {0}: invitation.invitedBy
+#. placeholder {1}: invitation.organization
+#: src/accounts/screens.tsx
+msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
+msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
+
+#. placeholder {0}: w.name
+#. placeholder {1}: localizedWorkspaceRole(i18n, w.role)
+#: src/accounts/screens.tsx
+msgid "<0><1>{0}</1></0> — {1}"
+msgstr "<0><1>{0}</1></0> — {1}"
+
+#: src/accounts/screens.tsx
+msgid "A workspace holds the records your agents and your team keep."
+msgstr "A workspace holds the records your agents and your team keep."
+
+#: src/accounts/screens.tsx
+msgid "Accept"
+msgstr "Accept"
+
+#. placeholder {0}: preview.organization.name
+#: src/accounts/screens.tsx
+msgid "Accept to join <0>{0}</0> and open its workspaces."
+msgstr "Accept to join <0>{0}</0> and open its workspaces."
+
+#: src/accounts/screens.tsx
+msgid "Acme sales"
+msgstr "Acme sales"
+
+#: src/main.tsx
+msgid "Admin"
+msgstr "Admin"
+
+#: src/accounts/format.ts
+msgid "Admin: can also change the workspace's structure and manage people and agents"
+msgstr "Admin: can also change the workspace's structure and manage people and agents"
+
+#: src/main.tsx
+msgid "Agent"
+msgstr "Agent"
+
+#: src/accounts/onboarding.tsx
+msgid "An invitation is waiting for you. Reload this page to see it."
+msgstr "An invitation is waiting for you. Reload this page to see it."
+
+#: src/accounts/onboarding.tsx
+msgid "Apply a template or review a proposed schema."
+msgstr "Apply a template or review a proposed schema."
+
+#: src/accounts/onboarding.tsx
+msgid "Approve"
+msgstr "Approve"
+
+#: src/accounts/onboarding.tsx
+msgid "Ask an owner or admin of your organization to add you to a workspace."
+msgstr "Ask an owner or admin of your organization to add you to a workspace."
+
+#: src/accounts/entry-errors.ts
+msgid "Ask an owner or admin of your organization to create workspaces."
+msgstr "Ask an owner or admin of your organization to create workspaces."
+
+#: src/main.tsx
+msgid "Back to workspaces"
+msgstr "Back to workspaces"
+
+#: src/main.tsx
+msgid "Chat is unavailable"
+msgstr "Chat is unavailable"
+
+#: src/main.tsx
+msgid "Checking session…"
+msgstr "Checking session…"
+
+#: src/accounts/onboarding.tsx
+msgid "Choose a template"
+msgstr "Choose a template"
+
+#: src/accounts/onboarding.tsx
+msgid "Connect Codex or Claude Code"
+msgstr "Connect Codex or Claude Code"
+
+#: src/main.tsx
+msgid "Connecting…"
+msgstr "Connecting…"
+
+#. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
+#: src/accounts/screens.tsx
+msgid "Continue with {0}"
+msgstr "Continue with {0}"
+
+#: src/accounts/onboarding.tsx
+msgid "Copied. Paste the prompt into your agent."
+msgstr "Copied. Paste the prompt into your agent."
+
+#: src/accounts/onboarding.tsx
+msgid "Copy setup prompt"
+msgstr "Copy setup prompt"
+
+#: src/accounts/onboarding.tsx
+msgid "Copy the prompt and paste it into your agent. It will help you connect and design a workspace around the records you already use. After you agree on a design, a workspace admin reviews and approves the setup here."
+msgstr "Copy the prompt and paste it into your agent. It will help you connect and design a workspace around the records you already use. After you agree on a design, a workspace admin reviews and approves the setup here."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not check your session. Reload the page to try again."
+msgstr "Could not check your session. Reload the page to try again."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm that the invitation was accepted. Reload the page to check your access."
+msgstr "Could not confirm that the invitation was accepted. Reload the page to check your access."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm that the workspace was created. Reload the page to check before creating another."
+msgstr "Could not confirm that the workspace was created. Reload the page to check before creating another."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the decision. Reload the page to check the proposal status."
+msgstr "Could not confirm the decision. Reload the page to check the proposal status."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the new name. Reload the page to check it."
+msgstr "Could not confirm the new name. Reload the page to check it."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not confirm the template proposal. Reload the page to check it."
+msgstr "Could not confirm the template proposal. Reload the page to check it."
+
+#: src/accounts/onboarding.tsx
+msgid "Could not load schema proposals"
+msgstr "Could not load schema proposals"
+
+#: src/accounts/entry-errors.ts
+msgid "Could not load the invitation. Check the link or ask for a new invitation."
+msgstr "Could not load the invitation. Check the link or ask for a new invitation."
+
+#: src/accounts/screens.tsx
+msgid "Could not load the ways to sign in. Reload the page to try again."
+msgstr "Could not load the ways to sign in. Reload the page to try again."
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/workspace-template.tsx
+msgid "Could not load workspace templates"
+msgstr "Could not load workspace templates"
+
+#: src/accounts/entry-errors.ts
+msgid "Could not open the workspace. Reload the page to try again."
+msgstr "Could not open the workspace. Reload the page to try again."
+
+#: src/auth/sign-in.tsx
+msgid "Could not sign in. Check your connection and enter your key again."
+msgstr "Could not sign in. Check your connection and enter your key again."
+
+#: src/accounts/entry-errors.ts
+msgid "Could not sign out. Check whether you are still signed in before trying again."
+msgstr "Could not sign out. Check whether you are still signed in before trying again."
+
+#: src/main.tsx
+msgid "Couldn’t load the workspace schema"
+msgstr "Couldn’t load the workspace schema"
+
+#: src/routes/route-loading.tsx
+msgid "Couldn’t open this page"
+msgstr "Couldn’t open this page"
+
 #: src/accounts/language.tsx
 msgid "Couldn’t save your language. Try again."
 msgstr "Couldn’t save your language. Try again."
+
+#: src/accounts/screens.tsx
+msgid "Create a workspace"
+msgstr "Create a workspace"
+
+#: src/accounts/onboarding.tsx
+msgid "Create my own workspace"
+msgstr "Create my own workspace"
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/screens.tsx
+msgid "Create workspace"
+msgstr "Create workspace"
+
+#: src/accounts/onboarding.tsx
+msgid "Creating workspace…"
+msgstr "Creating workspace…"
+
+#: src/accounts/screens.tsx
+msgid "Creating…"
+msgstr "Creating…"
+
+#: src/main.tsx
+msgid "Dashboards are unavailable"
+msgstr "Dashboards are unavailable"
+
+#: src/accounts/onboarding.tsx
+msgid "Details"
+msgstr "Details"
+
+#: src/main.tsx
+msgid "Editor"
+msgstr "Editor"
+
+#: src/accounts/format.ts
+msgid "Editor: can also add and change records, comment and review"
+msgstr "Editor: can also add and change records, comment and review"
+
+#: src/accounts/workspace-template.tsx
+msgid "Empty workspace"
+msgstr "Empty workspace"
+
+#: src/accounts/entry-errors.ts
+msgid "Enter a workspace name."
+msgstr "Enter a workspace name."
+
+#: src/main.tsx
+msgid "Go home"
+msgstr "Go home"
+
+#: src/accounts/screens.tsx
+msgid "Go to your workspaces"
+msgstr "Go to your workspaces"
+
+#: src/accounts/onboarding.tsx
+msgid "Initial workspace setup needs approval"
+msgstr "Initial workspace setup needs approval"
+
+#: src/main.tsx
+msgid "Integration"
+msgstr "Integration"
+
+#: src/accounts/screens.tsx
+msgid "Invitation"
+msgstr "Invitation"
+
+#: src/accounts/screens.tsx
+msgid "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
+msgstr "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
+
+#: src/main.tsx
+msgid "Jobs are unavailable"
+msgstr "Jobs are unavailable"
+
+#. placeholder {0}: languagePreview ? isolate(preview.organization.name) : preview.organization.name
+#: src/accounts/screens.tsx
+msgid "Join {0}"
+msgstr "Join {0}"
+
+#. placeholder {0}: invitation.organization
+#: src/accounts/screens.tsx
+msgid "Join <0><1>{0}</1></0>"
+msgstr "Join <0><1>{0}</1></0>"
 
 #: src/accounts/language.tsx
 msgid "Language"
 msgstr "Language"
 
+#: src/accounts/screens.tsx
+msgid "Last used"
+msgstr "Last used"
+
+#: src/main.tsx
+msgid "Loading Home…"
+msgstr "Loading Home…"
+
+#: src/accounts/screens.tsx
+msgid "Loading the invitation…"
+msgstr "Loading the invitation…"
+
+#: src/main.tsx
+msgid "Loading workspace setup…"
+msgstr "Loading workspace setup…"
+
+#: src/main.tsx
+msgid "Loading workspace…"
+msgstr "Loading workspace…"
+
+#: src/main.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
+#: src/main.tsx
+msgid "Looking for more tools? Choose Standard under Account → View."
+msgstr "Looking for more tools? Choose Standard under Account → View."
+
+#: src/main.tsx
+msgid "Managing <0>{organization}</0> / <1>{workspace}</1>"
+msgstr "Managing <0>{organization}</0> / <1>{workspace}</1>"
+
+#: src/accounts/screens.tsx
+msgid "Name your workspace"
+msgstr "Name your workspace"
+
+#. placeholder {0}: providerNames(providers, i18n)
+#: src/accounts/screens.tsx
+msgid "New here? Continue with {0} to create your account. A passkey works once you have added one."
+msgstr "New here? Continue with {0} to create your account. A passkey works once you have added one."
+
+#: src/accounts/entry-errors.ts
+msgid "Only a workspace admin can rename it."
+msgstr "Only a workspace admin can rename it."
+
+#. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
+#. placeholder {0}: preview ? isolate(state.workspace.name) : state.workspace.name
+#: src/accounts/screens.tsx
+#: src/main.tsx
+msgid "Opening {0}…"
+msgstr "Opening {0}…"
+
+#: src/main.tsx
+msgid "Opening workspace…"
+msgstr "Opening workspace…"
+
+#: src/accounts/screens.tsx
+msgid "Or name your own workspace"
+msgstr "Or name your own workspace"
+
+#: src/main.tsx
+msgid "Page not found"
+msgstr "Page not found"
+
+#: src/auth/sign-in.tsx
+msgid "Personal API key"
+msgstr "Personal API key"
+
+#: src/main.tsx
+msgid "Platform admin"
+msgstr "Platform admin"
+
+#: src/accounts/onboarding.tsx
+msgid "Propose template"
+msgstr "Propose template"
+
+#: src/accounts/onboarding.tsx
+msgid "Reject"
+msgstr "Reject"
+
+#: src/accounts/onboarding.tsx
+msgid "Rename workspace"
+msgstr "Rename workspace"
+
+#. placeholder {0}: boot.message
+#: src/main.tsx
+msgid "Retainer could not be reached: {0}"
+msgstr "Retainer could not be reached: {0}"
+
+#: src/main.tsx
+msgid "Retainer could not be reached. Reload the page to try again."
+msgstr "Retainer could not be reached. Reload the page to try again."
+
+#: src/accounts/onboarding.tsx
+msgid "Retainer gives your agents a place to remember your work."
+msgstr "Retainer gives your agents a place to remember your work."
+
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "Retrying…"
 
+#: src/accounts/onboarding.tsx
+msgid "Save name"
+msgstr "Save name"
+
 #: src/accounts/language.tsx
 msgid "Saving language…"
 msgstr "Saving language…"
+
+#: src/accounts/onboarding.tsx
+msgid "Schema change needs approval"
+msgstr "Schema change needs approval"
+
+#: src/accounts/onboarding.tsx
+msgid "Select and copy the prompt below."
+msgstr "Select and copy the prompt below."
+
+#: src/accounts/onboarding.tsx
+msgid "Set up your workspace with your agent."
+msgstr "Set up your workspace with your agent."
+
+#: src/accounts/onboarding.tsx
+msgid "Setup prompt"
+msgstr "Setup prompt"
+
+#: src/auth/sign-in.tsx
+msgid "Sign in"
+msgstr "Sign in"
+
+#: src/accounts/entry-errors.ts
+msgid "Sign in to continue."
+msgstr "Sign in to continue."
+
+#: src/accounts/screens.tsx
+msgid "Sign in to see what your agents remember."
+msgstr "Sign in to see what your agents remember."
+
+#: src/accounts/screens.tsx
+#: src/main.tsx
+msgid "Sign out"
+msgstr "Sign out"
+
+#: src/accounts/format.ts
+msgid "Signing in did not work. Try again."
+msgstr "Signing in did not work. Try again."
+
+#: src/auth/sign-in.tsx
+msgid "Signing in…"
+msgstr "Signing in…"
+
+#: src/accounts/format.ts
+msgid "Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before."
+msgstr "Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before."
+
+#: src/routes/route-loading.tsx
+msgid "Something went wrong"
+msgstr "Something went wrong"
+
+#: src/main.tsx
+msgid "Staff workspace access is unavailable"
+msgstr "Staff workspace access is unavailable"
+
+#: src/main.tsx
+msgid "Switch to Standard"
+msgstr "Switch to Standard"
+
+#: src/main.tsx
+msgid "System"
+msgstr "System"
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/workspace-template.tsx
+msgid "Template"
+msgstr "Template"
+
+#: src/accounts/format.ts
+msgid "That account has no verified email address, so it cannot be used to sign in. With a work or school Microsoft account, your IT admin can verify your email domain with Microsoft; until then, sign in another way."
+msgstr "That account has no verified email address, so it cannot be used to sign in. With a work or school Microsoft account, your IT admin can verify your email domain with Microsoft; until then, sign in another way."
+
+#. placeholder {0}: providerNames(providers ?? [], i18n)
+#: src/accounts/screens.tsx
+msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
+msgstr "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
+
+#: src/accounts/entry-errors.ts
+msgid "The name was not saved. Enter a valid workspace name."
+msgstr "The name was not saved. Enter a valid workspace name."
+
+#: src/accounts/onboarding.tsx
+msgid "The schema could not be applied. Review the proposal with your agent."
+msgstr "The schema could not be applied. Review the proposal with your agent."
+
+#: src/accounts/entry-errors.ts
+msgid "The template was not proposed. Choose an available template."
+msgstr "The template was not proposed. Choose an available template."
+
+#: src/accounts/entry-errors.ts
+msgid "The workspace was not created. Check the name and selected template, then try again."
+msgstr "The workspace was not created. Check the name and selected template, then try again."
+
+#: src/auth/sign-in.tsx
+msgid "This API key is unknown or revoked. Enter a valid personal API key."
+msgstr "This API key is unknown or revoked. Enter a valid personal API key."
+
+#: src/accounts/entry-errors.ts
+msgid "This invitation has expired or was withdrawn. Ask for a new invitation."
+msgstr "This invitation has expired or was withdrawn. Ask for a new invitation."
+
+#. placeholder {0}: preview.email
+#. placeholder {1}: account.user.email
+#. placeholder {2}: providerNames(account.providers, i18n)
+#: src/accounts/screens.tsx
+msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
+msgstr "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
+
+#. placeholder {0}: session.actor.type
+#: src/main.tsx
+msgid "This key represents a {0}. Sign in with a personal user key to make changes."
+msgstr "This key represents a {0}. Sign in with a personal user key to make changes."
+
+#: src/main.tsx
+msgid "This key represents an agent. Sign in with a personal user key to make changes."
+msgstr "This key represents an agent. Sign in with a personal user key to make changes."
+
+#: src/main.tsx
+msgid "This key represents an integration. Sign in with a personal user key to make changes."
+msgstr "This key represents an integration. Sign in with a personal user key to make changes."
+
+#: src/main.tsx
+msgid "This key represents the system. Sign in with a personal user key to make changes."
+msgstr "This key represents the system. Sign in with a personal user key to make changes."
+
+#: src/accounts/entry-errors.ts
+msgid "This organization has reached its member limit. Ask an organization admin for help."
+msgstr "This organization has reached its member limit. Ask an organization admin for help."
+
+#: src/accounts/entry-errors.ts
+msgid "This organization has reached its workspace limit. Ask an organization admin for help."
+msgstr "This organization has reached its workspace limit. Ask an organization admin for help."
+
+#: src/main.tsx
+msgid "This server doesn’t run the workspace agent."
+msgstr "This server doesn’t run the workspace agent."
+
+#: src/accounts/screens.tsx
+msgid "Use a passkey"
+msgstr "Use a passkey"
+
+#: src/accounts/entry-errors.ts
+msgid "Use the account for the invited email address to accept this invitation."
+msgstr "Use the account for the invited email address to accept this invitation."
+
+#: src/main.tsx
+msgid "User"
+msgstr "User"
+
+#: src/main.tsx
+msgid "Viewer"
+msgstr "Viewer"
+
+#: src/accounts/format.ts
+msgid "Viewer: can see everything in this workspace"
+msgstr "Viewer: can see everything in this workspace"
+
+#: src/accounts/screens.tsx
+msgid "Waiting for your passkey…"
+msgstr "Waiting for your passkey…"
+
+#: src/accounts/screens.tsx
+msgid "Welcome, {name}"
+msgstr "Welcome, {name}"
+
+#: src/accounts/screens.tsx
+msgid "Welcome, there"
+msgstr "Welcome, there"
+
+#: src/accounts/onboarding.tsx
+msgid "Workspace name"
+msgstr "Workspace name"
+
+#: src/accounts/screens.tsx
+msgid "You can rename it later, and add records, people and agents once it exists."
+msgstr "You can rename it later, and add records, people and agents once it exists."
+
+#: src/accounts/screens.tsx
+msgid "You can't open this workspace"
+msgstr "You can't open this workspace"
+
+#: src/accounts/entry-errors.ts
+msgid "You don’t have access to this information."
+msgstr "You don’t have access to this information."
+
+#: src/accounts/entry-errors.ts
+msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
+msgstr "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
+
+#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), ) : account.organizations.map((o) => o.name).join(', ')
+#: src/accounts/screens.tsx
+msgid "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
+msgstr "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
+
+#: src/accounts/onboarding.tsx
+#: src/accounts/screens.tsx
+msgid "You've been invited"
+msgstr "You've been invited"
+
+#: src/accounts/screens.tsx
+msgid "Your account"
+msgstr "Your account"
+
+#: src/accounts/format.ts
+msgid "Your account was just set up in another tab or window. Sign in again."
+msgstr "Your account was just set up in another tab or window. Sign in again."
+
+#: src/auth/sign-in.tsx
+msgid "Your operator can issue a personal user key. It is never saved in browser storage."
+msgstr "Your operator can issue a personal user key. It is never saved in browser storage."
+
+#: src/accounts/onboarding.tsx
+msgid "Your records will appear here once your first schema is applied."
+msgstr "Your records will appear here once your first schema is applied."

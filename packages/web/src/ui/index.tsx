@@ -15,7 +15,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { BrandMark } from './brand.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
 import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
@@ -219,7 +218,10 @@ export function Muted({ children, small = false }: { children: ReactNode; small?
 export function BadgedButton({
   badge,
   ...props
-}: Pick<ComponentProps<typeof Button>, 'children' | 'disabled' | 'onClick' | 'variant'> & {
+}: Pick<
+  ComponentProps<typeof Button>,
+  'children' | 'disabled' | 'onClick' | 'variant' | 'touch'
+> & {
   badge?: string;
 }) {
   const label = useRef<HTMLSpanElement>(null);
@@ -1133,29 +1135,5 @@ export { Property, PropertyEditor, PropertyList, Section } from './property.js';
 export { SectionNav } from './section-nav.js';
 export { Sheet } from './sheet.js';
 export { objectIcon, Shell } from './shell.js';
+export { SignInFrame } from './sign-in-frame.js';
 export { ItemCard, ItemCards, StepActions, StepFlow, StepHeader } from './steps.js';
-export function SignInFrame({
-  subtitle = 'Sign in with your personal API key.',
-  children,
-}: {
-  subtitle?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/30 p-6">
-      <section className="w-full max-w-sm rounded-lg border border-border bg-card p-8 shadow-xs">
-        <div className="mb-8 flex items-center gap-2 text-lg font-semibold">
-          <BrandMark className="h-8 w-8" />
-          Retainer
-        </div>
-        <h1 className="mb-2 text-2xl font-semibold tracking-tight">
-          Your agents remember.
-          <br />
-          You stay in control.
-        </h1>
-        <p className="mb-6 text-sm text-muted-foreground">{subtitle}</p>
-        {children}
-      </section>
-    </main>
-  );
-}
