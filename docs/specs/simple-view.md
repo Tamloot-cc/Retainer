@@ -35,7 +35,7 @@ information and action to do it in Simple.
 | Account menu → View | What it shows |
 | --- | --- |
 | **Simple** | Daily work, business labels, individual actions and decisions |
-| **Standard** | All existing workspace tools, configuration, advanced filters and history |
+| **Standard** | All existing workspace tools, configuration, filters and history |
 | **Developer** | Standard plus API names, identifiers, write paths and technical details |
 | **Agent** | Developer plus instructions, descriptions and Agent briefing |
 
@@ -188,17 +188,18 @@ record together. Move focus to the next item or the section heading.
 
 | Surface | Simple | Standard adds |
 | --- | --- | --- |
-| Lists | Search, saved view picker, sort, quick filters, open and add | View authoring, grouping controls, column configuration, advanced filter builder and bulk actions |
+| Lists | Search, saved view picker, sort, open and add | The Filter and Columns controls, view authoring, grouping controls and bulk actions |
 | Forms | Named fields, required inputs, relevant optional details, validation and save | Field creation and schema tools |
 | Profile | Summary, details, linked records, timeline and everyday actions | Claims, detailed history, Memory and field provenance tools |
 
 **Lists.** Keep existing [saved views](views.md), including boards and
 calendars, and their configured columns, filters, groups and ordering.
 Respect explicit URLs, pinned and last-used views. Show a readable summary
-of active constraints, including advanced ones. **All patients** (using the
-workspace label) clears the current selection and temporary filters without
-editing the saved view. Offer quick filters for supported choice, yes/no and
-date fields. Use the existing query semantics. Opening Simple must never
+of the filters in force, including ones that arrive in a link. **All
+patients** (using the workspace label) clears the current selection and
+temporary filters without editing the saved view. A person narrows a list
+by choosing a saved view or searching. No quick filter buttons: a missing
+view is made in Standard or through Chat. Opening Simple must never
 silently broaden a filtered result or overwrite a shared view.
 
 **Forms.** Use the same field editors and validation. Show required inputs,
