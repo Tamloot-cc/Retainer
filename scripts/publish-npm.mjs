@@ -17,7 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkVersions, releasePackages } from './check-release.mjs';
+import { checkVersions, dependencyKinds, releasePackages } from './check-release.mjs';
 
 const [mode, directory] = process.argv.slice(2);
 // RETAINER_PUBLISH_ROOT points the script at a fixture repository in tests.
@@ -35,7 +35,6 @@ checkVersions(npm, version);
 const byName = new Map(npm.map((pkg) => [pkg.name, pkg]));
 const pending = new Set();
 const packages = [];
-const dependencyKinds = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 const visit = (pkg) => {
   if (packages.includes(pkg)) return;
   if (pending.has(pkg.name)) throw new Error(`cyclic public package dependency: ${pkg.name}`);

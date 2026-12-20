@@ -265,12 +265,11 @@ test('packs all public packages, smoke installs and publishes dependencies first
       .filter((call) => call.startsWith('npm publish'))
       .every((call) => / --access public --ignore-scripts$/.test(call)),
   );
+  // The publisher never runs npm install or pnpm.
+  assert.ok(result.publishCalls.every((call) => /^npm (view|publish) /.test(call)));
 });
 
-test('publisher revalidates immutable artifact and never runs npm install or pnpm', () => {
-  const result = publish(workspace);
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.publishCalls.every((call) => /^npm (view|publish) /.test(call)));
+test('publisher revalidates the immutable artifact', () => {
   const tampered = publish(workspace, { tamper: true });
   assert.notEqual(tampered.status, 0);
   assert.match(tampered.stderr, /checksum mismatch: sdk.tgz/);

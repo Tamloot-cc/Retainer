@@ -8,6 +8,7 @@ const metadataSchema = z.object({
   version: z.string(),
   extensionRuntimeContracts: z.array(contract).default([]),
   extensionRetainedContracts: z.record(digest, contract).default({}),
+  /** Operator-reviewed extra server versions for exact immutable release digests. */
   extensionServerCompatibility: z
     .record(digest, z.array(z.string().regex(/^\d+\.\d+\.\d+$/)).min(1))
     .default({}),
@@ -28,6 +29,3 @@ const packageMetadata = JSON.parse(
 );
 export const EXTENSION_COMPATIBILITY = parseExtensionCompatibility(packageMetadata);
 export const VERSION = EXTENSION_COMPATIBILITY.version;
-
-/** Operator-reviewed extra server versions for exact immutable release digests. */
-export const EXTENSION_SERVER_COMPATIBILITY = EXTENSION_COMPATIBILITY.extensionServerCompatibility;

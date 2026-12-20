@@ -6,10 +6,11 @@ import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const publicNames = ['shared', 'extension', 'sdk', 'mcp', 'cli'].map((name) => `@retainer/${name}`);
+export const dependencyKinds = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 const versionPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][a-zA-Z0-9-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][a-zA-Z0-9-]*))*)?$/;
 
-export function releasePackages(directory = root) {
+export function releasePackages(directory) {
   const packages = readdirSync(new URL('packages/', directory)).map((dir) => ({
     ...JSON.parse(readFileSync(new URL(`packages/${dir}/package.json`, directory), 'utf8')),
     dir,
@@ -29,14 +30,14 @@ export function releasePackages(directory = root) {
     if (pkg.license !== 'MIT') throw new Error(`${pkg.name} must be MIT`);
     if (pkg.repository?.url !== repo || pkg.repository?.directory !== `packages/${pkg.dir}`)
       throw new Error(`${pkg.name} has incorrect repository metadata`);
-    for (const kind of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const kind of dependencyKinds) {
       for (const [name, range] of Object.entries(pkg[kind] ?? {})) {
-        if (packages.some((other) => other.name === name) || name.startsWith('@retainer/')) {
-          if (!publicNames.includes(name) || range !== 'workspace:*')
-            throw new Error(
-              `${pkg.name} must reference public workspace dependency ${name} with workspace:*`,
-            );
-        }
+        if (!name.startsWith('@retainer/') && !packages.some((other) => other.name === name))
+          continue;
+        if (!publicNames.includes(name) || range !== 'workspace:*')
+          throw new Error(
+            `${pkg.name} must reference public workspace dependency ${name} with workspace:*`,
+          );
       }
     }
   }

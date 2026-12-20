@@ -2,12 +2,11 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineExtension, executionResultSchema, type Invocation } from '@retainer/extension';
-import { generateKeyPair } from 'jose';
 import { expect, it } from 'vitest';
 import { execute, FIXTURE_FUNCTION_ID, FIXTURE_INSTALL_ID } from '../../../runner/src/registry.js';
 import { TREG } from '../../../runner/src/treg-contract.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { RunTokens } from '../../src/extension-runtime/tokens.js';
+import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { autoUpgradeDue, upgradeTargets } from '../../src/extensions/auto-upgrade.js';
 import { ExtensionCatalog, hash, type ReviewedRelease } from '../../src/extensions/catalog.js';
 import { EXTENSION_COMPATIBILITY, parseExtensionCompatibility } from '../../src/version.js';
@@ -18,7 +17,8 @@ import {
 } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { extensionFixture, testCompanyBinding } from '../helpers/extensions.js';
+import { extensionFixture, installReviewed, testCompanyBinding } from '../helpers/extensions.js';
+import { testRunTokens } from '../helpers/model.js';
 
 const db = useTestDatabase();
 const origin = 'https://retainer.test';
@@ -30,16 +30,6 @@ const host = (version: string, retained: Record<string, number> = {}, contracts 
     extensionRuntimeContracts: contracts,
     extensionRetainedContracts: retained,
   });
-
-async function tokens() {
-  const pair = await generateKeyPair('EdDSA');
-  return new RunTokens({
-    issuer: origin,
-    keyId: 'test',
-    signingKey: pair.privateKey,
-    verificationKey: pair.publicKey,
-  });
-}
 
 const reviewed = (manifest: ReviewedRelease['manifest']): ReviewedRelease => ({
   manifest,
@@ -93,16 +83,12 @@ async function install(
   manifest: ReviewedRelease['manifest'],
   settings: object = {},
 ) {
-  const input = { registrationId: manifest.universalId, version: manifest.version, settings };
-  const preview = await app.request('/v1/extensions/preview', { key, body: input });
-  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-  const result = await app.request('/v1/extensions', {
-    key,
-    body: { ...input, planDigest: preview.body.planDigest },
-    headers: { 'Idempotency-Key': randomUUID() },
+  const { id } = await installReviewed(app, key, {
+    registrationId: manifest.universalId,
+    version: manifest.version,
+    settings,
   });
-  expect(result.status, JSON.stringify(result.body)).toBe(201);
-  return result.body.id as string;
+  return id;
 }
 
 async function runQueued(
@@ -168,8 +154,8 @@ it('runs a pinned legacy release and new contract independently of server versio
   const unsupported = defineExtension({ ...base, version: '3.0.0', runtimeContract: 2 });
   const oldDigest = hash(old),
     nextDigest = hash(next);
-  const runTokens = await tokens();
-  const original = new ExtensionCatalog([reviewed(old)], {}, host(currentVersion));
+  const { tokens: runTokens } = await testRunTokens();
+  const original = new ExtensionCatalog([reviewed(old)], host(currentVersion));
   const before = appFor(original, runTokens);
   const { workspace, keys } = await before.setupWorkspace(
     { name: 'Contract fixture' },
@@ -207,7 +193,6 @@ it('runs a pinned legacy release and new contract independently of server versio
   const pinned = await snapshot();
   const candidate = new ExtensionCatalog(
     [reviewed(old), reviewed(next), reviewed(unsupported)],
-    {},
     host(candidateVersion, { [oldDigest]: 1 }),
   );
   expect(candidate.runnable().map((r) => r.digest)).toEqual([oldDigest, nextDigest]);
@@ -253,7 +238,7 @@ it('runs a pinned legacy release and new contract independently of server versio
   await runQueued(second, other.workspace.id, newId, 'install');
   await runQueued(second, other.workspace.id, newId, 'job');
   expect(observed.at(-1)?.releaseDigest).toBe(nextDigest);
-  const unavailable = new ExtensionCatalog([reviewed(next)], {}, host(candidateVersion, {}, [2]));
+  const unavailable = new ExtensionCatalog([reviewed(next)], host(candidateVersion, {}, [2]));
   const blocked = executor(after, unavailable, runTokens, driver(after));
   await expect(
     blocked.queue.enqueue(other.workspace.id, newId, {
@@ -317,8 +302,8 @@ it('dispatches the exact reviewed Treg manifest before and after a server-only b
   expect(hash(manifest)).toBe(retainedDigest);
   expect(EXTENSION_COMPATIBILITY.extensionRetainedContracts[retainedDigest]).toBe(1);
   const catalogAt = (version: string) =>
-    new ExtensionCatalog([reviewed(manifest)], {}, host(version, { [retainedDigest]: 1 }));
-  const runTokens = await tokens();
+    new ExtensionCatalog([reviewed(manifest)], host(version, { [retainedDigest]: 1 }));
+  const { tokens: runTokens } = await testRunTokens();
   const original = catalogAt(currentVersion);
   const before = appFor(original, runTokens);
   const { workspace, keys } = await before.setupWorkspace(

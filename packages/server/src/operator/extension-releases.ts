@@ -14,6 +14,7 @@ export async function extensionReleaseStatus(sql: Sql, available: readonly strin
   // Forward bootstrap may precede the lifecycle migration that adds cleanup leases.
   const [columns] = await sql<{ cleanup: boolean }[]>`select exists(select 1 from pg_attribute
     where attrelid='public.extension_installations'::regclass and attname='cleanup_deadline' and not attisdropped) as cleanup`;
+  const cleanup = columns?.cleanup ? sql`cleanup_deadline>statement_timestamp()` : sql`false`;
   const references = await sql<
     {
       releaseDigest: string;
@@ -31,10 +32,10 @@ export async function extensionReleaseStatus(sql: Sql, available: readonly strin
         'disabled', count(*) filter (where state='disabled'),
         'transition', count(*) filter (where state in ('installing','upgrading','uninstalling')),
         'setupFailed', count(*) filter (where state='setup_failed'),
-        'cleanup', ${columns?.cleanup ? sql`count(*) filter (where cleanup_deadline>statement_timestamp())` : sql`0`}
+        'cleanup', count(*) filter (where ${cleanup})
       ) as counts
     from extension_installations
-    where state<>'uninstalled' ${columns?.cleanup ? sql`or cleanup_deadline>statement_timestamp()` : sql``}
+    where state<>'uninstalled' or ${cleanup}
     group by release_digest order by release_digest`;
   const allowed = new Set(available),
     missingReleaseDigests = references

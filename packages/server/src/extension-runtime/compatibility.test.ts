@@ -44,14 +44,12 @@ it.each(vectors)('$name', ({ manifest, digest, metadata, expected }) => {
     return {
       runnable: admission !== 'unsupported',
       selectable: admission === 'selectable',
-      reason:
-        admission !== 'unsupported'
-          ? null
-          : defined.runtimeContract !== undefined
-            ? 'unsupported contract'
-            : 'unmatched legacy declaration',
     };
   };
   if (expected.invalid) expect(evaluate).toThrow();
-  else expect(evaluate()).toEqual(expected);
+  else {
+    // The cloud reader reports the vectors' rejection reasons; the server has none to compare.
+    const { runnable, selectable } = expected;
+    expect(evaluate()).toEqual({ runnable, selectable });
+  }
 });

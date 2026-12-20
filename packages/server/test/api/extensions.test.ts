@@ -3,7 +3,7 @@ import { defineExtension } from '@retainer/extension';
 import { RetainerClient } from '@retainer/sdk';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ExtensionCatalog, hash } from '../../src/extensions/catalog.js';
-import { VERSION } from '../../src/version.js';
+import { EXTENSION_COMPATIBILITY, VERSION } from '../../src/version.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { ownedTestFields } from '../helpers/extensions.js';
@@ -89,7 +89,7 @@ describe('inert extension control with real RLS Postgres', () => {
     const retainedApp = startTestApp(db, {
       extensionCatalog: new ExtensionCatalog(
         [{ manifest: retained, actorCeiling: 'integration' }],
-        { [digest]: [VERSION] },
+        { ...EXTENSION_COMPATIBILITY, extensionServerCompatibility: { [digest]: [VERSION] } },
       ),
     });
     const result = await retainedApp.request('/v1/extensions/preview', {
