@@ -320,3 +320,51 @@ test('the same search constraint works for conversation lists', async ({ page, r
   await expect(page.getByText('Implant consultation Dana', { exact: true })).toBeVisible();
   expect((await r.request(`/views/${saved.id}`)).search).toBe('implant');
 });
+
+test.describe('View controls on a touchscreen', () => {
+  test.use({
+    initialView: null,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('changing View from mobile navigation preserves an inline draft', async ({
+    page,
+    retainer: r,
+  }) => {
+    const { record } = await r.request(
+      '/objects/company/records',
+      {
+        values: { name: 'Harbor Glass', industry: 'Production' },
+      },
+      r.keys.user,
+    );
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/r/${record.id}`);
+    await page.getByRole('button', { name: 'Details', exact: true }).tap();
+    await page.getByRole('button', { name: 'Edit Name', exact: true }).tap();
+    const edit = page.getByRole('textbox', { name: 'Name', exact: true });
+    await edit.fill('Harbor Glassworks');
+
+    const open = page.getByRole('button', { name: 'Open navigation' });
+    await expect(open).toHaveAttribute('data-view-level-control', '');
+    await open.tap();
+    const account = page.getByRole('button', { name: /^Account: / });
+    await expect(account).toHaveAttribute('data-view-level-control', '');
+    await account.tap();
+    const menu = page.getByRole('menu', { name: 'Account' });
+    await expect(menu).toHaveAttribute('data-view-level-control', '');
+    await menu.getByRole('menuitemradio', { name: 'Standard', exact: true }).tap();
+    const close = page.getByRole('button', { name: 'Close navigation' });
+    await expect(close).toHaveAttribute('data-view-level-control', '');
+    await close.tap();
+    await expect(edit).toHaveValue('Harbor Glassworks');
+    expect((await r.request(`/records/${record.id}`)).fields.name).toBe('Harbor Glass');
+    await page.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(
+      page.getByRole('heading', { name: 'Harbor Glassworks', exact: true }),
+    ).toBeVisible();
+    expect((await r.request(`/records/${record.id}`)).fields.name).toBe('Harbor Glassworks');
+  });
+});

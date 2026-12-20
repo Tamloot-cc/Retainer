@@ -31,6 +31,7 @@ const ITEM =
 export function Menu({
   trigger,
   openOnClick,
+  viewLevelControl,
   label,
   align = 'start',
   onKeyDown,
@@ -39,6 +40,8 @@ export function Menu({
 }: {
   trigger: ReactNode;
   openOnClick?: boolean;
+  /** Mark both the trigger and the portaled menu so an open editor keeps its draft. */
+  viewLevelControl?: boolean;
   label: string;
   align?: 'start' | 'end';
   onCloseAutoFocus?: (event: Event) => void;
@@ -50,7 +53,7 @@ export function Menu({
   return (
     // Not modal, so a dialog opened from an item gets focus and pointer events.
     <MenuPrimitive.Root modal={false} open={open} onOpenChange={setOpen}>
-      <MenuPrimitive.Trigger asChild>
+      <MenuPrimitive.Trigger asChild data-view-level-control={viewLevelControl ? '' : undefined}>
         {openOnClick ? (
           <ClickTrigger onClick={() => setOpen(!open)}>{trigger}</ClickTrigger>
         ) : (
@@ -59,6 +62,7 @@ export function Menu({
       </MenuPrimitive.Trigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content
+          data-view-level-control={viewLevelControl ? '' : undefined}
           aria-label={label}
           onCloseAutoFocus={onCloseAutoFocus}
           onKeyDown={

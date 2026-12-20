@@ -55,13 +55,15 @@ describe('EditableCell', () => {
     const onOutside = vi.fn();
     render(
       <>
-        <button type="button" aria-label="Account: Dana">
+        <button type="button" data-view-level-control="" aria-label="Account: Dana">
           View
         </button>
-        <button type="button" aria-label="Leave Agent view">
+        <button type="button" data-view-level-control="" aria-label="Leave Agent view">
           Back
         </button>
-        <button type="button">Switch to Standard</button>
+        <button type="button" data-view-level-control="">
+          Switch to Standard
+        </button>
         <Cell onOutside={onOutside} />
       </>,
     );
