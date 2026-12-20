@@ -1,6 +1,7 @@
 import { MastraCompositeStore } from '@mastra/core/storage';
 import { MemoryPG } from '@mastra/pg';
 import pg from 'pg';
+import { isRdsIamUrl, rdsIamConnection } from './rds-iam.js';
 
 /** Mastra's tables live in this schema, reached only by the `retainer_mastra` role (spec §5.2). */
 export const MASTRA_SCHEMA = 'mastra';
@@ -117,7 +118,9 @@ export function createMastraStore(opts: {
   fence?: number;
 }): MastraStoreHandle {
   const config: pg.PoolConfig = {
-    connectionString: opts.connectionString,
+    ...(isRdsIamUrl(opts.connectionString)
+      ? rdsIamConnection(opts.connectionString)
+      : { connectionString: opts.connectionString }),
     max: opts.max ?? 2,
     idleTimeoutMillis: 30_000,
   };
@@ -148,7 +151,10 @@ export function createMastraStore(opts: {
  * given (the migration role). Idempotent. Grants are the caller's job.
  */
 export async function initMastraSchema(connectionString: string): Promise<void> {
-  const pool = new pg.Pool({ connectionString, max: 1 });
+  const pool = new pg.Pool({
+    ...(isRdsIamUrl(connectionString) ? rdsIamConnection(connectionString) : { connectionString }),
+    max: 1,
+  });
   pool.on('error', () => {});
   try {
     await pool.query(`create schema if not exists ${MASTRA_SCHEMA}`);

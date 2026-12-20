@@ -59,6 +59,9 @@
     ]
   },
   "private": true,
+  "retainerHostedCapabilities": {
+    "rdsIam": 1
+  },
   "description": "Retainer server: REST API, MCP endpoint, workers and schema engine.",
   "license": "AGPL-3.0-only",
   "type": "module",
