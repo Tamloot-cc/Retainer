@@ -1,5 +1,5 @@
 import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
-import { loadConfig, rateLimitPerMinute } from '../config.js';
+import { agentApiConfig, loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql } from '../db/client.js';
 import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
@@ -38,6 +38,7 @@ async function createHandler() {
     whatsappProvider: hostedKapso(config.RETAINER_WHATSAPP_KAPSO_FUNCTION),
     accountsSecret: config.RETAINER_AUTH_SECRET,
     platformAdmin: true,
+    agent: agentApiConfig(config),
     rateLimit: { limit: rateLimitPerMinute(config) },
     // The hosted `model` function reports usage here (model calls spec 3.6).
     modelUsageSecret: config.RETAINER_MODEL_USAGE_SECRET,

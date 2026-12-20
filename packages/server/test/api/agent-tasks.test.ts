@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { RETAINER_READ_TOOL_NAMES } from '@retainer/agent';
 import { agentClient } from '@retainer/extension';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 import {
@@ -11,6 +12,7 @@ import {
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
 import { agentMaintenance } from '../../src/agent-sessions/maintenance.js';
 import { inWorkspace, lockExtension, type Tx } from '../../src/db/tx.js';
+import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
@@ -191,7 +193,7 @@ async function extensionSetup() {
       { apiOrigin: 'http://retainer.test', runToken, installationId },
       app.inProcessFetch as typeof fetch,
     );
-    return { job, client };
+    return { job, client, runToken };
   };
   const park = async () => {
     const { job, client } = await start();
@@ -231,6 +233,46 @@ const request = {
   tools: ['retainer.read' as const],
   output: OUTPUT,
 };
+
+it('stages a task through the extension control app when agent tasks are enabled', async () => {
+  const e = await extensionSetup();
+  const { job, runToken } = await e.start();
+  const stage = (agent?: { runtimeSecret?: string; tasks?: boolean }) =>
+    createExtensionControlApp({
+      sql: e.app.sql,
+      extensionCatalog: e.catalog,
+      runTokens: tokens,
+      ...(agent && { agent }),
+    }).request(`/v1/extensions/${e.installationId}/runtime/agent-tasks`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${runToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+
+  for (const agent of [
+    undefined,
+    { tasks: true },
+    { runtimeSecret: RUNTIME_SECRET, tasks: false },
+  ]) {
+    const unavailable = await stage(agent);
+    expect(unavailable.status).toBe(409);
+    expect(await unavailable.json()).toMatchObject({ error: { code: 'agent_unavailable' } });
+  }
+  expect(await db.owner`select 1 from agent_tasks where extension_job_id = ${job.jobId}`).toEqual(
+    [],
+  );
+
+  const staged = await stage({ runtimeSecret: RUNTIME_SECRET, tasks: true });
+  expect(staged.status).toBe(201);
+  const { taskId } = (await staged.json()) as { taskId: string };
+  expect(await db.owner`select state from agent_tasks where session_id = ${taskId}`).toEqual([
+    { state: 'staged' },
+  ]);
+  await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+  const claimed = await claimJob(e, taskId);
+  expect(claimed.status).toBe(200);
+  expect(claimed.body.session.tools.map(({ name }) => name)).toEqual(RETAINER_READ_TOOL_NAMES);
+});
 
 it('stages a task until the invocation waits, then resumes it once with the answer', async () => {
   const e = await extensionSetup();

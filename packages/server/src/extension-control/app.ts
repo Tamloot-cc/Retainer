@@ -11,6 +11,7 @@ import { AppError } from '../errors.js';
 import { Extensions } from '../extensions/service.js';
 import { rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
+import { agentToolHost } from '../mcp/agent-tools.js';
 import { mountModelRoutes } from '../model/mount.js';
 
 /** Dedicated runtime/broker surface in key mode and accounts mode; never loads account sign-in code. */
@@ -51,7 +52,18 @@ export function createExtensionControlApp(deps: AppDeps) {
     deps.extensionOAuthClients,
   );
   extensionRoutes(v1, extensions, !deps.accountsSecret);
-  runtimeRoutes(v1, deps.sql, extensions.catalog, deps.extensionSecrets, extensions.oauthClients);
+  // Task staging pins the agent's Retainer read/write tools. The main API
+  // still serves the runtime routes that execute those tools.
+  const agentTools =
+    deps.agent?.runtimeSecret && deps.agent.tasks !== false ? agentToolHost(deps.sql) : undefined;
+  runtimeRoutes(
+    v1,
+    deps.sql,
+    extensions.catalog,
+    deps.extensionSecrets,
+    extensions.oauthClients,
+    agentTools,
+  );
   extensionDataRoutes(
     v1,
     deps.sql,
