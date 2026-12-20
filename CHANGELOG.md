@@ -8,6 +8,10 @@ include breaking changes.
 
 ### Changed
 
+- Server releases now use the server version independently of the five public
+  npm packages. Hosted extension compatibility can follow supported runtime
+  contracts across server releases.
+
 - **Voice agents wait longer before they answer or say goodbye.** Calls start
   with GPT-Live's `speech_eagerness` at `low`, and every voice agent gets
   rules for interruptions, pauses and when a call is over.

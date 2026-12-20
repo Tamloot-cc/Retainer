@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { extensionRelease, extensionServerRange } from './extension-release.mjs';
+import { extensionRelease, firstPartyRuntimeContract } from './extension-release.mjs';
 
 test('accepts clean detached main commits and never reuses a published version after main advances', () => {
   const directory = mkdtempSync(join(tmpdir(), 'retainer-release-policy-'));
@@ -52,24 +52,16 @@ test('accepts clean detached main commits and never reuses a published version a
   }
 });
 
-test('builds first-party releases for the reviewed server line', () => {
-  const range =
-    '>=1.1.0 <1.2.0 || >=2.0.0 <2.1.0 || >=3.0.0 <3.1.0 || >=4.0.0 <4.1.0 || >=5.0.0 <5.1.0';
-  assert.equal(extensionServerRange('5.0.0'), range);
-  assert.throws(() => extensionServerRange('5.1.0'), /compatibility must be reviewed/);
-  assert.equal(extensionServerRange('4.0.0'), range);
-  assert.throws(() => extensionServerRange('4.1.0'), /compatibility must be reviewed/);
-  assert.equal(extensionServerRange('3.0.0'), range);
-  assert.throws(() => extensionServerRange('3.1.0'), /compatibility must be reviewed/);
-  assert.equal(extensionServerRange('2.0.0'), range);
-  assert.equal(extensionServerRange('2.0.1'), range);
-  assert.equal(extensionServerRange('1.1.0'), range);
-  assert.throws(() => extensionServerRange('1.2.0'), /compatibility must be reviewed/);
-  assert.throws(() => extensionServerRange('2.1.0'), /compatibility must be reviewed/);
-  assert.throws(() => extensionServerRange('0.1.0', '>=0.1.0'), /upper bound/);
+test('first-party manifests target the supported runtime contract', () => {
+  assert.equal(firstPartyRuntimeContract({ extensionRuntimeContracts: [1] }), 1);
+  assert.throws(() => firstPartyRuntimeContract({}), /not supported/);
+  assert.throws(
+    () => firstPartyRuntimeContract({ extensionRuntimeContracts: [2] }),
+    /not supported/,
+  );
 });
 
-test('real artifact builds reuse content across unrelated commits but detect a rebuilt runner source change', () => {
+test('real artifact builds reuse content across server versions but detect a rebuilt runner source change', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const directory = mkdtempSync(join(tmpdir(), 'retainer-content-release-'));
   const git = (...args) =>
@@ -127,7 +119,10 @@ test('real artifact builds reuse content across unrelated commits but detect a r
     };
     commit();
     const first = build();
-    writeFileSync(join(directory, 'unrelated-doc.md'), 'No runner inputs changed.');
+    // Only the server package version changes, outside the legacy range.
+    const serverPath = join(directory, 'packages/server/package.json');
+    const server = JSON.parse(readFileSync(serverPath, 'utf8'));
+    writeFileSync(serverPath, JSON.stringify({ ...server, version: '6.0.0' }));
     commit();
     const second = build();
     for (let i = 0; i < first.length; i++) {

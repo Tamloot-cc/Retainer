@@ -1,6 +1,12 @@
 {
   "name": "@retainer/server",
   "version": "5.0.0",
+  "extensionRuntimeContracts": [
+    1
+  ],
+  "extensionRetainedContracts": {
+    "697e0da411552da1f75997ce1d3b25eaafbc024aefc22fb015ded0623ac14dba": 1
+  },
   "extensionServerCompatibility": {
     "0cdd71aaba3f93af11845d9911fe958e22113f67533122221e72b6611ca3d8ac": [
       "3.0.0"

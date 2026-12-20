@@ -18,7 +18,7 @@ export function tregManifest(build: {
   version?: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const foundTool = objectInput(
     {
@@ -41,7 +41,7 @@ export function tregManifest(build: {
     description:
       'Find leads, enrich people and companies, and research public sources. Everything the agent puts in a call, such as names, email addresses, domains and profile URLs, goes to treg and the provider that serves it.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     execution: 'hosted',
     protocolVersion: 1,

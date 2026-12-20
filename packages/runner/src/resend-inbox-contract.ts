@@ -29,7 +29,7 @@ export function resendInboxManifest(build: {
   version?: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const fn = (
     universalId: string,
@@ -88,7 +88,7 @@ export function resendInboxManifest(build: {
     description:
       'Give the workspace its own email address, <workspace>@<inbox domain>. Mail sent to it and from it is stored as Conversations every member and agent in the workspace can read, and approved Jobs can send email from it. After uninstall the address keeps receiving mail, and Retainer imports it again once the extension is reinstalled.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

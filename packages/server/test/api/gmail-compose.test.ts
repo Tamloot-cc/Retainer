@@ -9,7 +9,6 @@ import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -41,7 +40,7 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },

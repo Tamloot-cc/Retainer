@@ -1,5 +1,119 @@
 import { describe, expect, it } from 'vitest';
-import { RetainerClient, RetainerNetworkError } from './index.js';
+import {
+  RetainerApiError,
+  RetainerClient,
+  RetainerNetworkError,
+  RetainerUnsupportedFeatureError,
+} from './index.js';
+
+describe('automation authoring compatibility', () => {
+  const path = '/v1/automations/capabilities';
+  const input = {
+    intent: 'cancel',
+    requestId: '11111111-1111-4111-8111-111111111111',
+    expectedRevision: '22222222-2222-4222-8222-222222222222',
+    idempotencyKey: 'cancel-fixture',
+  } as const;
+  const errorResponse = (status: number, code: string, message: string) =>
+    Response.json({ error: { code, message } }, { status });
+
+  it.each([
+    () => errorResponse(404, 'not_found', `no route for GET ${path}`),
+    () => errorResponse(403, 'forbidden', 'The Retainer CLI cannot call this route.'),
+    () => Response.json({ authoring: { available: false, write: false } }),
+  ])('stops before a dependent operation when the feature is absent', async (reply) => {
+    const calls: string[] = [];
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      accessToken: 'cli-token',
+      fetch: async (url) => {
+        calls.push(new URL(String(url)).pathname);
+        return reply();
+      },
+    });
+    await expect(client.prepareAutomation(input)).rejects.toBeInstanceOf(
+      RetainerUnsupportedFeatureError,
+    );
+    expect(calls).toEqual([path]);
+  });
+
+  it.each([
+    [403, 'forbidden', 'No workspace access.'],
+    [404, 'not_found', 'Workspace not found.'],
+    [503, 'server_error', 'Unavailable.'],
+  ])('preserves probe errors with status %s', async (status, code, message) => {
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      accessToken: 'cli-token',
+      fetch: async () => errorResponse(status, code, message),
+    });
+    await expect(client.prepareAutomation(input)).rejects.toMatchObject({ status, code, message });
+  });
+
+  it('retains network failures and rejects a malformed capability response', async () => {
+    const failure = new TypeError('Connection refused');
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async () => {
+        throw failure;
+      },
+    });
+    await expect(client.prepareAutomation(input)).rejects.toBe(failure);
+    const malformed = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async () => Response.json({ authoring: {} }),
+    });
+    await expect(malformed.prepareAutomation(input)).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+
+  it('preserves the CLI-specific route denial outside a CLI client', async () => {
+    const message = 'The Retainer CLI cannot call this route.';
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async () => errorResponse(403, 'forbidden', message),
+    });
+    await expect(client.prepareAutomation(input)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message,
+    });
+  });
+
+  it.each([
+    [403, 'forbidden', 'Write access is required.'],
+    [403, 'forbidden', 'The Retainer CLI cannot call this route.'],
+    [404, 'not_found', 'Automation request not found.'],
+    [500, 'server_error', 'Internal error.'],
+  ])(
+    'continues after capability confirmation and preserves operation status %s',
+    async (status, code, message) => {
+      const calls: string[] = [];
+      const client = new RetainerClient({
+        baseUrl: 'http://localhost',
+        accessToken: 'cli-token',
+        fetch: async (url, init) => {
+          calls.push(new URL(String(url)).pathname);
+          if (calls.length === 1)
+            return Response.json({ authoring: { available: true, write: false } });
+          expect(init?.method).toBe('POST');
+          expect(JSON.parse(String(init?.body))).toEqual(input);
+          return errorResponse(status, code, message);
+        },
+      });
+      await expect(client.prepareAutomation(input)).rejects.toBeInstanceOf(RetainerApiError);
+      expect(calls).toEqual([path, '/v1/automations/prepare']);
+      // A separate request gets the same operation error rather than caching an admission.
+      calls.length = 0;
+      await expect(client.prepareAutomation(input)).rejects.toMatchObject({
+        status,
+        code,
+        message,
+      });
+    },
+  );
+});
 
 describe('REST transport', () => {
   it('preserves the HTTP status of a proxy error without showing its body', async () => {

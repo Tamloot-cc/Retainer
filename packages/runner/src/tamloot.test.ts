@@ -10,7 +10,7 @@ describe('Tamloot release and provider boundaries', () => {
     const manifest = tamlootManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: '>=0.1.0 <0.2.0',
+      runtimeContract: 1,
     });
     expect(manifest).toMatchObject({
       connection: 'member',

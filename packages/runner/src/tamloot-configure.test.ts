@@ -160,7 +160,7 @@ describe('Tamloot configure manifest', () => {
   const manifest = tamlootManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.2.0',
+    runtimeContract: 1,
   });
   it('declares one read-only configure function that uses the model and no secrets', () => {
     const configureFn = manifest.functions.find((fn) => fn.universalId === TAMLOOT.configure);

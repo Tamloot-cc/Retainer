@@ -83,7 +83,7 @@ export function releaseAvailability(
 
 /**
  * The (registration, release digest) pairs this process can run now: they
- * resolve in its catalog (server range, `runtimeEnabled`) and, when it knows
+ * resolve in its catalog (runtime compatibility, `runtimeEnabled`) and, when it knows
  * its deployed executables (`activation`), a release that runs hosted code
  * has one. Parallel arrays, passed to the `*_due` discovery functions; work
  * pinned to any other release stays queued, untouched, for a worker that can

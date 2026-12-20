@@ -6,7 +6,7 @@ export function whatsappManifest(build: {
   packageDigest: string;
   handlerDigest: string;
   verifierDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }): ExtensionManifest {
   const empty = { type: 'object', additionalProperties: false };
   return defineExtension({
@@ -16,7 +16,7 @@ export function whatsappManifest(build: {
     version: build.version,
     description: 'Import eligible WhatsApp Business messages into the Activity of matching People.',
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',

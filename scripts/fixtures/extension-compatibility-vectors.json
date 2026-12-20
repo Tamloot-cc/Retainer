@@ -1,0 +1,561 @@
+[
+  {
+    "name": "supported declared contract",
+    "manifest": {
+      "runtimeContract": 1
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "runnable": true,
+      "selectable": true,
+      "reason": null
+    }
+  },
+  {
+    "name": "unsupported declared contract",
+    "manifest": {
+      "runtimeContract": 2
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unsupported contract"
+    }
+  },
+  {
+    "name": "contract support is exact",
+    "manifest": {
+      "runtimeContract": 1
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [2]
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unsupported contract"
+    }
+  },
+  {
+    "name": "old host has no contract support",
+    "manifest": {
+      "runtimeContract": 1
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0"
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unsupported contract"
+    }
+  },
+  {
+    "name": "exact exception cannot override declared contract",
+    "manifest": {
+      "runtimeContract": 2
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1],
+      "extensionServerCompatibility": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["5.0.0"]
+      },
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unsupported contract"
+    }
+  },
+  {
+    "name": "legacy matched range",
+    "manifest": {
+      "serverRange": ">=5.0.0 <6.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0"
+    },
+    "expected": {
+      "runnable": true,
+      "selectable": true,
+      "reason": null
+    }
+  },
+  {
+    "name": "legacy matched exact list",
+    "manifest": {
+      "serverVersions": ["4.0.0", "5.0.0"]
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0"
+    },
+    "expected": {
+      "runnable": true,
+      "selectable": true,
+      "reason": null
+    }
+  },
+  {
+    "name": "legacy reviewed mapping",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1],
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+      }
+    },
+    "expected": {
+      "runnable": true,
+      "selectable": false,
+      "reason": null
+    }
+  },
+  {
+    "name": "legacy exact exception",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionServerCompatibility": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["5.0.0"]
+      }
+    },
+    "expected": {
+      "runnable": true,
+      "selectable": false,
+      "reason": null
+    }
+  },
+  {
+    "name": "legacy mapping requires supported contract",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [2],
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "legacy mapping without support metadata",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "legacy exception for another version",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionServerCompatibility": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["4.0.0"]
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "legacy changed digest cannot inherit mapping",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1],
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "legacy changed digest cannot inherit exception",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionServerCompatibility": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["5.0.0"]
+      }
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "legacy unmatched",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0"
+    },
+    "expected": {
+      "runnable": false,
+      "selectable": false,
+      "reason": "unmatched legacy declaration"
+    }
+  },
+  {
+    "name": "no declaration",
+    "manifest": {},
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "two legacy declarations",
+    "manifest": {
+      "serverRange": "=5.0.0",
+      "serverVersions": ["5.0.0"]
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "ambiguous explicit contract",
+    "manifest": {
+      "runtimeContract": 1,
+      "serverVersions": ["5.0.0"]
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "zero contract",
+    "manifest": {
+      "runtimeContract": 0
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "negative contract",
+    "manifest": {
+      "runtimeContract": -1
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fractional contract",
+    "manifest": {
+      "runtimeContract": 1.5
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "string contract",
+    "manifest": {
+      "runtimeContract": "1"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "unsafe contract",
+    "manifest": {
+      "runtimeContract": 9007199254740992
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "null contract",
+    "manifest": {
+      "runtimeContract": null
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "malformed range",
+    "manifest": {
+      "serverRange": "^5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "empty exact list",
+    "manifest": {
+      "serverVersions": []
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "nonarray exact list",
+    "manifest": {
+      "serverVersions": "5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [1]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "scalar supported contracts",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": 1
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "null supported contracts",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": null
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "invalid supported contract",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [0]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "unsafe supported contract",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRuntimeContracts": [9007199254740992]
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "nonobject retained mapping",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRetainedContracts": []
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "null retained mapping",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRetainedContracts": null
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "bad retained digest",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRetainedContracts": {
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": 1
+      }
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "invalid retained contract",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionRetainedContracts": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1.5
+      }
+    },
+    "expected": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "invalid exact exception",
+    "manifest": {
+      "serverRange": ">=4.0.0 <5.0.0"
+    },
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "version": "5.0.0",
+      "extensionServerCompatibility": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["^5.0.0"]
+      }
+    },
+    "expected": {
+      "invalid": true
+    }
+  }
+]

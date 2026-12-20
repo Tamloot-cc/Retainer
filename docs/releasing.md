@@ -1,23 +1,25 @@
 # Releasing
 
-A release publishes five MIT packages to npm and the server's Docker image to
-GitHub Container Registry, then creates a GitHub release. The server and the
-web app are not published to npm; they ship inside the image.
+Retainer has two independently versioned distributions. The five MIT packages
+share one npm version. The server and the private distribution packages
+(agent, runner, voice, web) share another version.
 
-| Artifact                                 | Where                                   |
-| ---------------------------------------- | --------------------------------------- |
-| `@retainer/shared`                       | npm                                     |
-| `@retainer/extension`                    | npm                                     |
-| `@retainer/sdk`                          | npm                                     |
-| `@retainer/mcp`                          | npm (`retainer-mcp` binary)             |
-| `@retainer/cli`                          | npm (`retainer` binary)                 |
-| Server, workers, web app, `retainer-ops` | `ghcr.io/tamloot-cc/retainer:<version>` |
+| Tag | Artifacts |
+| --- | --- |
+| `npm-vX.Y.Z` | `@retainer/shared`, `@retainer/extension`, `@retainer/sdk`, `@retainer/mcp` (`retainer-mcp`), `@retainer/cli` (`retainer`) |
+| `vX.Y.Z` | `ghcr.io/tamloot-cc/retainer:<version>` (server, workers, web app, `retainer-ops`) and GitHub release |
 
-All packages share one version. `.github/workflows/release.yml` does the work;
-`scripts/check-release.mjs` refuses a release whose package versions or
-changelog disagree with the tag, or that would publish a package that isn't MIT
-or doesn't name this repository in `repository` (npm rejects provenance without
-it). Every workspace package not marked `private` is published.
+Both tags run `.github/workflows/release.yml`. Its version check validates the
+tag's distribution and matching changelog. It also verifies the exact public
+package set, MIT licenses, repository provenance metadata and public package
+`workspace:*` dependency declarations. The npm publisher checks the packed
+versions and tests a clean consumer install before publishing. A coordinated
+release uses both tags on the same commit.
+
+Hosted deployment still follows merges to main and CI. Neither tag starts it.
+Compatibility with hosted Retainer depends on the API deployed there, not on
+matching either distribution's version. See
+[independent releases](specs/independent-releases.md).
 
 ## One-time setup
 
@@ -25,22 +27,82 @@ it). Every workspace package not marked `private` is published.
 2. npm only lets a package trust a publisher once the package exists, so
    publish each new package's first version by hand (below).
 3. Make each package trust the release workflow. No npm token is stored in
-   GitHub; the workflow signs in with its own OIDC token:
+   GitHub. The GitHub-hosted npm job signs in with its OIDC token.
 
    ```sh
    npm trust github @retainer/<package> --repo Tamloot-cc/Retainer --file release.yml --allow-publish
    ```
 
+   Before the first `npm-v*` tag and whenever the publishing configuration
+   changes, check all five relationships using an authorized npm owner
+   account. Confirm the GitHub repository is Tamloot-cc/Retainer, the
+   workflow is release.yml, and direct publishing is allowed for each.
+
+   ```sh
+   for package in shared extension sdk mcp cli; do
+     npm trust list "@retainer/$package"
+   done
+   ```
+
+   The split keeps the existing workflow file, npm job, GitHub-hosted runner
+   and OIDC identity. Resolve any missing or inaccessible trust setting before
+   tagging. Prior successful publication gives historical evidence only.
 4. After the first image push, make the `retainer` package on GitHub
    Container Registry public if the image should be pullable without login.
 
-## Cut a release
+## Prepare an npm release
 
-1. Set `version` in each `packages/*/package.json`. The server and the bridge
-   read their version from there at runtime.
+1. Derive the public package version from the changes to this group since the
+   last published npm release. A breaking change in any of the five packages
+   bumps the group's major version. Update their five `package.json` versions
+   together and leave their internal dependencies as `workspace:*`.
+2. Add a `## <version>` section to `CHANGELOG.npm.md`.
+3. Check locally and merge the release changes to main.
+
+   ```sh
+   release_tag="npm-v$(node -p 'require("./packages/cli/package.json").version')"
+   pnpm release:check "$release_tag"
+   pnpm build && node scripts/publish-npm.mjs --dry-run
+   ```
+
+4. Verify against the actual API revision in the intended deployment. For
+   hosted Retainer, identify the live product commit from the hosted
+   deployment evidence and exercise compatibility using credentials for a
+   test workspace. Check the previous supported server as well when the
+   public package contract changes. A newly dependent CLI command or SDK
+   operation needs its endpoint deployed first. Use the relevant capability
+   signal or targeted feature probe and verify both absence and support.
+   Preserve authorization, missing-resource, network and server error behavior.
+5. Verify all five npm trusted-publishing relationships as above. From the
+   merged release commit on main, verify the tag and publish it.
+
+   ```sh
+   release_tag="npm-v$(node -p 'require("./packages/cli/package.json").version')"
+   pnpm release:check "$release_tag" &&
+     git tag "$release_tag" HEAD &&
+     git push origin "refs/tags/$release_tag"
+   ```
+
+6. Check the npm workflow's result. Verify the intended versions and
+   provenance of all five packages, and install them from the registry into
+   an empty project. Import the SDK and run both binaries.
+
+The workflow packs all five together, checks their internal dependency
+versions and uploads an immutable artifact. A separate job smoke-tests that
+artifact outside the workspace. Neither job has OIDC publishing permission.
+The GitHub-hosted npm job downloads the original artifact, rechecks checksums
+and manifests, and publishes dependencies first without executing package
+code. A partial publication can be retried using the same tag.
+Versions already on npm are skipped only after the pack and install checks.
+npm versions are immutable. A pre-release uses npm's `next` dist-tag.
+
+## Prepare a server release
+
+1. Derive the version from changes to the server distribution. Update
+   `packages/{server,web,agent,runner,voice}/package.json`.
 2. Add a `## <version>` section to `CHANGELOG.md`.
-3. Refresh the treg extension's catalog snapshot, which reads only treg's
-   public catalog:
+3. Refresh the treg extension's catalog snapshot, which reads only its public
+   catalog.
 
    ```sh
    node scripts/snapshot-treg-catalog.mjs > /tmp/treg-plans.jsonl
@@ -48,44 +110,41 @@ it). Every workspace package not marked `private` is published.
 
    It rewrites `packages/runner/src/treg-catalog.json` and prints each
    route's provider plan. Check the plans against the fixed route settings in
-   `packages/runner/src/treg-routes.ts` (`docs/specs/extensions-treg.md` §5):
-   a ceiling that now skips most providers, or a new provider an exclusion
-   should cover. Change the settings in the release if needed, and commit
-   the refreshed snapshot with the release changes. A route treg dropped or
-   changed fails the script; fix the route list first.
-4. Check locally, then merge to `main`:
+   `packages/runner/src/treg-routes.ts` (`docs/specs/extensions-treg.md` §5).
+   Change the settings if a ceiling now skips most providers or a new
+   provider requires exclusion. Commit the refreshed snapshot with the
+   release changes. A route treg dropped or changed fails the script. Fix
+   the route list first.
+4. Check locally and merge the release changes to main.
 
    ```sh
-   release_tag="v$(node -p 'require("./packages/cli/package.json").version')"
+   release_tag="v$(node -p 'require("./packages/server/package.json").version')"
    pnpm release:check "$release_tag"
-   pnpm build && node scripts/publish-npm.mjs --dry-run
    docker build -f docker/Dockerfile .
    ```
 
-5. Optionally run the **Release** workflow by hand from the Actions tab. A
-   manual run is always a dry run: it runs CI, packs the npm packages and
-   builds the multi-architecture image without publishing anything. Only a
-   tag push publishes.
-6. From the merged release commit on `main`, check the version again and push
-   its tag:
+5. From the merged release commit on main, verify the tag and publish it.
 
    ```sh
-   release_tag="v$(node -p 'require("./packages/cli/package.json").version')"
+   release_tag="v$(node -p 'require("./packages/server/package.json").version')"
    pnpm release:check "$release_tag" &&
      git tag "$release_tag" HEAD &&
      git push origin "refs/tags/$release_tag"
    ```
 
-The workflow checks versions, runs the full CI suite, publishes to npm with
-provenance and to GHCR (`<version>`, `<major>.<minor>` and `latest`), and
-creates the GitHub release with the changelog section as its notes. A version
-with a pre-release suffix (`0.2.0-rc.1`) is not tagged `latest` and is marked
-as a pre-release.
+6. Verify the exact version image in GHCR and the GitHub release.
 
-`scripts/publish-npm.mjs` skips any package whose version is already on npm,
-so a workflow that failed after publishing some packages can be re-run. npm
-versions cannot be reused, so never re-tag a version with different code. A
-pre-release goes to npm's `next` tag instead of `latest`.
+The server workflow runs CI, builds and publishes the image to GHCR
+(`<version>`, `<major>.<minor>` and `latest`) and creates a GitHub release
+from the matching server changelog section. A pre-release is marked as such
+and stays off `latest`. npm publication is independent of these steps.
+
+## Dry runs
+
+Without a tag, `pnpm release:check` validates both groups using their own
+versions. A manual run of the **Release** workflow from the Actions tab runs
+CI, packs and installs all npm packages, and builds the multi-architecture
+image. It publishes nothing even if manually run on a tag ref.
 
 ## Publish a new package by hand
 
@@ -99,7 +158,7 @@ cd packages/<package> && pnpm pack --pack-destination /tmp/retainer-npm
 npm publish /tmp/retainer-npm/retainer-<package>-<version>.tgz --access public --provenance=false --auth-type=web
 ```
 
-Run it in a terminal, not through an agent. npm opens a browser to confirm
-with your security key, and the link expires within minutes. Ticking "do not
+Run it in a terminal, without an agent. npm opens a browser to confirm with
+your security key, and the link expires within minutes. Ticking "do not
 challenge for the next 5 minutes" covers the rest of a batch. Provenance only
 works from CI, hence `--provenance=false`.

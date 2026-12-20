@@ -4,7 +4,6 @@ import { tregManifest } from '@retainer/runner/treg-contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { VERSION } from '../../src/version.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -134,7 +133,7 @@ describe('extension read tools in a chat', () => {
     const manifest = tregManifest({
       handlerDigest: 'b'.repeat(64),
       packageDigest: 'a'.repeat(64),
-      serverRange: `=${VERSION}`,
+      runtimeContract: 1,
     });
     const { install, newChat, claim } = await setup(manifest);
     await install();

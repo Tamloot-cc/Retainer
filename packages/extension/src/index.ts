@@ -405,9 +405,11 @@ const manifestSchema = z.strictObject({
    * no new release.
    */
   serverRange: z.string().max(200).optional(),
+  /** Exact extension-facing runtime contract, independent of server release versions. */
+  runtimeContract: z.number().int().positive().optional(),
   /**
    * The first contract's exact list. Still accepted, as an exact set, so
-   * already-built catalogs and their digests stay valid. Give one or the other.
+   * already-built catalogs and their digests stay valid. Give exactly one compatibility declaration.
    */
   serverVersions: z.array(version).min(1).max(100).optional(),
   runtimeVersion: z.literal('node24'),
@@ -895,8 +897,14 @@ function validManifest(value: unknown): ExtensionManifest {
   }
 
   checkBindings(manifest);
-  if ((manifest.serverRange === undefined) === (manifest.serverVersions === undefined))
-    throw new Error('unsupported_manifest: give exactly one of serverRange or serverVersions');
+  if (
+    [manifest.runtimeContract, manifest.serverRange, manifest.serverVersions].filter(
+      (value) => value !== undefined,
+    ).length !== 1
+  )
+    throw new Error(
+      'unsupported_manifest: give exactly one of runtimeContract, serverRange or serverVersions',
+    );
   if (manifest.serverRange !== undefined) parseServerRange(manifest.serverRange);
   const deletion = manifest.settings[SOURCE_DELETE_SETTING];
   if (

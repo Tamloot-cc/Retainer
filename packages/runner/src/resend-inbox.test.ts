@@ -417,7 +417,7 @@ describe('Resend Inbox manifest', () => {
     const manifest = resendInboxManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: '>=0.1.0 <99.0.0',
+      runtimeContract: 1,
     });
     expect(manifest.name).toBe('resend-inbox');
     expect(manifest.connection).toBe('workspace');

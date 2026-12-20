@@ -19,12 +19,15 @@ import {
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
 } from '../packages/shared/dist/index.js';
-import { extensionRelease, extensionServerRange } from './extension-release.mjs';
+import { extensionRelease, firstPartyRuntimeContract } from './extension-release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 const development = process.argv.includes('--development');
 const { commit, version } = extensionRelease(git, development);
+const runtimeContract = firstPartyRuntimeContract(
+  JSON.parse(readFileSync(resolve(root, 'packages/server/package.json'), 'utf8')),
+);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const files = [];
 const walk = (path) => {
@@ -55,9 +58,7 @@ const manifest = defineExtension({
   version,
   description: 'Deterministic first-party adapter for execution verification.',
   packageDigest,
-  serverRange: extensionServerRange(
-    JSON.parse(readFileSync(resolve(root, 'packages/server/package.json'))).version,
-  ),
+  runtimeContract,
   runtimeVersion: 'node24',
   execution: 'hosted',
   protocolVersion: 1,
@@ -362,7 +363,7 @@ const granola = granolaManifest({
   packageDigest,
   handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/granola.js'))),
   verifierDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/webhooks.js'))),
-  serverRange: manifest.serverRange,
+  runtimeContract,
 });
 const granolaDigest = hash(stableJson(granola)),
   granolaOut = resolve(root, 'artifacts/extensions/granola');
@@ -407,7 +408,7 @@ const enrichment = enrichmentManifest({
   version,
   packageDigest,
   handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/enrichment.js'))),
-  serverRange: manifest.serverRange,
+  runtimeContract,
 });
 const enrichmentDigest = hash(stableJson(enrichment)),
   enrichmentOut = resolve(root, 'artifacts/extensions/enrichment');
@@ -452,7 +453,7 @@ for (const [bundleId, buildManifest, actorCeiling] of [
     version,
     packageDigest,
     handlerDigest: hash(readFileSync(resolve(root, `packages/runner/dist/${bundleId}.js`))),
-    serverRange: manifest.serverRange,
+    runtimeContract,
   });
   const releaseDigest = hash(stableJson(bundle));
   const out = resolve(root, 'artifacts/extensions', bundleId);
@@ -490,7 +491,7 @@ const tamloot = tamlootManifest({
   version,
   packageDigest,
   handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/tamloot.js'))),
-  serverRange: manifest.serverRange,
+  runtimeContract,
 });
 const tamlootDigest = hash(stableJson(tamloot)),
   tamlootOut = resolve(root, 'artifacts/extensions/tamloot');
@@ -529,7 +530,7 @@ const googleCalendar = googleCalendarManifest({
   version,
   packageDigest,
   handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/google-calendar.js'))),
-  serverRange: manifest.serverRange,
+  runtimeContract,
 });
 const googleCalendarDigest = hash(stableJson(googleCalendar)),
   googleCalendarOut = resolve(root, 'artifacts/extensions/google-calendar');
@@ -624,9 +625,7 @@ for (const { bundleId, registrationId, functionId, files } of [
     version,
     packageDigest,
     handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/gmail.js'))),
-    serverRange: extensionServerRange(
-      JSON.parse(readFileSync(resolve(root, 'packages/server/package.json'))).version,
-    ),
+    runtimeContract,
   });
   const digest = hash(stableJson(gmail));
   const directory = resolve(root, 'artifacts/extensions/gmail');
@@ -670,7 +669,7 @@ const whatsapp = whatsappManifest({
   packageDigest,
   handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/whatsapp.js'))),
   verifierDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/webhooks.js'))),
-  serverRange: manifest.serverRange,
+  runtimeContract,
 });
 const whatsappDigest = hash(stableJson(whatsapp)),
   whatsappOut = resolve(root, 'artifacts/extensions/whatsapp');

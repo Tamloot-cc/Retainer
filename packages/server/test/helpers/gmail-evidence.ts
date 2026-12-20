@@ -8,7 +8,6 @@ import { resolveBindingPlan } from '../../src/extensions/bindings.js';
 import { withWrite } from '../../src/records/service.js';
 import { loadSchemaState } from '../../src/schema/load.js';
 import { appendGmailMessage, gmailMessageSchema } from '../../src/sources/gmail.js';
-import { VERSION } from '../../src/version.js';
 import { startTestApp } from './app.js';
 import type { TestDatabase } from './db.js';
 
@@ -24,7 +23,7 @@ export async function setupGmailEvidence(db: TestDatabase) {
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
   });
   async function planFor(type: string) {
     const schema = await inWorkspace(db.owner, ws, (tx) => loadSchemaState(tx, ws));

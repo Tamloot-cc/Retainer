@@ -18,7 +18,7 @@ const event = {
 it('publishes a member connection and sync schedules without CRM bindings', () => {
   const manifest = googleCalendarManifest({
     version: '1.0.0',
-    serverRange: '>=0.1.0 <0.2.0',
+    runtimeContract: 1,
     handlerDigest: 'a'.repeat(64),
     packageDigest: 'a'.repeat(64),
   });

@@ -14,10 +14,28 @@ export async function extensionReleaseStatus(sql: Sql, available: readonly strin
   // Forward bootstrap may precede the lifecycle migration that adds cleanup leases.
   const [columns] = await sql<{ cleanup: boolean }[]>`select exists(select 1 from pg_attribute
     where attrelid='public.extension_installations'::regclass and attname='cleanup_deadline' and not attisdropped) as cleanup`;
-  const references = await sql<{ releaseDigest: string; installations: number }[]>`
-    select release_digest as "releaseDigest",count(*)::int as installations
+  const cleanup = columns?.cleanup ? sql`cleanup_deadline>statement_timestamp()` : sql`false`;
+  const references = await sql<
+    {
+      releaseDigest: string;
+      installations: number;
+      registrationId: string | null;
+      version: string | null;
+      counts: Record<string, number>;
+    }[]
+  >`
+    select release_digest as "releaseDigest",count(*)::int as installations,
+      case when count(distinct registration_id)=1 then min(registration_id::text) end as "registrationId",
+      case when count(distinct version)=1 then min(version) end as version,
+      jsonb_build_object(
+        'active', count(*) filter (where state='active'),
+        'disabled', count(*) filter (where state='disabled'),
+        'transition', count(*) filter (where state in ('installing','upgrading','uninstalling')),
+        'setupFailed', count(*) filter (where state='setup_failed'),
+        'cleanup', count(*) filter (where ${cleanup})
+      ) as counts
     from extension_installations
-    where state<>'uninstalled' ${columns?.cleanup ? sql`or cleanup_deadline>clock_timestamp()` : sql``}
+    where state<>'uninstalled' or ${cleanup}
     group by release_digest order by release_digest`;
   const allowed = new Set(available),
     missingReleaseDigests = references

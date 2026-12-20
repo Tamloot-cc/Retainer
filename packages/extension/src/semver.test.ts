@@ -62,9 +62,11 @@ describe('reviewed server ranges', () => {
     const exact = defineExtension(fixture());
     expect(supportsServer(exact, '0.1.0')).toBe(true);
     expect(supportsServer(exact, '0.1.1')).toBe(false);
-    expect(() => defineExtension(base)).toThrow(/exactly one of serverRange or serverVersions/);
+    expect(() => defineExtension(base)).toThrow(
+      /exactly one of runtimeContract, serverRange or serverVersions/,
+    );
     expect(() => defineExtension({ ...fixture(), serverRange: '>=0.1.0 <0.2.0' })).toThrow(
-      /exactly one of serverRange or serverVersions/,
+      /exactly one of runtimeContract, serverRange or serverVersions/,
     );
     expect(() => defineExtension({ ...base, serverRange: '>=0.1.0' })).toThrow(/upper bound/);
   });

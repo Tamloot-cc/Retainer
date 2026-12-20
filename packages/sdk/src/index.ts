@@ -223,6 +223,16 @@ export class RetainerNetworkError extends Error {
     this.name = 'RetainerNetworkError';
   }
 }
+/** A capability probe established that this server cannot provide a feature. */
+export class RetainerUnsupportedFeatureError extends Error {
+  readonly code = 'unsupported_feature';
+  constructor(readonly feature: string) {
+    super(
+      `This Retainer server does not support ${feature}. Upgrade the server or connect to a server that supports it.`,
+    );
+    this.name = 'RetainerUnsupportedFeatureError';
+  }
+}
 export type PageOptions = { limit?: number; cursor?: string; signal?: AbortSignal };
 export type PatchInput = {
   values: Record<string, unknown>;
@@ -820,10 +830,38 @@ export class RetainerClient {
       signal,
     );
   }
-  automationCapabilities(signal?: AbortSignal) {
-    return this.get<AutomationCapabilities>('/v1/automations/capabilities', {}, signal);
+  async automationCapabilities(signal?: AbortSignal) {
+    const path = '/v1/automations/capabilities';
+    try {
+      return await this.get<AutomationCapabilities>(path, {}, signal);
+    } catch (error) {
+      // Older servers lack this route in both the API and CLI admission
+      // list. These exact responses to the capability probe establish that
+      // the current client cannot use the feature.
+      if (
+        error instanceof RetainerApiError &&
+        ((error.status === 404 &&
+          error.code === 'not_found' &&
+          error.message === `no route for GET ${path}`) ||
+          (this.options.accessToken &&
+            error.status === 403 &&
+            error.code === 'forbidden' &&
+            error.message === 'The Retainer CLI cannot call this route.'))
+      )
+        throw new RetainerUnsupportedFeatureError('automation authoring');
+      throw error;
+    }
   }
-  prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
+  async prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
+    const capabilities = await this.automationCapabilities(signal);
+    if (capabilities?.authoring?.available === false)
+      throw new RetainerUnsupportedFeatureError('automation authoring');
+    if (capabilities?.authoring?.available !== true)
+      throw new RetainerApiError(
+        502,
+        'invalid_response',
+        'Retainer returned an unexpected automation capability response.',
+      );
     return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
   }
   requestAutomationChange(input: AutomationChangeInput, signal?: AbortSignal) {

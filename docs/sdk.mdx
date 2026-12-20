@@ -402,6 +402,14 @@ In accounts mode, a person-bound client can prepare durable requests. Use
 find prerequisites or resume work. Read `getAutomation({ kind, id })` for
 an edit, then pass the returned target revision to `prepareAutomation`.
 
+`prepareAutomation` checks the server's automation capability before
+submitting the request. If the server reports that authoring is unavailable,
+or explicitly reports that the capability route is absent (including older
+servers whose CLI route list does not allow that specific probe),
+the SDK throws `RetainerUnsupportedFeatureError` (code `unsupported_feature`).
+Use a server with automation authoring enabled. Permission failures and
+errors from the submitted operation retain their normal API error codes.
+
 ```typescript
 const status = await client.getAutomationStatus(requestId);
 for (const decision of status.decisions) {

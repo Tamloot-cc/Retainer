@@ -1,6 +1,6 @@
 import { defineExtension } from '@retainer/extension';
 import { describe, expect, it } from 'vitest';
-import { VERSION } from '../version.js';
+import { EXTENSION_COMPATIBILITY, VERSION } from '../version.js';
 import { ExtensionCatalog, hash, parseExtensionCatalog } from './catalog.js';
 
 const manifest = () =>
@@ -53,6 +53,18 @@ describe('release-owned catalog', () => {
     read.manifest.scopes.push('write');
     expect(catalog.get(input.universalId, input.version).manifest.scopes).toEqual(['read']);
   });
+  it('keeps the compatibility snapshot isolated from host metadata mutation', () => {
+    const { serverVersions: _, ...base } = manifest();
+    const declared = defineExtension({ ...base, runtimeContract: 1 });
+    const metadata = { ...EXTENSION_COMPATIBILITY, extensionRuntimeContracts: [1] };
+    const catalog = new ExtensionCatalog(
+      [{ manifest: declared, actorCeiling: 'integration' }],
+      metadata,
+    );
+    metadata.extensionRuntimeContracts.length = 0;
+    expect(catalog.list()).toHaveLength(1);
+    expect(catalog.get(declared.universalId, declared.version).digest).toBe(hash(declared));
+  });
   it('omits incompatible releases and refuses explicit incompatible lookup', () => {
     const incompatible = { ...manifest(), serverVersions: ['999.0.0'] };
     const catalog = new ExtensionCatalog([{ manifest: incompatible, actorCeiling: 'integration' }]);
@@ -67,14 +79,20 @@ describe('release-owned catalog', () => {
       manifest,
       actorCeiling: 'integration' as const,
     }));
-    const catalog = new ExtensionCatalog(releases, { [digest]: [VERSION] });
+    const catalog = new ExtensionCatalog(releases, {
+      ...EXTENSION_COMPATIBILITY,
+      extensionServerCompatibility: { [digest]: [VERSION] },
+    });
     expect(catalog.get(retained.universalId, retained.version).digest).toBe(digest);
     expect(catalog.runtime.resolve(retained.universalId, retained.version)).toEqual(retained);
     expect(catalog.byDigest(retained.universalId, hash(different))).toBeUndefined();
     expect(catalog.runnable().map((release) => release.digest)).toEqual([digest]);
     expect(catalog.list()).toEqual([]);
     expect(catalog.isRetainedOnly(digest)).toBe(true);
-    const unreviewed = new ExtensionCatalog(releases, { [digest]: ['999.0.1'] });
+    const unreviewed = new ExtensionCatalog(releases, {
+      ...EXTENSION_COMPATIBILITY,
+      extensionServerCompatibility: { [digest]: ['999.0.1'] },
+    });
     expect(unreviewed.byDigest(retained.universalId, digest)).toBeUndefined();
   });
   it('resolves a reviewed server range across server lines and keeps exact-list digests', () => {

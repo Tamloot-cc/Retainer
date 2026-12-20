@@ -22,7 +22,6 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { jobToolBinding, jobToolGrant } from '../../src/jobs/tool-contracts.js';
-import { VERSION } from '../../src/version.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -196,7 +195,7 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
   const manifest = resendInboxManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: `=${VERSION}`,
+    runtimeContract: 1,
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },

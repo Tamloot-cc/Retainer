@@ -15,7 +15,7 @@ export function googleCalendarManifest(build: {
   version: string;
   packageDigest: string;
   handlerDigest: string;
-  serverRange: string;
+  runtimeContract: number;
 }) {
   const { verifier, code, tokens } = GOOGLE_CALENDAR_SECRETS;
   const generated = (label: string) => ({
@@ -102,7 +102,7 @@ export function googleCalendarManifest(build: {
     name: 'google-calendar',
     version: build.version,
     packageDigest: build.packageDigest,
-    serverRange: build.serverRange,
+    runtimeContract: build.runtimeContract,
     description:
       'Share titles, guests, times and meeting details with teammates for every event, including personal and private ones. Calendars set to block booking share busy times only.',
     runtimeVersion: 'node24',
