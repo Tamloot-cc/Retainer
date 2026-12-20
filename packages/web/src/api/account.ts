@@ -11,6 +11,7 @@ import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
+import type { UiLocale } from '../locales/preference.js';
 import { updatingFetch } from './maintenance.js';
 
 /**
@@ -33,7 +34,7 @@ export type PendingForYou = {
   expiresAt: string;
 };
 export type Account = {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; uiLanguage: UiLocale | null };
   organizations: AccountOrganization[];
   invitations: PendingForYou[];
   /** The providers this server signs people in with. */
@@ -168,6 +169,11 @@ const org = (id: string) => `/account/organizations/${encodeURIComponent(id)}`;
 export const account = {
   /** The person; 401 when signed out, 404 in key mode. */
   me: () => call<Account>('/account'),
+  setUiLanguage: (uiLanguage: UiLocale) =>
+    call<{ uiLanguage: UiLocale }>('/account/preferences', {
+      method: 'PATCH',
+      body: { uiLanguage },
+    }),
   staffDirectory: (q: string, page: number) =>
     call<{ workspaces: StaffWorkspace[]; hasNext: boolean }>(
       `/account/platform-admin/workspaces?${new URLSearchParams({ q, page: String(page) })}`,

@@ -4,7 +4,7 @@ import {
   startRegistration,
 } from '@simplewebauthn/browser';
 import { useLoaderData } from '@tanstack/react-router';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
   type Account,
   account as accountApi,
@@ -13,10 +13,12 @@ import {
   staffDirectoryHref,
   workspaceHref,
 } from '../api/account.js';
+import { useUiLanguage } from '../locales/context.js';
 import { Button, Dialog, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
 import { SAVE_SHORTCUT, submitOnShortcut } from '../ui/keyboard.js';
 import { ConnectedApps } from './connections.js';
 import { shortDate as date, providerNames, roleWords } from './format.js';
+import { AccountLanguage } from './language.js';
 import { AccountFrame } from './screens.js';
 
 /** `/app/account`: you, your passkeys and where you have access (accounts spec 5.1). */
@@ -24,7 +26,12 @@ import { AccountFrame } from './screens.js';
 type Passkey = { id: string; name?: string | null; createdAt: string | Date };
 
 export function WorkspaceAccountPage() {
-  const account = useLoaderData({ from: '/account' });
+  const { account, readStartedAt } = useLoaderData({ from: '/account' });
+  const { apply } = useUiLanguage();
+  useLayoutEffect(
+    () => apply(account.user.uiLanguage, readStartedAt),
+    [apply, account.user.uiLanguage, readStartedAt],
+  );
   return <YourAccount account={account} />;
 }
 
@@ -39,6 +46,7 @@ export function YourAccount({ account }: { account: Account }) {
           signed in with; change them there.
         </Muted>
       </Panel>
+      <AccountLanguage />
       <Passkeys providers={account.providers} />
       <Panel title="Connected apps">
         <ConnectedApps showWorkspace />

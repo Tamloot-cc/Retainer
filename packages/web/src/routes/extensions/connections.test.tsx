@@ -299,7 +299,7 @@ const oauthConnection: ExtensionConnection = {
   lastSuccessfulScanAt: '2026-11-14T00:00:00Z',
 };
 const account = {
-  account: { user: { id: 'member', name: 'Dana', email: 'dana@example.test' } },
+  account: { user: { id: 'member', name: 'Dana', email: 'dana@example.test', uiLanguage: null } },
 } as AccountState;
 function mountOAuth({
   admin = false,

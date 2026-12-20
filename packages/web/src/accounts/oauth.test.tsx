@@ -6,7 +6,7 @@ import { type Account, account as api } from '../api/account.js';
 import { OAuthConsent } from './oauth.js';
 
 const account: Account = {
-  user: { id: 'admin', name: 'Dana', email: 'dana@example.test' },
+  user: { id: 'admin', name: 'Dana', email: 'dana@example.test', uiLanguage: null },
   providers: ['google'],
   invitations: [],
   organizations: [

@@ -1,0 +1,375 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-20 20:45+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: he\n"
+
+#: src/routes/recordings/list.tsx
+msgid "{count, plural, =0 {No recordings shown} one {# recording shown} other {# recordings shown}}"
+msgstr "{count, plural, =0 {אין הקלטות בתצוגה} one {מוצגת הקלטה אחת} two {מוצגות שתי הקלטות} other {מוצגות # הקלטות}}"
+
+#: src/routes/recordings/list.tsx
+msgid "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
+msgstr "{count, plural, =0 {אין הקלטות} one {הקלטה אחת} two {שתי הקלטות} other {# הקלטות}}"
+
+#: src/routes/recordings/panel.tsx
+msgid "{name} is already recording this meeting."
+msgstr "הפגישה כבר מוקלטת על ידי {name}."
+
+#: src/routes/recordings/panel.tsx
+msgid "{name} is also recording this meeting."
+msgstr "הפגישה מוקלטת גם על ידי {name}."
+
+#: src/routes/recordings/panel.tsx
+msgid "A recording is being processed"
+msgstr "הקלטה נמצאת בעיבוד"
+
+#: src/routes/recordings/panel.tsx
+msgid "A recording needs attention"
+msgstr "הקלטה דורשת טיפול"
+
+#: src/routes/recordings/panel.tsx
+msgid "A second recording becomes a second event."
+msgstr "הקלטה נוספת תיצור אירוע נוסף."
+
+#: src/routes/recordings/list.tsx
+msgid "Add without text"
+msgstr "הוספה ללא תמלול"
+
+#: src/routes/recordings/list.tsx
+msgid "Add without text: {name}"
+msgstr "הוספה ללא תמלול: {name}"
+
+#: src/routes/recordings/parts.ts
+msgid "Ask your workspace agent to set up recording destinations before recording."
+msgstr "יש לבקש מסוכן סביבת העבודה להגדיר את יעדי ההקלטה לפני שמתחילים להקליט."
+
+#: src/routes/recordings/panel.tsx
+msgid "Audio file to upload"
+msgstr "קובץ שמע להעלאה"
+
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t confirm the recording update. Check its current status before trying again."
+msgstr "לא ניתן לאשר שההקלטה עודכנה. כדאי לבדוק את מצבה לפני ניסיון נוסף."
+
+#: src/routes/recordings/panel.tsx
+msgid "Couldn’t load more recordings"
+msgstr "לא ניתן לטעון הקלטות נוספות"
+
+#: src/routes/recordings/panel.tsx
+msgid "Couldn’t load recordings"
+msgstr "לא ניתן לטעון את ההקלטות"
+
+#: src/routes/recordings/panel.tsx
+msgid "Couldn’t refresh recordings"
+msgstr "לא ניתן לרענן את ההקלטות"
+
+#: src/routes/recordings/list.tsx
+#: src/routes/recordings/panel.tsx
+msgid "Discard"
+msgstr "מחיקה"
+
+#: src/routes/recordings/list.tsx
+msgid "Discard: {name}"
+msgstr "מחיקה: {name}"
+
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Discarded"
+msgstr "נמחקה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Discarding: Retainer has not confirmed it yet, and sends nothing more of it."
+msgstr "המחיקה טרם אושרה, ולא יישלחו עוד חלקים מההקלטה."
+
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Done"
+msgstr "הושלמה"
+
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Failed"
+msgstr "נכשלה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Finish"
+msgstr "סיום"
+
+#: src/routes/recordings/list.tsx
+msgid "Finish now"
+msgstr "סיום כעת"
+
+#: src/routes/recordings/list.tsx
+msgid "Finish now: {name}"
+msgstr "סיום כעת: {name}"
+
+#: src/routes/recordings/panel.tsx
+msgid "Going to <0><1>{workspaceName}</1></0>. You can close this panel; the recording goes on."
+msgstr "ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>. אפשר לסגור את החלונית וההקלטה תימשך."
+
+#: src/routes/recordings/parts.ts
+msgid "It could not be added to the timeline. An admin can check Settings → Recording."
+msgstr "לא ניתן להוסיף את ההקלטה לציר הזמן. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
+
+#: src/routes/recordings/panel.tsx
+msgid "Loading recordings…"
+msgstr "ההקלטות בטעינה…"
+
+#: src/routes/recordings/list.tsx
+msgid "Loading…"
+msgstr "בטעינה…"
+
+#: src/routes/recordings/panel.tsx
+msgid "Needs attention"
+msgstr "דרוש טיפול"
+
+#: src/routes/recordings/parts.ts
+msgid "No microphone was found."
+msgstr "לא נמצא מיקרופון."
+
+#: src/routes/recordings/panel.tsx
+msgid "Not on the calendar"
+msgstr "לא מופיעה ביומן"
+
+#: src/routes/recordings/panel.tsx
+msgid "Not sent yet"
+msgstr "טרם נשלח"
+
+#: src/routes/recordings/list.tsx
+msgid "Nothing recorded yet."
+msgstr "עדיין אין הקלטות."
+
+#: src/routes/recordings/list.tsx
+msgid "Part of the audio"
+msgstr "חלק מהשמע"
+
+#: src/routes/recordings/parts.ts
+msgid "Part of the audio never arrived."
+msgstr "חלק מהשמע לא התקבל."
+
+#: src/routes/recordings/panel.tsx
+msgid "Part of this file has not been sent."
+msgstr "חלק מהקובץ טרם נשלח."
+
+#: src/routes/recordings/panel.tsx
+msgid "Processing"
+msgstr "בעיבוד"
+
+#: src/routes/recordings/parts.ts
+msgctxt "start or manage audio recordings"
+msgid "Record"
+msgstr "הקלטה"
+
+#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Recording"
+msgstr "בהקלטה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Recording is turned off in this workspace."
+msgstr "ההקלטה אינה פעילה בסביבת העבודה הזו."
+
+#: src/routes/recordings/parts.ts
+msgid "Recording is turned off in this workspace. An admin can enable it in Settings."
+msgstr "ההקלטה אינה פעילה בסביבת העבודה הזו. מנהל מערכת יכול להפעיל אותה בהגדרות."
+
+#: src/routes/recordings/parts.ts
+msgid "Recording is unavailable. Ask an admin to check the recording settings."
+msgstr "הקלטה אינה זמינה. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
+
+#: src/routes/recordings/panel.tsx
+msgid "Recording now"
+msgstr "מתבצעת הקלטה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Recording time"
+msgstr "משך ההקלטה"
+
+#: src/routes/recordings/list.tsx
+msgid "Recordings"
+msgstr "הקלטות"
+
+#: src/routes/recordings/panel.tsx
+msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
+msgstr "הקלטה מהמיקרופון לפגישה בחדר. ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>."
+
+#: src/routes/recordings/panel.tsx
+msgid "Retainer is trying to send the saved recording again."
+msgstr "מתבצע ניסיון נוסף לשליחת ההקלטה שנשמרה."
+
+#: src/routes/recordings/panel.tsx
+msgid "Retry discard"
+msgstr "ניסיון מחיקה נוסף"
+
+#: src/routes/recordings/list.tsx
+msgid "Retry: {name}"
+msgstr "ניסיון נוסף: {name}"
+
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Saving"
+msgstr "בשמירה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Saving…"
+msgstr "בשמירה…"
+
+#: src/routes/recordings/parts.ts
+msgid "Send the rest of the audio file from the device that uploaded it, or discard the recording."
+msgstr "אפשר לשלוח את יתרת קובץ השמע מהמכשיר שממנו הועלה, או למחוק את ההקלטה."
+
+#: src/routes/recordings/list.tsx
+msgid "Show more"
+msgstr "הצגת עוד"
+
+#: src/routes/recordings/panel.tsx
+msgid "Showing the last loaded recording statuses."
+msgstr "מוצגים מצבי ההקלטות מהטעינה האחרונה."
+
+#: src/routes/recordings/parts.ts
+msgid "Sign in to continue."
+msgstr "יש להתחבר כדי להמשיך."
+
+#: src/routes/recordings/list.tsx
+#: src/routes/recordings/panel.tsx
+msgid "Someone"
+msgstr "משתמש לא ידוע"
+
+#: src/routes/recordings/panel.tsx
+msgid "Start recording"
+msgstr "התחלת הקלטה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Stop recording"
+msgstr "עצירת הקלטה"
+
+#: src/routes/recordings/parts.ts
+msgid "That audio format is unsupported. Try uploading a supported audio file."
+msgstr "פורמט השמע אינו נתמך. כדאי להעלות קובץ שמע בפורמט נתמך."
+
+#: src/routes/recordings/parts.ts
+msgid "That file is not an audio format Retainer takes."
+msgstr "פורמט קובץ השמע אינו נתמך ב־Retainer."
+
+#: src/routes/recordings/parts.ts
+msgid "That file is too large to upload."
+msgstr "הקובץ גדול מדי להעלאה."
+
+#: src/routes/recordings/parts.ts
+msgid "The audio could not be put together."
+msgstr "לא ניתן היה לחבר את חלקי השמע."
+
+#: src/routes/recordings/parts.ts
+msgid "The audio could not be sent to be written out."
+msgstr "לא ניתן היה לשלוח את השמע לתמלול."
+
+#: src/routes/recordings/parts.ts
+msgid "The audio has been erased, so the recording cannot be transcribed."
+msgstr "השמע נמחק ולכן לא ניתן לתמלל את ההקלטה."
+
+#: src/routes/recordings/parts.ts
+msgid "The browser was not allowed to use the microphone. Allow it in the address bar, then try again."
+msgstr "אין לדפדפן הרשאה להשתמש במיקרופון. אפשר לתת הרשאה בשורת הכתובת ולנסות שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "The person who recorded it can no longer add to this workspace."
+msgstr "למי שביצע את ההקלטה אין עוד הרשאה להוסיף לסביבת העבודה."
+
+#: src/routes/recordings/parts.ts
+msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
+msgstr "ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה."
+
+#: src/routes/recordings/panel.tsx
+msgid "The recording stopped. Check the recordings below for saved audio and available actions."
+msgstr "ההקלטה הופסקה. אפשר לבדוק בהקלטות שלהלן מה נשמר ואילו פעולות זמינות."
+
+#: src/routes/recordings/parts.ts
+msgid "The recording was already finished on the server, so it was not discarded."
+msgstr "ההקלטה כבר הסתיימה בשרת ולכן לא נמחקה."
+
+#: src/routes/recordings/parts.ts
+msgid "The recording’s status changed. Check the available actions below."
+msgstr "מצב ההקלטה השתנה. אפשר לבדוק את הפעולות הזמינות שלהלן."
+
+#: src/routes/recordings/parts.ts
+msgid "The selected meeting is no longer available. Choose another meeting."
+msgstr "הפגישה שנבחרה כבר אינה זמינה. יש לבחור פגישה אחרת."
+
+#: src/routes/recordings/parts.ts
+msgid "The text could not be written out."
+msgstr "לא ניתן היה לתמלל את ההקלטה."
+
+#: src/routes/recordings/panel.tsx
+msgid "The text of this meeting will be visible to your workspace."
+msgstr "התמלול של הפגישה יהיה גלוי בסביבת העבודה."
+
+#: src/routes/recordings/parts.ts
+msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
+msgstr "אין מקום לשמע נוסף בסביבת העבודה. אפשר לפנות למנהל מערכת לבדיקת אחסון השמע."
+
+#: src/routes/recordings/parts.ts
+msgid "This browser cannot record audio."
+msgstr "הדפדפן הזה אינו תומך בהקלטת שמע."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording can no longer be retried."
+msgstr "לא ניתן לנסות לעבד את ההקלטה שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording is already on the timeline. Open its event to manage it."
+msgstr "ההקלטה כבר מופיעה בציר הזמן. אפשר לנהל אותה מתוך האירוע שלה."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording is no longer available to you."
+msgstr "ההקלטה כבר אינה זמינה לך."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording is still going in another tab. Switch to that tab to finish it."
+msgstr "ההקלטה עדיין מתבצעת בכרטיסייה אחרת. יש לעבור אליה כדי לסיים את ההקלטה."
+
+#: src/routes/recordings/panel.tsx
+msgid "This recording stopped before it was all sent. It is saved on this device."
+msgstr "ההקלטה הופסקה לפני שנשלחה במלואה. היא שמורה במכשיר הזה."
+
+#: src/routes/recordings/panel.tsx
+msgid "This recording will be visible to your workspace."
+msgstr "ההקלטה תהיה גלויה בסביבת העבודה."
+
+#. placeholder {0}: recorder.error
+#: src/routes/recordings/panel.tsx
+msgid "Trying again: {0}"
+msgstr "מתבצע ניסיון נוסף: {0}"
+
+#: src/routes/recordings/panel.tsx
+msgid "Untitled meeting"
+msgstr "פגישה ללא כותרת"
+
+#: src/routes/recordings/panel.tsx
+msgid "Upload audio"
+msgstr "העלאת שמע"
+
+#: src/routes/recordings/parts.ts
+msgctxt "recording status"
+msgid "Uploading"
+msgstr "בהעלאה"
+
+#: src/routes/recordings/panel.tsx
+msgid "Which meeting is this?"
+msgstr "איזו פגישה זו?"
+
+#: src/routes/recordings/parts.ts
+msgid "Writing out the text"
+msgstr "בתמלול"
+
+#: src/routes/recordings/panel.tsx
+msgid "You are already recording this meeting."
+msgstr "כבר מתבצעת הקלטה של הפגישה שלך."
+
+#: src/routes/recordings/parts.ts
+msgid "You don’t have permission to change this recording."
+msgstr "אין לך הרשאה לשנות את ההקלטה."

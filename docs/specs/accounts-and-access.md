@@ -400,7 +400,8 @@ add a member or create a workspace, as `ARCHITECTURE.md` 7.1 requires.
 | --------------------------------------------------------------- | -------------------------------------------- |
 | `/account/auth/*`: Better Auth's own routes                     | As Better Auth defines them                  |
 | `GET /account/providers`: Google, Microsoft or both             | Anyone, signed in or not                     |
-| `GET /account`: the user, organizations, workspaces, roles      | Signed in                                    |
+| `GET /account`: the user, including nullable `uiLanguage`, organizations, workspaces, roles | Signed in |
+| `PATCH /account/preferences`: `{ uiLanguage: "en" \| "he" }`, returns saved preference | Session cookie, same-origin web request |
 | `POST /account/workspaces`                                      | Organization owner or admin                  |
 | `DELETE /account/workspaces/:id`                                | Organization owner or admin                  |
 | `PATCH /account/workspaces/:id`: rename                         | Workspace admin                              |

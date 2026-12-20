@@ -9,7 +9,7 @@ const WORKSPACE = '0f0e4c38-8c4b-4a9b-9b1e-2f1d3b4a5c6d';
 const INSTALLATION = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const STATE = `v1.${WORKSPACE}.${INSTALLATION}.Qm9vdHN0cmFwLW5vbmNlLTMyLWJ5dGVzLWxvbmc`;
 const account: Account = {
-  user: { id: 'member', name: 'Dana', email: 'dana@example.test' },
+  user: { id: 'member', name: 'Dana', email: 'dana@example.test', uiLanguage: null },
   providers: ['google'],
   invitations: [],
   organizations: [

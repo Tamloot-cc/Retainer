@@ -88,3 +88,12 @@ See `ARCHITECTURE.md` section 11 for the test layers and CI.
   shipped; `Ship Retainer: false (<reason>)` means nothing shipped and says
   why. Then check `https://retainer.tamloot.cc/health`. A failed cloud run
   is reported, not fixed in this repo.
+
+## Web localization
+
+Follow [the web localization spec](docs/specs/web-localization.md), especially the
+[source-file groups and screen recipe](docs/specs/web-localization.md#3-recipe-for-every-screen).
+Mark product copy using Lingui macros, preserve stored values, translate Hebrew
+and run `pnpm --filter @retainer/web i18n:extract`, `i18n:check` and `i18n:lint`
+with the web filter. Add each migrated file to lint coverage and verify both
+reading directions with the preview switch.

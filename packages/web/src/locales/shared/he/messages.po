@@ -1,0 +1,52 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-20 21:18+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: he\n"
+
+#: src/ui/messages.ts
+msgid "Cancel"
+msgstr "ביטול"
+
+#: src/ui/messages.ts
+msgid "Delete"
+msgstr "מחיקה"
+
+#: src/api/read-errors.ts
+msgid "It may have been removed or is no longer available to you."
+msgstr "ייתכן שהמידע הוסר או שכבר אין לך גישה אליו."
+
+#: src/ui/key-language.tsx
+msgid "Language"
+msgstr "שפה"
+
+#: src/ui/messages.ts
+msgid "Retry"
+msgstr "ניסיון נוסף"
+
+#: src/ui/messages.ts
+msgid "Save"
+msgstr "שמירה"
+
+#: src/api/read-errors.ts
+msgid "Sign in to continue."
+msgstr "יש להתחבר כדי להמשיך."
+
+#: src/api/read-errors.ts
+msgid "The request could not be completed."
+msgstr "לא ניתן להשלים את הבקשה."
+
+#: src/api/read-errors.ts
+msgid "This record was deleted."
+msgstr "הרשומה נמחקה."
+
+#: src/ui/messages.ts
+msgid "Try again"
+msgstr "ניסיון נוסף"
+
+#: src/api/read-errors.ts
+msgid "You don’t have access to this information."
+msgstr "אין לך גישה למידע הזה."

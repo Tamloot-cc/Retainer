@@ -16,6 +16,7 @@ export function Popover({
   onOpenChange,
   align = 'start',
   side,
+  portalContainer,
   className,
   onOpenAutoFocus,
   children,
@@ -25,7 +26,8 @@ export function Popover({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   align?: 'start' | 'end';
-  side?: 'right';
+  side?: 'right' | 'left' | 'bottom';
+  portalContainer?: HTMLElement | null | undefined;
   className?: string;
   onOpenAutoFocus?: (event: Event) => void;
   children: ReactNode;
@@ -33,7 +35,7 @@ export function Popover({
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Portal container={portalContainer}>
         <PopoverPrimitive.Content
           data-shortcut-layer=""
           aria-label={label}
@@ -114,7 +116,7 @@ export function PanelHeader({
       <span
         className={cn(
           'flex min-w-0 flex-1 items-center gap-1.5 truncate text-sm font-medium',
-          !back && 'pl-1.5',
+          !back && 'ps-1.5',
         )}
       >
         {title}

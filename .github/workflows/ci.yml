@@ -52,6 +52,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @retainer/web i18n:check
+      - name: Catalog extraction is reproducible
+        run: |
+          pnpm --filter @retainer/web i18n:extract
+          git diff --exit-code -- packages/web/src/locales
+      - run: pnpm --filter @retainer/web i18n:lint
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm typecheck

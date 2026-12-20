@@ -193,11 +193,13 @@ export function MenuSteps<T extends string>({
   value,
   options,
   onChange,
+  onCurrentSelect,
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; lang?: string }[];
   onChange: (value: T) => void;
+  onCurrentSelect?: () => void;
 }) {
   const index = Math.max(
     0,
@@ -225,7 +227,7 @@ export function MenuSteps<T extends string>({
           'absolute top-[12px] h-0.5 rounded-full bg-muted',
           options.length > 3 && 'max-sm:hidden',
         )}
-        style={{ left: inset, right: inset }}
+        style={{ insetInlineStart: inset, insetInlineEnd: inset }}
       />
       <span
         aria-hidden
@@ -233,13 +235,16 @@ export function MenuSteps<T extends string>({
           'absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none',
           options.length > 3 && 'max-sm:hidden',
         )}
-        style={{ left: inset, width: fill }}
+        style={{ insetInlineStart: inset, width: fill }}
       />
       {options.map((o, i) => (
         <MenuPrimitive.RadioItem
           key={o.value}
           value={o.value}
-          onSelect={(e) => e.preventDefault()}
+          onSelect={(e) => {
+            e.preventDefault();
+            if (o.value === value) onCurrentSelect?.();
+          }}
           className={cn(
             'group relative flex flex-1 cursor-pointer select-none flex-col items-center gap-1.5 rounded-md px-1.5 pb-1.5 pt-1 text-xs text-muted-foreground outline-none transition-colors data-highlighted:bg-hover data-highlighted:text-foreground data-[state=checked]:font-medium data-[state=checked]:text-foreground pointer-coarse:min-h-11',
             options.length > 3 && 'max-sm:flex-row max-sm:gap-3 max-sm:px-3',
@@ -253,7 +258,9 @@ export function MenuSteps<T extends string>({
               'group-data-[state=checked]:ring-4 group-data-[state=checked]:ring-accent/20',
             )}
           />
-          <span className="whitespace-nowrap">{o.label}</span>
+          <span lang={o.lang} className="whitespace-nowrap">
+            {o.label}
+          </span>
         </MenuPrimitive.RadioItem>
       ))}
     </MenuPrimitive.RadioGroup>

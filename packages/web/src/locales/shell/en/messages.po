@@ -1,0 +1,24 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-20 21:18+0200\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#: src/accounts/language.tsx
+msgid "Couldn’t save your language. Try again."
+msgstr "Couldn’t save your language. Try again."
+
+#: src/accounts/language.tsx
+msgid "Language"
+msgstr "Language"
+
+#: src/routes/state.tsx
+msgid "Retrying…"
+msgstr "Retrying…"
+
+#: src/accounts/language.tsx
+msgid "Saving language…"
+msgstr "Saving language…"

@@ -1,9 +1,11 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingConfig, RecordingView, Session as WebSession } from '@retainer/shared';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { useUiLanguage } from '../../locales/context.js';
+import { isolate, useUiFormat } from '../../locales/format.js';
 import {
   ActionGroup,
   Badge,
@@ -18,13 +20,15 @@ import {
   Stack,
 } from '../../ui/index.js';
 import type { ShellRecorder } from '../../ui/shell.js';
-import { QueryError } from '../state.js';
+import { LocalizedQueryError } from '../state.js';
+import { RecordingList } from './list.js';
 import {
   clock,
-  ERROR_WORDS,
   outstandingRecordings,
+  RECORD_ACTION,
+  RecordingLocalError,
+  recordingActionMessage,
   recordingsMark,
-  statusWords,
   uploadMediaType,
 } from './parts.js';
 import type { Session } from './queue.js';
@@ -55,6 +59,7 @@ export function useRecordingConfig(workspace: string, enabled = true) {
 
 /** What the shell needs for the Record button, or undefined when the member cannot record here. */
 export function useRecorderButton(session: WebSession): ShellRecorder | undefined {
+  const { t, i18n } = useLingui();
   const workspace = session.workspace.id;
   const owner = recordingOwner(session);
   const allowed = canMutate(session);
@@ -111,6 +116,19 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
       : recordingsMark(mine.data?.recordings ?? []);
   return {
     mark,
+    label: i18n._(RECORD_ACTION),
+    markLabel:
+      mark === 'recording'
+        ? t({ message: 'Recording', context: 'recording status' })
+        : mark === 'busy'
+          ? t`Processing`
+          : t`Needs attention`,
+    markDescription:
+      mark === 'recording'
+        ? t`Recording now`
+        : mark === 'busy'
+          ? t`A recording is being processed`
+          : t`A recording needs attention`,
     open,
     onOpenChange: setOpen,
     panel: (
@@ -126,28 +144,31 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
         }
         listStatus={
           !allowed ? null : list.error ? (
-            <QueryError
+            <LocalizedQueryError
               error={list.error}
               title={
                 list.isFetchNextPageError
-                  ? 'Couldn’t load more recordings'
+                  ? t`Couldn’t load more recordings`
                   : recordings
-                    ? 'Couldn’t refresh recordings'
-                    : 'Couldn’t load recordings'
+                    ? t`Couldn’t refresh recordings`
+                    : t`Couldn’t load recordings`
               }
               stale={
                 recordings && !list.isFetchNextPageError
-                  ? 'Showing the last loaded recording statuses.'
+                  ? t`Showing the last loaded recording statuses.`
                   : undefined
               }
               retry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
               retrying={list.isFetching}
             />
           ) : list.isPending ? (
-            <Loading>Loading recordings…</Loading>
+            <Loading>
+              <Trans>Loading recordings…</Trans>
+            </Loading>
           ) : null
         }
         listStale={!!list.error && !list.isFetchNextPageError}
+        listIncomplete={list.hasNextPage || !!list.error}
       />
     ),
   };
@@ -167,6 +188,7 @@ function RecorderPanel({
   more,
   listStatus,
   listStale,
+  listIncomplete,
 }: {
   recorder: Recorder;
   /** Undefined once Recording is turned off: no new start. */
@@ -176,11 +198,14 @@ function RecorderPanel({
   more: { loading: boolean; load: () => void } | undefined;
   listStatus: React.ReactNode;
   listStale: boolean;
+  listIncomplete: boolean;
 }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const client = useQueryClient();
   const live = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
   const waiting = useSyncExternalStore(recorder.subscribe, recorder.sessions);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = () =>
     Promise.all([
@@ -189,14 +214,17 @@ function RecorderPanel({
     ]);
   async function act(run: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await run();
     } catch (e) {
-      setError(friendly(e as Error));
+      setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
-      setBusy(false);
-      await refresh();
+      try {
+        await refresh();
+      } finally {
+        setBusy(false);
+      }
     }
   }
   useEffect(() => {
@@ -204,49 +232,73 @@ function RecorderPanel({
   }, [recorder]);
   return (
     <>
-      <PanelHeader title="Record" />
-      <PanelBody>
-        <Stack>
-          {error ? <Notice error>{error}</Notice> : null}
-          {recorder.notice ? <Notice warning>{recorder.notice}</Notice> : null}
-          {live.phase === 'recording' || live.phase === 'stopping' ? (
-            <LiveRecording recorder={recorder} workspaceName={workspaceName} />
-          ) : !config ? (
-            <Muted small>Recording is turned off in this workspace.</Muted>
-          ) : (
-            <StartRecording
-              recorder={recorder}
-              config={config}
-              workspaceName={workspaceName}
-              busy={busy || live.phase === 'starting'}
+      <PanelHeader title={i18n._(RECORD_ACTION)} />
+      <div className="min-h-0 overflow-y-auto">
+        <PanelBody>
+          <Stack>
+            {error ? (
+              <Notice error>
+                {preview ? i18n._(recordingActionMessage(error)) : friendly(error)}
+              </Notice>
+            ) : null}
+            {recorder.notice ? (
+              <Notice warning>
+                {preview
+                  ? t`The recording stopped. Check the recordings below for saved audio and available actions.`
+                  : recorder.notice}
+              </Notice>
+            ) : null}
+            {live.phase === 'recording' || live.phase === 'stopping' ? (
+              <LiveRecording recorder={recorder} workspaceName={workspaceName} />
+            ) : !config ? (
+              <Muted small>
+                <Trans>Recording is turned off in this workspace.</Trans>
+              </Muted>
+            ) : (
+              <StartRecording
+                recorder={recorder}
+                config={config}
+                workspaceName={workspaceName}
+                busy={busy || live.phase === 'starting'}
+                act={act}
+              />
+            )}
+            {waiting.length ? (
+              <Stack gap="small">
+                <h3 className="text-sm font-medium">
+                  <Trans>Not sent yet</Trans>
+                </h3>
+                {waiting.map((session) => (
+                  <Waiting
+                    key={session.id}
+                    session={session}
+                    recorder={recorder}
+                    busy={busy}
+                    act={act}
+                  />
+                ))}
+                {recorder.error ? (
+                  <Muted small>
+                    {preview
+                      ? t`Retainer is trying to send the saved recording again.`
+                      : t`Trying again: ${recorder.error}`}
+                  </Muted>
+                ) : null}
+              </Stack>
+            ) : null}
+            {listStatus}
+            <RecordingList
+              recordings={recordings?.filter((r) => !waiting.some((s) => s.id === r.id))}
+              more={more}
+              stale={listStale}
+              partial={listIncomplete || waiting.length > 0}
+              showCount={preview}
+              busy={busy}
               act={act}
             />
-          )}
-          {waiting.length ? (
-            <Stack gap="small">
-              <h3 className="text-sm font-medium">Not sent yet</h3>
-              {waiting.map((session) => (
-                <Waiting
-                  key={session.id}
-                  session={session}
-                  recorder={recorder}
-                  busy={busy}
-                  act={act}
-                />
-              ))}
-              {recorder.error ? <Muted small>Trying again: {recorder.error}</Muted> : null}
-            </Stack>
-          ) : null}
-          {listStatus}
-          <RecordingList
-            recordings={recordings?.filter((r) => !waiting.some((s) => s.id === r.id))}
-            more={more}
-            stale={listStale}
-            busy={busy}
-            act={act}
-          />
-        </Stack>
-      </PanelBody>
+          </Stack>
+        </PanelBody>
+      </div>
     </>
   );
 }
@@ -271,6 +323,9 @@ function StartRecording({
   busy: boolean;
   act: (run: () => Promise<unknown>) => Promise<void>;
 }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
+  const timeOptions = { hour: 'numeric', minute: '2-digit' } as const;
   const file = useRef<HTMLInputElement>(null);
   const now = useMemo(() => Date.now(), []);
   const calendar = useQuery({
@@ -313,44 +368,62 @@ function StartRecording({
   return (
     <Stack>
       <Muted small>
-        Records the microphone, for a meeting in the room. The recording goes to{' '}
-        <strong>{workspaceName}</strong>.
+        <Trans>
+          Records the microphone, for a meeting in the room. The recording goes to{' '}
+          <strong>
+            <bdi>{workspaceName}</bdi>
+          </strong>
+          .
+        </Trans>
       </Muted>
       <Notice announce={false}>
         {config.transcription
-          ? 'The text of this meeting will be visible to your workspace.'
-          : 'This recording will be visible to your workspace.'}
+          ? t`The text of this meeting will be visible to your workspace.`
+          : t`This recording will be visible to your workspace.`}
       </Notice>
       {entries.length ? (
         <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-          <legend className="mb-1.5 text-sm font-medium">Which meeting is this?</legend>
+          <legend className="mb-1.5 text-sm font-medium">
+            <Trans>Which meeting is this?</Trans>
+          </legend>
           {entries.map((e) => (
             <Radio
               key={e.id}
               name="recording-entry"
               checked={entry === e.id}
               onChange={() => setChosen(e.id)}
-              label={e.title || 'Untitled meeting'}
-              description={`${new Date(e.startsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} – ${new Date(e.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+              label={<bdi dir="auto">{e.title || t`Untitled meeting`}</bdi>}
+              description={
+                <bdi dir="auto">
+                  {format.time(new Date(e.startsAt), timeOptions)}
+                  {/* i18n-lint-ignore: separator within a clock range */}
+                  {' – '}
+                  {format.time(new Date(e.endsAt), timeOptions)}
+                </bdi>
+              }
             />
           ))}
           <Radio
             name="recording-entry"
             checked={entry === null}
             onChange={() => setChosen(null)}
-            label="Not on the calendar"
+            label={t`Not on the calendar`}
           />
         </fieldset>
       ) : null}
       {others.length ? (
         <Notice warning>
-          {others
-            .map(
-              (o) =>
-                `${o.mine ? 'You are' : `${o.owner.name ?? 'Someone'} is`} already recording this meeting`,
-            )
-            .join('. ')}
-          . A second recording becomes a second event.
+          {others.map((o) => {
+            const name = isolate(o.owner.name ?? t`Someone`);
+            return (
+              <p key={o.id}>
+                {o.mine
+                  ? t`You are already recording this meeting.`
+                  : t`${name} is already recording this meeting.`}
+              </p>
+            );
+          })}
+          <Trans>A second recording becomes a second event.</Trans>
         </Notice>
       ) : null}
       <ActionGroup>
@@ -366,16 +439,16 @@ function StartRecording({
             )
           }
         >
-          Start recording
+          <Trans>Start recording</Trans>
         </Button>
         <Button disabled={busy} onClick={() => file.current?.click()}>
-          Upload audio
+          <Trans>Upload audio</Trans>
         </Button>
         <input
           ref={file}
           type="file"
           accept={config.uploadMediaTypes.join(',')}
-          aria-label="Audio file to upload"
+          aria-label={t`Audio file to upload`}
           hidden
           onChange={(e) => {
             const chosenFile = e.currentTarget.files?.[0];
@@ -383,9 +456,16 @@ function StartRecording({
             if (!chosenFile) return;
             const type = uploadMediaType(chosenFile, config.uploadMediaTypes);
             void act(async () => {
-              if (!type) throw new Error('That file is not an audio format Retainer takes.');
+              if (!type)
+                throw new RecordingLocalError(
+                  'UnsupportedAudioFormat',
+                  'That file is not an audio format Retainer takes.',
+                );
               if (chosenFile.size > config.limits.bytes)
-                throw new Error('That file is too large to upload.');
+                throw new RecordingLocalError(
+                  'AudioFileTooLarge',
+                  'That file is too large to upload.',
+                );
               await recorder.upload(chosenFile, type, entry ? { calendarEntry: entry } : {});
             });
           }}
@@ -396,6 +476,7 @@ function StartRecording({
 }
 
 function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; workspaceName: string }) {
+  const { t } = useLingui();
   const live = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -406,22 +487,38 @@ function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; worksp
   return (
     <Stack>
       <Row>
-        <Badge tone="error">Recording</Badge>
+        <Badge tone="error">
+          <Trans context="recording status">Recording</Trans>
+        </Badge>
         {live.phase === 'recording' ? (
-          <span role="timer" className="tabular-nums" aria-label="Recording time">
+          <span role="timer" dir="ltr" className="tabular-nums" aria-label={t`Recording time`}>
             {clock(now - live.startedAt)}
           </span>
         ) : (
-          <Muted>Saving…</Muted>
+          <Muted>
+            <Trans>Saving…</Trans>
+          </Muted>
         )}
       </Row>
       <Muted small>
-        Going to <strong>{workspaceName}</strong>. You can close this panel; the recording goes on.
+        <Trans>
+          Going to{' '}
+          <strong>
+            <bdi>{workspaceName}</bdi>
+          </strong>
+          . You can close this panel; the recording goes on.
+        </Trans>
       </Muted>
       {live.phase === 'recording' && live.alsoRecording.length ? (
         <Notice warning>
-          {live.alsoRecording.map((o) => o.owner.name ?? 'Someone').join(', ')} is also recording
-          this meeting.
+          {live.alsoRecording.map((o) => {
+            const name = isolate(o.owner.name ?? t`Someone`);
+            return (
+              <p key={o.id}>
+                <Trans>{name} is also recording this meeting.</Trans>
+              </p>
+            );
+          })}
         </Notice>
       ) : null}
       <ActionGroup>
@@ -430,7 +527,7 @@ function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; worksp
           disabled={live.phase !== 'recording'}
           onClick={() => recorder.stop()}
         >
-          Stop recording
+          <Trans>Stop recording</Trans>
         </Button>
       </ActionGroup>
     </Stack>
@@ -448,20 +545,24 @@ function Waiting({
   busy: boolean;
   act: (run: () => Promise<unknown>) => Promise<void>;
 }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
   return (
     <div className="flex flex-col gap-3 rounded-md border p-2.5">
       <Row>
         <span className="min-w-0 flex-1 truncate text-sm">
-          {session.title ?? new Date(session.startedAt).toLocaleString()}
+          <bdi dir="auto">{session.title ?? format.timestamp(new Date(session.startedAt))}</bdi>
         </span>
-        <Muted small>{clock(session.durationMs)}</Muted>
+        <Muted small>
+          <bdi dir="ltr">{clock(session.durationMs)}</bdi>
+        </Muted>
       </Row>
       <Muted small>
         {session.discard
-          ? 'Discarding: Retainer has not confirmed it yet, and sends nothing more of it.'
+          ? t`Discarding: Retainer has not confirmed it yet, and sends nothing more of it.`
           : session.source === 'upload'
-            ? 'Part of this file has not been sent.'
-            : 'This recording stopped before it was all sent. It is saved on this device.'}
+            ? t`Part of this file has not been sent.`
+            : t`This recording stopped before it was all sent. It is saved on this device.`}
       </Muted>
       <ActionGroup>
         {session.discard ? null : (
@@ -470,7 +571,7 @@ function Waiting({
             disabled={busy}
             onClick={() => void act(() => recorder.finishWaiting(session.id))}
           >
-            Finish
+            <Trans>Finish</Trans>
           </Button>
         )}
         <Button
@@ -479,133 +580,9 @@ function Waiting({
           disabled={busy}
           onClick={() => void act(() => recorder.discardWaiting(session.id))}
         >
-          {session.discard ? 'Retry discard' : 'Discard'}
+          {session.discard ? t`Retry discard` : t`Discard`}
         </Button>
       </ActionGroup>
     </div>
-  );
-}
-
-function RecordingList({
-  recordings,
-  more,
-  stale,
-  busy,
-  act,
-}: {
-  recordings: RecordingView[] | undefined;
-  more: { loading: boolean; load: () => void } | undefined;
-  stale: boolean;
-  busy: boolean;
-  act: (run: () => Promise<unknown>) => Promise<void>;
-}) {
-  if (!recordings || (stale && !recordings.length)) return null;
-  const shown = recordings.filter((r) => r.status !== 'discarded');
-  return (
-    <Stack gap="small">
-      <h3 className="text-sm font-medium">Recordings</h3>
-      {!shown.length ? <Muted small>Nothing recorded yet.</Muted> : null}
-      <ul aria-label="Recordings" className="flex flex-col gap-1.5">
-        {shown.map((r) => (
-          <li key={r.id} className="flex flex-col gap-3 rounded-md border p-2.5">
-            <Row>
-              {r.eventId && r.status === 'done' ? (
-                <Link
-                  to="/e/$id"
-                  params={{ id: r.eventId }}
-                  className="min-w-0 flex-1 truncate text-sm hover:underline"
-                >
-                  {r.title ?? new Date(r.startedAt).toLocaleString()}
-                </Link>
-              ) : (
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {r.title ?? new Date(r.startedAt).toLocaleString()}
-                </span>
-              )}
-              <Badge
-                tone={
-                  r.status === 'failed'
-                    ? 'error'
-                    : r.status === 'done' && r.transcript !== 'pending'
-                      ? 'success'
-                      : 'pending'
-                }
-              >
-                {statusWords(r)}
-              </Badge>
-            </Row>
-            <Muted small>
-              {r.mine ? '' : `${r.owner.name ?? 'Someone'} · `}
-              {new Date(r.startedAt).toLocaleString()}
-              {r.durationMs ? ` · ${clock(r.durationMs)}` : ''}
-              {r.partial ? ' · Part of the audio' : ''}
-            </Muted>
-            {r.error ? <Muted small>{ERROR_WORDS[r.error]}</Muted> : null}
-            {stale ? null : <Actions recording={r} busy={busy} act={act} />}
-          </li>
-        ))}
-      </ul>
-      {more ? (
-        <Row>
-          <Button size="small" variant="ghost" disabled={more.loading} onClick={more.load}>
-            {more.loading ? 'Loading…' : 'Show more'}
-          </Button>
-        </Row>
-      ) : null}
-    </Stack>
-  );
-}
-
-function Actions({
-  recording: r,
-  busy,
-  act,
-}: {
-  recording: RecordingView;
-  busy: boolean;
-  act: (run: () => Promise<unknown>) => Promise<void>;
-}) {
-  const { finishNow, retry, addWithoutText, discard } = r.actions;
-  if (!finishNow && !retry && !addWithoutText && !discard) return null;
-  return (
-    <ActionGroup>
-      {finishNow ? (
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => void act(() => api.finishRecording(r.id))}
-        >
-          Finish now
-        </Button>
-      ) : null}
-      {retry ? (
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => void act(() => api.retryRecording(r.id))}
-        >
-          Retry
-        </Button>
-      ) : null}
-      {addWithoutText ? (
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => void act(() => api.logRecordingWithoutText(r.id))}
-        >
-          Add without text
-        </Button>
-      ) : null}
-      {discard ? (
-        <Button
-          size="small"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => void act(() => api.discardRecording(r.id))}
-        >
-          Discard
-        </Button>
-      ) : null}
-    </ActionGroup>
   );
 }

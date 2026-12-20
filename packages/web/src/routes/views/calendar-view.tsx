@@ -85,7 +85,7 @@ export function CalendarView({
   const field = object.fields.find((f) => f.name === view.dateField);
   const moves = useRecordMoves<{ record: PresentedRecord }>();
   const month = useMemo(() => parseMonth(monthRaw), [monthRaw]);
-  const days = useMemo(() => monthDays(month, weekStartsOn()), [month]);
+  const days = useMemo(() => monthDays(month, weekStartsOn(navigator.language)), [month]);
   const first = days[0] as Date,
     last = days[days.length - 1] as Date;
 

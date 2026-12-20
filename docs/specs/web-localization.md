@@ -8,22 +8,29 @@ workspaces. English is the source language. Hebrew reads right to left.
 follow the [recipe](#3-recipe-for-every-screen), use the [glossary](#4-hebrew-writing-guide)
 and submit the [evidence](#6-hand-off-a-migrated-area). The foundation PR (§1) must land first. Its
 production example is the Recordings list in
-[panel.tsx](../../packages/web/src/routes/recordings/panel.tsx) and its
+[panel.tsx](../../packages/web/src/routes/recordings/panel.tsx),
+[list.tsx](../../packages/web/src/routes/recordings/list.tsx) and its
 [status and error helpers](../../packages/web/src/routes/recordings/parts.ts).
-The commands and helpers below are contracts for that PR. They do not all
-exist on main yet.
+The commands and helpers below are contracts for that PR. The foundation
+[handoff](../experiments/web-localization-foundation.md) records verification,
+compressed bundle measurements and the error inventory.
 
 Two people can open the same workspace and see **Recordings** and **הקלטות**.
 Both see the same recording title, transcript, object labels and saved views.
 Switching languages changes presentation only. Leave schema translation,
 template labels, stored values, prompts, agent output, email, CLI, MCP and
-desktop UI out of this project. Keep existing authorization and behavior.
+desktop UI out of this project. A Hebrew sidebar can still list **People** and
+**Companies** when those are the stored template labels. That is expected.
+Keep existing authorization and behavior.
 
 ## 1. Build the foundation once
 
 One owner ships the following together, then records the §3 workflow and a
-link here in the repo's agent instructions. Start from the Lingui spike's
-production changes. Leave out the demo entry point, mock API, browser storage
+link here in the repo's agent instructions. The local Lingui spike is in
+`.worktrees/he-lingui` at the repo root (branch `spike/he-lingui`). Its edits
+are uncommitted. Inspect the files there, including untracked files. Checking
+out the base SHA alone will not reproduce it. The spec stands alone if the spike is absent.
+Leave out the demo entry point, mock API, browser storage
 for signed-in accounts and fixture-only Vite configuration.
 
 ### Preference and startup
@@ -41,6 +48,10 @@ for signed-in accounts and fixture-only Vite configuration.
   its English equivalent and returning the saved preference. Derive the user
   from the session. Use existing account CSRF protections. Update
   [account routes](accounts-and-access.md) and the web account client.
+  In `packages/server/src/accounts/auth.ts` declare `uiLanguage` alongside
+  `disabledAt` in Better Auth's `user.additionalFields` with `type: 'string'`,
+  `required: false` and `input: false`. Verify generic auth updates cannot
+  change it. Read the current value from the account query.
   No workspace role is needed. Never update the person a staff member is viewing.
 - Apply the saved choice only after a successful write. On failure keep the
   previous language and show a translated retryable error. Activate in place
@@ -52,10 +63,14 @@ for signed-in accounts and fixture-only Vite configuration.
   in browser storage for that mode. Fall back safely if storage is unavailable.
   Clear account-derived locale on sign-out. Never use the workspace time zone,
   recording language or previous user's preference to choose the UI language.
-- During migration gate **both** Hebrew activation and the selector behind
-  `VITE_HEBREW_UI=1` for dev and test builds. Keep existing production behavior
-  until release, including the existing Automations language choice until its
-  replacement is ready (§2). Remove the gate in the release PR.
+- During migration ship **one build**. Use a temporary per-tab preview switch
+  (`sessionStorage.getItem('retainer:preview:he') === '1'`, default off even
+  if storage throws). When off, hide the selector and keep today's behavior,
+  including Automations (§2). Ignore saved preview choices in that mode.
+  When on, use the complete preference rules above. It only affects presentation.
+  Playwright sets the switch with `addInitScript` before navigation in its own
+  context. Test the default path against the same assets. Remove the switch
+  and test setup at release. Use test accounts for preview writes.
 
 ### Runtime, tooling and proof
 
@@ -65,20 +80,29 @@ for signed-in accounts and fixture-only Vite configuration.
    up front via `setupI18n` and one `I18nProvider` around the whole root in
    [main.tsx](../../packages/web/src/main.tsx), including maintenance, errors
    and public routes. Resolve the account preference from existing boot data
-   before showing signed-in content. No extra preference fetch.
+   before showing signed-in content. No extra preference fetch. Record the
+   change in initial compressed JS bytes against the base build for both the
+   signed-in app and public call page. Measure again with complete catalogs
+   before release. If loading both catalogs materially increases first load,
+   split by language before adding route-level loading.
 2. Update `<html lang="he" dir="rtl">` or `lang="en" dir="ltr"` and the Radix
-   direction provider together. Cover portals. Export `useUiFormat()` and
-   `isolate(text)` from `src/locales/format.ts`. Provide date, time, number,
-   money and relative-time helpers backed by Intl with the active locale
-   (`en-US`, `he-IL`). Allow an explicit time zone and currency. Preserve
-   date-only semantics, scheduling rules and business week boundaries.
+   direction provider together. Add `@radix-ui/react-direction` as a direct web
+   dependency. Cover portals. Export `useUiFormat()` and `isolate(text)` from
+   `src/locales/format.ts`. Centralize dates, times, numbers, money, relative
+   time and week layout using the rules below. Keep the existing Inter Latin
+   and system fallback stack. Verify Hebrew weight, line height, mixed-script
+   baselines and clipping on desktop and phone before adding another font.
 3. Configure `packages/web/lingui.config.ts` once for the disjoint source
    groups in §2. Commit English and Hebrew PO files at
    `src/locales/<group>/{en,he}/messages.po`. Include production TS and TSX,
    excluding tests, fixtures and generated files. Merge compiled messages
    per language on startup. The same generated ID in two catalogs must have
-   the same translation. Fail CI on conflicts. Use context for different meanings.
-   Avoid source line number churn. Keep generated JS out of git.
+   the same translation. Coalesce identical entries. Fail CI and the build on
+   conflicts with the locale, ID, source, both paths and both translations.
+   Neither wins. Use context for different meanings. Set
+   `format: formatter({ lineNumbers: false })` from a direct, matched
+   `@lingui/format-po` dev dependency. Keep file references and omit generated JS
+   from git.
 4. Provide these package scripts, runnable from the repo root as shown in §3.
 
    | Script | Required behavior |
@@ -87,14 +111,28 @@ for signed-in accounts and fixture-only Vite configuration.
    | `i18n:check` | Run `lingui check sync --clean`, `lingui check missing --locale he --mode catalog`, then `lingui compile --strict` and the duplicate-ID check. No fallback may hide a missing translation. |
    | `i18n:lint` | Check migrated files for unmarked visible literals, including JSX text, title, placeholder, alt and ARIA labels. Include a failing test for each category. |
 
-   Use the repo's existing lint/build workflow to run these checks in CI.
-   For incremental linting, start with the migrated Recordings list and turn
-   on each group as it lands. Allow narrow, explained exceptions for technical
-   literals. Review helper returns, toasts and dynamic copy manually too.
-   A green catalog check says nothing about an unmarked string.
+   Keep Biome. Implement `i18n:lint` as a small Node script in
+   `packages/web/scripts/` using `@babel/parser` (direct dev dependency,
+   TypeScript and JSX syntax). Parse TSX and report file, line and literal.
+   Inspect JSX text and string or template literals in children and visible
+   props, including expression containers and conditional branches. Recognize
+   imported Lingui macros and aliases. For example, fail on `aria-label="Retry"`
+   and pass on ``aria-label={t`Retry`}``. Ignore whitespace, technical props
+   like `id`, `aria-controls` and `className`, and children translated by
+   `Trans`. Still check nested elements' accessible props. Test positive and
+   negative fixtures. Require a reason on any single-line suppression.
+
+   Run all three checks in CI. Start linting the migrated Recordings list
+   (extract it to its own file if necessary). Each group owns its list of
+   covered files until its entire directory passes. Never shrink coverage.
+   At release scan all production TSX without lists. Review helper returns,
+   toasts, errors and dynamic copy manually. Catalog checks only see marked text.
 5. Supply a shared test renderer with a fresh Lingui instance per test and
    an English default. Provide a Playwright helper for choosing the language
-   through the real UI. Run a Hebrew-enabled built app in the web test job.
+   through the real UI. For exact accessible names with isolated values,
+   provide a test helper that wraps only the expected interpolation in
+   `\u2068` and `\u2069`. Assert the full label in both test suites. Keep
+   plain names exact and never globally strip direction controls.
    Test two users in one workspace, one user across two workspaces, explicit
    English overriding a Hebrew browser, sign-out, failed save, key mode and
    storage denial. Test authorization and persistence against real Postgres.
@@ -102,7 +140,29 @@ for signed-in accounts and fixture-only Vite configuration.
    Verify the list in both directions, including an open or busy recording.
    Prove that deliberate missing Hebrew, stale extraction and unmarked ARIA
    labels each fail the intended check. Test the multi-catalog setup with at
-   least two groups before handing it off. The spike used a single catalog.
+   least two groups before handing it off, including a conflicting translation.
+   Publish a short inventory by group of visible API errors, shared validation
+   messages and gaps in stable codes. Start with `api/read-errors.ts` and
+   direct `.message` renders. Assign each gap using §3B.
+
+### Regional formatting
+
+Keep language and region separate. Lingui selects the words and plural rules.
+The browser supplies regional preferences. No new settings screen.
+
+- For a bare number, currency amount, numeric date or clock use the browser's
+  Intl defaults, preserving any explicit product options. For calendar layout
+  pass the browser locale to `weekStartsOn` in `routes/views/views-state.ts`.
+  Preserve the first weekday and time zone across language switches.
+- For localized words (month and weekday names, relative time, named units),
+  use the browser locale if its language matches. Otherwise combine the UI
+  language with the browser's region, e.g. `he-IL` → `en-IL` for English.
+  Use `Intl.Locale` and infer a missing region with `maximize()`. Fall back
+  to the UI language if parsing fails. For a combined timestamp format the
+  date and clock separately when needed to retain the browser's hour cycle.
+- Test English on `he-IL`, Hebrew on `en-GB` and English on `en-US`. Check
+  named months, date order, hour cycle and first weekday. Preserve date-only
+  values and scheduling boundaries across a time-zone change.
 
 ## 2. Divide the work by source file
 
@@ -119,6 +179,11 @@ component into a route to avoid a dependency.
 | `workflows` | `routes/{automations,jobs,extensions,builds}/` |
 | `conversations` | `routes/{agent,events,recordings,voice-agents}/` |
 | `shared` | `ui/`, `api/`, shared styles and remaining product copy outside the groups above |
+
+Foundation puts Recordings directly in `conversations`. That owner extends
+the existing pair. Put common action descriptors (Save, Cancel, Delete) in
+`ui/messages.ts` in `shared` once and reuse them for identical standalone
+actions. Keep whole sentences in their owning group.
 
 Foundation owns runtime, configuration and CI. After it merges, each group
 starts a fresh worktree from the merged base. Coordinate shared component
@@ -138,9 +203,10 @@ switch in the release PR. Test simple and advanced navigation in both languages.
 
 ## 3. Recipe for every screen
 
-Start the web app with `VITE_HEBREW_UI=1 pnpm dev:web` alongside the usual
-`pnpm dev` server. For Playwright build with `VITE_HEBREW_UI=1 pnpm build`
-before running the tests. Use the selector to exercise both languages.
+Run `pnpm dev:web` alongside `pnpm dev`. During migration, on the local app
+run `sessionStorage.setItem('retainer:preview:he', '1')` in the browser console
+and reload once. Use the selector to exercise both languages. For Playwright
+use the normal `pnpm build` and the shared preview helper.
 
 ### A. Inventory the surface
 
@@ -178,7 +244,7 @@ function RecordingActions({ title, count, retry }: {
   return (
     <>
       <Plural value={count} _0="No recordings" one="# recording"
-        two="# recordings" other="# recordings" />
+        other="# recordings" />
       <button aria-label={t`Retry: ${name}`} onClick={retry}>
         <Trans>Retry</Trans>
       </button>
@@ -211,11 +277,20 @@ function Status({ state }: { state: keyof typeof labels }) {
 
 Use a translator comment for unclear placeholders. Use explicit context when
 the same English has different meanings, e.g. **Record** as a noun versus a
-verb. For API errors map stable codes to useful localized recovery actions.
-For unknown failures give a localized summary and preserve safe diagnostic
-details behind disclosure. Never parse English error text to decide behavior.
-See [Automations structured data](automation-structured-data.md). Missing
-structured data that prevents a useful message is a tracked release blocker.
+verb.
+
+**Errors and shared copy.** Follow [Automations structured data](automation-structured-data.md).
+Map known codes, status and field paths to localized recovery instructions.
+Trace visible validation from `packages/shared/src/{job-start-time.ts,sources.ts,dashboards/index.ts}`
+to its web consumers. Keep Lingui in the web package. Never parse English
+messages to infer behavior.
+
+An unknown failure can ship with a localized summary of the failed action
+and a safe next step, e.g. “Couldn’t load recordings. Try again.” Only expose
+safe diagnostic detail on request. Never offer a blind retry of a write with
+unknown outcome. Block release if raw English is the only guidance or a
+person cannot identify what to correct or whether an action succeeded.
+Request structured data for those cases. A missing code alone is not a blocker.
 
 ### C. Translate and check the catalog
 
@@ -231,14 +306,22 @@ pnpm --filter @retainer/web i18n:lint
 Review the diff for unexpectedly removed translations, technical strings and
 unrelated catalogs. Preserve placeholders, tags and ICU syntax. For example,
 the Hebrew count above reads **אין הקלטות**, **הקלטה אחת**, **שתי הקלטות**,
-**3 הקלטות**. Test 0, 1, 2 and 3. Treat a changed English sentence as a new
+**3 הקלטות**. Add `two` only in the Hebrew translation. For example:
+
+```po
+msgid "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
+msgstr "{count, plural, =0 {אין הקלטות} one {הקלטה אחת} two {שתי הקלטות} other {# הקלטות}}"
+```
+
+Test 0, 1, 2 and 3. Treat a changed English sentence as a new
 translation to review. Never fill missing entries with English to pass CI.
 
 ### D. Format and mirror
 
-- Use the shared format helpers with the UI locale. Keep existing currency,
-  precision and time zone. Localize visible calendar headings and weekday
-  names. Never translate serialized values or change the instant being saved.
+- Follow [regional formatting](#regional-formatting). Audit `Intl`,
+  `toLocale*` and `date-fns` at the call site. Move visible dates to the
+  helpers. Leave `format(month, 'yyyy-MM')`, day keys, filters, ISO payloads
+  and input values stable. Test the same query and saved instant in both UIs.
 - Use logical Tailwind utilities (`ms`, `me`, `ps`, `pe`, `start`, `end`,
   `text-start`). Let inherited direction lay out normal rows. Avoid a second
   reversal with `flex-row-reverse`. Mirror back/forward arrows and sheet entry
@@ -319,7 +402,8 @@ Remaining English, reason, owner and blocking status:
 - Verify actions still send identical IDs and values. Confirm translated
   accessible names, keyboard and touch use, focus return and error recovery.
   Explicitly identify any remaining English product text. A user's English
-  record title is expected. An English retry button is unfinished work.
+  record title and stored English schema labels are expected. An English
+  retry button is unfinished work.
 
 ### Release
 

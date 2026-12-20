@@ -9,7 +9,14 @@ import {
   sendLock,
   withLock,
 } from './locks.js';
-import { baseMediaType, CHUNK_MS, clock, liveMediaType, PART_SECONDS } from './parts.js';
+import {
+  baseMediaType,
+  CHUNK_MS,
+  clock,
+  liveMediaType,
+  PART_SECONDS,
+  RecordingLocalError,
+} from './parts.js';
 import {
   browserStore,
   isLimitError,
@@ -179,8 +186,15 @@ export class Recorder {
     this.set({ phase: 'starting' });
     this.notice = null;
     try {
-      const type = liveMediaType((t) => MediaRecorder.isTypeSupported(t));
-      if (!type) throw new Error('This browser cannot record audio.');
+      const type =
+        typeof MediaRecorder === 'undefined'
+          ? null
+          : liveMediaType((t) => MediaRecorder.isTypeSupported(t));
+      if (!type || !navigator.mediaDevices?.getUserMedia)
+        throw new RecordingLocalError(
+          'UnsupportedRecordingBrowser',
+          'This browser cannot record audio.',
+        );
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const startedAt = Date.now();
       const started = await api.startRecording({
@@ -346,7 +360,11 @@ export class Recorder {
           }),
         { ifAvailable: true },
       );
-      if (!done.held) throw new Error('This recording is still going in another tab.');
+      if (!done.held)
+        throw new RecordingLocalError(
+          'RecordingInAnotherTab',
+          'This recording is still going in another tab.',
+        );
       return done.value.held ? done.value.value : undefined;
     } finally {
       await this.refresh();
@@ -376,12 +394,16 @@ export class Recorder {
     } catch (e) {
       const settled = discardSettled(e);
       if (!settled)
-        throw new Error(
+        throw new RecordingLocalError(
+          'DiscardStillPending',
           `It could not be discarded yet (${(e as Error).message}). Retainer keeps trying, and sends nothing more of it.`,
         );
       await this.store.removeSession(id);
       if (settled === 'moved_on')
-        throw new Error('It was already finished on the server, so it was not discarded.');
+        throw new RecordingLocalError(
+          'AlreadyFinishedOnServer',
+          'It was already finished on the server, so it was not discarded.',
+        );
       return null;
     }
   }
