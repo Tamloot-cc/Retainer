@@ -16,6 +16,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { useWorkspace } from '../api/client.js';
+import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
@@ -66,9 +67,14 @@ const legacyTabs = new Map([
 ]);
 
 export function SettingsPage() {
-  const { state, admin, whatsappStatus, tabs } = useSettingsNavigation();
+  const { state, admin, whatsappStatus, tabs, allowedTabs } = useSettingsNavigation();
+  const simple = useSimple();
   const { session } = useWorkspace();
   const { search } = useView();
+  // Key and staff settings share one page. Retain panels that were already
+  // open when switching levels, including unsaved recording instructions.
+  const [openedAdvanced, setOpenedAdvanced] = useState(!simple);
+  if (!simple && !openedAdvanced) setOpenedAdvanced(true);
   if (!state)
     return (
       <SettingsFrame tabs={tabs} current="workspace">
@@ -76,7 +82,9 @@ export function SettingsPage() {
           <Notice>
             Your operator manages workspace members and API keys from the command line.
           </Notice>
-          {session.scopes.includes('admin') ? <RecordingSettingsPanel canEdit /> : null}
+          {session.scopes.includes('admin') && (openedAdvanced || search.tab === 'recording') ? (
+            <RecordingSettingsPanel canEdit />
+          ) : null}
         </Stack>
       </SettingsFrame>
     );
@@ -84,8 +92,8 @@ export function SettingsPage() {
     return (
       <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
-          <MemoryTab />
-          <RecordingSettingsPanel canEdit />
+          {(openedAdvanced || search.tab === 'memory') && <MemoryTab />}
+          {(openedAdvanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
           {session.jobsAvailable ? (
             <SettingsSection title="Time zone">
               <TimeZoneSetting />
@@ -97,7 +105,7 @@ export function SettingsPage() {
   const requestedTab = search.tab && (legacyTabs.get(search.tab) ?? search.tab);
   const tab =
     requestedTab !== 'schema' && requestedTab !== 'extensions'
-      ? (tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace')
+      ? (allowedTabs.find((t) => t.value === requestedTab)?.value ?? 'workspace')
       : 'workspace';
   return (
     <SettingsFrame tabs={tabs} current={tab}>
@@ -121,7 +129,10 @@ export function SettingsPage() {
           ) : null}
           {admin ? (
             <>
-              <WorkspaceKeys state={state} />
+              {/* Hidden, not removed: a key dialog stays open across a level switch. */}
+              <div hidden={simple}>
+                <WorkspaceKeys state={state} />
+              </div>
               <SettingsSection
                 title="Connected apps"
                 description="An app can only do what its permissions and the connected person’s role allow."
@@ -588,17 +599,20 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
 }
 
 function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
+  const simple = useSimple();
   const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
   return (
     <Stack>
       <ConnectedApps workspaceId={workspaceId} />
-      <Stack gap="small">
-        <h3 className="text-sm font-medium">Workspace MCP URL</h3>
-        <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-muted/50 p-2 sm:w-fit sm:max-w-full">
-          <Code>{pinnedAddress}</Code>
-          <CopyButton value={pinnedAddress} label="Copy address" />
-        </div>
-      </Stack>
+      {!simple && (
+        <Stack gap="small">
+          <h3 className="text-sm font-medium">Workspace MCP URL</h3>
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-muted/50 p-2 sm:w-fit sm:max-w-full">
+            <Code>{pinnedAddress}</Code>
+            <CopyButton value={pinnedAddress} label="Copy address" />
+          </div>
+        </Stack>
+      )}
     </Stack>
   );
 }

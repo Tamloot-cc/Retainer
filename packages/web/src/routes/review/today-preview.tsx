@@ -1,0 +1,126 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import { useWorkspace } from '../../api/client.js';
+import { Button, Loading, Muted, Notice, RecordLink } from '../../ui/index.js';
+import {
+  browserZone,
+  calendarDays,
+  calendarItems,
+  calendarQuery,
+  civil,
+  dateLabel,
+  dayBounds,
+  type Meeting,
+  meetingTimeLabel,
+} from '../calendars/calendar-model.js';
+import { MeetingRow } from '../calendars/meeting-row.js';
+import { QueryError } from '../state.js';
+
+/** Entries visible on today's calendar that have not ended, including all-day entries. */
+export function upcomingToday(items: Meeting[], date: string, now: Date, zone: string) {
+  return (calendarDays([date], zone, items)[0]?.items ?? [])
+    .filter(
+      (item) =>
+        item.allDay ||
+        Date.parse(item.to) > +now ||
+        (+now === Date.parse(item.from) && +now === Date.parse(item.to)),
+    )
+    .slice(0, 5);
+}
+
+export function TodayPreview() {
+  const { session } = useWorkspace();
+  const [now, setNow] = useState(() => new Date());
+  const zone = browserZone;
+  const date = civil(now, zone);
+  useEffect(() => {
+    const update = () => setNow(new Date());
+    const timer = window.setTimeout(
+      update,
+      Math.max(0, Math.min(60_000, dayBounds(date, zone).end - +now)),
+    );
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
+  }, [date, now]);
+  const member = session.actor.type === 'user' ? session.actor.id : undefined;
+  const calendar = useQuery(
+    calendarQuery(session.workspace.id, [date], zone, member ? [member] : []),
+  );
+  const calendars = calendar.data?.calendars ?? [];
+  const connected = calendars.some(
+    (item) => item.owner === member && item.connected && !item.needsReconnect,
+  );
+  const stale = calendars.some((item) => item.freshness !== 'fresh' || item.needsReconnect);
+  const incomplete = calendar.data?.availability.some((item) => item.coverage === 'unknown');
+  const upcoming = upcomingToday(calendarItems(calendars, member), date, now, zone);
+  return (
+    <section aria-labelledby="today-heading" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="today-heading" className="text-lg font-semibold">
+            Today
+          </h2>
+          <Muted>{dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' })}</Muted>
+        </div>
+        <Button asChild touch>
+          <Link to="/calendar" search={{ period: 'day', date }}>
+            Open calendar
+          </Link>
+        </Button>
+      </div>
+      {calendar.error && (
+        <QueryError
+          error={calendar.error}
+          title="Couldn't load today's calendar"
+          stale={calendar.data ? 'Showing the last loaded calendar entries.' : undefined}
+          retry={() => void calendar.refetch()}
+          retrying={calendar.isFetching}
+        />
+      )}
+      {calendar.isPending && <Loading>Loading today's calendar…</Loading>}
+      {calendar.data && !connected && (
+        <Notice>
+          {calendars.some((item) => item.needsReconnect)
+            ? 'Your calendar stopped syncing. Reconnect it to see upcoming meetings.'
+            : 'Your calendar is not connected. Open Calendar to connect it.'}{' '}
+          <Link to="/calendar" search={{ period: 'day', date }}>
+            Check calendar connection
+          </Link>
+        </Notice>
+      )}
+      {calendar.data && connected && (stale || incomplete) && (
+        <Notice warning>
+          Today's schedule may be incomplete or out of date. Open Calendar to check sync status.
+        </Notice>
+      )}
+      {upcoming.length ? (
+        <ul className="divide-y divide-border" aria-label="Upcoming calendar entries">
+          {upcoming.map((item) => (
+            <MeetingRow
+              key={item.key}
+              time={meetingTimeLabel(item, zone)}
+              startsAt={item.from}
+              details={item.calendars.map(({ id, name }) => <bdi key={id}>{name}</bdi>)}
+            >
+              {item.id ? (
+                <RecordLink id={item.id} wrap>
+                  <bdi>{item.label}</bdi>
+                </RecordLink>
+              ) : (
+                'Busy'
+              )}
+            </MeetingRow>
+          ))}
+        </ul>
+      ) : calendar.isSuccess && connected && !stale && !incomplete ? (
+        <Muted>No upcoming calendar entries today.</Muted>
+      ) : null}
+    </section>
+  );
+}

@@ -2,7 +2,7 @@
 
 ## Review what an agent wrote
 
-In **Review inbox**, compare the proposed value with the current one and check its source if available. Choose **Accept** or **Reject**. If a newer value takes precedence, the inbox tells you which value stays current.
+Open **Home** and look under **Needs you**. Compare the suggested value with the current one and check its source if available. Choose the appropriate action. If a newer value takes precedence, Retainer tells you which value stays current. The Today section shows upcoming calendar entries. For the full review inbox and its category tools, choose Standard under Account → View.
 
 Review also collects schema proposals, possible duplicates, unresolved event participants, and job questions. In a merge, your selected record survives and inherits relevant history. An admin decides on schema proposals.
 

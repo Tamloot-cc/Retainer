@@ -13,10 +13,11 @@ import {
   type SchemaOperation,
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
-import { api, useWorkspace } from '../../api/client.js';
+import { useWorkspace } from '../../api/client.js';
 import { joinOr, joinWords } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
 import type { DiagramEdge } from '../../ui/index.js';
+import { schemaChangesQuery } from '../review/queries.js';
 import { objectByName } from '../state.js';
 
 /**
@@ -24,12 +25,9 @@ import { objectByName } from '../state.js';
  * from the first page, so opening the history reuses them; the proposed
  * first page is the review inbox's query too.
  */
-export function useSchemaChanges(status?: SchemaChangeStatus, cursor?: string) {
+export function useSchemaChanges(status?: SchemaChangeStatus, cursor?: string, limit?: number) {
   const { session } = useWorkspace();
-  return useQuery({
-    queryKey: [session.workspace.id, 'schemaChanges', status ?? 'all', cursor],
-    queryFn: ({ signal }) => api.schemaChanges({ status, cursor, limit: 50, signal }),
-  });
+  return useQuery(schemaChangesQuery(session.workspace.id, status, cursor, limit));
 }
 
 /** A second line under the type: what the settings add to it. */

@@ -10,13 +10,16 @@ import {
   CornerDownLeft,
   Home,
   Layers,
+  LayoutDashboard,
   Lightbulb,
   Loader2,
+  MessageSquare,
   Plus,
   Puzzle,
   Search,
   Settings,
   ShieldCheck,
+  Workflow,
   X,
 } from 'lucide-react';
 import {
@@ -44,6 +47,7 @@ import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../ui/keyboard.js';
 import { ActionTooltip } from '../ui/tooltip.js';
 import {
   DeveloperContext,
+  isSimple,
   VIEW_ICONS,
   VIEW_LABELS,
   VIEW_LEVELS,
@@ -111,10 +115,12 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 export function CommandPalette({
   open,
   onOpenChange,
+  onHomeNavigate,
   opener,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onHomeNavigate: () => void;
   opener: RefObject<HTMLElement | null>;
 }) {
   const { session } = useWorkspace();
@@ -132,7 +138,11 @@ export function CommandPalette({
         }}
       >
         {open ? (
-          <PaletteContents onClose={() => onOpenChange(false)} onCreate={setCreating} />
+          <PaletteContents
+            onClose={() => onOpenChange(false)}
+            onCreate={setCreating}
+            onHomeNavigate={onHomeNavigate}
+          />
         ) : null}
       </CommandDialog>
       {creating && canMutate(session) ? (
@@ -156,9 +166,11 @@ export function CommandPalette({
 function PaletteContents({
   onClose,
   onCreate,
+  onHomeNavigate,
 }: {
   onClose: () => void;
   onCreate: (object: ObjectView) => void;
+  onHomeNavigate: () => void;
 }) {
   const { session, schema } = useWorkspace();
   const account = useAccount();
@@ -167,6 +179,7 @@ function PaletteContents({
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
   const view = useContext(DeveloperContext);
+  const simple = isSimple(view.level);
   const [selected, setSelected] = useState('');
   const newTab = useRef(false);
   const typed = text.trim();
@@ -224,7 +237,30 @@ function PaletteContents({
       icon: <Puzzle size={17} />,
       to: '/extensions',
     },
-    ...(account
+    { id: 'calendar', title: 'Calendar', icon: <CalendarDays size={17} />, to: '/calendar' },
+    { id: 'automations', title: 'Automations', icon: <Workflow size={17} />, to: '/automations' },
+    ...(session.agentAvailable
+      ? [
+          { id: 'chat', title: 'Chat', icon: <MessageSquare size={17} />, to: '/chat' },
+          {
+            id: 'dashboards',
+            title: 'Dashboards',
+            icon: <LayoutDashboard size={17} />,
+            to: '/dashboards',
+          },
+        ]
+      : []),
+    ...(view.level === 'agent'
+      ? [
+          {
+            id: 'briefing',
+            title: 'Agent briefing',
+            icon: <MessageSquare size={17} />,
+            to: '/briefing',
+          },
+        ]
+      : []),
+    ...(account || simple
       ? [
           {
             id: 'settings',
@@ -235,7 +271,7 @@ function PaletteContents({
           },
         ]
       : []),
-  ];
+  ].filter((item) => !simple || !['schema', 'extensions', 'review'].includes(item.id));
   const objectItems: Item[] = objects.map((o) => ({
     id: `object:${o.nameSingular}`,
     title: o.labelPlural,
@@ -249,13 +285,13 @@ function PaletteContents({
         .filter((o) => o.class === 'entity')
         .map((o) => ({
           id: `create:${o.nameSingular}`,
-          title: `Create ${o.labelSingular.toLowerCase()}`,
+          title: simple ? `Add ${o.labelSingular}` : `Create ${o.labelSingular.toLowerCase()}`,
           detail: 'Add a record',
           icon: <Plus size={17} />,
           create: o,
         }))
     : [];
-  if (canStart('automation', session))
+  if (!simple && canStart('automation', session))
     actions.unshift({
       id: 'new-automation',
       title: 'New automation',
@@ -314,7 +350,7 @@ function PaletteContents({
     recent: { kind: 'record', id: r.id },
     hint: r.match === 'similar_label' ? 'Similar name' : undefined,
   }));
-  const facts: Item[] = (data?.facts ?? []).flatMap((f) => {
+  const facts: Item[] = (simple ? [] : (data?.facts ?? [])).flatMap((f) => {
     const record = f.record ? data?.references?.[f.record] : undefined;
     if (!record && (!account || !f.profile)) return [];
     return [
@@ -359,7 +395,9 @@ function PaletteContents({
   const more =
     !expanded &&
     data &&
-    [data.records, data.facts, data.events].some((hits) => hits.length === limit);
+    [data.records, ...(simple ? [] : [data.facts]), data.events].some(
+      (hits) => hits.length === limit,
+    );
   const activate = (item: Item) => {
     if (item.run) {
       onClose();
@@ -381,6 +419,7 @@ function PaletteContents({
       );
     } else {
       onClose();
+      if (item.id === 'home') onHomeNavigate();
       void navigate({ to: item.to, search: item.search ?? {} });
     }
   };
@@ -443,8 +482,17 @@ function PaletteContents({
                     {item.icon}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">
-                      <Highlight text={item.title} query={typed} />
+                    <span className="block truncate" dir="auto">
+                      {simple && item.create ? (
+                        <>
+                          Add{' '}
+                          <bdi>
+                            <Highlight text={item.create.labelSingular} query={typed} />
+                          </bdi>
+                        </>
+                      ) : (
+                        <Highlight text={item.title} query={typed} />
+                      )}
                     </span>
                     {item.detail ? (
                       <span className="block truncate text-xs text-muted-foreground">

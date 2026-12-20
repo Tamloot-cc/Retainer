@@ -7,7 +7,7 @@ for people who leave it off.
 This spec amends:
 
 - `FRONTEND.md` §5.3a (the account menu and the sidebar), §5.4 (a new record
-  tab), §5.8 (Developer view becomes one of three levels) and §9.1 (one new
+  tab), §5.8 (Developer view becomes one of four levels) and §9.1 (one new
   route).
 - `conversations-and-activity.md` §5.7 (decision D8: the switch has three
   levels).
@@ -26,11 +26,12 @@ workspace: the instructions it gets on connecting, the description of each
 field, or the pack of values, facts and events it gets for one record. When
 an agent writes something odd, the reason is usually in one of those.
 
-Agent view shows them. It is the third level of the Developer view control:
+Agent view shows them. It is the fourth level of the Developer view control:
 
 | Level     | Shows                                                              |
 | --------- | ------------------------------------------------------------------ |
-| Off       | The app as people read it.                                         |
+| Simple    | Daily work, business labels and decisions.                         |
+| Standard  | All workspace tools and configuration.                             |
 | Developer | API names, IDs, write paths and the JSON tab, as today.            |
 | Agent     | Everything in Developer, plus what Retainer tells agents (§4–§6).  |
 
@@ -41,7 +42,7 @@ that Developer view shows.
 
 | #  | Decision                                                                                                                                  |
 | -- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| A1 | One control with three levels (Off, Developer, Agent), not a second switch. Each level only adds to the one before.                       |
+| A1 | One control with four levels (Simple, Standard, Developer, Agent), not a second switch. Each level only adds to the one before.                       |
 | A2 | Agent view shows what **Retainer sends to agents**. It never claims to show what an agent sees: the agent's own prompt and other tools are unknown to Retainer. |
 | A3 | A record gets an **Agent context** tab: the `get_context` result for that record, with what was left out.                                 |
 | A4 | Field and object descriptions appear beside the labels they describe.                                                                     |
@@ -51,8 +52,7 @@ that Developer view shows.
 
 ## 3. The control
 
-The account menu's **Developer view** switch becomes a three-way control
-labelled **View**, with **Standard**, **Developer** and **Agent**.
+The account menu's **Developer view** switch is a four-level control labelled **View**, with **Simple**, **Standard**, **Developer** and **Agent**. See [Simple view](simple-view.md) for the daily-work screens.
 
 - In the account menu it is a stepped slider: a stop for each level, the
   track filled up to the chosen one, since each level adds to the one before.
@@ -64,21 +64,21 @@ labelled **View**, with **Standard**, **Developer** and **Agent**.
   (**Developer view ×**, **Agent view ×**). Its button goes back to
   Standard, so someone who forgot the level was on sees why the page shows
   more.
-- **⌘.** (Ctrl+. on Windows and Linux) steps Standard → Developer → Agent →
-  Standard, shown beside the control's heading. It works only while the app
+- **⌘.** (Ctrl+. on Windows and Linux) steps Simple → Standard → Developer → Agent →
+  Simple, shown beside the control's heading. It works only while the app
   itself is shown: the loading, error and setup screens show no level, so
   there it does nothing. Unlike ⌘K it also works before the workspace is
-  set up when a person signed in with a key sees the app then. Find anything (⌘K) lists **Switch to … view** for the two
+  set up when a person signed in with a key sees the app then. Find anything (⌘K) lists **Switch to … view** for the three
   other levels, for every actor.
 
-- Remembered per browser in `localStorage` under `retainer:view-level:v1`,
-  holding `off`, `developer` or `agent`. The old key
-  `retainer:developer-view:v1` is no longer read. Refused storage leaves the
-  level at Standard, and the control still works for the visit.
-- Available to every actor, as today.
-- `useDeveloper()` stays and is true at Developer and Agent. A new
-  `useAgentView()` is true at Agent only. Nothing else in the app reads the
-  level directly.
+- Remembered per workspace and actor (including staff sessions) in this browser
+  under the scoped `retainer:view-level:v2` key, holding `simple`, `off`,
+  `developer` or `agent`. The previous browser-wide key is ignored. A fresh
+  scope, an invalid value or refused storage starts in Simple. The control
+  continues working for the visit, including when storage is unavailable.
+- Available to every actor, with existing permissions.
+- `useSimple()` is true at Simple only, `useDeveloper()` at Developer and Agent,
+  and `useAgentView()` at Agent only.
 
 ## 4. Descriptions beside labels
 
@@ -138,7 +138,7 @@ summary took most of the room.
 ## 6. The "What agents are told" page
 
 `/app/briefing`. At Agent level the sidebar's setup group shows
-**Agent briefing** after Schema. The address works at any level.
+**Agent briefing** in the sidebar at Agent level. The address works at any level.
 
 The page is one readable column with a section list at the side, borrowed
 from the docs site's "On this page": a line beside the list lights up the
@@ -247,7 +247,7 @@ One PR.
 
 | Layer       | Tests                                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit        | The three levels and their storage, including refused storage; which tabs a record has at each level; the context tab's sections, counts and left-out lines from a fixed pack; the missing-descriptions list from a fixed schema. |
+| Unit        | The four levels and their storage, including refused storage; which tabs a record has at each level; the context tab's sections, counts and left-out lines from a fixed pack; the missing-descriptions list from a fixed schema. |
 | Integration | `GET /v1/agent-briefing` returns the same tool names and descriptions as `tools/list` for the same caller, the instructions the MCP server announces, and every guide `get_guide` serves; it refuses a caller without `read`. |
 | Playwright  | Choose Agent in the account menu; a field description appears on a record; the Agent context tab shows a seeded fact and a left-out line at a small budget; the briefing page lists a seeded field under missing descriptions. |
 

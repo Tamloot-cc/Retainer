@@ -32,6 +32,7 @@ import {
   ownedTestFields,
 } from '../test/helpers/extensions.js';
 import { sourceManifest } from './source-fixture.js';
+import { type InitialView, selectInitialView } from './view-fixture.js';
 export const browserExtensionManifest = manifestFixture({
   universalId: 'e0548bb1-47fd-4de8-8edc-759e26a61e36',
   name: 'browser-fixture',
@@ -336,10 +337,11 @@ const AGENT_RUNTIME_SECRET = 'browser-agent-runtime-secret-0123456789abcdef';
 export const BROWSER_OAUTH_AUTHORIZE = 'https://provider.test/oauth/start';
 export const test = base.extend<
   {
+    initialView: InitialView;
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
     voiceAgentFixture: boolean;
-    workspaceTemplate: 'starter' | 'sales';
+    workspaceTemplate: 'starter' | 'sales' | 'clinic' | 'empty';
     retainer: {
       url: string;
       /** The fake model behind the agent (`agentFixture`): queue its answers. */
@@ -399,6 +401,11 @@ export const test = base.extend<
     fakeAnthropic: FakeAnthropic;
   }
 >({
+  initialView: ['off', { option: true }],
+  context: async ({ context, initialView }, use) => {
+    await selectInitialView(context, initialView);
+    await use(context);
+  },
   agentFixture: [false, { option: true }],
   voiceAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
@@ -458,7 +465,10 @@ export const test = base.extend<
     dbUrl.pathname = `/${name}`;
     const owner = createSql(dbUrl.toString()),
       sql = createSql(dbUrl.toString(), { role: RUNTIME_ROLE });
-    const workspace = await createWorkspace(owner, { name: 'Acme', template: workspaceTemplate }),
+    const workspace = await createWorkspace(owner, {
+        name: 'Acme',
+        ...(workspaceTemplate === 'empty' ? {} : { template: workspaceTemplate }),
+      }),
       other = await createWorkspace(owner, { name: 'Other workspace', template: 'starter' });
     const user = (
       await createApiKey(owner, {

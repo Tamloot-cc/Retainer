@@ -210,16 +210,25 @@ export function MenuSteps<T extends string>({
         const option = options.find((o) => o.value === next);
         if (option) onChange(option.value);
       }}
-      className="relative mx-1 mb-1 grid min-w-52 auto-cols-fr grid-flow-col pt-1"
+      className={cn(
+        'relative mx-1 mb-1 grid min-w-52 auto-cols-fr grid-flow-col pt-1',
+        options.length > 3 && 'max-sm:grid-flow-row',
+      )}
     >
       <span
         aria-hidden
-        className="absolute top-[12px] h-0.5 rounded-full bg-muted"
+        className={cn(
+          'absolute top-[12px] h-0.5 rounded-full bg-muted',
+          options.length > 3 && 'max-sm:hidden',
+        )}
         style={{ left: inset, right: inset }}
       />
       <span
         aria-hidden
-        className="absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none"
+        className={cn(
+          'absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none',
+          options.length > 3 && 'max-sm:hidden',
+        )}
         style={{ left: inset, width: fill }}
       />
       {options.map((o, i) => (
@@ -227,7 +236,10 @@ export function MenuSteps<T extends string>({
           key={o.value}
           value={o.value}
           onSelect={(e) => e.preventDefault()}
-          className="group relative flex flex-1 cursor-pointer select-none flex-col items-center gap-1.5 rounded-md px-1.5 pb-1.5 pt-1 text-xs text-muted-foreground outline-none transition-colors data-highlighted:bg-hover data-highlighted:text-foreground data-[state=checked]:font-medium data-[state=checked]:text-foreground pointer-coarse:min-h-11"
+          className={cn(
+            'group relative flex flex-1 cursor-pointer select-none flex-col items-center gap-1.5 rounded-md px-1.5 pb-1.5 pt-1 text-xs text-muted-foreground outline-none transition-colors data-highlighted:bg-hover data-highlighted:text-foreground data-[state=checked]:font-medium data-[state=checked]:text-foreground pointer-coarse:min-h-11',
+            options.length > 3 && 'max-sm:flex-row max-sm:gap-3 max-sm:px-3',
+          )}
         >
           <span
             aria-hidden

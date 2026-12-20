@@ -1,6 +1,13 @@
 import type { RetainerApiError } from '@retainer/sdk';
-import type { AssertionView, JobQuestion, SchemaChange } from '@retainer/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  AssertionView,
+  JobQuestion,
+  ReviewCollection,
+  ReviewQueue,
+  SchemaChange,
+} from '@retainer/shared';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   ChevronFirst,
   ChevronRight,
@@ -9,7 +16,7 @@ import {
   Shapes,
   UserRoundX,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
@@ -59,6 +66,7 @@ import {
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
+import { useSimple } from '../developer.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
@@ -68,17 +76,70 @@ import {
   WorkspaceBindingChanges,
 } from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
-import { eventTitle, objectByName, QueryError, recordTitle, useView } from '../state.js';
+import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { DeletionRequestCard } from './deletion-request.js';
-
-const PREVIEW_LIMIT = 5;
+import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
+import { TodayPreview } from './today-preview.js';
 
 const reasonText = {
   outranked: 'A person or integration already set this field',
   low_confidence: 'The agent is not sure enough to apply this automatically',
   unique_conflict: 'Another record already has this value',
 };
+type SchemaChangeGroups = ReturnType<typeof useSchemaChangeGroups>;
+
+function SchemaChangeTitle({
+  change,
+  groups,
+  done,
+  simple,
+}: {
+  change: SchemaChange;
+  groups: SchemaChangeGroups;
+  done: boolean;
+  simple: boolean;
+}) {
+  if (done) return 'Already in place';
+  if (!simple) {
+    if (isInitialWorkspaceSetup(change)) return 'Initial workspace setup';
+    return groups.length ? summarizeSchemaChange(groups) : 'Change workspace destinations';
+  }
+  const object = groups.length === 1 ? groups[0] : undefined;
+  const field = object?.fields.length === 1 ? object.fields[0] : undefined;
+  return (
+    <>
+      {structureQuestion(object?.kind, field?.kind)}
+      {[field, object].map(
+        (target) =>
+          target && (
+            <Fragment key={target === field ? 'field' : 'object'}>
+              {' '}
+              · <bdi>{target.label}</bdi>
+            </Fragment>
+          ),
+      )}
+    </>
+  );
+}
+
+function structureQuestion(object?: string, field?: string) {
+  if (field === 'added') return 'Add a field?';
+  if (field === 'removed') return 'Delete a field?';
+  if (field) return 'Change a field?';
+  if (object === 'added') return 'Add a list?';
+  if (object === 'removed') return 'Delete a list?';
+  return 'Change workspace structure?';
+}
+
+/** How a suggested value reads: a question in Simple, with a specific verb where the effect is known. */
+function updateCopy(simple: boolean, type?: string) {
+  if (!simple) return { accept: 'Accept', reject: 'Reject' };
+  return type === 'phones'
+    ? { question: 'Update phone number?', accept: 'Update number', reject: 'Keep current' }
+    : { question: 'Update this value?', accept: 'Accept suggestion', reject: 'Keep current' };
+}
+
 function SchemaChangeCard({
   change,
   onDecision,
@@ -90,6 +151,7 @@ function SchemaChangeCard({
   allowed: boolean;
   busy: boolean;
 }) {
+  const simple = useSimple();
   const groups = useSchemaChangeGroups(change.operations);
   const count = change.operations.length + (change.workspaceBindingsDiff ? 1 : 0);
   // Approval re-plans against today's schema; another change may already have done this one.
@@ -98,15 +160,7 @@ function SchemaChangeCard({
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={Shapes} />}
-        title={
-          done
-            ? 'Already in place'
-            : isInitialWorkspaceSetup(change)
-              ? 'Initial workspace setup'
-              : groups.length
-                ? summarizeSchemaChange(groups)
-                : 'Change workspace destinations'
-        }
+        title={<SchemaChangeTitle change={change} groups={groups} done={done} simple={simple} />}
         meta={
           <>
             <ActorBadge actor={change.requestedBy} />
@@ -202,7 +256,80 @@ function revealAssertion(id: string, key?: string) {
   (target ?? card).scrollIntoView({ block: 'nearest' });
 }
 
-export function ReviewPage() {
+export function SimpleHomePage() {
+  return <ReviewPage preview />;
+}
+
+/**
+ * One review source in Simple Home, with its own cursor chain. The first page
+ * is the read behind Home's badge; refetching an expanded source follows fresh
+ * cursors from there.
+ */
+function usePreviewPages<Page>({
+  queryKey,
+  enabled,
+  first,
+  next,
+  nextCursor,
+}: {
+  queryKey: readonly unknown[];
+  enabled: boolean;
+  first: (staleTime: number) => Promise<Page>;
+  next: (cursor: string, signal: AbortSignal) => Promise<Page>;
+  nextCursor: (page: Page) => string | null | undefined;
+}) {
+  const client = useQueryClient();
+  return useInfiniteQuery({
+    queryKey,
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: (context) =>
+      readWithStaleData(context, () =>
+        context.pageParam
+          ? next(context.pageParam, context.signal)
+          : // Opening Home reuses what the badge just loaded. A refetch is always fresh.
+            first(client.getQueryData(queryKey) ? 0 : 10_000),
+      ),
+    getNextPageParam: (page) => nextCursor(page) ?? undefined,
+  });
+}
+
+function useReviewPages(wid: string, category: ReviewCollection, enabled: boolean) {
+  const client = useQueryClient();
+  return usePreviewPages({
+    queryKey: [wid, 'review', 'simple-preview', category],
+    enabled,
+    first: (staleTime) => client.fetchQuery({ ...reviewPreviewQuery(wid), staleTime }),
+    next: (cursor, signal) =>
+      api.review({ limit: PREVIEW_LIMIT, [`${category}Cursor`]: cursor, signal }),
+    nextCursor: (page) => page.nextCursors[category],
+  });
+}
+
+function useSchemaPages(wid: string, enabled: boolean) {
+  const client = useQueryClient();
+  return usePreviewPages({
+    queryKey: [wid, 'schemaChanges', 'simple-preview'],
+    enabled,
+    first: (staleTime) =>
+      client.fetchQuery({
+        ...schemaChangesQuery(wid, 'proposed', undefined, PREVIEW_LIMIT),
+        staleTime,
+      }),
+    next: (cursor, signal) =>
+      api.schemaChanges({ status: 'proposed', cursor, limit: PREVIEW_LIMIT, signal }),
+    nextCursor: (page) => page.nextCursor,
+  });
+}
+
+/** Pages can overlap when items arrive between reads; the latest copy wins. */
+const uniqueBy = <T,>(rows: T[], key: (row: T) => string) => [
+  ...new Map(rows.map((row) => [key(row), row])).values(),
+];
+
+export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
+  const simpleLevel = useSimple();
+  const simple = preview || simpleLevel;
   const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
@@ -210,10 +337,36 @@ export function ReviewPage() {
   // Answered questions leave the server's list; they stay here, where each was, to be taken back.
   const [answered, setAnswered] = useState<{ item: JobQuestion; at: number }[]>([]);
   const scroll = useRef<HTMLDivElement>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    function track(event: FocusEvent) {
+      lastFocused.current =
+        event.target instanceof HTMLElement &&
+        scroll.current?.contains(event.target) &&
+        event.target.closest('[data-review-card]')
+          ? event.target
+          : null;
+    }
+    document.addEventListener('focusin', track);
+    return () => document.removeEventListener('focusin', track);
+  }, []);
+  useLayoutEffect(() => {
+    if (
+      preview &&
+      lastFocused.current &&
+      !lastFocused.current.isConnected &&
+      document.activeElement === document.body
+    ) {
+      lastFocused.current = null;
+      document.getElementById('needs-you')?.focus({ preventScroll: true });
+    }
+  });
   const jobsAvailable = session.jobsAvailable === true;
   const categories = reviewCategories(jobsAvailable);
   const requestedTab = categories.find((item) => item.value === search.tab)?.value;
-  const filter = requestedTab ?? (search.assertion ? 'pendingAssertions' : 'all');
+  const filter = preview
+    ? 'all'
+    : (requestedTab ?? (search.assertion ? 'pendingAssertions' : 'all'));
   const cursor = filter === 'all' ? undefined : search.cursor;
   const show = (category: ReviewCategory) => filter === 'all' || filter === category;
   const showAssertions = show('pendingAssertions');
@@ -229,7 +382,59 @@ export function ReviewPage() {
         }),
       ),
   });
-  const changes = useSchemaChanges('proposed', filter === 'schema' ? cursor : undefined);
+  const changes = useSchemaChanges(
+    'proposed',
+    filter === 'schema' ? cursor : undefined,
+    preview ? PREVIEW_LIMIT : 50,
+  );
+  const sources = {
+    pendingAssertions: useReviewPages(wid, 'pendingAssertions', preview),
+    schema: useSchemaPages(wid, preview),
+    mergeSuggestions: useReviewPages(wid, 'mergeSuggestions', preview),
+    deletionRequests: useReviewPages(wid, 'deletionRequests', preview),
+    unresolvedParticipants: useReviewPages(wid, 'unresolvedParticipants', preview),
+    jobQuestions: useReviewPages(wid, 'jobQuestions', preview && jobsAvailable),
+  };
+  function collection<K extends ReviewCollection>(category: K): NonNullable<ReviewQueue[K]> {
+    type Row = NonNullable<ReviewQueue[K]>[number];
+    // Disabled sources can still hold pages cached by an earlier visit to Simple Home.
+    const pages = (preview && sources[category].data?.pages) || (review.data ? [review.data] : []);
+    const rows = pages.flatMap((page) => (page[category] ?? []) as Row[]);
+    return uniqueBy(rows, (row) =>
+      'id' in row ? row.id : `${row.eventId}:${row.position}`,
+    ) as NonNullable<ReviewQueue[K]>;
+  }
+  const schemaRows = uniqueBy(
+    ((preview && sources.schema.data?.pages) || (changes.data ? [changes.data] : [])).flatMap(
+      (page) => page.changes,
+    ),
+    (change) => change.id,
+  );
+  const groupCards = (category: ReviewCategory) => [
+    ...(scroll.current?.querySelectorAll<HTMLElement>(
+      `[data-review-group="${category}"] [data-review-card]`,
+    ) ?? []),
+  ];
+  const pagingFocus = useRef<{
+    category: ReviewCategory;
+    previous: number;
+    opener: HTMLElement;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const target = pagingFocus.current;
+    if (!target) return;
+    if (sources[target.category].isFetchingNextPage) return;
+    pagingFocus.current = null;
+    if (document.activeElement !== target.opener && document.activeElement !== document.body)
+      return;
+    const card = groupCards(target.category)[target.previous];
+    if (card) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'nearest' });
+    } else if (target.opener.isConnected) target.opener.focus({ preventScroll: true });
+  });
+
   const counts = { ...review.data?.totals, schema: changes.data?.total };
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const deep = useQuery({
@@ -244,15 +449,31 @@ export function ReviewPage() {
     [outcomes, setOutcomes] = useState<ReviewOutcome[]>([]),
     [activeId, setActiveId] = useState<string | null>();
   const lastActive = useRef<{ id: string; index: number } | null>(null);
+  const revealedDeep = useRef<string | undefined>(undefined);
   const canWrite = canMutate(session),
     canAdmin = canMutate(session, 'admin');
-  const rows = review.data?.pendingAssertions ?? [];
+  const rows = collection('pendingAssertions');
   const pending =
     deep.data?.status === 'pending_review' && !rows.some((r) => r.id === deep.data?.id)
       ? [deep.data, ...rows]
       : rows;
+  useLayoutEffect(() => {
+    if (!search.assertion) {
+      revealedDeep.current = undefined;
+      return;
+    }
+    if (
+      revealedDeep.current === search.assertion ||
+      review.isPending ||
+      deep.isPending ||
+      !pending.some((row) => row.id === search.assertion)
+    )
+      return;
+    revealedDeep.current = search.assertion;
+    if (simple) revealAssertion(search.assertion);
+  });
   const selectedOnPage = selected.filter((id) => pending.some((item) => item.id === id));
-  const assertionShortcuts = showAssertions && canWrite && pending.length > 0;
+  const assertionShortcuts = !simple && showAssertions && canWrite && pending.length > 0;
   usePageShortcuts(
     assertionShortcuts
       ? {
@@ -274,7 +495,8 @@ export function ReviewPage() {
   const candidate =
     focused >= 0 ? focused : Math.min(lastActive.current?.index ?? 0, pending.length - 1);
   useLayoutEffect(() => {
-    if (!showAssertions || !review.data || activeId === null) return;
+    if (!showAssertions || !review.data || activeId === null || (simple && !search.assertion))
+      return;
     if (activeId === undefined) {
       if (search.assertion && deep.isPending) return;
       const target = pending.find((row) => row.id === search.assertion) ?? pending[0];
@@ -418,11 +640,47 @@ export function ReviewPage() {
   }
 
   function more(category: ReviewCategory) {
+    if (preview) {
+      const source = sources[category];
+      const base = category === 'schema' ? changes : review;
+      return (
+        <>
+          {source.error && !source.isFetchNextPageError && !base.error && (
+            <QueryError
+              error={source.error}
+              title="Couldn't refresh these items"
+              stale={source.data ? 'Showing the last loaded items.' : undefined}
+              retry={() => void source.refetch()}
+              retrying={source.isFetching}
+            />
+          )}
+          <ReadMore
+            label="Show more"
+            failure="Couldn't load more items"
+            query={{
+              ...source,
+              fetchNextPage: () => {
+                const opener = document.activeElement;
+                if (opener instanceof HTMLElement)
+                  pagingFocus.current = {
+                    category,
+                    previous: groupCards(category).length,
+                    opener,
+                  };
+                return source.fetchNextPage();
+              },
+            }}
+          />
+        </>
+      );
+    }
     const label = categories.find((item) => item.value === category)?.label;
     const next = nextCursor(category);
     return filter === 'all' && (next || (counts[category] ?? 0) > PREVIEW_LIMIT) ? (
       <div>
-        <Button onClick={() => changeFilter(category)}>View all {label?.toLowerCase()}</Button>
+        <Button onClick={() => changeFilter(category)}>
+          {simple ? 'Show more' : `View all ${label?.toLowerCase()}`}
+        </Button>
       </div>
     ) : null;
   }
@@ -430,7 +688,12 @@ export function ReviewPage() {
   const loading = filter === 'schema' ? changes.isPending : review.isPending;
   const empty =
     filter === 'all'
-      ? review.isSuccess && changes.isSuccess && total === 0
+      ? review.isSuccess &&
+        changes.isSuccess &&
+        total === 0 &&
+        (!accessRequests.isEnabled || accessRequests.isSuccess) &&
+        (!preview ||
+          Object.values(sources).every((source) => source.isSuccess || !source.isEnabled))
       : !cursor &&
         !pending.some((item) => item.id === search.assertion) &&
         (filter === 'schema' ? changes.isSuccess : review.isSuccess) &&
@@ -440,7 +703,7 @@ export function ReviewPage() {
     (filter === 'schema'
       ? changes.isSuccess && changes.data.changes.length === 0
       : filter !== 'all' && review.isSuccess && (review.data[filter]?.length ?? 0) === 0);
-  const questions = [...(review.data?.jobQuestions ?? [])];
+  const questions = [...collection('jobQuestions')];
   for (const { item, at } of answered)
     if (!questions.some(({ id }) => id === item.id)) questions.splice(at, 0, item);
   const question = (item: JobQuestion, at: number) => (
@@ -461,15 +724,29 @@ export function ReviewPage() {
 
   return (
     <Page layout="fill" title="Home">
-      <HomeNavigation current="review" />
+      {!preview && <HomeNavigation current="review" />}
       <HomeScroll scrollRef={scroll}>
-        {filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
+        {preview && (
+          <h2 id="needs-you" tabIndex={-1} className="text-lg font-semibold">
+            Needs you
+            {total + (accessRequests.data?.items.length ?? 0) > 0
+              ? ` · ${total + (accessRequests.data?.items.length ?? 0)}`
+              : ''}
+          </h2>
+        )}
+        {!simple && filter === 'all' && (
+          <AccountAccessRequests items={accessRequests.data?.items} />
+        )}
         {review.error ? (
           <QueryError
             error={review.error}
             title="Couldn’t load review items"
             stale={review.data ? 'Showing the last loaded review items.' : undefined}
-            retry={() => void review.refetch()}
+            retry={() =>
+              void (preview
+                ? client.invalidateQueries({ queryKey: [wid, 'review'] })
+                : review.refetch())
+            }
             retrying={review.isFetching}
           />
         ) : null}
@@ -478,7 +755,11 @@ export function ReviewPage() {
             error={changes.error}
             title="Couldn’t load structure changes"
             stale={changes.data ? 'Showing the last loaded structure changes.' : undefined}
-            retry={() => void changes.refetch()}
+            retry={() =>
+              void (preview
+                ? client.invalidateQueries({ queryKey: [wid, 'schemaChanges'] })
+                : changes.refetch())
+            }
             retrying={changes.isFetching}
           />
         ) : null}
@@ -490,20 +771,28 @@ export function ReviewPage() {
             retrying={deep.isFetching}
           />
         ) : null}
-        <ReviewQueueFilter
-          jobsAvailable={jobsAvailable}
-          value={filter}
-          counts={counts}
-          onChange={changeFilter}
-        />
+        {!simple && (
+          <ReviewQueueFilter
+            jobsAvailable={jobsAvailable}
+            value={filter}
+            counts={counts}
+            onChange={changeFilter}
+          />
+        )}
         {filter !== 'all' && !empty ? (
           <ReviewIntroduction
             category={filter}
             readOnly={filter === 'schema' ? !canAdmin : !canWrite}
           />
         ) : null}
-        {filter === 'all' && !canWrite && pending.length > 0 ? (
-          <Muted>Someone with write access can act on proposed updates.</Muted>
+        {filter === 'all' &&
+        !canWrite &&
+        (simple ? total - (counts.schema ?? 0) > 0 : pending.length > 0) ? (
+          <Muted>
+            {simple
+              ? 'Someone with write access can act on record decisions.'
+              : 'Someone with write access can act on proposed updates.'}
+          </Muted>
         ) : null}
         {filter === 'all' && !canAdmin && (counts.schema ?? 0) > 0 ? (
           <Muted>A workspace admin can act on structure changes.</Muted>
@@ -561,7 +850,7 @@ export function ReviewPage() {
         {deep.data && deep.data.status !== 'pending_review' ? (
           <Notice>This suggestion is no longer waiting for review.</Notice>
         ) : null}
-        {loading || (filter === 'all' && changes.isPending) ? (
+        {loading || (filter === 'all' && (changes.isPending || accessRequests.isLoading)) ? (
           <Loading>Loading review items…</Loading>
         ) : null}
         {emptyPage ? (
@@ -580,7 +869,7 @@ export function ReviewPage() {
         {showAssertions && pending.length > 0 ? (
           <ReviewGroup category="pendingAssertions">
             <Stack>
-              {selectedOnPage.length && canWrite ? (
+              {!simple && selectedOnPage.length && canWrite ? (
                 <Stack gap="small">
                   <Row>
                     <Badge>{selectedOnPage.length} selected</Badge>
@@ -600,17 +889,18 @@ export function ReviewPage() {
                 </Stack>
               ) : null}
               {pending.map((a, index) => {
-                const keysActive = !busy && index === focused;
+                const keysActive = assertionShortcuts && !busy && index === focused;
                 const object = objectByName(schema, a.object);
                 const field = object?.fields.find((f) => f.name === a.field);
                 const Display = field ? fields[field.type].Display : null;
                 const conflict = a.conflictingRecord;
+                const copy = updateCopy(simple, field?.type);
                 return (
                   <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
-                    <ReviewCard active={index === focused}>
+                    <ReviewCard active={simple ? a.id === search.assertion : index === focused}>
                       <ReviewCardHeader
                         leading={
-                          canWrite ? (
+                          canWrite && !simple ? (
                             <ReviewSelect>
                               <Checkbox
                                 aria-label={`Select ${a.recordLabel ?? a.recordId} ${a.field}`}
@@ -627,19 +917,26 @@ export function ReviewPage() {
                           ) : null
                         }
                         title={
-                          <RecordLink
-                            id={a.recordId}
-                            wrap
-                            avatar={
-                              <RecordAvatar
-                                id={a.recordId}
-                                name={recordTitle({ label: a.recordLabel })}
-                                object={a.object}
-                              />
-                            }
-                          >
-                            {recordTitle({ label: a.recordLabel })}
-                          </RecordLink>
+                          <>
+                            {simple && <span>{copy.question} · </span>}
+                            <RecordLink
+                              id={a.recordId}
+                              wrap
+                              avatar={
+                                <RecordAvatar
+                                  id={a.recordId}
+                                  name={recordTitle({ label: a.recordLabel })}
+                                  object={a.object}
+                                />
+                              }
+                            >
+                              {simple ? (
+                                <span dir="auto">{recordTitle({ label: a.recordLabel })}</span>
+                              ) : (
+                                recordTitle({ label: a.recordLabel })
+                              )}
+                            </RecordLink>
+                          </>
                         }
                         meta={
                           <>
@@ -647,10 +944,12 @@ export function ReviewPage() {
                               <ObjectIcon name={a.object} size={12} />
                               {object?.labelSingular ?? a.object}
                             </IdentityTag>
-                            <MetaStrong>{field?.label ?? a.field}</MetaStrong>
+                            <MetaStrong>
+                              <bdi>{field?.label ?? a.field}</bdi>
+                            </MetaStrong>
                             <MetaDot />
                             <ActorBadge actor={a.actor} />
-                            <span>{Math.round(a.confidence * 100)}% confident</span>
+                            {!simple && <span>{Math.round(a.confidence * 100)}% confident</span>}
                             <MetaDot />
                             <RelativeTime at={a.observedAt} />
                           </>
@@ -709,7 +1008,7 @@ export function ReviewPage() {
                             shortcut={keysActive ? 'R' : null}
                             onClick={() => void decide([a.id], 'reject')}
                           >
-                            Reject
+                            {copy.reject}
                           </Button>
                           <Button
                             variant="primary"
@@ -719,7 +1018,7 @@ export function ReviewPage() {
                             shortcut={keysActive ? 'A' : null}
                             onClick={() => void decide([a.id], 'accept')}
                           >
-                            Accept
+                            {copy.accept}
                           </Button>
                         </ReviewCardFooter>
                       ) : null}
@@ -731,11 +1030,11 @@ export function ReviewPage() {
             </Stack>
           </ReviewGroup>
         ) : null}
-        {show('schema') && changes.data?.changes.length ? (
+        {show('schema') && schemaRows.length ? (
           <ReviewGroup category="schema">
             <Stack>
-              {changes.data.changes
-                .slice(0, filter === 'all' ? PREVIEW_LIMIT : undefined)
+              {schemaRows
+                .slice(0, filter === 'all' && !preview ? PREVIEW_LIMIT : undefined)
                 .map((change) => (
                   <SchemaChangeCard
                     key={change.id}
@@ -749,36 +1048,46 @@ export function ReviewPage() {
             </Stack>
           </ReviewGroup>
         ) : null}
-        {show('mergeSuggestions') && review.data?.mergeSuggestions.length ? (
+        {show('mergeSuggestions') && collection('mergeSuggestions').length ? (
           <ReviewGroup category="mergeSuggestions">
             <Stack>
-              {review.data?.mergeSuggestions.map((suggestion) => (
+              {collection('mergeSuggestions').map((suggestion) => (
                 <MergeSuggestionCard key={suggestion.id} suggestion={suggestion} />
               ))}
               {more('mergeSuggestions')}
             </Stack>
           </ReviewGroup>
         ) : null}
-        {show('deletionRequests') && review.data?.deletionRequests.length ? (
+        {show('deletionRequests') && collection('deletionRequests').length ? (
           <ReviewGroup category="deletionRequests">
             <Stack>
-              {review.data?.deletionRequests.map(({ id }) => (
-                <DeletionRequestCard key={id} id={id} onDecided={(text) => setMessages([text])} />
+              {collection('deletionRequests').map(({ id }) => (
+                <DeletionRequestCard
+                  key={id}
+                  id={id}
+                  onDecided={(text) => setMessages([text])}
+                  preview={preview}
+                />
               ))}
               {more('deletionRequests')}
             </Stack>
           </ReviewGroup>
         ) : null}
-        {show('unresolvedParticipants') && review.data?.unresolvedParticipants.length ? (
+        {show('unresolvedParticipants') && collection('unresolvedParticipants').length ? (
           <ReviewGroup category="unresolvedParticipants">
             <Stack>
-              {review.data?.unresolvedParticipants.map((p) => (
+              {collection('unresolvedParticipants').map((p) => (
                 <ReviewCard key={`${p.eventId}:${p.position}`}>
                   <ReviewCardHeader
                     leading={<ReviewIcon icon={UserRoundX} />}
-                    title={p.handle || 'Participant without a saved name'}
+                    title={
+                      simple
+                        ? 'Who joined this activity?'
+                        : p.handle || 'Participant without a saved name'
+                    }
                     meta={
                       <>
+                        {simple && p.handle && <bdi>{p.handle}</bdi>}
                         {p.role ? (
                           <>
                             <span>{p.role}</span>
@@ -796,8 +1105,8 @@ export function ReviewPage() {
                     <ReviewText>We couldn’t link this participant to an active record.</ReviewText>
                     <ReviewNote icon={MessageSquareText}>
                       <EventLink id={p.eventId}>
-                        Open activity: {eventTitle(p)} ·{' '}
-                        {new Date(p.occurredAt).toLocaleDateString()}
+                        {simple ? 'Open activity · ' : 'Open activity: '}
+                        <bdi>{eventTitle(p)}</bdi> · {new Date(p.occurredAt).toLocaleDateString()}
                       </EventLink>
                     </ReviewNote>
                   </ReviewCardBody>
@@ -815,6 +1124,31 @@ export function ReviewPage() {
             </Stack>
           </ReviewGroup>
         ) : null}
+        {simple && filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
+        {filter === 'all' && accessRequests.error && (
+          <QueryError
+            error={accessRequests.error}
+            title="Couldn't load access requests"
+            stale={accessRequests.data ? 'Showing the last loaded access requests.' : undefined}
+            retry={() => void accessRequests.refetch()}
+            retrying={accessRequests.isFetching}
+          />
+        )}
+        {preview && (
+          <>
+            <TodayPreview />
+            <section aria-labelledby="recent-activity" className="space-y-2">
+              <h2 id="recent-activity" className="text-lg font-semibold">
+                Recent activity
+              </h2>
+              <Button asChild touch>
+                <Link to="/" search={{ home: 'activity' }}>
+                  Open activity
+                </Link>
+              </Button>
+            </section>
+          </>
+        )}
         {filter !== 'all' ? (
           <ReviewPagination
             label={filter === 'jobQuestions' ? 'Job questions' : undefined}

@@ -26,6 +26,7 @@ import {
   ReviewIcon,
   ReviewPair,
 } from '../../ui/review.js';
+import { useSimple } from '../developer.js';
 import {
   objectByName,
   QueryError,
@@ -245,9 +246,12 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
   const [open, setOpen] = useState(false);
   const records = suggestion.recordIds.map((id) => suggestion.records.find((r) => r.id === id));
   const object = objectByName(schema, records[0]?.object);
-  const heading = object
-    ? `Possibly the same ${object.labelSingular.toLowerCase()}`
-    : 'Possibly the same record';
+  const simple = useSimple();
+  const heading = simple
+    ? 'Possible duplicate'
+    : object
+      ? `Possibly the same ${object.labelSingular.toLowerCase()}`
+      : 'Possibly the same record';
   return (
     <ReviewCard>
       <ReviewCardHeader
@@ -270,10 +274,10 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
         <ReviewCardFooter>
           <Button
             variant="primary"
-            aria-label={`Compare and merge ${records.map((r) => (r ? title(r) : 'unavailable record')).join(' and ')}`}
+            aria-label={`${simple ? 'Compare' : 'Compare and merge'} ${records.map((r) => (r ? title(r) : 'unavailable record')).join(' and ')}`}
             onClick={() => setOpen(true)}
           >
-            Compare and merge
+            {simple ? 'Compare' : 'Compare and merge'}
           </Button>
         </ReviewCardFooter>
       ) : null}

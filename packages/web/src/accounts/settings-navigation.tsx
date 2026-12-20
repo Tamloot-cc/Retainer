@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
+import { useSimple } from '../routes/developer.js';
 import { Page, Tabs } from '../ui/index.js';
 import { useAccount } from './context.js';
 
@@ -14,6 +15,9 @@ const configurationTabs = [
 
 export function useSettingsNavigation() {
   const state = useAccount();
+  const simpleLevel = useSimple();
+  const { schema } = useWorkspace();
+  const simple = simpleLevel && schema.workspace.initialized !== false;
   const admin = state?.workspace.role === 'admin';
   const managesOrganization =
     !!state?.organization.role && isOrganizationManager(state.organization.role);
@@ -48,9 +52,11 @@ export function useSettingsNavigation() {
       tabs.push({
         value: 'connections',
         label: 'Connections',
-        hint: admin
-          ? `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`
-          : 'Chat privately with your workspace agent on WhatsApp',
+        hint: !admin
+          ? 'Chat privately with your workspace agent on WhatsApp'
+          : simple
+            ? 'WhatsApp and connected apps'
+            : `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`,
       });
     if (admin)
       tabs.push({
@@ -73,7 +79,10 @@ export function useSettingsNavigation() {
       hint: 'Everyone in the organization, invitations and workspaces',
     });
   }
-  return { state, admin, whatsappStatus, tabs };
+  const visibleTabs = simple
+    ? tabs.filter((tab) => !['memory', 'recording', 'schema', 'extensions'].includes(tab.value))
+    : tabs;
+  return { state, admin, whatsappStatus, tabs: visibleTabs, allowedTabs: tabs };
 }
 
 export function SettingsFrame({

@@ -1,32 +1,45 @@
 import type { ObjectView, PresentedRecord } from '@retainer/shared';
 import { useCallback, useContext } from 'react';
 import { ApiName, Code, CopyButton, Property, PropertyList, Row, Section } from '../ui/index.js';
-import { asViewLevel, DeveloperContext, VIEW_LEVELS, type ViewLevel } from '../ui/view-level.js';
+import {
+  asViewLevel,
+  DeveloperContext,
+  isDeveloper,
+  isSimple,
+  VIEW_LEVELS,
+  type ViewLevel,
+} from '../ui/view-level.js';
 
 /**
- * The View control (D8, agent view spec §3): Standard, Developer or Agent.
+ * The View control: Simple, Standard, Developer or Agent.
  * Developer shows API names, classes, IDs and write paths beside what people
  * read; Agent adds what Retainer tells agents. Each level only adds to the one
- * before. Remembered per browser, for every actor. It changes what is
+ * before. Remembered per workspace and actor in this browser. It changes what is
  * displayed, never what is sent.
  */
-export const VIEW_LEVEL_KEY = 'retainer:view-level:v1';
+export const VIEW_LEVEL_KEY = 'retainer:view-level:v2';
+export const viewLevelKey = (scope: string) => `${VIEW_LEVEL_KEY}:${scope}`;
+export const viewHintKey = (scope: string) => `retainer:view-hint:v1:${scope}`;
 export { DeveloperContext, VIEW_LEVELS, type ViewLevel };
 
-/** The level left on in this browser; Standard when storage is refused or holds something else. */
-export function readViewLevel(storage: () => Pick<Storage, 'getItem'>): ViewLevel {
+/** The scoped level in this browser; Simple by default, including after upgrade. */
+export function readViewLevel(storage: () => Pick<Storage, 'getItem'>, scope: string): ViewLevel {
   try {
-    const stored = storage().getItem(VIEW_LEVEL_KEY);
-    return asViewLevel(stored) ?? 'off';
+    const stored = storage().getItem(viewLevelKey(scope));
+    return asViewLevel(stored) ?? 'simple';
   } catch {
-    return 'off';
+    return 'simple';
   }
 }
 
 /** Remembers the level; false when the browser refuses storage (it still works for the visit). */
-export function writeViewLevel(storage: () => Pick<Storage, 'setItem'>, level: ViewLevel): boolean {
+export function writeViewLevel(
+  storage: () => Pick<Storage, 'setItem'>,
+  scope: string,
+  level: ViewLevel,
+): boolean {
   try {
-    storage().setItem(VIEW_LEVEL_KEY, level);
+    storage().setItem(viewLevelKey(scope), level);
     return true;
   } catch {
     return false;
@@ -34,7 +47,9 @@ export function writeViewLevel(storage: () => Pick<Storage, 'setItem'>, level: V
 }
 
 /** Whether developer view is on: true at Developer and Agent. */
-export const useDeveloper = () => useContext(DeveloperContext).level !== 'off';
+export const useDeveloper = () => isDeveloper(useContext(DeveloperContext).level);
+/** Whether the daily-work presentation is active. */
+export const useSimple = () => isSimple(useContext(DeveloperContext).level);
 /** Whether agent view is on: true at Agent only. */
 export const useAgentView = () => useContext(DeveloperContext).level === 'agent';
 /** `name` while developer view is on, for an `apiName` prop; otherwise nothing. */

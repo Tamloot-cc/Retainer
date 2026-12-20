@@ -76,6 +76,7 @@ import { matchesThemeShortcut, ShortcutsDialog, THEME_SHORTCUT } from './shortcu
 import { cycleTheme, setTheme, themeOptions, useTheme } from './theme.js';
 import { ActionTooltip } from './tooltip.js';
 import {
+  isSimple,
   nextViewLevel,
   VIEW_LABELS,
   VIEW_LEVELS,
@@ -129,6 +130,7 @@ type ShellProps = {
   objects: ShellObject[];
   inboxCount?: number;
   homeActive?: boolean;
+  onHomeNavigate?: () => void;
   settingsActive?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
@@ -428,6 +430,7 @@ function Sidebar({
   objects,
   inboxCount,
   homeActive,
+  onHomeNavigate,
   settingsActive,
   agentAvailable,
   apps,
@@ -451,6 +454,7 @@ function Sidebar({
   const theme = useTheme();
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const simple = isSimple(viewLevel);
   const recordSections = [
     {
       label: 'Records',
@@ -581,14 +585,17 @@ function Sidebar({
           )}
         />
         <NavLink
-          to={inboxCount ? '/review' : '/'}
+          to={!simple && inboxCount ? '/review' : '/'}
           icon={homeAnimation}
           label="Home"
           active={homeActive}
           accessibleLabel={inboxCount ? `Home, ${inboxCount} need review` : undefined}
           collapsed={collapsed}
           exact
-          onNavigate={onNavigate}
+          onNavigate={() => {
+            onHomeNavigate?.();
+            onNavigate?.();
+          }}
         >
           {inboxCount ? (
             <span
@@ -636,22 +643,37 @@ function Sidebar({
           onNavigate={onNavigate}
         />
         {recorder ? <RecordButton recorder={recorder} collapsed={collapsed} /> : null}
-        {recordSections.map(({ label, icon, entries }, index) => {
-          const links = (navigate?: () => void) =>
-            entries.map((object) => (
-              <ObjectLink key={object.name} object={object} onNavigate={navigate} />
-            ));
-          return collapsed ? (
-            <RailGroup key={label} label={label} icon={icon} separated={index === 0}>
-              {links}
-            </RailGroup>
-          ) : (
-            <NavGroup key={label} label={label} collapsed={false} indent>
-              {links(onNavigate)}
-            </NavGroup>
-          );
-        })}
-        {apps?.length ? (
+        {simple ? (
+          <div className="mt-3 flex flex-col gap-0.5">
+            {recordSections
+              .flatMap(({ entries }) => entries)
+              .map((object) => (
+                <ObjectLink
+                  key={object.name}
+                  object={object}
+                  onNavigate={onNavigate}
+                  collapsed={collapsed}
+                />
+              ))}
+          </div>
+        ) : (
+          recordSections.map(({ label, icon, entries }, index) => {
+            const links = (navigate?: () => void) =>
+              entries.map((object) => (
+                <ObjectLink key={object.name} object={object} onNavigate={navigate} />
+              ));
+            return collapsed ? (
+              <RailGroup key={label} label={label} icon={icon} separated={index === 0}>
+                {links}
+              </RailGroup>
+            ) : (
+              <NavGroup key={label} label={label} collapsed={false} indent>
+                {links(onNavigate)}
+              </NavGroup>
+            );
+          })
+        )}
+        {!simple && apps?.length ? (
           <NavGroup label="Apps" collapsed={collapsed}>
             {apps.map((app) => (
               <AppLink key={app.installationId} app={app} collapsed={collapsed} />
@@ -697,6 +719,7 @@ function Sidebar({
               cycleTheme();
             } else if (matchesModifier(key, '.')) {
               event.preventDefault();
+              event.stopPropagation();
               onViewLevelChange(nextViewLevel(viewLevel));
             }
             return false;
@@ -875,7 +898,15 @@ function RailGroupButton({
   );
 }
 
-function ObjectLink({ object, onNavigate }: { object: ShellObject; onNavigate?: () => void }) {
+function ObjectLink({
+  object,
+  onNavigate,
+  collapsed = false,
+}: {
+  object: ShellObject;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
   return (
     <NavLink
       to="/o/$object"
@@ -883,6 +914,7 @@ function ObjectLink({ object, onNavigate }: { object: ShellObject; onNavigate?: 
       icon={OBJECT_ANIMATIONS[objectIconName(object.name, object.class)]}
       color={objectColor(object.name)}
       label={object.label}
+      collapsed={collapsed}
       onNavigate={onNavigate}
     />
   );
@@ -1062,7 +1094,11 @@ function NavLink({
           className={navItem(collapsed)}
         >
           {icon}
-          {collapsed ? null : <span className="truncate">{label}</span>}
+          {collapsed ? null : (
+            <span className="truncate" dir="auto">
+              {label}
+            </span>
+          )}
           {children}
         </Link>
       )}

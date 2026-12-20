@@ -63,6 +63,7 @@ import {
   openWorkspace,
   resetSessionTransport,
   useAuth,
+  useWorkspace,
   WorkspaceContext,
 } from './api/client.js';
 import { UpdatingBanner } from './api/maintenance.js';
@@ -75,12 +76,15 @@ import { CommandPalette } from './routes/command.js';
 import {
   DeveloperContext,
   readViewLevel,
+  useSimple,
   type ViewLevel,
+  viewHintKey,
   writeViewLevel,
 } from './routes/developer.js';
 import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
 import { useRecorderButton } from './routes/recordings/panel.js';
+import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './routes/review/queries.js';
 import {
   AppErrorBoundary,
   lazyRouteComponent,
@@ -116,6 +120,34 @@ function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
   });
 }
 
+// Storage can be blocked even for a signed-in person. Keep failed writes
+// scoped in memory across the account page and workspace route transitions.
+const visitLevels = new Map<string, ViewLevel>();
+const visitHints = new Set<string>();
+
+function readPreferences(scope: string) {
+  let hintDismissed = visitHints.has(scope);
+  try {
+    hintDismissed ||= localStorage.getItem(viewHintKey(scope)) === '1';
+  } catch {
+    /* Visit only. */
+  }
+  return {
+    scope,
+    level: visitLevels.get(scope) ?? readViewLevel(() => localStorage, scope),
+    hintDismissed,
+  };
+}
+
+function rememberHintDismissed(scope: string) {
+  visitHints.add(scope);
+  try {
+    localStorage.setItem(viewHintKey(scope), '1');
+  } catch {
+    /* Visit only. */
+  }
+}
+
 function Layout() {
   const { session, signOut } = useAuth();
   const routeId = String(
@@ -123,19 +155,53 @@ function Layout() {
   );
   const accountState = useAccount();
   const [creating, setCreating] = useState(false);
+  const [homeVisit, setHomeVisit] = useState(0);
   const commandOpener = useRef<HTMLElement | null>(null);
   const [command, setCommand] = useState(false),
-    [shown, setShown] = useState<{ node: ReactNode; path?: string } | null>(null),
-    [viewLevel, setViewLevel] = useState(() => readViewLevel(() => localStorage));
+    [shown, setShown] = useState<{ node: ReactNode; path?: string } | null>(null);
+  const preferenceScope = JSON.stringify([
+    session.workspace.id,
+    session.actor.type,
+    session.actor.id,
+    ...(accountState?.staff ? ['staff'] : []),
+  ]);
+  // A new scope is read before its navigation renders.
+  const [stored, setStored] = useState(() => readPreferences(preferenceScope));
+  const preferences = stored.scope === preferenceScope ? stored : readPreferences(preferenceScope);
+  if (preferences !== stored) setStored(preferences);
+  const viewLevel = preferences.level;
+  const dismissHint = () => {
+    rememberHintDismissed(preferenceScope);
+    setStored({ ...preferences, hintDismissed: true });
+  };
   const developerView = useMemo(
     () => ({
-      level: viewLevel,
+      level: preferences.level,
       set: (level: ViewLevel) => {
-        setViewLevel(level);
-        writeViewLevel(() => localStorage, level);
+        const { scope } = preferences;
+        const focused = document.activeElement;
+        if (writeViewLevel(() => localStorage, scope, level)) visitLevels.delete(scope);
+        else visitLevels.set(scope, level);
+        const choseMore = level !== 'simple';
+        if (choseMore) rememberHintDismissed(scope);
+        setStored({ scope, level, hintDismissed: preferences.hintDismissed || choseMore });
+        requestAnimationFrame(() => {
+          if (
+            !(focused instanceof HTMLElement) ||
+            focused === document.body ||
+            document.activeElement !== document.body ||
+            (focused.isConnected && focused.getClientRects().length)
+          )
+            return;
+          const heading = document.querySelector<HTMLElement>('main h1, main h2');
+          if (heading) {
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+          }
+        });
       },
     }),
-    [viewLevel],
+    [preferences],
   );
   // A report that belongs to the page it was made on goes when the person
   // leaves that page (#147); others stay above the next screen until dismissed.
@@ -162,25 +228,22 @@ function Layout() {
   // Record (recording spec §12): for members who can write, once Recording is on.
   const recorder = useRecorderButton(session);
   const inbox = useQuery({
-    queryKey: [session.workspace.id, 'review', 'sidebar-count'],
+    ...reviewPreviewQuery(session.workspace.id),
     enabled: !settingUp,
-    queryFn: ({ signal }) => api.review({ limit: 1, signal }),
     retry: false,
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
   });
   // Standalone apps members open signed in (extensions spec 8); accounts mode only.
   const apps = useQuery({
     queryKey: appLinksKey(session.workspace.id),
-    enabled: !settingUp && !!accountState && !accountState.staff,
+    enabled: viewLevel !== 'simple' && !settingUp && !!accountState && !accountState.staff,
     queryFn: ({ signal }) => api.extensionLinks(signal),
     retry: false,
     staleTime: 5 * 60_000,
   });
   const proposals = useQuery({
-    queryKey: [session.workspace.id, 'schemaChanges', 'proposed', undefined],
+    ...schemaChangesQuery(session.workspace.id, 'proposed', undefined, PREVIEW_LIMIT),
     enabled: !settingUp,
-    queryFn: ({ signal }) => api.schemaChanges({ status: 'proposed', limit: 50, signal }),
     staleTime: 60_000,
   });
   const accessRequests = useQuery(
@@ -234,7 +297,13 @@ function Layout() {
   useEffect(() => {
     if (!appShown) return;
     function key(e: KeyboardEvent) {
-      if (!matchesModifier(e, '.') || hasShortcutLayer('[data-shortcut-sheet]')) return;
+      if (
+        e.defaultPrevented ||
+        e.repeat ||
+        !matchesModifier(e, '.') ||
+        hasShortcutLayer('[data-shortcut-sheet]')
+      )
+        return;
       e.preventDefault();
       developerView.set(nextViewLevel(developerView.level));
     }
@@ -269,12 +338,6 @@ function Layout() {
     );
   }
   const objects = sortObjects(schema.data.objects);
-  const preferenceScope = JSON.stringify([
-    session.workspace.id,
-    session.actor.type,
-    session.actor.id,
-    ...(accountState?.staff ? ['staff'] : []),
-  ]);
   return (
     <WorkspaceContext.Provider
       value={{
@@ -322,6 +385,7 @@ function Layout() {
                 }
               : {})}
             inboxCount={reviewCount}
+            onHomeNavigate={() => setHomeVisit((visit) => visit + 1)}
             homeActive={routeId === '/' || routeId === '/sign-in' || routeId.startsWith('/review')}
             settingsActive={routeId === '/schema' || routeId.startsWith('/extensions')}
             apps={apps.data?.links ?? []}
@@ -353,10 +417,19 @@ function Layout() {
                 changes.
               </Notice>
             ) : null}
+            {viewLevel === 'simple' && !preferences.hintDismissed && !settingUp ? (
+              <Notice onDismiss={dismissHint}>
+                Looking for more tools? Choose Standard under Account → View.{' '}
+                <Button size="small" variant="outline" onClick={() => developerView.set('off')}>
+                  Switch to Standard
+                </Button>
+              </Notice>
+            ) : null}
             {report ? <Notice onDismiss={() => setShown(null)}>{report}</Notice> : null}
             <HomeReviewContext.Provider
               value={{
                 count: reviewCount,
+                visit: homeVisit,
                 loading:
                   !settingUp &&
                   (inbox.isPending || proposals.isPending || accessRequests.isLoading),
@@ -369,6 +442,7 @@ function Layout() {
             key={`command:${preferenceScope}`}
             open={command}
             onOpenChange={setCommand}
+            onHomeNavigate={() => setHomeVisit((visit) => visit + 1)}
             opener={commandOpener}
           />
           {accountState && creating ? (
@@ -417,12 +491,29 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
     if (typeof raw[key] === 'string') result[key] = raw[key];
   return result;
 }
+const SimpleHome = lazyRouteComponent(() => import('./routes/review/review.js'), 'SimpleHomePage');
 const Activity = lazyRouteComponent(() => import('./routes/events/activity.js'), 'ActivityPage');
 
 function HomePage() {
   const search = useSearch({ strict: false }) as ViewSearch;
-  const { count, loading } = useContext(HomeReviewContext);
+  const { count, loading, visit } = useContext(HomeReviewContext);
+  const simpleLevel = useSimple();
+  const { schema } = useWorkspace();
+  const simple = simpleLevel && schema.workspace.initialized !== false;
   const explicitActivity = Object.keys(search).length > 0;
+  // A level switch keeps the current Home surface and its open dialogs. The
+  // next navigation to Home resolves the landing using the new preference.
+  const [stored, setStored] = useState(() => ({
+    visit,
+    explicitActivity,
+    simple: simple && !explicitActivity,
+  }));
+  let landing = stored;
+  if (landing.visit !== visit || landing.explicitActivity !== explicitActivity) {
+    landing = { visit, explicitActivity, simple: simple && !explicitActivity };
+    setStored(landing);
+  }
+  if (landing.simple) return <SimpleHome />;
   if (loading && !explicitActivity) return <Splash label="Loading Home…" />;
   return <HomeLanding openReviewByDefault={!explicitActivity && count > 0} />;
 }

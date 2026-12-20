@@ -40,6 +40,7 @@ import {
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
+import { useSimple } from '../developer.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -76,7 +77,12 @@ const RecordSheet = lazy(() =>
 export function ActivityPage() {
   const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace();
-  const { search, setSearch } = useView();
+  const { search, setSearch: updateSearch } = useView();
+  const simple = useSimple();
+  // Legacy links may have a filter but no Home discriminator. Keep the feed
+  // open when the person clears that last filter or closes its record sheet.
+  const setSearch: typeof updateSearch = (change, options) =>
+    updateSearch({ ...change, ...(simple ? { home: 'activity' } : {}) }, options);
   const recordId = search.record;
   const closeRecord = () => void setSearch({ record: undefined });
   const client = useQueryClient();
